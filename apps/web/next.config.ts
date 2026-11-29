@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   output: "standalone",
+  // Enables forbidden() and app/forbidden.tsx (HTTP 403).
+  experimental: { authInterrupts: true },
   transpilePackages: [
     "@ea/institutions",
     "@ea/catalog",
