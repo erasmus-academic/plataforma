@@ -1,0 +1,111 @@
+name: admin-team-role
+
+# Grants or revokes the team role in the test environment ("pruebas").
+# The target email is never an input (inputs and logs of a public repository
+# are visible): it is read from the environment secret ADMIN_TARGET_EMAIL,
+# which an owner sets right before running this workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Operación
+        type: choice
+        options: [grant, revoke]
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: deploy-pruebas
+  cancel-in-progress: false
+
+jobs:
+  team-role:
+    name: team-role
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pruebas
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      RESOURCE_GROUP: ea-pruebas
+      PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+      TARGET_EMAIL: ${{ secrets.ADMIN_TARGET_EMAIL }}
+    steps:
+      - name: Check the target email is set
+        run: |
+          if [ -z "$TARGET_EMAIL" ]; then
+            echo "::error::Set the environment secret ADMIN_TARGET_EMAIL first"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Find the database server
+        id: pg
+        run: |
+          server=$(az postgres flexible-server list --resource-group "$RESOURCE_GROUP" \
+            --query "[0].name" --output tsv)
+          fqdn=$(az postgres flexible-server show --resource-group "$RESOURCE_GROUP" \
+            --name "$server" --query fullyQualifiedDomainName --output tsv)
+          login=$(az postgres flexible-server show --resource-group "$RESOURCE_GROUP" \
+            --name "$server" --query administratorLogin --output tsv)
+          {
+            echo "server=$server"
+            echo "fqdn=$fqdn"
+            echo "login=$login"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Open the database firewall for this runner
+        id: firewall
+        env:
+          PG_SERVER: ${{ steps.pg.outputs.server }}
+        run: |
+          ip=$(curl -fsS https://api.ipify.org)
+          az postgres flexible-server firewall-rule create \
+            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+            --name "admin-${GITHUB_RUN_ID}" \
+            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+
+      - name: Run the admin command
+        env:
+          PG_FQDN: ${{ steps.pg.outputs.fqdn }}
+          PG_LOGIN: ${{ steps.pg.outputs.login }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          encoded=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
+          echo "::add-mask::$encoded"
+          DATABASE_URL="postgresql://${PG_LOGIN}:${encoded}@${PG_FQDN}:5432/erasmus?sslmode=verify-full"
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          for attempt in 1 2 3 4 5 6; do
+            if pnpm --silent "admin:${OPERATION}-team" -- --email "$TARGET_EMAIL"; then exit 0; fi
+            echo "Attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          exit 1
+
+      - name: Close the database firewall
+        if: always() && steps.firewall.outcome != 'skipped'
+        env:
+          PG_SERVER: ${{ steps.pg.outputs.server }}
+        run: |
+          az postgres flexible-server firewall-rule delete \
+            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+            --name "admin-${GITHUB_RUN_ID}" --yes
