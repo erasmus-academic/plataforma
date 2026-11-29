@@ -1,14 +1,16 @@
 # Estado del proyecto
 
 **Actualizado:** 29/11/2026
-**Fase:** incremento 0, el esqueleto, casi terminado.
+**Fase:** incremento 0, el esqueleto. Desplegado en `pruebas`; falta la comprobación de punta a punta.
 
 ## Siguiente paso
 
-**Incremento 0.** Ya están integrados el esqueleto con CI (#2), identidad y permisos (#3) y el despliegue en Azure (#4). Falta:
-1. **Pantallas de identidad (#5)**: registro, entrada, verificación en dos pasos y áreas de estudiante y de equipo, con pruebas de extremo a extremo. Es un cambio crítico.
-2. **Primer despliegue en `pruebas`**: comprobarlo y dar de alta al primer miembro del equipo.
-3. **Cerrar el incremento**: un estudiante crea su cuenta y entra, el equipo entra en el back-office y la CI está en verde.
+**Incremento 0.** Ya están integrados el esqueleto con CI (#2), identidad y permisos (#3), el despliegue (#4, #6, #7) y las pantallas (#5). La web está en `pruebas`: https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io
+
+Para cerrar el incremento falta comprobarlo de punta a punta en la nube:
+1. Fernán se registra y confirma su correo.
+2. Recibe el rol de equipo con el flujo `admin-team-role`.
+3. Activa la verificación en dos pasos y entra en el back-office.
 
 **Endurecimiento antes de tener usuarios reales:**
 - IP real tras el proxy de Container Apps para el límite de intentos.
@@ -29,6 +31,7 @@ Después llega el **incremento 1, Datos**: los conectores de URJC y UAM (ARQUITE
 
 ## Últimos cambios
 
+- 29/11/2026 · Primera versión desplegada en Azure (`pruebas`, España Central), con pantallas de cuenta y áreas protegidas (#5). Flujo `admin-team-role` para dar el rol de equipo en la nube.
 - 29/11/2026 · Identidad y permisos (#3) y despliegue en Azure `spaincentral` (#4) integrados. `main` protegida por regla (PR y CI obligatorias, sin *squash*). Concreción del despliegue (AR-06).
 - 29/11/2026 · Esqueleto del monorepo con CI en GitHub Actions (lint, tipos, límites entre módulos, pruebas y compilación).
 - 29/11/2026 · Repositorio público creado en `erasmus-academic/plataforma` con el primer commit. Se aprobaron las decisiones técnicas (AR-02 a AR-05) y las reglas de repositorio público, autoría y commits (PR-11 a PR-13).
