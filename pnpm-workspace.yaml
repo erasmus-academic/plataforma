@@ -4,6 +4,9 @@ packages:
   - "packages/core/*"
 
 # Native binaries come via optional dependencies; install scripts are not needed.
+# @prisma/client and better-sqlite3 are optional peers of Better Auth that we do not use.
 allowBuilds:
   esbuild: false
   "@swc/core": false
+  "@prisma/client": false
+  better-sqlite3: false

@@ -1,2 +1,20 @@
-/** Accounts, memberships and scoped roles, with a single central authorization decision. */
+/** Accounts, sessions, memberships and the central authorization decision. */
 export const moduleInfo = { name: "identity", layer: "base" } as const;
+
+export { getActor } from "./actor.ts";
+export {
+  EmailNotVerifiedError,
+  grantTeamRole,
+  InvalidValidUntilError,
+  revokeTeamRole,
+  TeamRoleAlreadyGrantedError,
+  UserNotFoundError,
+} from "./admin.ts";
+export { type Auth, getAuth } from "./auth.ts";
+export {
+  type Action,
+  type ActiveMembership,
+  type Actor,
+  authorize,
+  type Decision,
+} from "./authorization.ts";

@@ -17,6 +17,27 @@ jobs:
     name: ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Throwaway database of the CI service container; not a secret.
+      DATABASE_URL: postgres://ea:ea_ci_password@localhost:5432/ea
+      BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789
+      BETTER_AUTH_URL: http://localhost:3000
+      EMAIL_TRANSPORT: file
+      EMAIL_OUTBOX_FILE: .tmp/ci-outbox.jsonl
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: ea
+          POSTGRES_PASSWORD: ea_ci_password
+          POSTGRES_DB: ea
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ea -d ea"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -33,5 +54,9 @@ jobs:
         run: pnpm check:boundaries
       - name: Test
         run: pnpm test
+      - name: Migrate database
+        run: pnpm db:migrate
+      - name: Integration tests
+        run: pnpm test:integration
       - name: Build
         run: pnpm build
