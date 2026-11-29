@@ -1,0 +1,24 @@
+{
+  "name": "erasmus-academic",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ea/web --filter @ea/worker run dev",
+    "build": "pnpm --recursive --if-present run build",
+    "typecheck": "pnpm --recursive --if-present run typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "check:boundaries": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
+  }
+}
