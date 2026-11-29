@@ -1,0 +1,133 @@
+import { recordAuditEvent } from "@ea/audit";
+import { getDb } from "@ea/db";
+import { createEmailSender } from "@ea/notifications";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { twoFactor } from "better-auth/plugins";
+import { readIdentityEnv } from "./env.ts";
+import { grantMembership } from "./memberships.ts";
+import * as schema from "./schema.ts";
+
+const MIN_PASSWORD_LENGTH = 10;
+
+function createAuth() {
+  const env = readIdentityEnv();
+  // Throws at startup if the transport is invalid (e.g. console in production).
+  const email = createEmailSender();
+
+  return betterAuth({
+    appName: env.APP_NAME,
+    baseURL: env.BETTER_AUTH_URL,
+    secret: env.BETTER_AUTH_SECRET,
+    database: drizzleAdapter(getDb(), {
+      provider: "pg",
+      // Better Auth model name -> Drizzle table (all in the "identity" schema).
+      schema: {
+        user: schema.user,
+        session: schema.session,
+        account: schema.account,
+        verification: schema.verification,
+        twoFactor: schema.twoFactor,
+        rateLimit: schema.rateLimit,
+      },
+    }),
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      requireEmailVerification: true,
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      async sendVerificationEmail({ user, url }) {
+        await email.send({
+          to: user.email,
+          subject: "Confirma tu correo electrónico",
+          text: [
+            "Hola,",
+            "",
+            `Para activar tu cuenta en ${env.APP_NAME}, confirma tu correo electrónico abriendo este enlace:`,
+            "",
+            url,
+            "",
+            "Si no has creado una cuenta, ignora este mensaje.",
+          ].join("\n"),
+        });
+      },
+    },
+    // No social providers: only email and password.
+    // Rate limits are stored in the database so several replicas share them.
+    rateLimit: { enabled: true, storage: "database" },
+    plugins: [twoFactor({ issuer: env.APP_NAME })],
+    databaseHooks: {
+      user: {
+        create: {
+          // We collect no name and no image.
+          before: async () => ({ data: { name: "", image: null } }),
+          after: async (user) => {
+            await recordAuditEvent({
+              actorUserId: user.id,
+              action: "user.signed_up",
+              subjectType: "user",
+              subjectId: user.id,
+            });
+            await grantMembership({
+              userId: user.id,
+              role: "student",
+              scopeType: "global",
+            });
+          },
+        },
+        update: {
+          after: async (user, ctx) => {
+            // Every 2FA state change goes through updateUser on these endpoints.
+            const path = ctx?.path;
+            if (path === "/two-factor/disable") {
+              await recordAuditEvent({
+                actorUserId: user.id,
+                action: "mfa.disabled",
+                subjectType: "user",
+                subjectId: user.id,
+              });
+            } else if (
+              (path === "/two-factor/verify-totp" ||
+                path === "/two-factor/verify-otp") &&
+              user.twoFactorEnabled === true
+            ) {
+              await recordAuditEvent({
+                actorUserId: user.id,
+                action: "mfa.enabled",
+                subjectType: "user",
+                subjectId: user.id,
+              });
+            }
+          },
+        },
+      },
+      session: {
+        create: {
+          // Minimal personal data: do not keep the IP address or user agent.
+          before: async () => ({ data: { ipAddress: null, userAgent: null } }),
+          after: async (session) => {
+            await recordAuditEvent({
+              actorUserId: session.userId,
+              action: "session.created",
+              subjectType: "user",
+              subjectId: session.userId,
+            });
+          },
+        },
+      },
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+
+let auth: Auth | undefined;
+
+/** The Better Auth instance, created on first use. */
+export function getAuth(): Auth {
+  auth ??= createAuth();
+  return auth;
+}
