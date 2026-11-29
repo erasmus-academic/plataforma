@@ -39,6 +39,8 @@ function createAuth() {
     emailVerification: {
       sendOnSignUp: true,
       sendOnSignIn: true,
+      // The link in the email proves the address: open the session right away.
+      autoSignInAfterVerification: true,
       async sendVerificationEmail({ user, url }) {
         await email.send({
           to: user.email,

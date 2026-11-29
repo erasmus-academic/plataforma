@@ -179,7 +179,11 @@ describe("sign-in", () => {
       "SELECT ip_address, user_agent FROM identity.session WHERE user_id = $1",
       [userId],
     );
-    expect(rows).toEqual([{ ip_address: null, user_agent: null }]);
+    // Verifying the email opens a session, and so does signing in.
+    expect(rows).toHaveLength(2);
+    expect(
+      rows.every((r) => r.ip_address === null && r.user_agent === null),
+    ).toBe(true);
     const events = await auditRowsAbout(userId);
     expect(events.map((e) => e.action)).toContain("session.created");
   });
