@@ -12,3 +12,6 @@ next-env.d.ts
 .tmp/
 playwright-report/
 test-results/
+
+# Local agent worktrees and settings
+.claude/
