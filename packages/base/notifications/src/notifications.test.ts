@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { azureSender } from "./azure.ts";
 import { consoleSender } from "./console.ts";
 import { createEmailSender } from "./index.ts";
 
@@ -71,5 +72,62 @@ describe("fileSender", () => {
       msg,
       { ...msg, subject: "Otro" },
     ]);
+  });
+});
+
+describe("createEmailSender with the azure transport", () => {
+  const azureEnv = {
+    EMAIL_TRANSPORT: "azure",
+    ACS_CONNECTION_STRING: "endpoint=https://example.test/;accesskey=dGVzdA==",
+    EMAIL_FROM: "DoNotReply@example.test",
+  };
+
+  it("is the only transport allowed in production", () => {
+    expect(() =>
+      createEmailSender({ ...azureEnv, NODE_ENV: "production" }),
+    ).not.toThrow();
+  });
+
+  it.each(["ACS_CONNECTION_STRING", "EMAIL_FROM"])("requires %s", (key) => {
+    expect(() =>
+      createEmailSender({ ...azureEnv, [key]: undefined }),
+    ).toThrow();
+  });
+
+  it("rejects an invalid sender address", () => {
+    expect(() =>
+      createEmailSender({ ...azureEnv, EMAIL_FROM: "not-an-address" }),
+    ).toThrow();
+  });
+});
+
+describe("azureSender", () => {
+  const client = (status: string) => {
+    const pollUntilDone = vi.fn().mockResolvedValue({ status });
+    const beginSend = vi.fn().mockResolvedValue({ pollUntilDone });
+    return { beginSend, pollUntilDone };
+  };
+
+  it("sends plain text from the configured sender and waits for the result", async () => {
+    const fake = client("Succeeded");
+    await azureSender(fake, "DoNotReply@example.test").send(msg);
+    expect(fake.beginSend).toHaveBeenCalledWith({
+      senderAddress: "DoNotReply@example.test",
+      recipients: { to: [{ address: msg.to }] },
+      content: { subject: msg.subject, plainText: msg.text },
+    });
+    expect(fake.pollUntilDone).toHaveBeenCalledOnce();
+  });
+
+  it("fails without leaking the recipient or the body", async () => {
+    const fake = client("Failed");
+    const error = await azureSender(fake, "DoNotReply@example.test")
+      .send(msg)
+      .catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    const text = (error as Error).message;
+    expect(text).toContain("Failed");
+    expect(text).not.toContain(msg.to);
+    expect(text).not.toContain(msg.text);
   });
 });
