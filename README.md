@@ -37,3 +37,26 @@ Primer miembro del equipo:
 - Crea una cuenta normal en `/registro` y confirma el correo con el enlace (en desarrollo, `EMAIL_TRANSPORT=console` lo imprime en el log de la web).
 - Dale el rol desde el servidor: `pnpm admin:grant-team -- --email <correo>`.
 - Al entrar en `/equipo`, la web lleva a `/cuenta/seguridad` para activar la verificación en dos pasos, obligatoria para el equipo. Después ya se puede entrar.
+
+- Las variables de entorno están documentadas en `.env.example`. En producción solo se admite el transporte de correo `azure` (`console` y `file` se rechazan).
+
+## Despliegue
+
+Entorno de pruebas en Azure (suscripción Azure for Students, región `spaincentral`, grupo de recursos `ea-pruebas`, que se crea a mano). Todo se define en `infra/` (Bicep) y lo despliega `.github/workflows/deploy.yml`.
+
+- **Imagen:** `ghcr.io/erasmus-academic/plataforma-web:<sha del commit>`, construida con `apps/web/Dockerfile`. El paquete de GHCR debe ser público para que Azure pueda descargarla (se ajusta una vez, en la configuración del paquete).
+- **Web:** Azure Container Apps (0,25 vCPU, 0,5 GiB, de 0 a 2 réplicas; la primera petición tras un rato inactiva tarda unos segundos). El proceso en segundo plano todavía no se despliega.
+- **Base de datos:** PostgreSQL Flexible Server 17 (`Standard_B1ms`), base `erasmus`. Acceso público limitado por cortafuegos: solo servicios de Azure; el despliegue abre y cierra una regla temporal para aplicar las migraciones.
+- **Correo:** Azure Communication Services con dominio gestionado por Azure; la cadena de conexión no sale de Azure.
+- **Registros:** Log Analytics, 30 días y tope de 1 GB al día.
+
+El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. La URL queda en el resumen de la ejecución.
+
+Configuración del entorno de GitHub `pruebas` (solo nombres):
+
+- Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`).
+- Secretos: `PG_ADMIN_PASSWORD` (administrador de PostgreSQL) y `BETTER_AUTH_SECRET` (al menos 32 caracteres; `openssl rand -base64 32`).
+
+Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `main`.
+
+Dar el rol de equipo a la primera persona en la nube (pendiente de automatizar): `pnpm admin:grant-team` necesita llegar a la base de datos, que no es accesible desde fuera. Mientras tanto, con `az` y acceso a `ea-pruebas`: crear una regla de cortafuegos con tu IP (`az postgres flexible-server firewall-rule create`), ejecutar el comando con `DATABASE_URL` apuntando al servidor (`postgresql://<usuario>:<contraseña codificada>@<servidor>.postgres.database.azure.com:5432/erasmus?sslmode=verify-full`) y borrar la regla (`firewall-rule delete`) al terminar. El usuario debe haberse registrado antes.
