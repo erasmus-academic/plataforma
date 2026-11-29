@@ -1,6 +1,6 @@
 # Erasmus Academic · Arquitectura
 
-**v0 · 29/11/2026 · Documento vivo.** La división en tres capas está aprobada (AR-01 en [DECISIONES.md](DECISIONES.md)). Lo demás son propuestas pendientes de aprobación. Las decisiones técnicas se resumen como ADR en el apartado 9. Pilotos: Ingeniería del Software (URJC) y Ciencia e Ingeniería de Datos (UAM), D14. El conocimiento de cada universidad está en [DOMINIO.md](DOMINIO.md).
+**v0 · 29/11/2026 · Documento vivo.** La división en tres capas está aprobada (AR-01 en [DECISIONES.md](DECISIONES.md)) y también las decisiones técnicas del apartado 9 (AR-02 a AR-05), salvo el proveedor de IA, que se aplaza al incremento 2. Las decisiones técnicas se resumen como ADR en el apartado 9. Pilotos: Ingeniería del Software (URJC) y Ciencia e Ingeniería de Datos (UAM), D14. El conocimiento de cada universidad está en [DOMINIO.md](DOMINIO.md).
 
 ## 1. Qué tiene que cumplir
 
@@ -205,16 +205,16 @@ flowchart TB
 | ADR | Propuesta | Alternativas | Por qué | Estado |
 | --- | --- | --- | --- | --- |
 | 001 | Tres capas en un monolito modular, con un proceso en segundo plano | Por actor; microservicios; por etapas del ciclo | Apartado 3 | **Aceptada (AR-01)** |
-| 002 | TypeScript en todo: Next.js para la web y la API, Node para el proceso en segundo plano | Python con Django; Next.js con FastAPI | Un solo lenguaje para un equipo pequeño y sus agentes, experiencia previa y tipos compartidos entre web y núcleo | Propuesta |
-| 003 | PostgreSQL gestionado (proveedor según ADR-008) como única base: datos, búsqueda de texto y vectores (pgvector). ORM con migraciones versionadas (Drizzle). La autorización vive en la aplicación | Supabase con RLS como frontera principal; base vectorial aparte; NoSQL | Integridad relacional para versiones y permisos, una sola pieza que operar y menos complejidad que la RLS del proyecto anterior | Propuesta |
-| 004 | Cola de trabajos sobre PostgreSQL (pg-boss) | Redis con BullMQ; un servicio gestionado | Sin infraestructura extra y transaccional con los datos | Propuesta |
-| 005 | Autenticación con Better Auth sobre nuestra base: correo con enlace o contraseña e invitaciones. SSO institucional más adelante | Auth.js; Supabase Auth; Clerk | Sin coste por usuario, datos propios y ampliable | Propuesta |
-| 006 | Puerto de IA propio. Proveedor y modelos se eligen con la evaluación del motor, valorando los que se puedan pagar con créditos de estudiante (D16). Caché por versiones y registro de coste | Atarse a un SDK desde el inicio | Cambiar de proveedor o de modelo sin tocar el núcleo | Propuesta |
-| 007 | Ingesta propia: conectores por tipo de fuente (HTML, PDF, formularios con navegador automatizado) y extracción con IA y reglas. El estudiante no aporta nada: solo selecciona (D13) | Solo subida por estudiantes; comprar datos | Cobertura y actualidad; condiciones legales en el apartado 10 | Propuesta |
-| 008 | Despliegue gestionado de la web, el proceso en segundo plano y PostgreSQL, en la UE y con copias automáticas. Entornos de desarrollo, pruebas y producción. Antes de elegir proveedor se revisan los créditos y planes gratuitos de estudiante (D16): Azure for Students, Google Cloud, GitHub Student Developer Pack | VPS propio; todo serverless | Poca operación, bajo coste y datos en la UE | Propuesta; proveedores según coste |
-| 009 | Un único repositorio en la organización de GitHub (D15), organizado como monorepo con pnpm: `apps/web`, `apps/worker` y `packages/*` por módulo. Límites comprobados en la CI, PR pequeñas, `main` protegida y revisión humana de los cambios críticos | Varios repositorios; sin límites automáticos | Un solo lugar y contexto completo para los agentes (D09) | Propuesta |
-| 010 | Pruebas unitarias (Vitest), de integración contra PostgreSQL real y de extremo a extremo de los flujos críticos (Playwright). Matriz de permisos con casos negativos. La evaluación del motor es una suite aparte | Solo extremo a extremo; sin integración real | Las pruebas de permisos con sesiones reales fueron lo que más protegió en el proyecto anterior | Propuesta |
-| 011 | Componentes accesibles (Tailwind y shadcn/ui), sin identidad visual definitiva hasta el final de la primera iteración | Diseño propio desde cero | Funcional desde el primer día y acabado al final, como pidió el equipo | Propuesta |
+| 002 | TypeScript en todo: Next.js para la web y la API, Node para el proceso en segundo plano | Python con Django; Next.js con FastAPI | Un solo lenguaje para un equipo pequeño y sus agentes, experiencia previa y tipos compartidos entre web y núcleo | **Aceptada (AR-02)** |
+| 003 | PostgreSQL gestionado (proveedor según ADR-008) como única base: datos, búsqueda de texto y vectores (pgvector). ORM con migraciones versionadas (Drizzle). La autorización vive en la aplicación | Supabase con RLS como frontera principal; base vectorial aparte; NoSQL | Integridad relacional para versiones y permisos, una sola pieza que operar y menos complejidad que la RLS del proyecto anterior | **Aceptada (AR-02)** |
+| 004 | Cola de trabajos sobre PostgreSQL (pg-boss) | Redis con BullMQ; un servicio gestionado | Sin infraestructura extra y transaccional con los datos | **Aceptada (AR-02)** |
+| 005 | Autenticación con Better Auth sobre nuestra base: correo con enlace o contraseña e invitaciones. SSO institucional más adelante | Auth.js; Supabase Auth; Clerk | Sin coste por usuario, datos propios y ampliable | **Aceptada (AR-02)** |
+| 006 | Puerto de IA propio. Proveedor y modelos se eligen con la evaluación del motor, valorando los que se puedan pagar con créditos de estudiante (D16). Caché por versiones y registro de coste | Atarse a un SDK desde el inicio | Cambiar de proveedor o de modelo sin tocar el núcleo | Puerto aceptado; proveedor aplazado al incremento 2 (AR-04) |
+| 007 | Ingesta propia: conectores por tipo de fuente (HTML, PDF, formularios con navegador automatizado) y extracción con IA y reglas. El estudiante no aporta nada: solo selecciona (D13) | Solo subida por estudiantes; comprar datos | Cobertura y actualidad; condiciones legales en el apartado 10 | **Aceptada como principio (AR-02)**; se concreta en el incremento 1 |
+| 008 | Despliegue gestionado de la web, el proceso en segundo plano y PostgreSQL, en la UE y con copias automáticas. Entornos de desarrollo, pruebas y producción. Antes de elegir proveedor se revisan los créditos y planes gratuitos de estudiante (D16): Azure for Students, Google Cloud, GitHub Student Developer Pack | VPS propio; todo serverless | Poca operación, bajo coste y datos en la UE | **Aceptada: Azure for Students en la UE, Neon como alternativa (AR-03)** |
+| 009 | Un único repositorio en la organización de GitHub (D15), organizado como monorepo con pnpm: `apps/web`, `apps/worker` y `packages/*` por módulo. Límites comprobados en la CI, PR pequeñas, `main` protegida y revisión humana de los cambios críticos | Varios repositorios; sin límites automáticos | Un solo lugar y contexto completo para los agentes (D09) | **Aceptada (AR-02)** |
+| 010 | Pruebas unitarias (Vitest), de integración contra PostgreSQL real y de extremo a extremo de los flujos críticos (Playwright). Matriz de permisos con casos negativos. La evaluación del motor es una suite aparte | Solo extremo a extremo; sin integración real | Las pruebas de permisos con sesiones reales fueron lo que más protegió en el proyecto anterior | **Aceptada (AR-02)** |
+| 011 | Componentes accesibles (Tailwind y shadcn/ui), sin identidad visual definitiva hasta el final de la primera iteración | Diseño propio desde cero | Funcional desde el primer día y acabado al final, como pidió el equipo | **Aceptada (AR-02)** |
 
 ## 10. Guías docentes: cómo las obtenemos (D13)
 
@@ -246,8 +246,9 @@ flowchart TB
 | 7 · Universidad | Administración institucional, panel de la ORI, indicadores agregados y SSO si hace falta | — |
 | 8 · Integraciones y servicios | OLA y EWP según admisión; servicios y comunidad (D10) | — |
 
-## 12. Qué hace falta para empezar el incremento 0
+## 12. Incremento 0: cómo se entrega
 
-1. Crear la organización de GitHub y el repositorio (D15), después de decidir su visibilidad (DECISIONES, «Pendiente de decidir»).
-2. Revisar los créditos de estudiante (D16) y aprobar o cambiar los ADR 002–011.
-3. Fijar el techo de gasto (I-08). Propuesta: 0 € de bolsillo mientras haya créditos.
+Se entrega en PR pequeñas, cada una con varios commits:
+1. **Esqueleto del monorepo y CI:** módulos vacíos con sus límites comprobados.
+2. **Identidad y permisos:** cuentas, roles con ámbito y vigencia, la decisión de autorización central y las puertas mínimas de estudiante y de equipo. Es un cambio crítico.
+3. **Despliegue en Azure:** el entorno de pruebas, con sus secretos. Es un cambio crítico y necesita conocer las regiones permitidas de la suscripción.
