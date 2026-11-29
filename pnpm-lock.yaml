@@ -233,6 +233,13 @@ importers:
         version: 4.3.5
 
   apps/worker:
+    dependencies:
+      '@ea/db':
+        specifier: workspace:*
+        version: link:../../packages/base/db
+      '@ea/identity':
+        specifier: workspace:*
+        version: link:../../packages/base/identity
     devDependencies:
       tsup:
         specifier: ^9.0.0

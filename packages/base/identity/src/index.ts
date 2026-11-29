@@ -2,6 +2,14 @@
 export const moduleInfo = { name: "identity", layer: "base" } as const;
 
 export { getActor } from "./actor.ts";
+export {
+  EmailNotVerifiedError,
+  grantTeamRole,
+  InvalidValidUntilError,
+  revokeTeamRole,
+  TeamRoleAlreadyGrantedError,
+  UserNotFoundError,
+} from "./admin.ts";
 export { type Auth, getAuth } from "./auth.ts";
 export {
   type Action,

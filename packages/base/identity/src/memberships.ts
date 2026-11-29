@@ -28,6 +28,9 @@ export async function grantMembership(
         role: input.role,
         scopeType: input.scopeType,
         scopeId: input.scopeId ?? null,
+        // App clock, the same one authorize and the queries use: the database
+        // clock may differ by milliseconds and would make a new grant invisible.
+        validFrom: new Date(),
         validUntil: input.validUntil ?? null,
         grantedBy: input.grantedBy ?? null,
       })

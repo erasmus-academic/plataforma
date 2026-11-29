@@ -7,10 +7,16 @@
     "dev": "tsx watch src/main.ts",
     "build": "tsup",
     "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "admin:grant-team": "tsx --env-file-if-exists=../../.env src/commands/grant-team.ts",
+    "admin:revoke-team": "tsx --env-file-if-exists=../../.env src/commands/revoke-team.ts"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
+  },
+  "dependencies": {
+    "@ea/db": "workspace:*",
+    "@ea/identity": "workspace:*"
   }
 }

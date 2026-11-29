@@ -18,7 +18,9 @@
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @ea/db run migrate",
-    "db:generate": "pnpm --filter @ea/db run generate"
+    "db:generate": "pnpm --filter @ea/db run generate",
+    "admin:grant-team": "pnpm --filter @ea/worker run admin:grant-team",
+    "admin:revoke-team": "pnpm --filter @ea/worker run admin:revoke-team"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
