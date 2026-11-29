@@ -1,0 +1,117 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test as base, expect, type Page } from "@playwright/test";
+import { generate } from "otplib";
+
+/**
+ * Better Auth rate-limits per client IP (3 sign-ins per 10 seconds, among
+ * others) and every test runs from the same machine. Each authentication
+ * request therefore gets its own made-up client IP, so the limits do not
+ * interfere with the tests. The limit itself is not what these tests cover.
+ */
+const octet = () => Math.floor(Math.random() * 254) + 1;
+
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    await context.route("**/api/auth/**", (route) =>
+      route.continue({
+        headers: {
+          ...route.request().headers(),
+          "x-forwarded-for": `10.${octet()}.${octet()}.${octet()}`,
+        },
+      }),
+    );
+    await use(context);
+  },
+});
+
+export const PASSWORD = "correct horse battery staple";
+
+/** Fictitious address: nothing here is a real person. */
+export function newEmail(): string {
+  return `e2e-${randomUUID()}@example.test`;
+}
+
+type OutboxMessage = { to: string; subject: string; text: string };
+
+function readOutbox(): OutboxMessage[] {
+  try {
+    return readFileSync(process.env.EMAIL_OUTBOX_FILE ?? "", "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as OutboxMessage);
+  } catch {
+    return [];
+  }
+}
+
+/** The verification link of the latest email sent to `email`. */
+export async function verificationLinkFor(email: string): Promise<string> {
+  let link = "";
+  await expect
+    .poll(
+      () => {
+        const message = readOutbox()
+          .filter((m) => m.to === email)
+          .at(-1);
+        link = message?.text.match(/https?:\/\/\S+/)?.[0] ?? "";
+        return link;
+      },
+      { message: "verification email in the outbox" },
+    )
+    .not.toBe("");
+  return link;
+}
+
+/** Fills the sign-up form and waits for the "check your email" page. */
+export async function signUp(page: Page, email: string): Promise<void> {
+  await page.goto("/registro");
+  await page.getByLabel("Correo electrónico").fill(email);
+  await page.getByLabel("Contraseña").fill(PASSWORD);
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await expectPath(page, "/registro/revisa-tu-correo");
+}
+
+/** Sign-up plus opening the email link; ends on the student area. */
+export async function signUpAndVerify(
+  page: Page,
+  email: string,
+): Promise<void> {
+  await signUp(page, email);
+  await page.goto(await verificationLinkFor(email));
+  await expectPath(page, "/estudiante");
+}
+
+export async function signOut(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  await expectPath(page, "/entrar");
+}
+
+/** Submits the sign-in form (already on the page, or goes to `path`). */
+export async function signIn(
+  page: Page,
+  email: string,
+  path = "/entrar",
+): Promise<void> {
+  await page.goto(path);
+  await page.getByLabel("Correo electrónico").fill(email);
+  await page.getByLabel("Contraseña").fill(PASSWORD);
+  await page.getByRole("button", { name: "Entrar" }).click();
+}
+
+/**
+ * A TOTP code for `secret`, `windowsAhead` 30-second windows from now. The
+ * server accepts the adjacent window and does not take the same code twice, so
+ * tests that need a second code use the next window instead of waiting.
+ */
+export async function totp(secret: string, windowsAhead = 0): Promise<string> {
+  return generate({
+    secret,
+    epoch: Math.floor(Date.now() / 1000) + windowsAhead * 30,
+  });
+}
+
+/** Asserts the pathname of the current page (the query string is ignored). */
+export async function expectPath(page: Page, pathname: string): Promise<void> {
+  await expect(page).toHaveURL((url) => url.pathname === pathname);
+}
