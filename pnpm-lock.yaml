@@ -280,7 +280,11 @@ importers:
 
   packages/base/jobs: {}
 
-  packages/base/notifications: {}
+  packages/base/notifications:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/core/catalog: {}
 
