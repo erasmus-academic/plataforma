@@ -1,0 +1,20 @@
+# Local development database. Dev-only credentials: never reuse them elsewhere.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: ea
+      POSTGRES_PASSWORD: ea_dev_password
+      POSTGRES_DB: ea
+    volumes:
+      - ea_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ea -d ea"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  ea_db_data:

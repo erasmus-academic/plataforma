@@ -1,0 +1,9 @@
+import { defineConfig } from "drizzle-kit";
+
+// Each module owns its schema file. They are referenced by path here, never
+// imported through package entries, so tables stay private to their module.
+export default defineConfig({
+  dialect: "postgresql",
+  schema: [],
+  out: "./migrations",
+});

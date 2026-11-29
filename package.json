@@ -14,7 +14,11 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "check:boundaries": "depcruise apps packages --config .dependency-cruiser.cjs",
-    "check": "pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter @ea/db run migrate",
+    "db:generate": "pnpm --filter @ea/db run generate"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
