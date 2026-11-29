@@ -21,10 +21,19 @@ export default defineConfig({
       },
       {
         test: {
+          name: "packages",
+          root: "packages",
+          environment: "node",
+          include: ["*/*/src/**/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "workspace",
           root: "tests",
           environment: "node",
-          include: ["**/*.test.ts"],
+          // tests/integration needs PostgreSQL: see vitest.integration.config.ts.
+          include: ["*.test.ts"],
         },
       },
     ],

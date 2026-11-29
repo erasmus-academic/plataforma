@@ -4,6 +4,6 @@ import { defineConfig } from "drizzle-kit";
 // imported through package entries, so tables stay private to their module.
 export default defineConfig({
   dialect: "postgresql",
-  schema: [],
+  schema: ["../audit/src/schema.ts"],
   out: "./migrations",
 });
