@@ -111,8 +111,8 @@ jobs:
         run: |
           ip=$(curl -fsS https://api.ipify.org)
           az postgres flexible-server firewall-rule create \
-            --resource-group "$RESOURCE_GROUP" --name "$PG_SERVER" \
-            --rule-name "runner-${GITHUB_RUN_ID}" \
+            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+            --name "runner-${GITHUB_RUN_ID}" \
             --start-ip-address "$ip" --end-ip-address "$ip" --output none
 
       - name: Apply migrations
@@ -140,8 +140,8 @@ jobs:
           PG_SERVER: ${{ steps.platform.outputs.pg_server }}
         run: |
           az postgres flexible-server firewall-rule delete \
-            --resource-group "$RESOURCE_GROUP" --name "$PG_SERVER" \
-            --rule-name "runner-${GITHUB_RUN_ID}" --yes
+            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+            --name "runner-${GITHUB_RUN_ID}" --yes
 
       - name: Deploy web app
         id: web
