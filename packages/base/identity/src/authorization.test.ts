@@ -163,6 +163,36 @@ describe("authorize: team.backoffice.enter", () => {
   });
 });
 
+describe("authorize: account.security.manage", () => {
+  const action = "account.security.manage";
+
+  it("denies a visitor as unauthenticated", () => {
+    expect(authorize({ kind: "visitor" }, action, NOW)).toEqual(
+      denied("unauthenticated"),
+    );
+  });
+
+  it.each([
+    ["no memberships", [] as ActiveMembership[]],
+    ["a student", [membership("student")]],
+    ["a team member", [membership("team")]],
+    ["only a revoked membership", [membership("student", { revokedAt: NOW })]],
+  ])("allows an authenticated user with %s, with or without MFA", (_l, ms) => {
+    expect(authorize(user(ms, false), action, NOW)).toEqual(allowed);
+    expect(authorize(user(ms, true), action, NOW)).toEqual(allowed);
+  });
+
+  it("does not turn the permission into access to other areas", () => {
+    const actor = user([], false);
+    expect(authorize(actor, "student.area.enter", NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(authorize(actor, "team.backoffice.enter", NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
+});
+
 describe("authorize: defaults", () => {
   it("denies an unknown action at runtime", () => {
     const actor = user([membership("student"), membership("team")], true);
