@@ -30,7 +30,10 @@ export type Actor =
  * Closed union of everything that can be authorized. Every new operation of
  * the platform must be added here, with its rule in `authorize`.
  */
-export type Action = "student.area.enter" | "team.backoffice.enter";
+export type Action =
+  | "student.area.enter"
+  | "team.backoffice.enter"
+  | "account.security.manage";
 
 export type Decision =
   | { allowed: true }
@@ -72,6 +75,10 @@ export function authorize(
     return { allowed: false, reason: "unauthenticated" };
   }
   switch (action) {
+    case "account.security.manage":
+      // Every signed-in user manages their own security (2FA), whatever their
+      // memberships. This is also where a team member without MFA is sent.
+      return ALLOW;
     case "student.area.enter":
       return hasActiveGlobalMembership(actor.memberships, "student", now)
         ? ALLOW

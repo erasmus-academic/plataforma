@@ -1,0 +1,31 @@
+// Builds and starts the web app for the e2e tests (cross-platform).
+//
+// The build is a normal production build. The server runs with NODE_ENV=test
+// because the email "file" transport is refused in production on purpose
+// (see @ea/notifications): it is a development and test adapter.
+import { spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+const webDir = join(import.meta.dirname, "..", "..", "apps", "web");
+const next = createRequire(join(webDir, "package.json")).resolve(
+  "next/dist/bin/next",
+);
+const port = process.env.PORT ?? "3100";
+
+const build = spawnSync(process.execPath, [next, "build"], {
+  cwd: webDir,
+  stdio: "inherit",
+  env: { ...process.env, NODE_ENV: "production" },
+});
+if (build.status !== 0) process.exit(build.status ?? 1);
+
+const server = spawn(process.execPath, [next, "start", "--port", port], {
+  cwd: webDir,
+  stdio: "inherit",
+  env: { ...process.env, NODE_ENV: "test" },
+});
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => server.kill(signal));
+}
+server.on("exit", (code) => process.exit(code ?? 0));

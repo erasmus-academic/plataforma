@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   output: "standalone",
+  // Enables forbidden() and app/forbidden.tsx (HTTP 403).
+  experimental: { authInterrupts: true },
   // The monorepo root, so the standalone output traces workspace packages.
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   transpilePackages: [
