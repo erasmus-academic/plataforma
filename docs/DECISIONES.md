@@ -19,6 +19,9 @@ Documento vivo: qué está decidido, por qué, quién lo decidió, cuándo, y qu
 | PR-07 | Nombre temporal: Erasmus Academic | Fernán, 29/11 |
 | PR-09 | Se pasa directamente a arquitectura y desarrollo. Las decisiones de producto se toman dentro de la arquitectura | Fernán, 29/11 |
 | PR-10 | Repositorio limpio, sin documentación antigua ni desactualizada, con un punto de entrada común para los agentes de Fernán y Juan: `AGENTS.md` | Fernán, 29/11 |
+| PR-11 | Repositorio **público** en la organización `erasmus-academic`. Permite proteger `main` y usar la CI sin coste. Por eso nunca entran en el repositorio secretos, datos reales ni capturas de fuentes | Fernán, 29/11 |
+| PR-12 | Autoría: los commits y las PR van a nombre de la persona del equipo que encarga el trabajo. Los agentes nunca figuran como autores, coautores ni colaboradores | Fernán, 29/11 |
+| PR-13 | Cada PR se divide en varios commits, uno por cambio lógico, para poder seguir cada cambio | Fernán, 29/11 |
 
 ### Producto
 
@@ -40,9 +43,13 @@ D01–D10 salen de la sesión 1 de visión; el texto entre comillas es literal.
 | D12 | Se construye la plataforma completa, por incrementos | ARQUITECTURA, apartado 11 | Decidida (Fernán, 29/11) |
 | D13 | La plataforma obtiene automáticamente las guías docentes, de origen y de destino. El estudiante no sube nada: solo selecciona | Condiciones en ARQUITECTURA, apartado 10 | Decidida con condición: consulta profesional antes del lanzamiento público (Fernán, 29/11) |
 | D14 | Pilotos: Ingeniería del Software (URJC, Móstoles) y Ciencia e Ingeniería de Datos (UAM, Escuela Politécnica Superior) | Dos instituciones desde el principio, lo que obliga a separar reglas y vocabulario | Decidida (Fernán, 29/11) |
-| D15 | Un único repositorio en una organización de GitHub, con propiedad compartida entre Fernán y Juan | Falta decidir su visibilidad (ver «Pendiente de decidir») | Decidida (Fernán, 29/11) |
-| D16 | Aprovechar los créditos y planes gratuitos de estudiante (Azure, Google Cloud, GitHub Education…) para la infraestructura y la IA | Se revisan antes de ADR-003, ADR-006 y ADR-008 | Decidida como criterio; proveedores pendientes (Fernán, 29/11) |
+| D15 | Un único repositorio en una organización de GitHub, con propiedad compartida entre Fernán y Juan | Público (PR-11) | Decidida (Fernán, 29/11) |
+| D16 | Aprovechar los créditos y planes gratuitos de estudiante (Azure, Google Cloud, GitHub Education…) para la infraestructura y la IA | Revisados el 29/11/2026: infraestructura en Azure for Students (AR-03). No hay vía gratuita y legal de IA para usuarios de la UE | Decidida (Fernán, 29/11) |
 | AR-01 | Tres capas (puertas por actor, núcleo por capacidades y base común) en un monolito modular con un proceso en segundo plano | ARQUITECTURA, apartado 3 | Decidida (Fernán y Juan, 29/11) |
+| AR-02 | Se aprueban los ADR 002, 003, 004, 005, 009, 010 y 011 tal como están, y el principio de ADR-007, que se concreta en el incremento 1 | ARQUITECTURA, apartado 9 | Decidida (Fernán, 29/11) |
+| AR-03 | ADR-008: Azure for Students en una región de la UE (España Central o Suecia Central, según las permitidas), con Azure Container Apps para la web y el proceso en segundo plano, y Azure Database for PostgreSQL Flexible Server. Si la base consume demasiado crédito, se pasa a Neon en Fráncfort con copia diaria propia. Todo en contenedores y PostgreSQL estándar para poder cambiar de proveedor. Al principio, un solo entorno en la nube (pruebas). Correo con Brevo (alternativa: Resend) y errores con Sentry (Student Pack) | Sin tarjeta, renovable cada curso, datos en la UE y un solo proveedor | Decidida (Fernán, 29/11) |
+| AR-04 | ADR-006, proveedor de IA: se aplaza a la evaluación del motor (incremento 2). El plan gratuito de Gemini no sirve para usuarios de la UE y Azure OpenAI suele estar bloqueado en cuentas de estudiante | Probablemente haga falta un gasto pequeño; se decidirá entonces | Decidida (Fernán, 29/11) |
+| AR-05 | Techo de gasto (I-08): 0 € de bolsillo. Se revisa al llegar a la IA (incremento 2) | — | Decidida (Fernán, 29/11) |
 
 ### Principios aplicados, pendientes de ratificar formalmente
 
@@ -57,12 +64,6 @@ Ambos fundadores los sostuvieron por separado y ya rigen en `AGENTS.md` y en la 
 
 ### Pendiente de decidir
 
-- **Visibilidad del repositorio.** En una organización gratuita, un repositorio privado no permite proteger `main`. Las opciones son:
-  - público, con protección y CI gratuitas;
-  - privado con GitHub Team, que es de pago;
-  - privado sin protección forzada.
-- **Decisiones técnicas ADR-002 a 011** (ARQUITECTURA, apartado 9), después de revisar los créditos (D16).
-- **Techo de gasto.** Propuesta: 0 € de bolsillo mientras haya créditos y planes gratuitos.
 - **Tercera persona:** su papel y si ratifica lo decidido.
 - **Cuándo y cómo contactar con coordinación y universidades** (D01).
 - **No urgentes:** la relación futura con los sistemas oficiales (complementar, integrar o sustituir) y la forma jurídica o el modelo para sostener el proyecto.
@@ -77,7 +78,7 @@ Ambos fundadores los sostuvieron por separado y ya rigen en `AGENTS.md` y en la 
 | I-04 | Formatos y campos de las guías de destino | Se resuelve en el incremento 1 |
 | I-05 | Precedentes accesibles | La UAM EPS los publica (orientativos, posible PII); la URJC no |
 | I-06 | Confirmación legal de la ingesta y del nombre | Antes del lanzamiento público |
-| I-08 | Presupuesto | Créditos de estudiante (D16); techo por fijar |
+| I-08 | Presupuesto | 0 € de bolsillo (AR-05); el coste de la IA se conocerá en el incremento 2 |
 | I-09 | Tercera persona | No consta |
 | I-11 | Quién decide o autoriza el uso de datos en cada universidad | Sin investigar |
 | I-12 | Un caso real reconstruido de principio a fin | No existe |

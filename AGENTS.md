@@ -33,6 +33,9 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
 
 - **Idioma.** Documentación, mensajes al equipo y textos de interfaz, en español. Código, identificadores, commits y ramas, en inglés.
 - **Ramas y PR.** Ramas cortas y PR pequeñas contra `main`. Nunca se trabaja directamente en `main`, y nada se integra con la CI en rojo.
+- **Commits.** Cada PR se divide en varios commits, uno por cambio lógico (PR-13). No se hace un único commit gigante.
+- **Autoría.** Commits y PR van a nombre de la persona del equipo que encarga el trabajo. Los agentes nunca se añaden como autores, coautores ni colaboradores, ni con líneas `Co-Authored-By` ni con firmas del tipo «Generated with…» (PR-12).
+- **Repositorio público** (PR-11). Nunca entran secretos, datos reales ni capturas de fuentes.
 - **Cambios críticos.** Necesitan la aprobación de Fernán o de Juan antes de integrarse (D09):
   - permisos y visibilidad;
   - datos personales y su retención;
