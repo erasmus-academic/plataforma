@@ -1,0 +1,398 @@
+import { listAuditEvents } from "@ea/audit";
+import { closeDb } from "@ea/db";
+import {
+  authorize,
+  EmailNotVerifiedError,
+  getActor,
+  getAuth,
+  grantTeamRole,
+  InvalidValidUntilError,
+  revokeTeamRole,
+  TeamRoleAlreadyGrantedError,
+  UserNotFoundError,
+} from "@ea/identity";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  closeSql,
+  cookieHeaders,
+  newEmail,
+  PASSWORD,
+  readOutbox,
+  sql,
+  totp,
+  verificationTokenFor,
+} from "./helpers.ts";
+
+afterAll(async () => {
+  await closeDb();
+  await closeSql();
+});
+
+async function signUp(email = newEmail()) {
+  const { user } = await getAuth().api.signUpEmail({
+    body: { email, password: PASSWORD, name: "" },
+  });
+  return { email, userId: user.id };
+}
+
+async function signUpVerified() {
+  const created = await signUp();
+  await getAuth().api.verifyEmail({
+    query: { token: verificationTokenFor(created.email) },
+  });
+  return created;
+}
+
+async function signIn(email: string) {
+  const { headers } = await getAuth().api.signInEmail({
+    body: { email, password: PASSWORD },
+    returnHeaders: true,
+  });
+  return cookieHeaders(headers);
+}
+
+async function auditRowsAbout(userId: string) {
+  const { rows } = await sql().query(
+    `SELECT action, actor_user_id, subject_type, subject_id, metadata::text AS metadata
+       FROM audit.event
+      WHERE subject_id = $1 OR actor_user_id = $1 OR metadata->>'userId' = $1
+      ORDER BY occurred_at`,
+    [userId],
+  );
+  return rows as {
+    action: string;
+    actor_user_id: string | null;
+    subject_type: string;
+    subject_id: string;
+    metadata: string;
+  }[];
+}
+
+async function insertMembership(
+  userId: string,
+  role: "student" | "team",
+  overrides: {
+    validFrom?: string;
+    validUntil?: string;
+    revokedAt?: string;
+  } = {},
+) {
+  await sql().query(
+    `INSERT INTO identity.membership
+       (user_id, role, scope_type, valid_from, valid_until, revoked_at)
+     VALUES ($1, $2, 'global', COALESCE($3::timestamptz, now() - interval '1 day'), $4, $5)`,
+    [
+      userId,
+      role,
+      overrides.validFrom ?? null,
+      overrides.validUntil ?? null,
+      overrides.revokedAt ?? null,
+    ],
+  );
+}
+
+const forbidden = { allowed: false, reason: "forbidden" };
+
+describe("sign-up", () => {
+  it("creates the user, a student membership and audit events without personal data", async () => {
+    const { email, userId } = await signUp();
+
+    const { rows: users } = await sql().query(
+      "SELECT name, image, email_verified FROM identity.user WHERE id = $1",
+      [userId],
+    );
+    expect(users).toEqual([{ name: "", image: null, email_verified: false }]);
+
+    const { rows: memberships } = await sql().query(
+      "SELECT role, scope_type, scope_id, valid_until, revoked_at, granted_by FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(memberships).toEqual([
+      {
+        role: "student",
+        scope_type: "global",
+        scope_id: null,
+        valid_until: null,
+        revoked_at: null,
+        granted_by: null,
+      },
+    ]);
+
+    const events = await auditRowsAbout(userId);
+    expect(events.map((e) => e.action).sort()).toEqual([
+      "membership.granted",
+      "user.signed_up",
+    ]);
+
+    // No email anywhere in the audit trail, not only in this user's rows.
+    const { rows: all } = await sql().query(
+      "SELECT t::text AS row FROM audit.event t",
+    );
+    expect(all.length).toBeGreaterThan(0);
+    for (const { row } of all) {
+      expect(row).not.toContain("@");
+      expect(row).not.toContain(email);
+    }
+  });
+
+  it("rejects passwords shorter than 10 characters", async () => {
+    await expect(
+      getAuth().api.signUpEmail({
+        body: { email: newEmail(), password: "short", name: "" },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("sends the verification email through the file outbox, in Spanish", async () => {
+    const { email } = await signUp();
+    const messages = readOutbox().filter((m) => m.to === email);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.subject).toBe("Confirma tu correo electrónico");
+    expect(messages[0]?.text).toContain("token=");
+  });
+
+  it("uses database rate limiting", () => {
+    expect(getAuth().options.rateLimit).toMatchObject({
+      enabled: true,
+      storage: "database",
+    });
+  });
+});
+
+describe("sign-in", () => {
+  it("is blocked before the email is verified", async () => {
+    const { email } = await signUp();
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).rejects.toMatchObject({ status: "FORBIDDEN" });
+    const { rows } = await sql().query(
+      "SELECT count(*)::int AS n FROM identity.session s JOIN identity.user u ON u.id = s.user_id WHERE u.email = $1",
+      [email],
+    );
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("works after verification, stores no IP or user agent and audits session.created", async () => {
+    const { email, userId } = await signUpVerified();
+    await signIn(email);
+    const { rows } = await sql().query(
+      "SELECT ip_address, user_agent FROM identity.session WHERE user_id = $1",
+      [userId],
+    );
+    expect(rows).toEqual([{ ip_address: null, user_agent: null }]);
+    const events = await auditRowsAbout(userId);
+    expect(events.map((e) => e.action)).toContain("session.created");
+  });
+
+  it("rejects a wrong password", async () => {
+    const { email } = await signUpVerified();
+    await expect(
+      getAuth().api.signInEmail({
+        body: { email, password: "not the password" },
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("getActor", () => {
+  it("returns a visitor without a session or with a bogus cookie", async () => {
+    expect(await getActor(new Headers())).toEqual({ kind: "visitor" });
+    expect(
+      await getActor(
+        new Headers({ cookie: "better-auth.session_token=bogus" }),
+      ),
+    ).toEqual({ kind: "visitor" });
+  });
+
+  it("returns the student, and the student area is open", async () => {
+    const { email, userId } = await signUpVerified();
+    const actor = await getActor(await signIn(email));
+    expect(actor).toMatchObject({ kind: "user", userId, mfaEnabled: false });
+    if (actor.kind !== "user") throw new Error("expected a user");
+    expect(actor.memberships.map((m) => m.role)).toEqual(["student"]);
+    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+    expect(authorize(actor, "team.backoffice.enter")).toEqual(forbidden);
+  });
+
+  it("ignores expired, revoked and not-yet-valid memberships", async () => {
+    const { email, userId } = await signUpVerified();
+    await insertMembership(userId, "team", {
+      validUntil: new Date(Date.now() - 3_600_000).toISOString(),
+    });
+    await insertMembership(userId, "team", {
+      revokedAt: new Date().toISOString(),
+    });
+    await insertMembership(userId, "team", {
+      validFrom: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    const actor = await getActor(await signIn(email));
+    if (actor.kind !== "user") throw new Error("expected a user");
+    expect(actor.memberships.map((m) => m.role)).toEqual(["student"]);
+    expect(authorize(actor, "team.backoffice.enter")).toEqual(forbidden);
+  });
+});
+
+describe("team role administration", () => {
+  it("grants and revokes the team role, with audit and without emails", async () => {
+    const { email, userId } = await signUpVerified();
+    const headers = await signIn(email);
+
+    const granted = await grantTeamRole({ email: email.toUpperCase() });
+    expect(granted.userId).toBe(userId);
+
+    // Team membership alone is not enough: MFA is required.
+    let actor = await getActor(headers);
+    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+      allowed: false,
+      reason: "mfa_required",
+    });
+
+    await sql().query(
+      "UPDATE identity.user SET two_factor_enabled = true WHERE id = $1",
+      [userId],
+    );
+    actor = await getActor(headers);
+    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+      allowed: true,
+    });
+
+    expect(await revokeTeamRole({ email })).toEqual({ userId, revoked: 1 });
+    actor = await getActor(headers);
+    expect(authorize(actor, "team.backoffice.enter")).toEqual(forbidden);
+    // Revoking again changes nothing.
+    expect(await revokeTeamRole({ email })).toEqual({ userId, revoked: 0 });
+
+    const events = await listAuditEvents({
+      subjectId: granted.membershipId,
+      limit: 10,
+    });
+    expect(events.map((e) => e.action).sort()).toEqual([
+      "membership.granted",
+      "membership.revoked",
+    ]);
+    for (const row of await auditRowsAbout(userId)) {
+      expect(JSON.stringify(row)).not.toContain("@");
+    }
+  });
+
+  it("records who granted the role and until when", async () => {
+    const admin = await signUpVerified();
+    const target = await signUpVerified();
+    const validUntil = new Date(Date.now() + 7 * 86_400_000);
+    const { membershipId } = await grantTeamRole({
+      email: target.email,
+      grantedBy: admin.userId,
+      validUntil,
+    });
+    const { rows } = await sql().query(
+      "SELECT granted_by, valid_until FROM identity.membership WHERE id = $1",
+      [membershipId],
+    );
+    expect(rows[0].granted_by).toBe(admin.userId);
+    expect(rows[0].valid_until.getTime()).toBe(validUntil.getTime());
+    const [event] = await listAuditEvents({
+      subjectId: membershipId,
+      limit: 1,
+    });
+    expect(event?.actorUserId).toBe(admin.userId);
+  });
+
+  it("refuses unknown users without leaving audit events", async () => {
+    const before = await sql().query(
+      "SELECT count(*)::int AS n FROM audit.event",
+    );
+    await expect(grantTeamRole({ email: newEmail() })).rejects.toBeInstanceOf(
+      UserNotFoundError,
+    );
+    await expect(revokeTeamRole({ email: newEmail() })).rejects.toBeInstanceOf(
+      UserNotFoundError,
+    );
+    const after = await sql().query(
+      "SELECT count(*)::int AS n FROM audit.event",
+    );
+    expect(after.rows[0].n).toBe(before.rows[0].n);
+  });
+
+  it("refuses users with an unverified email", async () => {
+    const { email, userId } = await signUp();
+    await expect(grantTeamRole({ email })).rejects.toBeInstanceOf(
+      EmailNotVerifiedError,
+    );
+    const { rows } = await sql().query(
+      "SELECT count(*)::int AS n FROM identity.membership WHERE user_id = $1 AND role = 'team'",
+      [userId],
+    );
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("refuses a second active team membership and a past validUntil", async () => {
+    const { email } = await signUpVerified();
+    await expect(
+      grantTeamRole({ email, validUntil: new Date(Date.now() - 1000) }),
+    ).rejects.toBeInstanceOf(InvalidValidUntilError);
+    await grantTeamRole({ email });
+    await expect(grantTeamRole({ email })).rejects.toBeInstanceOf(
+      TeamRoleAlreadyGrantedError,
+    );
+  });
+
+  it("does not put the email in error messages", async () => {
+    const email = newEmail();
+    await expect(grantTeamRole({ email })).rejects.toSatisfy(
+      (e: Error) => !e.message.includes(email),
+    );
+  });
+});
+
+describe("database constraints", () => {
+  it("require a scope id exactly for institution memberships", async () => {
+    const { userId } = await signUp();
+    await expect(
+      sql().query(
+        "INSERT INTO identity.membership (user_id, role, scope_type) VALUES ($1, 'student', 'institution')",
+        [userId],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      sql().query(
+        "INSERT INTO identity.membership (user_id, role, scope_type, scope_id) VALUES ($1, 'student', 'global', 'x')",
+        [userId],
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("two-factor audit", () => {
+  it("audits mfa.enabled and mfa.disabled with ids only", async () => {
+    const { email, userId } = await signUpVerified();
+    const firstHeaders = await signIn(email);
+
+    const { totpURI } = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD },
+      headers: firstHeaders,
+    });
+    const secret = new URL(totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+    // Enabling 2FA replaces the session: continue with the new cookie.
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: firstHeaders,
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+
+    const actor = await getActor(headers);
+    expect(actor).toMatchObject({ kind: "user", mfaEnabled: true });
+
+    await getAuth().api.disableTwoFactor({
+      body: { password: PASSWORD },
+      headers,
+    });
+
+    const events = await auditRowsAbout(userId);
+    const actions = events.map((e) => e.action);
+    expect(actions).toContain("mfa.enabled");
+    expect(actions).toContain("mfa.disabled");
+    for (const e of events) expect(JSON.stringify(e)).not.toContain("@");
+  });
+});
