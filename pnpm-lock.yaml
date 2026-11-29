@@ -195,6 +195,36 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/base/ai-port: {}
+
+  packages/base/audit: {}
+
+  packages/base/files: {}
+
+  packages/base/identity: {}
+
+  packages/base/jobs: {}
+
+  packages/base/notifications: {}
+
+  packages/core/catalog: {}
+
+  packages/core/collaboration: {}
+
+  packages/core/engine: {}
+
+  packages/core/institutions: {}
+
+  packages/core/memory: {}
+
+  packages/core/mobility: {}
+
+  packages/core/services: {}
+
+  packages/core/sources: {}
+
+  packages/core/tracking: {}
+
 packages:
 
   '@biomejs/biome@2.6.9':
