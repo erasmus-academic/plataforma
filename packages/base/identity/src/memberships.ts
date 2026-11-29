@@ -1,5 +1,7 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
+import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
+import type { ActiveMembership } from "./authorization.ts";
 import { membership } from "./schema.ts";
 
 type Executor = Db | DbTransaction;
@@ -50,4 +52,32 @@ export async function grantMembership(
     return row.id;
   };
   return executor.transaction(run);
+}
+
+/**
+ * Memberships of a user that are valid at `now`. `authorize` evaluates
+ * validity again: this filter only keeps the result small.
+ */
+export async function loadActiveMemberships(
+  userId: string,
+  now: Date = new Date(),
+): Promise<ActiveMembership[]> {
+  return getDb()
+    .select({
+      role: membership.role,
+      scopeType: membership.scopeType,
+      scopeId: membership.scopeId,
+      validFrom: membership.validFrom,
+      validUntil: membership.validUntil,
+      revokedAt: membership.revokedAt,
+    })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.userId, userId),
+        isNull(membership.revokedAt),
+        lte(membership.validFrom, now),
+        or(isNull(membership.validUntil), gt(membership.validUntil, now)),
+      ),
+    );
 }
