@@ -3,6 +3,7 @@ packages:
   - "packages/base/*"
   - "packages/core/*"
 
-# esbuild ships its binary via optional dependencies; its install script is not needed.
+# Native binaries come via optional dependencies; install scripts are not needed.
 allowBuilds:
   esbuild: false
+  "@swc/core": false
