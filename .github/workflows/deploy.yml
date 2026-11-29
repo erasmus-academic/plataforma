@@ -52,6 +52,11 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           push: true
+          # A single-platform manifest: Azure Container Apps fails to pull
+          # OCI indexes that carry attestation manifests (unknown/unknown).
+          provenance: false
+          sbom: false
+          platforms: linux/amd64
           tags: ${{ env.IMAGE }}:${{ env.COMMIT_SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
