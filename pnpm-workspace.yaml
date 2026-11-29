@@ -1,0 +1,9 @@
+packages:
+  - "apps/*"
+  - "packages/base/*"
+  - "packages/core/*"
+
+# Native binaries come via optional dependencies; install scripts are not needed.
+allowBuilds:
+  esbuild: false
+  "@swc/core": false

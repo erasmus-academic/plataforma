@@ -1,0 +1,11 @@
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment files (only the example is tracked)
+.env
+.env.*
+!.env.example
