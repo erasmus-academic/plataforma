@@ -2,3 +2,7 @@ packages:
   - "apps/*"
   - "packages/base/*"
   - "packages/core/*"
+
+# esbuild ships its binary via optional dependencies; its install script is not needed.
+allowBuilds:
+  esbuild: false
