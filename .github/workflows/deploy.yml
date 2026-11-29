@@ -1,0 +1,183 @@
+name: deploy
+
+# Publishes the web image and deploys it to the test environment ("pruebas")
+# after the `ci` workflow passes on main. It can also be started by hand.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-pruebas
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/erasmus-academic/plataforma-web
+  # The exact commit that passed CI (or the one selected for a manual run).
+  COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  image:
+    name: image
+    # Automatic runs only after a successful CI on main; manual runs only on main.
+    if: >-
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ env.IMAGE }}:${{ env.COMMIT_SHA }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT_SHA }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.COMMIT_SHA }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: deploy
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: pruebas
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      RESOURCE_GROUP: ea-pruebas
+      PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+      BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT_SHA }}
+          persist-credentials: false
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy platform (logs, environment, database, e-mail)
+        id: platform
+        run: |
+          outputs=$(az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "platform-${COMMIT_SHA::12}" \
+            --template-file infra/platform.bicep \
+            --parameters infra/platform.parameters.json \
+            --parameters pgAdminPassword="$PG_ADMIN_PASSWORD" \
+            --query properties.outputs --output json)
+          {
+            echo "pg_server=$(jq -r .pgServerName.value <<<"$outputs")"
+            echo "pg_fqdn=$(jq -r .pgServerFqdn.value <<<"$outputs")"
+            echo "pg_login=$(jq -r .pgAdminLogin.value <<<"$outputs")"
+            echo "database=$(jq -r .databaseName.value <<<"$outputs")"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Open the database firewall for this runner
+        id: firewall
+        env:
+          PG_SERVER: ${{ steps.platform.outputs.pg_server }}
+        run: |
+          ip=$(curl -fsS https://api.ipify.org)
+          az postgres flexible-server firewall-rule create \
+            --resource-group "$RESOURCE_GROUP" --name "$PG_SERVER" \
+            --rule-name "runner-${GITHUB_RUN_ID}" \
+            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+
+      - name: Apply migrations
+        env:
+          PG_FQDN: ${{ steps.platform.outputs.pg_fqdn }}
+          PG_LOGIN: ${{ steps.platform.outputs.pg_login }}
+          DATABASE: ${{ steps.platform.outputs.database }}
+        run: |
+          encoded=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
+          DATABASE_URL="postgresql://${PG_LOGIN}:${encoded}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          echo "::add-mask::$encoded"
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          # A new firewall rule can take a moment to apply; migrations are idempotent.
+          for attempt in 1 2 3 4 5 6; do
+            if pnpm db:migrate; then exit 0; fi
+            echo "Migration attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          exit 1
+
+      - name: Close the database firewall
+        if: always() && steps.firewall.outcome != 'skipped'
+        env:
+          PG_SERVER: ${{ steps.platform.outputs.pg_server }}
+        run: |
+          az postgres flexible-server firewall-rule delete \
+            --resource-group "$RESOURCE_GROUP" --name "$PG_SERVER" \
+            --rule-name "runner-${GITHUB_RUN_ID}" --yes
+
+      - name: Deploy web app
+        id: web
+        env:
+          IMAGE_REF: ${{ needs.image.outputs.image }}
+        run: |
+          url=$(az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "web-${COMMIT_SHA::12}" \
+            --template-file infra/web.bicep \
+            --parameters infra/web.parameters.json \
+            --parameters image="$IMAGE_REF" \
+              pgAdminPassword="$PG_ADMIN_PASSWORD" \
+              betterAuthSecret="$BETTER_AUTH_SECRET" \
+            --query properties.outputs.url.value --output tsv)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test
+        env:
+          URL: ${{ steps.web.outputs.url }}
+        run: |
+          # The app may be scaled to zero; the first request starts a replica.
+          for attempt in $(seq 1 30); do
+            body=$(curl -fsS --max-time 30 "$URL/api/health" || true)
+            if [ "$body" = '{"status":"ok"}' ]; then
+              echo "Healthy after $attempt attempt(s)"
+              {
+                echo "### Test environment deployed"
+                echo
+                echo "- URL: $URL"
+                echo "- Commit: \`$COMMIT_SHA\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Attempt $attempt: not healthy yet"
+            sleep 10
+          done
+          echo "::error::$URL/api/health did not answer ok"
+          exit 1
