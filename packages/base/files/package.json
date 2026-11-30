@@ -8,5 +8,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@azure/storage-blob": "12.34.0",
+    "zod": "^4.6.7"
   }
 }

@@ -1,0 +1,180 @@
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { azureFileStore, type BlobContainer } from "./azure.ts";
+import { createFileStore } from "./index.ts";
+import { localFileStore } from "./local.ts";
+import {
+  FileIntegrityError,
+  FileNotFoundError,
+  type FileStore,
+  FileTooLargeError,
+  fileKeyOf,
+  InvalidFileKeyError,
+  MAX_FILE_BYTES,
+} from "./port.ts";
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+// SHA-256 of "hello" (a published test vector).
+const HELLO_KEY =
+  "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+
+/** In-memory stand-in for a blob container. */
+function fakeContainer(): BlobContainer & { blobs: Map<string, Uint8Array> } {
+  const blobs = new Map<string, Uint8Array>();
+  return {
+    blobs,
+    async uploadIfAbsent(name, data) {
+      if (!blobs.has(name)) blobs.set(name, new Uint8Array(data));
+    },
+    async download(name) {
+      return blobs.get(name) ?? null;
+    },
+    async exists(name) {
+      return blobs.has(name);
+    },
+  };
+}
+
+/** Behaviour every adapter must share. */
+function sharedContract(name: string, make: () => FileStore) {
+  describe(`${name}: shared contract`, () => {
+    it("returns the SHA-256 of the bytes as the key", async () => {
+      expect(await make().put(bytes("hello"))).toBe(HELLO_KEY);
+    });
+
+    it("gives back exactly what was stored", async () => {
+      const store = make();
+      const key = await store.put(bytes("guía docente"));
+      expect(new TextDecoder().decode(await store.get(key))).toBe(
+        "guía docente",
+      );
+      expect(await store.exists(key)).toBe(true);
+    });
+
+    it("stores the same bytes once and keeps the same key", async () => {
+      const store = make();
+      const first = await store.put(bytes("same"));
+      const second = await store.put(bytes("same"));
+      expect(second).toBe(first);
+    });
+
+    it("reports missing files", async () => {
+      const store = make();
+      const missing = fileKeyOf(bytes("never stored"));
+      expect(await store.exists(missing)).toBe(false);
+      await expect(store.get(missing)).rejects.toThrow(FileNotFoundError);
+    });
+
+    it.each([
+      ["a path", "../../etc/passwd"],
+      ["uppercase hex", HELLO_KEY.toUpperCase()],
+      ["a short key", "abc"],
+    ])("rejects %s as a key", async (_label, key) => {
+      const store = make();
+      await expect(store.get(key)).rejects.toThrow(InvalidFileKeyError);
+      await expect(store.exists(key)).rejects.toThrow(InvalidFileKeyError);
+    });
+
+    it("refuses files over the size limit", async () => {
+      const huge = new Uint8Array(MAX_FILE_BYTES + 1);
+      await expect(make().put(huge)).rejects.toThrow(FileTooLargeError);
+    });
+  });
+}
+
+describe("localFileStore", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ea-files-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  sharedContract("local", () => localFileStore(dir));
+
+  it("lays files out by key prefix and leaves no temporary files", async () => {
+    const key = await localFileStore(dir).put(bytes("hello"));
+    expect(await readdir(join(dir, key.slice(0, 2), key.slice(2, 4)))).toEqual([
+      key,
+    ]);
+  });
+
+  it("detects a file changed on disk", async () => {
+    const store = localFileStore(dir);
+    const key = await store.put(bytes("original"));
+    await writeFile(join(dir, key.slice(0, 2), key.slice(2, 4), key), "edited");
+    await expect(store.get(key)).rejects.toThrow(FileIntegrityError);
+  });
+
+  it("never rewrites a stored file", async () => {
+    const store = localFileStore(dir);
+    const key = await store.put(bytes("hello"));
+    const path = join(dir, key.slice(0, 2), key.slice(2, 4), key);
+    await writeFile(path, "tampered");
+    // Putting the original again keeps the existing file untouched...
+    await store.put(bytes("hello"));
+    // ...so the tampering is still detected instead of silently repaired.
+    await expect(store.get(key)).rejects.toThrow(FileIntegrityError);
+  });
+});
+
+describe("azureFileStore", () => {
+  sharedContract("azure", () => azureFileStore(fakeContainer()));
+
+  it("names each blob after its key", async () => {
+    const container = fakeContainer();
+    const key = await azureFileStore(container).put(bytes("hello"));
+    expect([...container.blobs.keys()]).toEqual([key]);
+  });
+
+  it("detects a blob that does not match its key", async () => {
+    const container = fakeContainer();
+    container.blobs.set(HELLO_KEY, bytes("not hello"));
+    await expect(azureFileStore(container).get(HELLO_KEY)).rejects.toThrow(
+      FileIntegrityError,
+    );
+  });
+});
+
+describe("createFileStore", () => {
+  it("builds the local adapter", () => {
+    expect(() =>
+      createFileStore({ FILES_DRIVER: "local", FILES_LOCAL_DIR: ".tmp/x" }),
+    ).not.toThrow();
+  });
+
+  it("requires a directory for the local adapter", () => {
+    expect(() => createFileStore({ FILES_DRIVER: "local" })).toThrow(
+      /FILES_LOCAL_DIR/,
+    );
+  });
+
+  it("requires a connection string for the azure adapter", () => {
+    expect(() => createFileStore({ FILES_DRIVER: "azure" })).toThrow(
+      /AZURE_STORAGE_CONNECTION_STRING/,
+    );
+  });
+
+  it("allows only azure in production", () => {
+    expect(() =>
+      createFileStore({
+        FILES_DRIVER: "local",
+        FILES_LOCAL_DIR: "/tmp/x",
+        NODE_ENV: "production",
+      }),
+    ).toThrow(/only azure is allowed in production/);
+  });
+
+  it("rejects an invalid container name", () => {
+    expect(() =>
+      createFileStore({
+        FILES_DRIVER: "azure",
+        AZURE_STORAGE_CONNECTION_STRING: "x",
+        FILES_CONTAINER: "Bad_Name",
+      }),
+    ).toThrow();
+  });
+});
