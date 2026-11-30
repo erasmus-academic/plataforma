@@ -41,3 +41,16 @@ export const systemPing = defineJob(
   z.object({ token: z.string().regex(/^[a-z0-9-]{1,64}$/) }),
   { retryLimit: 2, retryDelaySeconds: 5, retryDelayMaxSeconds: 60 },
 );
+
+/**
+ * Test job that proves file storage works from the worker (I1-02): it
+ * stores a small marker file, reads it back and checks it.
+ */
+export const systemFilesCheck = defineJob(
+  "system.files_check",
+  z.object({ token: z.string().regex(/^[a-z0-9-]{1,64}$/) }),
+  { retryLimit: 2, retryDelaySeconds: 5, retryDelayMaxSeconds: 60 },
+);
+
+/** The system test jobs, used by the smoke commands. */
+export const systemJobs = [systemPing, systemFilesCheck] as const;

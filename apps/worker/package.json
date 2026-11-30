@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit",
     "admin:grant-team": "tsx --env-file-if-exists=../../.env src/commands/grant-team.ts",
     "admin:revoke-team": "tsx --env-file-if-exists=../../.env src/commands/revoke-team.ts",
-    "jobs:ping": "tsx --env-file-if-exists=../../.env src/commands/enqueue-ping.ts",
-    "jobs:ping-status": "tsx --env-file-if-exists=../../.env src/commands/ping-status.ts"
+    "jobs:smoke": "tsx --env-file-if-exists=../../.env src/commands/smoke.ts",
+    "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@ea/db": "workspace:*",
+    "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/jobs": "workspace:*"
   }

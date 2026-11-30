@@ -91,6 +91,7 @@ jobs:
       pg_fqdn: ${{ steps.platform.outputs.pg_fqdn }}
       pg_login: ${{ steps.platform.outputs.pg_login }}
       database: ${{ steps.platform.outputs.database }}
+      storage_account: ${{ steps.platform.outputs.storage_account }}
     env:
       RESOURCE_GROUP: ea-pruebas
       PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
@@ -121,6 +122,7 @@ jobs:
             echo "pg_fqdn=$(jq -r .pgServerFqdn.value <<<"$outputs")"
             echo "pg_login=$(jq -r .pgAdminLogin.value <<<"$outputs")"
             echo "database=$(jq -r .databaseName.value <<<"$outputs")"
+            echo "storage_account=$(jq -r .storageAccountName.value <<<"$outputs")"
           } >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v6
@@ -267,8 +269,9 @@ jobs:
             --name "worker-${GITHUB_RUN_ID}" \
             --start-ip-address "$ip" --end-ip-address "$ip" --output none
 
-      # I1-01: a system.ping queued from a command runs in the cloud worker.
-      - name: Smoke test (system.ping through the worker job)
+      # I1-01 and I1-02: system test jobs queued from a command run in the
+      # cloud worker (system.ping; system.files_check stores and reads a file).
+      - name: Smoke test (system jobs through the worker job)
         env:
           JOB: ${{ steps.job.outputs.name }}
           PG_FQDN: ${{ needs.deploy.outputs.pg_fqdn }}
@@ -283,15 +286,15 @@ jobs:
           az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
 
           # A new firewall rule can take a moment to apply.
-          ping_id=""
+          queued=""
           for attempt in 1 2 3 4 5 6; do
-            ping_id=$(pnpm --silent jobs:ping | grep '^{' | jq -r 'select(.message == "system.ping queued") | .jobId' || true)
-            if [ -n "$ping_id" ] && [ "$ping_id" != "null" ]; then break; fi
+            queued=$(pnpm --silent jobs:smoke | grep '^{' | jq -c 'select(.message == "smoke job queued" and .jobId != null) | {job, jobId}' || true)
+            if [ "$(grep -c . <<<"$queued")" -ge 2 ]; then break; fi
             echo "Enqueue attempt $attempt failed; retrying in 20 s"
             sleep 20
           done
-          if [ -z "$ping_id" ] || [ "$ping_id" = "null" ]; then
-            echo "::error::could not queue system.ping"; exit 1
+          if [ "$(grep -c . <<<"$queued")" -lt 2 ]; then
+            echo "::error::could not queue the smoke jobs"; exit 1
           fi
 
           execution=$(az containerapp job start --name "$JOB" \
@@ -314,13 +317,29 @@ jobs:
             echo "::error::worker execution $execution did not finish (last status: $status)"; exit 1
           fi
 
-          pnpm --silent jobs:ping-status -- --id "$ping_id"
           {
             echo "### Worker deployed"
             echo
-            echo "- Job: $JOB (schedule in infra/worker.parameters.json)"
-            echo "- system.ping \`$ping_id\` done in execution \`$execution\`"
+            echo "- Job: $JOB (schedule in infra/worker.parameters.json), execution \`$execution\`"
           } >> "$GITHUB_STEP_SUMMARY"
+          while read -r row; do
+            job=$(jq -r .job <<<"$row"); id=$(jq -r .jobId <<<"$row")
+            pnpm --silent jobs:status -- --job "$job" --id "$id"
+            echo "- $job \`$id\` done" >> "$GITHUB_STEP_SUMMARY"
+          done <<<"$queued"
+
+      # I1-02: the files container must not be readable without credentials.
+      - name: Check that file storage is private
+        env:
+          STORAGE: ${{ needs.deploy.outputs.storage_account }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://${STORAGE}.blob.core.windows.net/files?restype=container&comp=list")
+          echo "Anonymous container listing answered HTTP $code"
+          if [ "$code" = "200" ]; then
+            echo "::error::the files container can be listed anonymously"; exit 1
+          fi
+          echo "- Files container private (anonymous listing: HTTP $code)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Close the database firewall
         if: always() && steps.firewall.outcome != 'skipped'
