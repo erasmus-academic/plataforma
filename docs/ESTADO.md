@@ -13,7 +13,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
 | I1-01 | Cola de trabajos y worker desplegable: el `system.ping` se ejecuta en `pruebas`, en el entorno propio del worker (AR-11) | Juan | Hecho |
 | I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure | Juan | En revisión (PR, cambio crítico: recurso con coste mínimo) |
-| I1-03 | Textos en catálogos de mensajes | Libre | Listo |
+| I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | En revisión (PR) |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
 | I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | Listo |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
@@ -35,6 +35,7 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
+- 30/11/2026 · I1-03: los textos de la web pasan a `apps/web/messages/es.json` con next-intl (solo español). Las claves se comprueban al compilar y una prueba impide escribir texto visible en los componentes.
 - 30/11/2026 · I1-02: `@ea/files` (clave SHA-256, una sola escritura, comprobación al leer), adaptadores de disco local y Azure Blob privado, cuenta de almacenamiento en Bicep y prueba `system.files_check` en el despliegue.
 - 30/11/2026 · I1-01 hecho: el worker corre en Azure en su entorno estándar `ea-pruebas-jobs-env` y el `system.ping` del despliegue consta como hecho. Vigilar R-09 (migración automática a *express*); aviso diario propuesto en #72.
 - 30/11/2026 · AR-11: el worker tendrá su propio entorno de Container Apps estándar (*workload profiles*, solo Consumption, sin coste fijo), porque el de la web es *express* y no admite Jobs.
@@ -44,4 +45,3 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 - 30/11/2026 · Especificación completa: `docs/PLAN.md` (paquetes por incremento, línea S de seguridad y fase M de marca); ARQUITECTURA v1 con el código tal como está, el modelo de datos y las recetas; issues de GitHub por paquete (PR-14, PR-15, PR-16, AR-07).
 - 29/11/2026 · Primera versión desplegada en Azure (`pruebas`, España Central), con pantallas de cuenta y áreas protegidas (#5). Flujo `admin-team-role` para dar el rol de equipo en la nube.
 - 29/11/2026 · Identidad y permisos (#3) y despliegue en Azure `spaincentral` (#4) integrados. `main` protegida por regla (PR y CI obligatorias, sin *squash*). Concreción del despliegue (AR-06).
-- 29/11/2026 · Esqueleto del monorepo con CI en GitHub Actions (lint, tipos, límites entre módulos, pruebas y compilación).
