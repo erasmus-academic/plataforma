@@ -211,6 +211,10 @@ jobs:
   worker:
     name: worker
     needs: [image, deploy]
+    # Off until the worker has an environment that supports Container Apps
+    # Jobs: the current one is "express", which does not (#11). Turn it on
+    # with the repository variable DEPLOY_WORKER=true.
+    if: vars.DEPLOY_WORKER == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: pruebas
