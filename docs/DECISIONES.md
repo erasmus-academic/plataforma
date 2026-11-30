@@ -57,6 +57,8 @@ D01–D10 salen de la sesión 1 de visión; el texto entre comillas es literal.
 | AR-09 | ADR-018: el catálogo y las fuentes públicas son **globales**, sin `tenant_id`. Los datos privados de cada universidad (precedentes, normas internas) irán, cuando lleguen, en tablas con ámbito de institución | El catálogo público es uno solo; un multiinquilino completo ahora sería complejidad sin uso (R-02) | Decidida (Juan y Fernán, 30/11, #65) |
 | AR-10 | ADR-019: la auditoría es inviolable **en la base**, no solo en el código, desde el incremento 1 (paquete S-15) | Un comprador institucional la pedirá y es más barato tenerla antes de que haya datos | Decidida (Juan y Fernán, 30/11, #65) |
 | D17 | Se mide desde los primeros estudiantes reales lo que valoraría una universidad (tiempo de preparación, versiones, dudas cerradas), siempre agregado y sin datos personales (paquete I2-13) | Base de la propuesta para el cliente institucional (D01, H-10) | Decidida (Juan y Fernán, 30/11, #65) |
+| AR-11 | Concreción de ADR-012 (AR-07): el worker tiene **su propio entorno de Container Apps**, estándar (*workload profiles*, solo el perfil Consumption y `environmentMode: 'WorkloadProfiles'` explícito). Azure creó el entorno de la web como *express*, que no admite Jobs. El perfil Consumption no tiene coste fijo: solo se pagan las ejecuciones | Mantiene ADR-012 sin tocar la web ni recrear su entorno | Decidida (Juan, 30/11, #11) |
+| AR-12 | ADR-020: el motor tiene dos capas que se miden por separado. La base es reproducible y sin llamadas externas: solo las normas filtran, y solo con el dato conocido; los créditos se comprueban al bloque o a la propuesta; la similitud es multilingüe; pasan las K primeras. El LLM solo emite el juicio, con cita verificada. Con la IA apagada, todo queda `sin_evaluar` y el análisis es parcial y no se reutiliza como completo. Entre los *embeddings* de un proveedor y un modelo propio en el worker se decide en I2-01 con números | Origen en español y destino en inglés: el solapamiento de términos no sirve como filtro. Así se mide cuánto aporta el LLM antes de pagar por él | Decidida (Fernán y Juan, 30/11, #77) |
 | AR-04 | ADR-006, proveedor de IA: se aplaza a la evaluación del motor (incremento 2). El plan gratuito de Gemini no sirve para usuarios de la UE y Azure OpenAI suele estar bloqueado en cuentas de estudiante | Probablemente haga falta un gasto pequeño; se decidirá entonces | Decidida (Fernán, 29/11) |
 | AR-05 | Techo de gasto (I-08): 0 € de bolsillo. Se revisa al llegar a la IA (incremento 2) | — | Decidida (Fernán, 29/11) |
 
@@ -67,6 +69,15 @@ Fase M de [PLAN.md](PLAN.md), apartado 7.2. Todavía no hay decisiones de marca:
 | ID | Decisión | Quién y cuándo |
 | --- | --- | --- |
 | — | — | — |
+
+### Fuentes
+
+Una línea por fuente aprobada para un conector (I1-04 y sucesivos). La evaluación completa, con citas, está en [DOMINIO.md](DOMINIO.md), apartado 5.1.
+
+| ID | Fuente | Decisión y condiciones | Quién y cuándo |
+| --- | --- | --- | --- |
+| FU-01 | URJC · `servicios.urjc.es/guiasdocentes` (guías en PDF) | **Se puede conectar** (Q-01). Condiciones:<br>- 1 petición cada 10 s;<br>- se descarta el apartado «IX.-Profesorado»;<br>- los cambios se detectan por el texto normalizado sin el pie de firma;<br>- no se republica | Juan, 30/11/2026 |
+| FU-02 | UAM · `secretaria-virtual.uam.es/doa/consultaPublica` (guías en HTML) | **Se puede conectar** (Q-01). Condiciones:<br>- 1 petición cada 5 s;<br>- solo la pestaña en español;<br>- se descartan el apartado 1.11 y los docentes del listado;<br>- no se republica;<br>- la frase «utilización no autorizada» del aviso legal se lleva a la consulta legal (Q-06) antes del lanzamiento público | Juan, 30/11/2026 |
 
 ### Principios aplicados, pendientes de ratificar formalmente
 
@@ -128,6 +139,7 @@ Las decisiones que bloquean paquetes de trabajo (Q-01 a Q-08) están en [PLAN.md
 | R-05 | Perder la ventana estacional de los estudiantes | Calendario de cada piloto |
 | R-07 | Coste de operar gratis | Techo de gasto y reutilización de análisis por versión |
 | R-08 | Ambición por encima de la capacidad del equipo | Un frente cada vez; agentes con revisión de los cambios críticos |
+| R-09 | Que Azure pase sola a *express* el entorno del worker, que no admite Jobs, y la ingesta se pare sin que nadie toque nada. Microsoft avisa «25 to 30 days before the migration» y la hace «unless you opt out» ([FAQ](https://learn.microsoft.com/en-us/azure/container-apps/express-faq)). No consta si un entorno con Jobs puede ser elegido | Quien recibe los correos de la suscripción de Azure vigila los avisos de migración a *express* y excluye `ea-pruebas-jobs-env` a tiempo. Aviso diario si el worker deja de ejecutarse o su entorno cambia de modo (S-16, #72). Fernán añade una alerta de Azure Service Health que también avisa a Juan |
 
 ## Sustituidas
 

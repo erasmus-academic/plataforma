@@ -15,8 +15,8 @@ Requisitos: Node 24 (ver `.nvmrc`), Docker (para PostgreSQL en local) y pnpm (la
 pnpm install
 cp .env.example .env   # valores solo para desarrollo; nunca subas .env
 pnpm db:up             # PostgreSQL local en el puerto 5433
-pnpm db:migrate        # aplica las migraciones
-pnpm dev      # web en http://localhost:3000 y proceso en segundo plano
+pnpm db:migrate        # aplica las migraciones e instala el esquema de la cola (jobs)
+pnpm dev      # web en http://localhost:3000 y proceso en segundo plano (revisa la cola cada 5 s)
 ```
 
 Scripts principales:
@@ -29,6 +29,7 @@ Scripts principales:
 
 Base de datos y cuentas:
 
+- Cola de trabajos: `pnpm jobs:smoke` encola los trabajos de prueba (`system.ping` y `system.files_check`, que guarda y relee un archivo) y `pnpm jobs:status -- --job <nombre> --id <id>` dice si ya se hizo. Fuera de `pnpm dev`, el worker se ejecuta con `node apps/worker/dist/main.js` (tras `pnpm build`): hace lo pendiente y termina.
 - `pnpm db:up` / `pnpm db:down`: arranca y para PostgreSQL (Docker). `pnpm db:migrate` aplica las migraciones y `pnpm db:generate` las genera a partir de los `schema.ts` de cada módulo.
 - El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`.
 
@@ -42,19 +43,23 @@ Las variables de entorno están documentadas en `.env.example`. En producción s
 
 ## Despliegue
 
-Entorno de pruebas en Azure (suscripción Azure for Students, región `spaincentral`, grupo de recursos `ea-pruebas`, que se crea a mano). Todo se define en `infra/` (Bicep) y lo despliega `.github/workflows/deploy.yml`.
+Entorno de pruebas en Azure (suscripción Azure for Students a nombre de Fernán, región `spaincentral`, grupo de recursos `ea-pruebas`, que se crea a mano). La suscripción necesita registrados los proveedores de recursos que se usan, entre ellos `Microsoft.Storage`. Lo hace una vez un propietario de la suscripción, porque la identidad del despliegue solo tiene permisos sobre `ea-pruebas`. Todo se define en `infra/` (Bicep) y lo despliega `.github/workflows/deploy.yml`.
 
-- **Imagen:** `ghcr.io/erasmus-academic/plataforma-web:<sha del commit>`, construida con `apps/web/Dockerfile`. El paquete de GHCR debe ser público para que Azure pueda descargarla (se ajusta una vez, en la configuración del paquete).
-- **Web:** Azure Container Apps (0,25 vCPU, 0,5 GiB, de 0 a 2 réplicas; la primera petición tras un rato inactiva tarda unos segundos). El proceso en segundo plano todavía no se despliega.
+- **Imágenes:** `ghcr.io/erasmus-academic/plataforma-web:<sha del commit>` (`apps/web/Dockerfile`) y `ghcr.io/erasmus-academic/plataforma-worker:<sha del commit>` (`apps/worker/Dockerfile`). Los paquetes de GHCR deben ser públicos para que Azure pueda descargarlos (se ajusta una vez por paquete, en su configuración).
+- **Web:** Azure Container Apps (0,25 vCPU, 0,5 GiB, de 0 a 2 réplicas; la primera petición tras un rato inactiva tarda unos segundos).
+- **Proceso en segundo plano:** Azure Container Apps Job `ea-pruebas-worker` (0,25 vCPU, 0,5 GiB), en su propio entorno estándar `ea-pruebas-jobs-env`, porque el de la web es *express* y no admite Jobs (AR-11). Se ejecuta una vez al día (`cronExpression` en `infra/worker.parameters.json`, en UTC) y se puede lanzar a mano con `az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas`. Cada ejecución hace los trabajos pendientes y termina, así que no cuesta nada en reposo.
+- **Archivos:** Azure Blob Storage (Standard LRS, `spaincentral`), contenedor privado `files`, sin acceso anónimo y con 7 días de borrado reversible. El worker lo usa con una cadena de conexión guardada como secreto del job. En local, `FILES_DRIVER=local` guarda en disco.
 - **Base de datos:** PostgreSQL Flexible Server 17 (`Standard_B1ms`), base `erasmus`. Acceso público limitado por cortafuegos: solo servicios de Azure; el despliegue abre y cierra una regla temporal para aplicar las migraciones.
 - **Correo:** Azure Communication Services con dominio gestionado por Azure; la cadena de conexión no sale de Azure.
 - **Registros:** Log Analytics, 30 días y tope de 1 GB al día.
 
-El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. La URL queda en el resumen de la ejecución.
+El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. Después, en un trabajo aparte que no bloquea la web, despliega `infra/worker.bicep`, encola los trabajos de prueba (`system.ping` y `system.files_check`), lanza el worker, comprueba que se hicieron y que el contenedor de archivos no se puede listar sin credenciales. Ese trabajo solo corre si la variable del repositorio `DEPLOY_WORKER` vale `true`.
+
+Comprobación diaria del worker (S-16): el flujo `worker-watch` corre cada día a las 05:30 UTC, y también a mano desde Actions. Comprueba que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución del worker es de las últimas 26 h y terminó bien. Si no, abre o comenta la issue «Aviso: el worker o su entorno de Azure no están bien», que llega a quien vigile el repositorio. Solo lee Azure. La URL queda en el resumen de la ejecución.
 
 Configuración del entorno de GitHub `pruebas` (solo nombres):
 
-- Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`).
+- Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`). Variable del repositorio `DEPLOY_WORKER` (`true` para desplegar el worker).
 - Secretos: `PG_ADMIN_PASSWORD` (administrador de PostgreSQL) y `BETTER_AUTH_SECRET` (al menos 32 caracteres; `openssl rand -base64 32`).
 
 Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `main`.

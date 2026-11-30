@@ -1,8 +1,21 @@
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
+
+// Next.js only reads .env files in apps/web; the monorepo keeps one at the
+// root (README, «Cómo arrancar»). Load it if it exists. Variables already set
+// (CI, Azure, Playwright) are never overwritten.
+try {
+  process.loadEnvFile(fileURLToPath(new URL("../../.env", import.meta.url)));
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
 
 const config: NextConfig = {
   output: "standalone",
+  // Do not write apps/web/AGENTS.md on `next dev`: AGENTS.md at the root is
+  // the only entry point for agents (PR-10).
+  agentRules: false,
   // Enables forbidden() and app/forbidden.tsx (HTTP 403).
   experimental: { authInterrupts: true },
   // The monorepo root, so the standalone output traces workspace packages.
@@ -26,4 +39,7 @@ const config: NextConfig = {
   ],
 };
 
-export default config;
+// Interface texts live in messages/es.json (ADR-016); see src/i18n/request.ts.
+const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
+
+export default withNextIntl(config);

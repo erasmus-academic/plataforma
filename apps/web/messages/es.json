@@ -1,0 +1,123 @@
+{
+  "Common": {
+    "appName": "Erasmus Academic",
+    "emailLabel": "Correo electrónico",
+    "passwordLabel": "Contraseña",
+    "code6Label": "Código de 6 dígitos",
+    "accountSecurityLink": "Seguridad de la cuenta",
+    "checkFields": "Revisa los campos marcados.",
+    "enterEmail": "Escribe tu correo electrónico.",
+    "enterYourPassword": "Escribe tu contraseña.",
+    "enterCode6": "Escribe el código de 6 dígitos.",
+    "tooManyAttempts": "Demasiados intentos. Espera un momento y vuelve a probar.",
+    "tooManyAttemptsShort": "Demasiados intentos. Espera un momento.",
+    "checking": "Comprobando…"
+  },
+  "Layout": {
+    "titleTemplate": "%s · Erasmus Academic",
+    "description": "Plataforma para estudiantes universitarios que preparan una movilidad internacional saliente.",
+    "skipToContent": "Saltar al contenido"
+  },
+  "Home": {
+    "intro": "Plataforma para estudiantes universitarios que preparan una movilidad internacional saliente: les dice qué podrían cursar en cada destino y qué se les podría reconocer.",
+    "underConstruction": "En construcción.",
+    "signUp": "Crear cuenta",
+    "signIn": "Entrar"
+  },
+  "Forbidden": {
+    "title": "No tienes acceso a esta página",
+    "body": "Tu cuenta no tiene permiso para ver esta sección.",
+    "backHome": "Volver al inicio"
+  },
+  "FormErrors": {
+    "title": "No se ha podido completar la acción"
+  },
+  "SignIn": {
+    "metaTitle": "Entrar",
+    "title": "Entrar",
+    "genericError": "No hemos podido iniciar sesión. Comprueba el correo y la contraseña, y que hayas confirmado tu correo electrónico.",
+    "submit": "Entrar",
+    "submitting": "Entrando…",
+    "noAccount": "¿No tienes cuenta?",
+    "signUpLink": "Crear cuenta"
+  },
+  "SignUp": {
+    "metaTitle": "Crear cuenta",
+    "title": "Crear cuenta",
+    "enterPassword": "Escribe una contraseña.",
+    "passwordHelp": "Mínimo 10 caracteres.",
+    "passwordRequirements": "La contraseña no cumple los requisitos.",
+    "passwordTooShort": "La contraseña es demasiado corta.",
+    "passwordTooLong": "La contraseña es demasiado larga.",
+    "invalidEmailSummary": "El correo electrónico no es válido.",
+    "invalidEmailField": "Escribe un correo electrónico válido.",
+    "genericError": "No hemos podido crear la cuenta. Revisa los datos y vuelve a intentarlo.",
+    "submit": "Crear cuenta",
+    "submitting": "Creando cuenta…",
+    "haveAccount": "¿Ya tienes cuenta?",
+    "signInLink": "Entrar"
+  },
+  "CheckEmail": {
+    "metaTitle": "Revisa tu correo",
+    "title": "Revisa tu correo",
+    "description": "Te hemos enviado un enlace para confirmar tu correo electrónico.",
+    "body": "Ábrelo para activar tu cuenta. Hasta que lo hagas no podrás entrar. Si no lo encuentras, mira en la carpeta de correo no deseado.",
+    "signInLink": "Ir a entrar"
+  },
+  "Student": {
+    "metaTitle": "Tu espacio",
+    "title": "Tu espacio",
+    "body": "Aquí prepararás tu movilidad internacional."
+  },
+  "Team": {
+    "metaTitle": "Back-office del equipo",
+    "title": "Back-office del equipo",
+    "body": "Esta zona es solo para el equipo."
+  },
+  "SignOut": {
+    "button": "Cerrar sesión"
+  },
+  "TwoFactorVerify": {
+    "metaTitle": "Verificación en dos pasos",
+    "title": "Verificación en dos pasos",
+    "descriptionTotp": "Escribe el código de 6 dígitos de tu aplicación de autenticación.",
+    "descriptionBackup": "Escribe uno de tus códigos de respaldo. Cada uno sirve una sola vez.",
+    "backupLabel": "Código de respaldo",
+    "enterBackupCode": "Escribe un código de respaldo.",
+    "errorSummary": "No hemos podido verificar el código.",
+    "errorField": "El código no es correcto o ha caducado. Si ha pasado mucho tiempo, vuelve a entrar.",
+    "submit": "Verificar",
+    "useTotp": "Usar el código de la aplicación",
+    "useBackup": "Usar un código de respaldo"
+  },
+  "TwoFactorSetup": {
+    "metaTitle": "Seguridad de la cuenta",
+    "cannotContinue": "No hemos podido continuar.",
+    "wrongPassword": "La contraseña no es correcta.",
+    "activationFailed": "No hemos podido activar la verificación.",
+    "codeWrongTryNext": "El código no es correcto o ha caducado. Prueba con el siguiente.",
+    "teamRequiredTitle": "Verificación en dos pasos obligatoria",
+    "teamRequiredBody": "El back-office del equipo exige tener activada la verificación en dos pasos. Actívala aquí y vuelve a intentarlo.",
+    "title": "Seguridad de la cuenta",
+    "offDescription": "La verificación en dos pasos añade un código de tu aplicación de autenticación a tu contraseña.",
+    "enableFormLabel": "Activar la verificación en dos pasos",
+    "enable": "Activar verificación en dos pasos",
+    "enabling": "Activando…",
+    "enabledTitle": "Verificación en dos pasos activada",
+    "saveCodesTitle": "Guarda estos códigos ahora",
+    "saveCodesBody": "Solo se muestran esta vez. Cada código sirve una sola vez para entrar si pierdes tu aplicación de autenticación. Guárdalos en un lugar seguro, por ejemplo un gestor de contraseñas.",
+    "backupCodesLabel": "Códigos de respaldo",
+    "savedCodes": "Ya los he guardado",
+    "onDescription": "La verificación en dos pasos está activada.",
+    "teamLink": "Ir al back-office del equipo",
+    "disableFormLabel": "Desactivar la verificación en dos pasos",
+    "disable": "Desactivar verificación en dos pasos",
+    "disabling": "Desactivando…",
+    "scanTitle": "Activar la verificación en dos pasos",
+    "scanDescription": "Añade la cuenta en tu aplicación de autenticación y escribe el código que te muestre.",
+    "qrAlt": "Código QR para añadir la cuenta a tu aplicación de autenticación. Si no puedes escanearlo, usa la clave de texto de abajo.",
+    "manualKey": "Clave para introducir a mano en la aplicación",
+    "confirmFormLabel": "Confirmar el código",
+    "confirm": "Confirmar y activar"
+  }
+}

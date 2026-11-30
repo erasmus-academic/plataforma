@@ -1,7 +1,9 @@
 name: deploy
 
-# Publishes the web image and deploys it to the test environment ("pruebas")
-# after the `ci` workflow passes on main. It can also be started by hand.
+# Publishes the web and worker images and deploys them to the test
+# environment ("pruebas") after the `ci` workflow passes on main. It can also
+# be started by hand. The worker is deployed in its own job, after the web
+# app, so a worker failure never blocks the web deployment.
 on:
   workflow_run:
     workflows: [ci]
@@ -17,6 +19,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/erasmus-academic/plataforma-web
+  WORKER_IMAGE: ghcr.io/erasmus-academic/plataforma-worker
   # The exact commit that passed CI (or the one selected for a manual run).
   COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
@@ -36,6 +39,7 @@ jobs:
       packages: write
     outputs:
       image: ${{ env.IMAGE }}:${{ env.COMMIT_SHA }}
+      worker_image: ${{ env.WORKER_IMAGE }}:${{ env.COMMIT_SHA }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,6 +64,17 @@ jobs:
           tags: ${{ env.IMAGE }}:${{ env.COMMIT_SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          push: true
+          provenance: false
+          sbom: false
+          platforms: linux/amd64
+          tags: ${{ env.WORKER_IMAGE }}:${{ env.COMMIT_SHA }}
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,mode=max,scope=worker
 
   deploy:
     name: deploy
@@ -70,6 +85,13 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    # Not secret: names of the database the worker job needs.
+    outputs:
+      pg_server: ${{ steps.platform.outputs.pg_server }}
+      pg_fqdn: ${{ steps.platform.outputs.pg_fqdn }}
+      pg_login: ${{ steps.platform.outputs.pg_login }}
+      database: ${{ steps.platform.outputs.database }}
+      storage_account: ${{ steps.platform.outputs.storage_account }}
     env:
       RESOURCE_GROUP: ea-pruebas
       PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
@@ -100,6 +122,7 @@ jobs:
             echo "pg_fqdn=$(jq -r .pgServerFqdn.value <<<"$outputs")"
             echo "pg_login=$(jq -r .pgAdminLogin.value <<<"$outputs")"
             echo "database=$(jq -r .databaseName.value <<<"$outputs")"
+            echo "storage_account=$(jq -r .storageAccountName.value <<<"$outputs")"
           } >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v6
@@ -186,3 +209,141 @@ jobs:
           done
           echo "::error::$URL/api/health did not answer ok"
           exit 1
+
+  worker:
+    name: worker
+    needs: [image, deploy]
+    # Off until the worker has an environment that supports Container Apps
+    # Jobs: the current one is "express", which does not (#11). Turn it on
+    # with the repository variable DEPLOY_WORKER=true.
+    if: vars.DEPLOY_WORKER == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: pruebas
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      RESOURCE_GROUP: ea-pruebas
+      PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+      PG_SERVER: ${{ needs.deploy.outputs.pg_server }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT_SHA }}
+          persist-credentials: false
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy worker job (Container Apps Job)
+        id: job
+        env:
+          IMAGE_REF: ${{ needs.image.outputs.worker_image }}
+        run: |
+          name=$(az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "worker-${COMMIT_SHA::12}" \
+            --template-file infra/worker.bicep \
+            --parameters infra/worker.parameters.json \
+            --parameters image="$IMAGE_REF" \
+              pgAdminPassword="$PG_ADMIN_PASSWORD" \
+            --query properties.outputs.jobName.value --output tsv)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Open the database firewall for this runner
+        id: firewall
+        run: |
+          ip=$(curl -fsS https://api.ipify.org)
+          az postgres flexible-server firewall-rule create \
+            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+            --name "worker-${GITHUB_RUN_ID}" \
+            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+
+      # I1-01 and I1-02: system test jobs queued from a command run in the
+      # cloud worker (system.ping; system.files_check stores and reads a file).
+      - name: Smoke test (system jobs through the worker job)
+        env:
+          JOB: ${{ steps.job.outputs.name }}
+          PG_FQDN: ${{ needs.deploy.outputs.pg_fqdn }}
+          PG_LOGIN: ${{ needs.deploy.outputs.pg_login }}
+          DATABASE: ${{ needs.deploy.outputs.database }}
+        run: |
+          encoded=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
+          DATABASE_URL="postgresql://${PG_LOGIN}:${encoded}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          echo "::add-mask::$encoded"
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+
+          # A new firewall rule can take a moment to apply.
+          queued=""
+          for attempt in 1 2 3 4 5 6; do
+            queued=$(pnpm --silent jobs:smoke | grep '^{' | jq -c 'select(.message == "smoke job queued" and .jobId != null) | {job, jobId}' || true)
+            if [ "$(grep -c . <<<"$queued")" -ge 2 ]; then break; fi
+            echo "Enqueue attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          if [ "$(grep -c . <<<"$queued")" -lt 2 ]; then
+            echo "::error::could not queue the smoke jobs"; exit 1
+          fi
+
+          execution=$(az containerapp job start --name "$JOB" \
+            --resource-group "$RESOURCE_GROUP" --query name --output tsv)
+          echo "Started execution $execution"
+          status=""
+          for attempt in $(seq 1 60); do
+            status=$(az containerapp job execution show --name "$JOB" \
+              --resource-group "$RESOURCE_GROUP" --job-execution-name "$execution" \
+              --query properties.status --output tsv)
+            case "$status" in
+              Succeeded) break ;;
+              Failed|Stopped|Degraded)
+                echo "::error::worker execution $execution ended as $status (if the image could not be pulled, check that the ghcr.io package plataforma-worker is public)"
+                exit 1 ;;
+            esac
+            sleep 10
+          done
+          if [ "$status" != "Succeeded" ]; then
+            echo "::error::worker execution $execution did not finish (last status: $status)"; exit 1
+          fi
+
+          {
+            echo "### Worker deployed"
+            echo
+            echo "- Job: $JOB (schedule in infra/worker.parameters.json), execution \`$execution\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while read -r row; do
+            job=$(jq -r .job <<<"$row"); id=$(jq -r .jobId <<<"$row")
+            pnpm --silent jobs:status -- --job "$job" --id "$id"
+            echo "- $job \`$id\` done" >> "$GITHUB_STEP_SUMMARY"
+          done <<<"$queued"
+
+      # I1-02: the files container must not be readable without credentials.
+      - name: Check that file storage is private
+        env:
+          STORAGE: ${{ needs.deploy.outputs.storage_account }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://${STORAGE}.blob.core.windows.net/files?restype=container&comp=list")
+          echo "Anonymous container listing answered HTTP $code"
+          if [ "$code" = "200" ]; then
+            echo "::error::the files container can be listed anonymously"; exit 1
+          fi
+          echo "- Files container private (anonymous listing: HTTP $code)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Close the database firewall
+        if: always() && steps.firewall.outcome != 'skipped'
+        run: |
+          az postgres flexible-server firewall-rule delete \
+            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
+            --name "worker-${GITHUB_RUN_ID}" --yes

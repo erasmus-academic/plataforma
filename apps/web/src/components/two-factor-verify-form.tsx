@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { safeNextPath } from "../lib/safe-redirect";
@@ -17,6 +18,7 @@ import { Label } from "./ui/label";
 
 /** `next` is already sanitized by the page; it is checked again before using it. */
 export function TwoFactorVerifyForm({ next }: { next: string }) {
+  const t = useTranslations();
   const [useBackup, setUseBackup] = useState(false);
   const [errors, setErrors] = useState<FormErrors | null>(null);
   const [pending, setPending] = useState(false);
@@ -28,11 +30,11 @@ export function TwoFactorVerifyForm({ next }: { next: string }) {
       .trim();
     if (!code) {
       setErrors({
-        summary: "Revisa los campos marcados.",
+        summary: t("Common.checkFields"),
         fields: {
           code: useBackup
-            ? "Escribe un código de respaldo."
-            : "Escribe el código de 6 dígitos.",
+            ? t("TwoFactorVerify.enterBackupCode")
+            : t("Common.enterCode6"),
         },
       });
       return;
@@ -46,12 +48,10 @@ export function TwoFactorVerifyForm({ next }: { next: string }) {
       setPending(false);
       setErrors(
         error.status === 429
-          ? { summary: "Demasiados intentos. Espera un momento." }
+          ? { summary: t("Common.tooManyAttemptsShort") }
           : {
-              summary: "No hemos podido verificar el código.",
-              fields: {
-                code: "El código no es correcto o ha caducado. Si ha pasado mucho tiempo, vuelve a entrar.",
-              },
+              summary: t("TwoFactorVerify.errorSummary"),
+              fields: { code: t("TwoFactorVerify.errorField") },
             },
       );
       return;
@@ -63,11 +63,11 @@ export function TwoFactorVerifyForm({ next }: { next: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Verificación en dos pasos</CardTitle>
+        <CardTitle as="h1">{t("TwoFactorVerify.title")}</CardTitle>
         <CardDescription>
           {useBackup
-            ? "Escribe uno de tus códigos de respaldo. Cada uno sirve una sola vez."
-            : "Escribe el código de 6 dígitos de tu aplicación de autenticación."}
+            ? t("TwoFactorVerify.descriptionBackup")
+            : t("TwoFactorVerify.descriptionTotp")}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -75,12 +75,14 @@ export function TwoFactorVerifyForm({ next }: { next: string }) {
           onSubmit={onSubmit}
           noValidate
           className="flex flex-col gap-5"
-          aria-label="Verificación en dos pasos"
+          aria-label={t("TwoFactorVerify.title")}
         >
           <FormErrorSummary errors={errors} id="verificacion-errores" />
           <div className="flex flex-col gap-2">
             <Label htmlFor="code">
-              {useBackup ? "Código de respaldo" : "Código de 6 dígitos"}
+              {useBackup
+                ? t("TwoFactorVerify.backupLabel")
+                : t("Common.code6Label")}
             </Label>
             <Input
               key={useBackup ? "backup" : "totp"}
@@ -95,7 +97,7 @@ export function TwoFactorVerifyForm({ next }: { next: string }) {
             <FieldError id="code-error" message={message} />
           </div>
           <Button type="submit" disabled={pending}>
-            {pending ? "Comprobando…" : "Verificar"}
+            {pending ? t("Common.checking") : t("TwoFactorVerify.submit")}
           </Button>
           <Button
             type="button"
@@ -107,8 +109,8 @@ export function TwoFactorVerifyForm({ next }: { next: string }) {
             }}
           >
             {useBackup
-              ? "Usar el código de la aplicación"
-              : "Usar un código de respaldo"}
+              ? t("TwoFactorVerify.useTotp")
+              : t("TwoFactorVerify.useBackup")}
           </Button>
         </form>
       </CardContent>

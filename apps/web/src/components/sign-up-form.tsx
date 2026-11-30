@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { FieldError, FormErrorSummary, type FormErrors } from "./form-error";
@@ -11,6 +12,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 
 export function SignUpForm() {
+  const t = useTranslations();
   const router = useRouter();
   const [errors, setErrors] = useState<FormErrors | null>(null);
   const [pending, setPending] = useState(false);
@@ -22,10 +24,10 @@ export function SignUpForm() {
     const password = String(data.get("password") ?? "");
 
     const fields: Record<string, string> = {};
-    if (!email) fields.email = "Escribe tu correo electrónico.";
-    if (!password) fields.password = "Escribe una contraseña.";
+    if (!email) fields.email = t("Common.enterEmail");
+    if (!password) fields.password = t("SignUp.enterPassword");
     if (Object.keys(fields).length > 0) {
-      setErrors({ summary: "Revisa los campos marcados.", fields });
+      setErrors({ summary: t("Common.checkFields"), fields });
       return;
     }
 
@@ -46,27 +48,26 @@ export function SignUpForm() {
     }
     if (error.code === "PASSWORD_TOO_SHORT") {
       setErrors({
-        summary: "La contraseña no cumple los requisitos.",
-        fields: { password: "La contraseña es demasiado corta." },
+        summary: t("SignUp.passwordRequirements"),
+        fields: { password: t("SignUp.passwordTooShort") },
       });
     } else if (error.code === "PASSWORD_TOO_LONG") {
       setErrors({
-        summary: "La contraseña no cumple los requisitos.",
-        fields: { password: "La contraseña es demasiado larga." },
+        summary: t("SignUp.passwordRequirements"),
+        fields: { password: t("SignUp.passwordTooLong") },
       });
     } else if (error.code === "INVALID_EMAIL") {
       setErrors({
-        summary: "El correo electrónico no es válido.",
-        fields: { email: "Escribe un correo electrónico válido." },
+        summary: t("SignUp.invalidEmailSummary"),
+        fields: { email: t("SignUp.invalidEmailField") },
       });
     } else if (error.status === 429) {
       setErrors({
-        summary: "Demasiados intentos. Espera un momento y vuelve a probar.",
+        summary: t("Common.tooManyAttempts"),
       });
     } else {
       setErrors({
-        summary:
-          "No hemos podido crear la cuenta. Revisa los datos y vuelve a intentarlo.",
+        summary: t("SignUp.genericError"),
       });
     }
   }
@@ -74,18 +75,18 @@ export function SignUpForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Crear cuenta</CardTitle>
+        <CardTitle as="h1">{t("SignUp.title")}</CardTitle>
       </CardHeader>
       <CardContent>
         <form
           onSubmit={onSubmit}
           noValidate
           className="flex flex-col gap-5"
-          aria-label="Crear cuenta"
+          aria-label={t("SignUp.title")}
         >
           <FormErrorSummary errors={errors} id="registro-errores" />
           <div className="flex flex-col gap-2">
-            <Label htmlFor="email">Correo electrónico</Label>
+            <Label htmlFor="email">{t("Common.emailLabel")}</Label>
             <Input
               id="email"
               name="email"
@@ -100,7 +101,7 @@ export function SignUpForm() {
             <FieldError id="email-error" message={errors?.fields?.email} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="password">Contraseña</Label>
+            <Label htmlFor="password">{t("Common.passwordLabel")}</Label>
             <Input
               id="password"
               name="password"
@@ -115,7 +116,7 @@ export function SignUpForm() {
               }
             />
             <p id="password-help" className="text-sm text-muted-foreground">
-              Mínimo 10 caracteres.
+              {t("SignUp.passwordHelp")}
             </p>
             <FieldError
               id="password-error"
@@ -123,12 +124,12 @@ export function SignUpForm() {
             />
           </div>
           <Button type="submit" disabled={pending}>
-            {pending ? "Creando cuenta…" : "Crear cuenta"}
+            {pending ? t("SignUp.submitting") : t("SignUp.submit")}
           </Button>
           <p className="text-sm">
-            ¿Ya tienes cuenta?{" "}
+            {t("SignUp.haveAccount")}{" "}
             <Link href="/entrar" className="underline">
-              Entrar
+              {t("SignUp.signInLink")}
             </Link>
           </p>
         </form>

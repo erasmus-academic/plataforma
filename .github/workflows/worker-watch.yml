@@ -1,0 +1,98 @@
+name: worker-watch
+
+# S-16 (#72): every day, after the 03:00 UTC run, checks that the worker's
+# environment still supports Container Apps Jobs (R-09: Azure can move
+# environments to "express") and that the worker ran and succeeded in the
+# last 26 hours. It only reads Azure. If something is wrong it opens (or
+# comments on) a warning issue, so everyone watching the repository is told.
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: worker-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pruebas
+    permissions:
+      id-token: write
+      contents: read
+      issues: write
+    env:
+      RESOURCE_GROUP: ea-pruebas
+      ENVIRONMENT_NAME: ea-pruebas-jobs-env
+      JOB_NAME: ea-pruebas-worker
+      MAX_AGE_HOURS: 26
+      ISSUE_TITLE: "Aviso: el worker o su entorno de Azure no están bien"
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check the worker environment and its last run
+        id: check
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          problems=()
+
+          mode=$(az resource show --resource-group "$RESOURCE_GROUP" \
+            --resource-type Microsoft.App/managedEnvironments --name "$ENVIRONMENT_NAME" \
+            --api-version 2026-07-01 --query properties.environmentMode --output tsv 2>/dev/null || echo "missing")
+          [ "$mode" = "WorkloadProfiles" ] || problems+=("El entorno \`${ENVIRONMENT_NAME}\` está en modo «${mode}» (se esperaba WorkloadProfiles). Si Azure lo ha pasado a express, el worker no puede ejecutarse (R-09).")
+
+          executions=$(az containerapp job execution list --name "$JOB_NAME" \
+            --resource-group "$RESOURCE_GROUP" --output json 2>/dev/null || echo "[]")
+          last=$(jq -c 'sort_by(.properties.startTime) | last // empty' <<<"$executions")
+          if [ -z "$last" ]; then
+            problems+=("El job \`${JOB_NAME}\` no tiene ninguna ejecución registrada.")
+          else
+            status=$(jq -r '.properties.status' <<<"$last")
+            start=$(jq -r '.properties.startTime' <<<"$last")
+            age=$(jq -r '(now - (.properties.startTime | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601)) / 3600 | floor' <<<"$last")
+            [ "$status" = "Succeeded" ] || problems+=("La última ejecución (${start}) terminó como ${status}.")
+            [ "$age" -le "$MAX_AGE_HOURS" ] || problems+=("La última ejecución es de hace ${age} h (${start}); el máximo es ${MAX_AGE_HOURS} h.")
+          fi
+
+          {
+            echo "### Worker"
+            echo
+            echo "- Entorno \`${ENVIRONMENT_NAME}\`: ${mode}"
+            echo "- Última ejecución: ${start:-ninguna} (${status:-sin estado})"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if ((${#problems[@]})); then
+            printf -- '- %s\n' "${problems[@]}" > problems.md
+            cat problems.md >> "$GITHUB_STEP_SUMMARY"
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "- Todo correcto." >> "$GITHUB_STEP_SUMMARY"
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the warning issue
+        if: steps.check.outputs.failed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body=$(printf '%s\n\n%s\n\nEjecución: %s\n' \
+            "La comprobación diaria del worker (S-16) ha encontrado problemas:" \
+            "$(cat problems.md)" "$RUN_URL")
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"${ISSUE_TITLE}\"" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$body"
+          fi
+          exit 1

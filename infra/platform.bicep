@@ -1,5 +1,5 @@
 // Shared infrastructure of the test environment ("pruebas"):
-// logs, Container Apps environment, PostgreSQL and e-mail.
+// logs, Container Apps environment, PostgreSQL, e-mail and file storage.
 // Deployed to an existing resource group; creates no role assignments.
 // The web app lives in web.bicep so migrations can run between the two.
 
@@ -29,6 +29,8 @@ var environmentName = '${prefix}-env'
 var pgServerName = '${prefix}-pg-${suffix}'
 var emailServiceName = '${prefix}-email-${suffix}'
 var communicationServiceName = '${prefix}-acs-${suffix}'
+// Storage account names: 3-24 lowercase letters and digits, globally unique.
+var storageAccountName = '${replace(prefix, '-', '')}st${suffix}'
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: logsName
@@ -155,7 +157,48 @@ resource communicationService 'Microsoft.Communication/communicationServices@202
   }
 }
 
-// No secrets here: web.bicep reads the keys itself.
+// File storage (ADR-013): private, locally redundant, in the same region.
+// No anonymous access at all; the apps use a connection string passed as a
+// container secret, like e-mail. Nothing is reachable through public URLs.
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: storageAccountName
+  location: location
+  sku: {
+    name: 'Standard_LRS'
+  }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: true
+    allowCrossTenantReplication: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+  properties: {
+    // Files are write-once; soft delete covers an accidental deletion.
+    deleteRetentionPolicy: {
+      enabled: true
+      days: 7
+    }
+  }
+}
+
+resource filesContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'files'
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// No secrets here: web.bicep and worker.bicep read the keys themselves.
 output environmentName string = environment.name
 output pgServerName string = postgres.name
 output pgServerFqdn string = postgres.properties.fullyQualifiedDomainName
@@ -163,3 +206,5 @@ output pgAdminLogin string = pgAdminLogin
 output databaseName string = database.name
 output communicationServiceName string = communicationService.name
 output emailFrom string = 'DoNotReply@${emailDomain.properties.mailFromSenderDomain}'
+output storageAccountName string = storage.name
+output filesContainerName string = filesContainer.name

@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import { TwoFactorSetup } from "../../../components/two-factor-setup";
 import { requireAccess } from "../../../lib/access";
 
-export const metadata: Metadata = { title: "Seguridad de la cuenta" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("TwoFactorSetup");
+  return { title: t("metaTitle") };
+}
 
 export default async function SeguridadPage({
   searchParams,
