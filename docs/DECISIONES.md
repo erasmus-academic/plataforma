@@ -64,6 +64,15 @@ Fase M de [PLAN.md](PLAN.md), apartado 7.2. Todavía no hay decisiones de marca:
 | --- | --- | --- |
 | — | — | — |
 
+### Fuentes
+
+Una línea por fuente aprobada para un conector (I1-04 y sucesivos). La evaluación completa, con citas, está en [DOMINIO.md](DOMINIO.md), apartado 5.1.
+
+| ID | Fuente | Decisión y condiciones | Quién y cuándo |
+| --- | --- | --- | --- |
+| FU-01 | URJC · `servicios.urjc.es/guiasdocentes` (guías en PDF) | **Se puede conectar** (Q-01). Condiciones:<br>- 1 petición cada 10 s;<br>- se descarta el apartado «IX.-Profesorado»;<br>- los cambios se detectan por el texto normalizado sin el pie de firma;<br>- no se republica | Juan, 30/11/2026 |
+| FU-02 | UAM · `secretaria-virtual.uam.es/doa/consultaPublica` (guías en HTML) | **Se puede conectar** (Q-01). Condiciones:<br>- 1 petición cada 5 s;<br>- solo la pestaña en español;<br>- se descartan el apartado 1.11 y los docentes del listado;<br>- no se republica;<br>- la frase «utilización no autorizada» del aviso legal se lleva a la consulta legal (Q-06) antes del lanzamiento público | Juan, 30/11/2026 |
+
 ### Principios aplicados, pendientes de ratificar formalmente
 
 Ambos fundadores los sostuvieron por separado y ya rigen en `AGENTS.md` y en la arquitectura:
