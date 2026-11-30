@@ -399,4 +399,47 @@ describe("two-factor audit", () => {
     expect(actions).toContain("mfa.disabled");
     for (const e of events) expect(JSON.stringify(e)).not.toContain("@");
   });
+
+  it("rejects the two-factor OTP method and leaves MFA disabled (S-04)", async () => {
+    const { email, userId } = await signUpVerified();
+    await grantTeamRole({ email });
+    const headers = await signIn(email);
+
+    await expect(
+      getAuth().api.enableTwoFactor({
+        body: { password: PASSWORD, method: "otp" },
+        headers,
+      }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "OTP_NOT_CONFIGURED" },
+    });
+
+    await expect(
+      getAuth().api.sendTwoFactorOTP({ headers }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "OTP_NOT_CONFIGURED" },
+    });
+
+    await expect(
+      getAuth().api.verifyTwoFactorOTP({
+        body: { code: "000000" },
+        headers,
+      }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "OTP_NOT_CONFIGURED" },
+    });
+
+    const actor = await getActor(headers);
+    expect(actor).toMatchObject({ kind: "user", userId, mfaEnabled: false });
+    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+      allowed: false,
+      reason: "mfa_required",
+    });
+
+    const events = await auditRowsAbout(userId);
+    expect(events.map((e) => e.action)).not.toContain("mfa.enabled");
+  });
 });
