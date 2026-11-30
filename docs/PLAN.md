@@ -145,12 +145,14 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
     - **no descarga si hay reserva**: entonces solo guarda el enlace;
   - captura inmutable con **dos huellas** (AR-13, #15):
     - SHA-256 del archivo, que es la clave en `@ea/files`;
-    - **huella del texto normalizado**: cada conector aporta su normalización (en la URJC, quitar el pie «Fecha firma: … | Hash: …», que cambia en cada descarga).
-    - Se crea captura nueva **solo si cambia la huella del texto**. Si el texto no se puede obtener, se usa la del archivo;
+    - **huella del texto normalizado**: I1-05 solo define el **punto de extensión** para que cada conector aporte su normalización, y lo prueba con un normalizador falso. La regla real de la URJC (quitar el pie «Fecha firma: … | Hash: …», que cambia en cada descarga) entra con su conector en I1-09;
+    - `capture` guarda también la **versión de la normalización**: si cambia, se sabe por qué cambian las huellas;
+    - se crea captura nueva **solo si cambia la huella del texto**. Si el texto no se puede obtener, se usa la del archivo;
+  - las capturas se guardan en `@ea/files` en un **espacio propio de capturas** (prefijo `captures/`), separado de las exportaciones (I1-16);
   - estados de captura del apartado 6 de ARQUITECTURA.
 - **Hecho cuando:**
   - pruebas con un servidor local simulado: robots que prohíbe, reserva, 304, 5xx con reintentos y cambio de contenido;
-  - una prueba con dos PDF **ficticios** que solo se diferencian en el pie de firma: dan una sola captura;
+  - una prueba con un **normalizador falso** y dos archivos ficticios que solo se diferencian en lo que este quita: dan una sola captura;
   - ninguna prueba sale a internet.
 - **Fuera:** conectores concretos (I1-09, I1-11) y extracción (I1-06).
 
@@ -233,15 +235,19 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). Decisión D18 (#75).
 - **Por qué:** la guía original se guarda tal cual y trae datos del profesorado (DOMINIO 5.1). Los fragmentos ya se guardan limpios (I1-06), pero el original no caduca nunca.
 - **Qué:**
-  - **se guardan siempre:** los metadatos de la captura (URL, fecha, estado HTTP y las dos huellas) y la extracción y los fragmentos limpios;
+  - **se guardan siempre:** los metadatos de la captura (URL, fecha, estado HTTP, las dos huellas y la versión de la normalización) y la extracción y los fragmentos limpios;
+  - **cubre todas las capturas con datos del profesorado:** las guías y también los **listados** (por ejemplo, el de la UAM, que trae la columna de docentes);
+  - **la prueba de una cita, tras borrar el original,** es el fragmento limpio más la huella del texto de su captura: con eso se comprueba que la cita salió de esa versión de la guía;
   - **caducan** solo los bytes del original. Se borran **30 días** después de que el equipo publique o rechace la captura, y como máximo a los **90 días** si nadie la revisa (Q-09);
-  - `@ea/files` gana `delete(key)`, que solo usa el módulo `sources`;
+  - `@ea/files` separa las capturas del resto con un **espacio de nombres** (prefijo `captures/` en Blob y una carpeta propia en disco), porque en el mismo contenedor van las exportaciones (ADR-013) y las claves son solo la SHA-256;
+  - `@ea/files` gana `delete(key)`, que solo usa el módulo `sources`. **Una prueba de límites en la CI** falla si se usa desde otro sitio;
   - tabla `capture_purge` de solo inserción (captura, fecha y motivo): **la captura no se modifica** y pasa a mostrarse como «original eliminado por retención»;
-  - trabajo diario `sources.purge_originals` en el worker. Es idempotente y solo borra un archivo si ninguna captura vigente lo comparte. Cada borrado queda en la auditoría;
-  - **red de seguridad en Azure:** una regla de ciclo de vida del contenedor `files` borra cualquier blob con más de **120 días**;
+  - trabajo diario `sources.purge_originals` en el worker. Es idempotente, **tolera que el archivo ya no exista** y solo borra un archivo si ninguna captura vigente lo comparte. Cada borrado queda en la auditoría;
+  - **red de seguridad en Azure:** una regla de ciclo de vida **solo sobre el prefijo `captures/`** borra cualquier blob con más de **120 días**. No toca las exportaciones;
   - documentar que el *soft delete* de 7 días retrasa una semana el borrado definitivo.
 - **Hecho cuando:**
-  - pruebas de integración: borra al cumplir el plazo, respeta los archivos compartidos, no modifica la captura y registra la auditoría;
+  - pruebas de integración: borra al cumplir el plazo, respeta los archivos compartidos (también con **una captura simultánea** que comparte archivo), tolera un archivo ya borrado, no modifica la captura y registra la auditoría;
+  - la prueba de límites de `delete(key)` está en la CI;
   - la regla de ciclo de vida está en Bicep;
   - si hace falta el original después, se vuelve a descargar de la fuente pública como captura nueva.
 - **Fuera:** el borrado de cuentas y datos de usuarios (S-07).
