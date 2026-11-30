@@ -2,6 +2,15 @@ import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
+// Next.js only reads .env files in apps/web; the monorepo keeps one at the
+// root (README, «Cómo arrancar»). Load it if it exists. Variables already set
+// (CI, Azure, Playwright) are never overwritten.
+try {
+  process.loadEnvFile(fileURLToPath(new URL("../../.env", import.meta.url)));
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
+
 const config: NextConfig = {
   output: "standalone",
   // Enables forbidden() and app/forbidden.tsx (HTTP 403).
