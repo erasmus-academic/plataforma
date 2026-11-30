@@ -1,0 +1,444 @@
+# Erasmus Academic · Plan de construcción
+
+**v1 · 30/11/2026 · Documento vivo.** Dice **qué se construye, en qué orden y cuándo está hecho**. Cómo es la plataforma está en [ARQUITECTURA.md](ARQUITECTURA.md); por qué, en [DECISIONES.md](DECISIONES.md); en qué punto estamos, en [ESTADO.md](ESTADO.md).
+
+Este documento solo cambia cuando cambia el alcance, nunca por cada avance. El estado vivo de cada paquete está en su issue de GitHub.
+
+## 1. Cómo se usa este plan (obligatorio para personas y agentes)
+
+**Unidad de trabajo: el paquete.** Todo trabajo de desarrollo corresponde a un paquete de este documento (I1-05, S-03, M2…). Cada paquete tiene una issue en GitHub con su ID en el título.
+
+**Antes de empezar**
+1. El paquete está **listo**: sus dependencias están hechas y las decisiones que necesita están tomadas (apartado 9).
+2. Su issue está **asignada a ti** (o a la persona que te encarga el trabajo). Una persona por paquete. Así Fernán y Juan no se pisan.
+3. Has leído el paquete entero, los apartados de ARQUITECTURA que cita y, si toca una universidad, DOMINIO.md.
+
+**Mientras trabajas**
+- **Haz solo lo que dice el paquete.** Su apartado «Fuera» no se toca.
+- **Si algo no está en el plan, no lo programes.** Abre una issue «Propuesta: …» con el problema, la opción que recomiendas y su porqué. Fernán y Juan deciden. Si se aprueba, primero se añade a este plan en una PR de documentación y después se programa.
+- **Si el paquete es ambiguo, no inventes:** pregunta en la issue. Solo si la duda es menor y reversible, elige la opción más conservadora y explícalo en la PR.
+- **Nunca inventes datos de una institución**: créditos, plazos, normas, vocabulario, asignaturas, destinos. Todo dato académico sale de una fuente con URL y cita. Sin fuente, el dato es «no se puede comprobar».
+- **Cambios críticos** (lista en AGENTS.md): la PR los marca como tales y espera la aprobación de Fernán o de Juan.
+- **Migraciones:** antes de integrar una PR con migración, actualiza la rama con `main` y vuelve a generar la migración si alguien integró otra mientras tanto. Nunca dos migraciones con el mismo número.
+- **Recursos:** los PCs del equipo son modestos. No ejecutes en paralelo agentes, compilaciones ni suites pesadas; cierra los servidores al terminar. La CI de GitHub hace las comprobaciones pesadas.
+
+**Hecho cuando** (además de los criterios propios de cada paquete):
+- CI en verde, con pruebas nuevas, y **casos negativos por actor** si toca permisos;
+- documentos al día: ESTADO.md (siempre), DECISIONES.md (si se decidió algo), ARQUITECTURA o DOMINIO (si cambió lo que describen);
+- PR con varios commits y el ID del paquete; la issue se cierra al integrar.
+
+**Estados de un paquete** (en su issue): pendiente → listo → en curso → en revisión (PR abierta) → hecho.
+
+## 2. Mapa general
+
+```mermaid
+flowchart LR
+  I0[0 · Esqueleto] --> I1[1 · Datos] --> I2[2 · Motor y propuesta] --> I3[3 · Oferta y comparación] --> AV[Acabado visual]
+  AV --> I4[4 · Escala de datos] --> I5[5 · Colaboración] --> I6[6 · Seguimiento] --> I7[7 · Universidad] --> I8[8 · Integraciones y servicios]
+  S[Línea S · Seguridad y operación] -.obligatoria antes de estudiantes reales.-> I2
+  M[Fase M · Marca y diseño] -.entrega antes del acabado.-> AV
+```
+
+| Bloque | Objetivo | Resultado visible | Detalle |
+| --- | --- | --- | --- |
+| **0 · Esqueleto** | Cimientos seguros | Cuentas, permisos, áreas, despliegue y CI | Apartado 3 |
+| **1 · Datos** | Guías reales con procedencia | El equipo revisa y publica guías en el back-office; catálogo público | Apartado 4 |
+| **2 · Motor y propuesta** | Demostrar el valor académico (D02) | El estudiante ve qué podría cursar en un destino, con citas, y exporta su propuesta | Apartado 5 |
+| **3 · Oferta y comparación** | Elegir destino con información | El estudiante compara su oferta real | Apartado 6 |
+| **Acabado visual** | Fin de la primera iteración | La marca aplicada, en español e inglés | M6 |
+| **4–8** | La plataforma completa (D12) | Apartado 8 | Se detallan al cerrar el 3 |
+| **Línea S** | Seguridad y operación | Lo necesario antes de estudiantes reales y de producción | Apartado 7.1 |
+| **Fase M** | Marca, diseño y experiencia | Nombre, identidad, sistema de diseño e investigación con estudiantes | Apartado 7.2 |
+
+**Ventanas del calendario** (R-05). Son orientativas, no fechas comprometidas (D08):
+- **Primavera de 2027:** los estudiantes adjudicados preparan sus acuerdos. Es el momento de máximo valor del incremento 2.
+- **Octubre a diciembre de 2027:** se elige destino para 2028/29. Es el momento del incremento 3.
+
+Cada incremento se cierra observando a usuarios reales (D07, R-01).
+
+## 3. Incremento 0 · Esqueleto (casi hecho)
+
+**Hecho (#1–#8):**
+- monorepo con módulos y límites;
+- CI;
+- identidad, membresías y `authorize`;
+- pantallas de cuenta y áreas;
+- despliegue en `pruebas`;
+- flujo `admin-team-role`.
+
+**I0-01 · Comprobación de punta a punta en la nube.**
+- Qué: Fernán (y después Juan) se registra en `pruebas`, recibe el rol de equipo, activa la verificación en dos pasos y entra en `/equipo`.
+- Hecho cuando: los tres criterios del incremento se cumplen en la nube: el estudiante entra, el equipo entra en el back-office y la CI está en verde.
+
+## 4. Incremento 1 · Datos
+
+**Objetivo:** tener guías docentes reales de las dos titulaciones piloto y de 3–5 destinos de cada una, con procedencia, versiones y revisión del equipo.
+
+**Listo cuando:** en `pruebas` hay guías reales capturadas, extraídas sin datos personales, revisadas y publicadas desde el back-office, y el catálogo público las muestra con su fuente y su fecha.
+
+**Fuera del incremento 1:**
+- la IA (la extracción es con reglas; la IA llega con su puerto en el incremento 2);
+- normas y convocatorias;
+- cualquier función para el estudiante más allá de consultar el catálogo.
+
+**Orden recomendado:**
+- I1-01, I1-02 e I1-03 en paralelo;
+- I1-04 e I1-10 (decisiones) en paralelo;
+- después I1-05 → I1-06 → I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
+
+### I1-01 · Cola de trabajos y proceso en segundo plano desplegable
+- **Módulos:** `@ea/jobs`, `apps/worker`, `infra/`. **Crítico:** sí (despliegue).
+- **Qué:**
+  - pg-boss en su esquema `jobs`, con una API para encolar y registrar manejadores (cargas útiles solo con identificadores);
+  - el worker procesa colas y termina cuando no hay trabajo;
+  - despliegue como Azure Container Apps Jobs (ADR-012): manual y programado (cron configurable), en la misma imagen o en una imagen de worker;
+  - los estados de un trabajo son los del apartado 6 de ARQUITECTURA.
+- **Hecho cuando:**
+  - un trabajo de prueba (`system.ping`) se encola desde un comando, se ejecuta en `pruebas` y queda registrado;
+  - hay reintentos con espera creciente;
+  - hay pruebas de integración de la idempotencia;
+  - el coste en reposo es 0.
+- **Fuera:** el modo por eventos (escalado por la longitud de la cola), que llega con I2-06.
+
+### I1-02 · Archivos
+- **Módulos:** `@ea/files`, `infra/`. **Crítico:** sí (servicio con coste mínimo).
+- **Qué:**
+  - API `put(bytes) → key (sha256)`, `get(key)` y `exists(key)`;
+  - adaptador de disco local (desarrollo y pruebas) y de Azure Blob Storage (privado, LRS, `spaincentral`, sin acceso público), en Bicep;
+  - acceso a Blob con la cadena de conexión pasada como secreto del contenedor, igual que el correo.
+- **Hecho cuando:** pruebas unitarias del adaptador local, la prueba de despliegue sube y lee un archivo, y el contenedor es privado.
+- **Fuera:** URLs públicas o firmadas para estudiantes.
+
+### I1-03 · Textos en catálogos de mensajes
+- **Módulos:** `apps/web`. **Crítico:** no.
+- **Qué:** next-intl con `es` como único idioma (ADR-016). Mover todos los textos actuales a `messages/es.json` y documentar la convención de claves.
+- **Hecho cuando:** ningún texto visible queda fijo en los componentes y las pruebas de extremo a extremo siguen en verde.
+- **Fuera:** la traducción al inglés (M6) y el selector de idioma.
+
+### I1-04 · Evaluación de las fuentes de los pilotos
+- **Módulos:** ninguno (solo documentación). **Crítico:** sí (fuentes nuevas). **Es una decisión, no código.**
+- **Qué:** para las guías de URJC (`servicios.urjc.es/guiasdocentes`) y de UAM (guías de Ciencia e Ingeniería de Datos), documentar en DOMINIO.md:
+  - robots.txt (literal y fecha);
+  - aviso legal y reserva de minería;
+  - cómo se listan las guías de un plan y un curso (URLs, formularios, parámetros);
+  - formato (PDF o HTML) e idiomas;
+  - campos disponibles;
+  - dónde aparecen datos personales (profesorado);
+  - si hace falta navegador automatizado (ADR-015);
+  - frecuencia de cambio.
+
+  Termina con una recomendación: se puede conectar, solo enlace, o no.
+- **Hecho cuando:** Fernán o Juan aprueban cada fuente. Queda registrado en DECISIONES.md (una línea por fuente).
+- **Fuera:** descargar guías completas más allá de 1–2 ejemplos para estudiar el formato. Esos ejemplos no van al repositorio.
+
+### I1-05 · Fuentes: modelo y descarga respetuosa
+- **Módulos:** `sources`, `@ea/files`, `@ea/jobs`. **Crítico:** sí (ingesta y migraciones).
+- **Qué:**
+  - las tablas `source`, `capture`, `capture_review` y `fetch_attempt` (ARQUITECTURA, apartado 13);
+  - un descargador que:
+    - lee y respeta robots.txt (con caché y fecha);
+    - se identifica como bot con una URL de contacto del proyecto;
+    - limita el ritmo por servidor (por defecto, 1 petición cada 5 s);
+    - usa ETag y Last-Modified;
+    - reintenta con espera creciente;
+    - **no descarga si hay reserva**: entonces solo guarda el enlace;
+  - captura inmutable por SHA-256; si la huella no cambia, no crea captura nueva;
+  - estados de captura del apartado 6 de ARQUITECTURA.
+- **Hecho cuando:**
+  - pruebas con un servidor local simulado: robots que prohíbe, reserva, 304, 5xx con reintentos y cambio de contenido;
+  - ninguna prueba sale a internet.
+- **Fuera:** conectores concretos (I1-09, I1-11) y extracción (I1-06).
+
+### I1-06 · Extracción y eliminación de datos personales
+- **Módulos:** `sources`. **Crítico:** sí (datos personales).
+- **Qué:**
+  - de PDF o HTML a texto con estructura (páginas y secciones);
+  - campos por reglas de cada conector: código, título, créditos (valor exacto y sistema), periodo, idiomas, contenidos y resultados de aprendizaje;
+  - **eliminación de datos personales antes de guardar fragmentos**:
+    - correos y teléfonos, por patrón;
+    - secciones de profesorado o equipo docente, por mapa de secciones del conector;
+    - nombres propios en esas zonas;
+  - el número de eliminaciones queda en `extraction`;
+  - informe de calidad: campos que faltan o son dudosos;
+  - `fragment` con localizador;
+  - si hay campos críticos que faltan, la captura pasa a «en revisión».
+- **Hecho cuando:**
+  - pruebas con guías **ficticias** que imitan los formatos reales: los créditos 1,1 y 4,35 se conservan exactos, y no queda ningún correo ni nombre del profesorado en los fragmentos;
+  - la extracción es determinista: la misma entrada da la misma salida.
+- **Fuera:** extracción con IA (más adelante, a través del puerto de IA, si hace falta).
+
+### I1-07 · Instituciones (mínimo) y su curación
+- **Módulos:** `institutions`, `apps/web` (back-office). **Crítico:** sí (migraciones y permisos).
+- **Qué:**
+  - las tablas `institution`, `centre`, `degree`, `study_plan`, `plan_cohort` y `vocabulary_term`, con **fuente obligatoria** en lo que sea un dato académico;
+  - páginas `/equipo/instituciones` para crear y editar;
+  - acción `team.institutions.manage` (equipo con verificación en dos pasos);
+  - auditoría de cada cambio.
+- **Hecho cuando:** el equipo da de alta URJC, UAM, sus dos titulaciones y sus planes con fuente; hay pruebas de permisos con casos negativos (estudiante, visitante y equipo sin verificación en dos pasos).
+- **Fuera:** normas (I2-04) y oferta (I3-01). **Nunca datos semilla inventados en el código.**
+
+### I1-08 · Catálogo académico
+- **Módulos:** `catalog`. **Crítico:** sí (migraciones).
+- **Qué:**
+  - las tablas `course`, `course_edition` y `plan_course` (ARQUITECTURA, apartado 13);
+  - un único modelo para origen y destino;
+  - publicar una edición a partir de una extracción revisada, con referencias a sus fragmentos por campo;
+  - la edición publicada es inmutable;
+  - una nueva captura con cambios crea una edición nueva que sustituye a la anterior.
+- **Hecho cuando:** hay pruebas de integración de la inmutabilidad, de la sustitución, de los créditos exactos y de la identidad emisor + código.
+- **Fuera:** búsqueda por significado (I2-05).
+
+### I1-09 · Conectores de origen: URJC y UAM
+- **Módulos:** `sources`. **Crítico:** sí (fuentes nuevas). **Depende de** I1-04 aprobado, I1-05 e I1-06.
+- **Qué:** un conector por fuente aprobada que lista las guías del plan piloto y curso vigente, las captura y aplica su mapa de extracción.
+- **Hecho cuando:** en `pruebas` están capturadas y extraídas todas las asignaturas de los planes piloto, y el informe de calidad está revisado.
+- **Fuera:** otras titulaciones.
+
+### I1-10 · Elección de destinos piloto
+- **Módulos:** ninguno. **Es una decisión de Fernán y Juan.**
+- **Qué:** elegir 3–5 destinos por titulación con oferta real. En UAM, el Excel público de la EPS. En URJC, la oferta solo se ve tras iniciar sesión (I-02), así que se usa lo que Fernán y Juan conozcan **sin extraer nada de zonas privadas**. Se priorizan destinos con guías públicas en inglés o español.
+- **Hecho cuando:** la lista está en DOMINIO.md con la fuente de cada destino.
+
+### I1-11 · Conectores de destino
+- **Módulos:** `sources`. **Crítico:** sí. **Depende de** I1-10 y de una evaluación por fuente, igual que I1-04.
+- **Qué:** un conector genérico configurable (HTML o PDF con mapa de campos) y, solo si hace falta, conectores específicos.
+- **Hecho cuando:** las guías de los destinos elegidos están capturadas y extraídas en `pruebas`.
+
+### I1-12 · Back-office de revisión
+- **Módulos:** `apps/web`, `sources`, `catalog`. **Crítico:** sí (permisos).
+- **Qué:**
+  - `/equipo/fuentes`: fuentes con su estado y sus condiciones;
+  - `/equipo/revision`: cola de capturas en revisión, con la extracción y los fragmentos al lado del original;
+  - publicar, rechazar y anotar;
+  - `/equipo/cobertura`: guías esperadas frente a obtenidas, por plan y destino;
+  - acciones `team.sources.read`, `team.catalog.review` y `team.catalog.publish`.
+- **Hecho cuando:** el equipo revisa y publica guías reales; hay pruebas de extremo a extremo con casos negativos.
+- **Fuera:** corrección propuesta por estudiantes o coordinación.
+
+### I1-13 · Catálogo público
+- **Módulos:** `apps/web`, `catalog`. **Crítico:** sí (permisos: el visitante lee).
+- **Qué:**
+  - `/catalogo`: instituciones → titulación → asignaturas publicadas;
+  - de cada edición: código, título, créditos, periodo, idiomas, fecha de captura y **enlace al original**;
+  - **no se muestra la guía completa ni sus contenidos íntegros** (ARQUITECTURA, apartado 10);
+  - acción `catalog.public.read`, permitida a todos.
+- **Hecho cuando:** pasa axe y hay una prueba de extremo a extremo de visitante.
+
+### I1-14 · Cierre del incremento 1
+- **Qué:**
+  - medir la cobertura y el tiempo y coste por guía;
+  - observación con 1–2 estudiantes reales que revisan si los datos de su titulación son correctos (sin cuentas reales en las pruebas);
+  - ESTADO.md y DOMINIO.md al día.
+- **Hecho cuando:** se cumple el «Listo cuando» del incremento y se conoce el coste de incorporar una titulación.
+
+## 5. Incremento 2 · Motor y propuesta
+
+**Objetivo:** el estudiante elige un destino y ve qué asignaturas podría cursar allí para cubrir las suyas, en bloques N:M, con citas verificadas, normas aplicadas y estados honestos. Prepara su propuesta y la exporta.
+
+**Listo cuando:** la evaluación del motor no da errores críticos (hipótesis H-04) y un estudiante real exporta una propuesta. **Requisito:** la parte obligatoria de la línea S está hecha (apartado 7.1).
+
+**Fuera:** coordinación, compartir, comentarios (incremento 5) y comparar varios destinos (incremento 3).
+
+### I2-01 · Decisión: proveedor de IA, embeddings y presupuesto
+- **Es una decisión de Fernán y Juan** (AR-04 y AR-05). **Crítico:** sí (servicio con coste).
+- **Qué:** con 20–30 pares de la evaluación (I2-03), comparar 2–3 proveedores en calidad, coste por análisis, alojamiento en la UE y condiciones de uso de datos (que no entrenen con nuestros datos), y fijar el techo de gasto mensual.
+- **Hecho cuando:** la decisión está en DECISIONES.md con los números.
+
+### I2-02 · Puerto de IA
+- **Módulos:** `@ea/ai-port`. **Crítico:** sí.
+- **Qué:**
+  - una interfaz propia (generación estructurada con esquema, embeddings) y el adaptador del proveedor elegido;
+  - registro `ai_run` con modelo, tokens, coste y duración;
+  - caché por huella de la entrada;
+  - interruptor de apagado;
+  - techo de coste con aviso;
+  - **nunca se envían datos personales**, solo texto de guías y normas;
+  - los textos de las guías se tratan como datos, nunca como instrucciones (DOMINIO, lección 11).
+- **Hecho cuando:** hay pruebas con un adaptador falso, el coste se ve en `/equipo/coste` y apagar la IA no rompe nada.
+
+### I2-03 · Conjunto de evaluación del motor
+- **Crítico:** sí (evaluación del motor).
+- **Qué:**
+  - pares origen–destino reales etiquetados por el equipo (equivalente, parcial o no) con su justificación;
+  - auditar el ZIP de precedentes de la UAM EPS (I-05): **eliminar datos personales** y comprobar si se puede reutilizar antes de usarlo;
+  - el conjunto vive fuera del repositorio público si contiene datos sensibles; en el repositorio, solo los identificadores y las etiquetas.
+- **Hecho cuando:** hay al menos 50 pares por titulación piloto, con definición de «error crítico» (por ejemplo, recomendar una asignatura de otro periodo o contar créditos dos veces).
+
+### I2-04 · Normas
+- **Módulos:** `institutions`, `apps/web`. **Crítico:** sí.
+- **Qué:**
+  - la tabla `rule` (ámbito, vigencia, tipo, parámetros, fuente y fragmento);
+  - curación en `/equipo/normas` de las normas piloto. Por ejemplo, de la normativa de la EPS de la UAM: créditos iguales con ±1 ECTS de excepción, acuerdo por bloques y 2/3 de la carga. **Se verifican en el texto vigente** (DOMINIO, apartado 3);
+  - un evaluador que devuelve `cumple`, `no_cumple` o `no_se_puede_comprobar`, con la cita.
+- **Hecho cuando:** hay pruebas por tipo de norma, y una norma sin fuente no se puede publicar.
+
+### I2-05 · Búsqueda de asignaturas candidatas
+- **Módulos:** `catalog` y `engine`. **Crítico:** sí.
+- **Qué:** búsqueda por texto completo (PostgreSQL) y por significado (pgvector con los embeddings del proveedor) sobre ediciones publicadas del destino, filtrando por periodo e idioma **sin descartar lo desconocido**.
+- **Hecho cuando:** el recall en el conjunto de evaluación alcanza el umbral que se fije en I2-01.
+
+### I2-06 · Análisis
+- **Módulos:** `engine`, `@ea/jobs`. **Crítico:** sí.
+- **Qué:** el flujo 5.2 de ARQUITECTURA:
+  - huella de las entradas;
+  - trabajo asíncrono (modo por eventos de ADR-012);
+  - afirmaciones con **cita verificada literalmente**: si no está en el fragmento, se descarta;
+  - normas aplicadas;
+  - bloques N:M sin repetir asignaturas ni créditos;
+  - estados `recomendada`, `condicional` o `sin_evaluar`, y abstención;
+  - dudas.
+- **Hecho cuando:**
+  - pruebas deterministas con un adaptador falso;
+  - la puerta de evaluación (I2-11) pasa;
+  - el análisis tarda menos de 2 minutos (p95).
+
+### I2-07 · Memoria mínima
+- **Módulos:** `memory`. **Crítico:** sí.
+- **Qué:** con la misma huella, se reutiliza el análisis; cuando cambia una edición o una norma, los análisis afectados pasan a «a revisar».
+- **Hecho cuando:** hay pruebas de integración de la reutilización y del marcado.
+
+### I2-08 · Contexto académico del estudiante
+- **Módulos:** `mobility`. **Crítico:** sí (datos personales).
+- **Qué:** el estudiante **selecciona** institución, titulación, plan (o cohorte), periodo, idiomas y las asignaturas de origen que quiere cursar fuera. No sube nada ni da su expediente. Acciones `student.context.manage`, que solo afectan a su propio contexto.
+- **Hecho cuando:** hay pruebas negativas (otro estudiante, el equipo sin consentimiento) y el estudiante puede borrar su contexto.
+
+### I2-09 · Pantallas del análisis
+- **Módulos:** `apps/web`. **Crítico:** sí (textos que afirman estados académicos).
+- **Qué:**
+  - elegir destino y ver el progreso («analizando»);
+  - bloques con su estado, sus evidencias (citas breves con enlace al original) y sus dudas;
+  - un aviso fijo: «Esto es una recomendación. Decide tu universidad»;
+  - **ningún texto dice aprobado, convalidado ni reconocido**.
+- **Hecho cuando:** pasa axe, hay pruebas de extremo a extremo y Fernán o Juan han revisado los textos.
+
+### I2-10 · Propuesta: borrador, versión y exportación
+- **Módulos:** `mobility`, `@ea/files`. **Crítico:** sí.
+- **Qué:** el flujo 5.3 de ARQUITECTURA:
+  - borrador con guardado automático y detección de conflictos;
+  - «Guardar versión» inmutable con clave de idempotencia;
+  - exportación en PDF marcada «No oficial», con fuentes, fechas y dudas.
+- **Hecho cuando:** hay pruebas de idempotencia, de conflicto y de inmutabilidad.
+
+### I2-11 · Puerta de evaluación
+- **Crítico:** sí.
+- **Qué:** una suite de evaluación del motor contra el conjunto de I2-03, fuera de la CI de cada PR. Se lanza a mano y antes de integrar cambios del motor, y publica las métricas y los errores críticos.
+- **Hecho cuando:** ningún cambio del motor se integra con errores críticos.
+
+### I2-12 · Cierre del incremento 2
+- **Qué:** 3–5 estudiantes reales (en la ventana de acuerdos) preparan y exportan su propuesta; se observa si sirve en el canal oficial (H-05).
+- **Hecho cuando:** se cumple el «Listo cuando» y se registran las conclusiones sobre las hipótesis H-02, H-04, H-05 y H-07.
+
+## 6. Incremento 3 · Oferta y comparación
+
+**Objetivo:** el estudiante ve su oferta real de destinos y los compara por viabilidad académica antes de solicitar.
+
+**Listo cuando:** estudiantes reales comparan su oferta en la ventana de elección.
+
+### I3-01 · Oferta: modelo
+- **Módulos:** `institutions`. **Crítico:** sí (migraciones).
+- **Qué:** `programme`, `call`, `agreement` y `offer` (ARQUITECTURA, apartado 13), con plazos y fuente.
+
+### I3-02 · Fuentes de oferta
+- **Crítico:** sí (fuentes nuevas).
+- **Qué:** el Excel público de la EPS de la UAM y su ficha por destino; para la URJC, **localizar una fuente pública** (I-02). Las convocatorias, con sus plazos.
+
+### I3-03 · Destinos en estudio
+- **Módulos:** `mobility`. **Crítico:** sí (datos personales).
+- **Qué:** la lista privada del estudiante, **sin crear un expediente por destino** (DOMINIO, lección 5).
+
+### I3-04 · Cribado de todos los destinos
+- **Módulos:** `engine`. **Crítico:** sí (motor y coste).
+- **Qué:** para cada destino de la oferta, un indicador barato: cobertura de guías, número de candidatas y periodo e idioma compatibles o desconocidos. El análisis completo solo se hace bajo demanda o con techo de coste.
+
+### I3-05 · Comparación
+- **Módulos:** `apps/web`. **Crítico:** sí (textos de estado).
+- **Qué:** una tabla de destinos en estudio con su viabilidad, sus dudas y sus plazos con fuente.
+
+### I3-06 · Cierre del incremento 3 y de la primera iteración
+- **Qué:** observación en la ventana de elección y, después, **acabado visual** (M6).
+
+## 7. Líneas paralelas
+
+### 7.1 Línea S · Seguridad y operación
+
+«Obligatorio antes de estudiantes reales» = antes de cerrar I2.
+
+| ID | Qué | Cuándo | Crítico |
+| --- | --- | --- | --- |
+| S-01 | IP real del cliente tras el proxy de Container Apps para el límite de intentos (`advanced.ipAddress` de Better Auth), con prueba | Antes de estudiantes reales | Sí |
+| S-02 | Usuario de base de datos con permisos mínimos para la aplicación y otro para migrar | Antes de estudiantes reales | Sí |
+| S-03 | Restringir el firewall de PostgreSQL (red privada o reglas concretas) y valorar su coste | Antes de producción | Sí |
+| S-04 | Comprobar o desactivar el método `otp` de la verificación en dos pasos | Antes de estudiantes reales | Sí |
+| S-05 | Recuperación de contraseña por correo | Antes de estudiantes reales | Sí |
+| S-06 | Regenerar los códigos de respaldo | Antes de estudiantes reales | Sí |
+| S-07 | Retención y borrado: borrado de cuenta a petición, limpieza de `rate_limit`, `session` y `verification`, y auditoría protegida en la base con seudonimización al borrar | Antes de estudiantes reales | Sí |
+| S-08 | Alta atómica: reparar a un usuario sin membresía | Antes de estudiantes reales | Sí |
+| S-09 | Presupuesto de Azure con alertas y panel de coste | Ya | Sí |
+| S-10 | Prueba de restauración de copias (RPO de 24 h) | Antes de producción | Sí |
+| S-11 | Sentry para errores de la web y del worker, sin datos personales | Antes de estudiantes reales | Sí |
+| S-12 | Fijar las acciones de GitHub por SHA y actualizar dependencias de forma automática (Dependabot) | Ya | No |
+| S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1) | Antes del lanzamiento público | Sí |
+| S-14 | Textos legales: privacidad, aviso legal y cookies, tras la consulta profesional (D13, I-06) | Antes del lanzamiento público | Sí |
+
+### 7.2 Fase M · Marca, diseño y experiencia
+
+**Quién:** Fernán y Juan. Los agentes ayudan a investigar, proponer y documentar, pero **no deciden nada de marca** y **no inventan logos, colores ni nombres en la interfaz**. Hasta M4, la interfaz usa el estilo neutro de shadcn/ui.
+
+**Gestión centralizada:**
+- **Decisiones de marca:** en DECISIONES.md, sección «Marca», con IDs `MA-xx`.
+- **Archivos de trabajo:** en una herramienta de diseño compartida (decisión M0).
+- **Entregables finales:** en `brand/` dentro del repositorio: logos en SVG, exportaciones, `tokens.json` y `brand/README.md` como guía de marca.
+- **La guía de marca es la única fuente de verdad visual.**
+
+**Calendario:**
+- empieza ya, en paralelo, sin bloquear el incremento 1;
+- M1–M4 deben estar hechos antes del cierre del incremento 3;
+- M5 acompaña a los incrementos 2 y 3;
+- M6 es el acabado.
+
+| ID | Entregable | Hecho cuando |
+| --- | --- | --- |
+| **M0 · Organización** | Herramienta elegida; carpeta `brand/` creada; quién decide y cómo se registra | Decisión `MA-01` registrada |
+| **M1 · Nombre** | Criterios; 5–10 candidatos; búsqueda en EUIPO y OEPM; dominios (`.es`, `.com`, `.eu`) y redes; **riesgo de usar «Erasmus»**, marca de la Comisión Europea; consulta legal (I-06) | Nombre elegido (`MA-02`) y dominio reservado con el visto bueno de los dos. Hasta entonces, «Erasmus Academic» sigue siendo temporal |
+| **M2 · Estrategia y voz** | Propósito, público, personalidad, voz y tono en español (y en inglés), mensajes clave y **palabras prohibidas** (aprobado, convalidado, reconocido, garantizado…) | `brand/README.md`, primera versión |
+| **M3 · Identidad visual** | Logo (versiones, mínimos, favicon e icono), color con contraste AA comprobado, tipografía de licencia abierta, iconografía y estilo de ilustración o fotografía | Archivos finales en `brand/` |
+| **M4 · Sistema de diseño** | Tokens (color, tipografía, espaciado, radios, sombras y modo oscuro sí o no) en `brand/tokens.json`; inventario de componentes; **representación de los estados académicos** (recomendada, condicional, sin evaluar, a revisar) con texto, icono y color, nunca solo color | Tokens listos para M6 |
+| **M5 · Experiencia de usuario** | Entrevistas con 5–8 estudiantes (H-01, H-02); recorridos del estudiante en los incrementos 2 y 3; bocetos de las pantallas clave; pruebas de uso; glosario de interfaz coherente con el vocabulario de cada institución | Recorridos y bocetos aprobados antes de I2-09 e I3-05 |
+| **M6 · Acabado visual** (código) | Aplicar tokens y componentes, el logo y la traducción al inglés; revisión de accesibilidad (WCAG 2.2 AA) manual y automática | Fin de la primera iteración |
+
+## 8. Incrementos 4–8 (alcance; se detallan al cerrar el 3)
+
+**No se programa nada de estos incrementos antes de detallarlos aquí.**
+
+| Incremento | Alcance | Condición para empezar |
+| --- | --- | --- |
+| **4 · Escala de datos** | Más titulaciones y universidades de Madrid; detección de cambios; panel de cobertura; precedentes (declarados e institucionales) | Coste por titulación conocido (I1-14) y S-03 hecha |
+| **5 · Colaboración** | Compartir una versión exacta; invitar a coordinación con ámbito y vigencia; comentarios; revisión, que **nunca** es aprobación; correo | Contacto con alguna coordinación (D01) |
+| **6 · Seguimiento** | Plazos con fuente, tareas, hechos externos constatados y espacio personal | — |
+| **7 · Universidad** | Administración institucional, panel de la ORI, indicadores agregados sin datos individuales y SSO si hace falta | Interés institucional real (H-10) |
+| **8 · Integraciones y servicios** | OLA y EWP según admisión; servicios y comunidad (D10) | Admisión en EWP u otro acuerdo |
+
+## 9. Decisiones pendientes que bloquean paquetes
+
+| ID | Decisión | Bloquea | Recomendación | Quién |
+| --- | --- | --- | --- | --- |
+| Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | Según la evaluación | Fernán o Juan |
+| Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas | Fernán y Juan |
+| Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02 en adelante | Decidir con números (I2-01) | Fernán y Juan |
+| Q-04 | Herramienta de diseño | M1–M4 | Figma (gratis para estudiantes verificados) o Penpot (libre) | Fernán y Juan |
+| Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
+| Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
+| Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |
+| Q-08 | Tercera persona | — | — | Equipo |
+
+## 10. Fuera de alcance (hasta que una decisión diga lo contrario)
+
+- Subir documentos del estudiante: expedientes, guías o PDF (D13).
+- Extraer datos de zonas que exigen iniciar sesión, o saltarse protecciones o reservas.
+- Republicar guías completas.
+- Aprobar, convalidar, reconocer, adjudicar, matricular o firmar, ni mostrarlo como hecho salvo un hecho externo constatado.
+- Integraciones con SIGMA, MoveON, OLA o EWP antes del incremento 8.
+- Aplicación móvil nativa, pagos, publicidad, redes sociales o comunidad antes del incremento 8.
+- Datos de ejemplo de una institución en el código o en el esquema (DOMINIO, lección 4).
+- Usar datos personales reales en pruebas, demos o registros.
+- Cambiar de stack, añadir servicios de pago o crear entornos nuevos sin decisión registrada.
