@@ -127,7 +127,7 @@ flowchart TB
 1. El conector de la universidad lista las guías de un plan y curso.
 2. Antes de descargar, comprueba las condiciones de la fuente: robots.txt, reservas y aviso legal. Si hay reserva, no descarga: guarda solo el enlace y lo registra.
 3. Descarga a un ritmo moderado e identificándose como bot.
-4. Calcula la huella. Si no ha cambiado, termina.
+4. Calcula las huellas del archivo y del texto normalizado (AR-13). Si la del texto no ha cambiado, termina.
 5. Guarda la captura y extrae el texto, los campos y los fragmentos. **Elimina los datos personales**: nombres y correos del profesorado.
 6. Control de calidad. Si faltan campos críticos o son dudosos, la guía pasa a la cola de revisión del equipo.
 7. Publica la nueva edición. Los análisis que dependían de la versión anterior pasan a «a revisar».
@@ -245,6 +245,7 @@ flowchart TB
 5. **Sin datos personales.** Al extraer se eliminan los nombres y correos del profesorado.
 6. **Buen comportamiento técnico:** ritmo moderado, bot identificado y descarga solo si la guía cambió.
 7. **La ley de reutilización del sector público no ampara este uso.** Excluye los documentos de las universidades que no sean datos de investigación.
+8. **Retención (D18, I1-16).** El original guardado trae datos del profesorado, así que caduca: se borra 30 días después de revisarlo y como máximo a los 90. Lo que no tiene datos personales (metadatos, huellas y fragmentos limpios) se conserva.
 
 **Dificultad técnica.** Cada universidad publica de una forma distinta: PDF, HTML, formularios y varios idiomas. Por eso habrá conectores por tipo de fuente y se priorizará por demanda: primero las dos universidades piloto y los destinos de sus titulaciones.
 
@@ -375,7 +376,8 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`sources` (incremento 1):**
 - `source`: URL, institución, tipo, conector, estado y **condiciones de uso**: resultado de robots.txt y su fecha, aviso legal y reserva de minería (`none`, `reserved` o `unknown`).
-- `capture`: inmutable. Fecha, estado HTTP, tipo, SHA-256, tamaño, clave del archivo y ETag o Last-Modified.
+- `capture`: inmutable. Fecha, estado HTTP, tipo, SHA-256 del archivo (su clave en `@ea/files`), **huella del texto normalizado** (AR-13), tamaño y ETag o Last-Modified.
+- `capture_purge`: solo inserción. Registra que se borró el original de una captura por retención (D18): fecha y motivo.
 - `capture_review`: estados y decisiones del equipo sobre una captura.
 - `extraction`: inmutable. Versión del extractor, campos extraídos, informe de calidad y número de datos personales eliminados.
 - `fragment`: inmutable. Texto citable **ya sin datos personales** y su localizador (página, sección y posiciones).

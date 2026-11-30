@@ -126,7 +126,7 @@ Las comprobaciones se hicieron el 30/11/2026, entre las 12:56 y las 13:06 (hora 
 | **Recomendación** | **Se puede conectar**, con estas condiciones:<br>- 1 petición cada 10 s (el `Crawl-delay` del portal, aplicado por prudencia);<br>- descartar entero el apartado IX;<br>- detectar cambios por el texto normalizado sin el pie de firma, no por la huella del PDF;<br>- no republicar | **Se puede conectar**, con estas condiciones:<br>- 1 petición cada 5 s (no declara ritmo; es el valor por defecto de I1-05);<br>- extraer solo la pestaña en español;<br>- descartar el apartado 1.11 y, del listado, los docentes: solo se toman código, nombre, curso, créditos, periodo e idioma;<br>- llevar la frase «utilización no autorizada» del aviso legal a la consulta legal (Q-06) antes del lanzamiento público, como ya exige D13 |
 
 **Consecuencias para otros paquetes:**
-- **I1-05:** en la URJC, la huella SHA-256 del archivo cambia en cada descarga, así que deduplicar por ella crearía una captura nueva en cada visita. Hace falta una huella del texto normalizado (se propone en la issue de I1-05).
+- **I1-05:** en la URJC, la huella SHA-256 del archivo cambia en cada descarga, así que deduplicar por ella crearía una captura nueva en cada visita. Por eso se detectan los cambios con una huella del texto normalizado (AR-13).
 - **I1-06:** el mapa de secciones con datos personales es «IX.-Profesorado» en la URJC, y «1.11» más la columna de docentes del listado en la UAM. Los créditos llegan como `6` (URJC) y `6.0` (UAM) y se guardan exactos.
 - **I1-09:** el listado de la UAM ya trae curso, créditos, periodo e idioma de las 40 asignaturas en una sola petición.
 
