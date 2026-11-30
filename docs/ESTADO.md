@@ -18,6 +18,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | UAM decidida: Bergen, Brno (FIT), Pázmány (ITK) y AGH (Juan y Fernán). URJC pendiente: Fernán dirá 3–5 nombres |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
+| S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
 | S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
 | S-09 | Presupuesto de Azure con alertas | Libre | Listo |
 | S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
@@ -40,6 +41,7 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
+- 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
 - 30/11/2026 · S-08 (#50): alta atómica en `@ea/identity` (auditoría `user.signed_up` y membresía inicial `student` en una transacción), autorreparación idempotente y segura frente a concurrencia al abrir sesión (solo si no existe ninguna fila en `identity.membership`, nunca resucita revocadas ni caducadas) y comando `pnpm admin:repair-memberships`.
 - 30/11/2026 · S-04 (#46): bloqueado explícitamente el método `otp` en la verificación en dos pasos (`/two-factor/enable` con `otp`, `/two-factor/send-otp` y `/two-factor/verify-otp`), dejando solo TOTP y códigos de respaldo, con pruebas unitarias y de integración.
 - 30/11/2026 · S-01 (#43): configurado `advanced.ipAddress.ipAddressHeaders` (`x-envoy-external-address`, respaldo `x-forwarded-for`) en Better Auth para el límite de intentos tras el proxy Envoy de Azure Container Apps, con prueba de integración (sin guardar IP en sesión).
@@ -49,4 +51,3 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 - 30/11/2026 · S-16 al plan (#72, aprobada por Fernán y Juan): aviso diario si el worker no se ejecuta o su entorno deja de admitir Jobs (R-09).
 - 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
 - 30/11/2026 · I1-02 hecho en Azure: tras registrar Fernán el proveedor `Microsoft.Storage`, el despliegue creó el Blob Storage privado, `system.files_check` pasó y el contenedor rechaza el acceso anónimo.
-- 30/11/2026 · I1-10 (Q-02, parte UAM): Juan y Fernán eligen Bergen, Brno (FIT), Pázmány (ITK) y AGH, a partir del Excel de la EPS 2026/27 y de sus catálogos. La URJC no publica sus destinos; los indicará Fernán.

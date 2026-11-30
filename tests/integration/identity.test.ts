@@ -524,6 +524,122 @@ describe("two-factor audit", () => {
     const events = await auditRowsAbout(userId);
     expect(events.map((e) => e.action)).not.toContain("mfa.enabled");
   });
+
+  it("regenerates backup codes, invalidates previous ones, rejects invalid requests and audits without secrets (S-06)", async () => {
+    const { email, userId } = await signUpVerified();
+    const firstHeaders = await signIn(email);
+
+    const enabled = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD, method: "totp" },
+      headers: firstHeaders,
+    });
+    if (!("totpURI" in enabled)) {
+      throw new Error("expected TOTP enrollment payload");
+    }
+    const initialBackupCodes = enabled.backupCodes;
+    expect(initialBackupCodes.length).toBeGreaterThan(0);
+
+    const secret = new URL(enabled.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: firstHeaders,
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+
+    // Negative cases: wrong password, unauthenticated and 2FA-disabled accounts.
+    await expect(
+      getAuth().api.generateBackupCodes({
+        body: { password: "wrong-password" },
+        headers,
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.generateBackupCodes({
+        body: { password: PASSWORD },
+        headers: new Headers(),
+      }),
+    ).rejects.toThrow();
+
+    const withoutMfa = await signUpVerified();
+    const withoutMfaHeaders = await signIn(withoutMfa.email);
+    await expect(
+      getAuth().api.generateBackupCodes({
+        body: { password: PASSWORD },
+        headers: withoutMfaHeaders,
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "mfa.backup_codes_regenerated",
+    );
+    expect(
+      (await auditRowsAbout(withoutMfa.userId)).map((e) => e.action),
+    ).not.toContain("mfa.backup_codes_regenerated");
+
+    // Positive case: regenerate backup codes with the valid password.
+    const regenerated = await getAuth().api.generateBackupCodes({
+      body: { password: PASSWORD },
+      headers,
+    });
+    expect(regenerated.status).toBe(true);
+    expect(regenerated.backupCodes.length).toBeGreaterThan(0);
+
+    const oldCode = initialBackupCodes[0];
+    const newCode = regenerated.backupCodes[0];
+    if (!oldCode || !newCode) {
+      throw new Error("expected non-empty backup codes");
+    }
+    expect(regenerated.backupCodes).not.toContain(oldCode);
+
+    // Start a fresh 2FA sign-in: old backup code must be rejected, new code accepted.
+    const pendingTwoFactor = await getAuth().api.signInEmail({
+      body: { email, password: PASSWORD },
+      returnHeaders: true,
+    });
+    const twoFactorHeaders = cookieHeaders(pendingTwoFactor.headers);
+
+    await expect(
+      getAuth().api.verifyBackupCode({
+        body: { code: oldCode },
+        headers: twoFactorHeaders,
+      }),
+    ).rejects.toThrow();
+
+    const backupVerified = await getAuth().api.verifyBackupCode({
+      body: { code: newCode },
+      headers: twoFactorHeaders,
+      returnHeaders: true,
+    });
+    const sessionAfterBackup = cookieHeaders(backupVerified.headers);
+    expect(await getActor(sessionAfterBackup)).toMatchObject({
+      kind: "user",
+      userId,
+      mfaEnabled: true,
+    });
+
+    // Audit trail records the regeneration with ids only (never emails or codes).
+    const events = await auditRowsAbout(userId);
+    const regenEvents = events.filter(
+      (e) => e.action === "mfa.backup_codes_regenerated",
+    );
+    expect(regenEvents).toHaveLength(1);
+    expect(regenEvents[0]).toMatchObject({
+      actor_user_id: userId,
+      subject_type: "user",
+      subject_id: userId,
+    });
+    for (const e of events) {
+      const serialized = JSON.stringify(e);
+      expect(serialized).not.toContain("@");
+      expect(serialized).not.toContain(email);
+      for (const code of [...initialBackupCodes, ...regenerated.backupCodes]) {
+        expect(serialized).not.toContain(code);
+      }
+    }
+  });
 });
 
 describe("atomic sign-up and missing-membership repair (S-08)", () => {
