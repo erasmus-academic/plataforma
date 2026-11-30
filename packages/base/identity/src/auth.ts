@@ -39,6 +39,20 @@ export function isDisabledTwoFactorOtpRequest(
   );
 }
 
+/**
+ * Checks whether the Better Auth response from `/two-factor/generate-backup-codes`
+ * succeeded before writing the audit event (S-06).
+ */
+export function isSuccessfulBackupCodesResponse(returned: unknown): boolean {
+  return (
+    typeof returned === "object" &&
+    returned !== null &&
+    !(returned instanceof Error) &&
+    (returned as { status?: unknown }).status === true &&
+    Array.isArray((returned as { backupCodes?: unknown }).backupCodes)
+  );
+}
+
 function createAuth() {
   const env = readIdentityEnv();
   // Throws at startup if the transport is invalid (e.g. console in production).
@@ -102,6 +116,21 @@ function createAuth() {
           throw new APIError("BAD_REQUEST", {
             code: "OTP_NOT_CONFIGURED",
             message: "Two-factor OTP is disabled",
+          });
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const userId = ctx.context.session?.user?.id;
+        if (
+          ctx.path === "/two-factor/generate-backup-codes" &&
+          userId &&
+          isSuccessfulBackupCodesResponse(ctx.context.returned)
+        ) {
+          await recordAuditEvent({
+            actorUserId: userId,
+            action: "mfa.backup_codes_regenerated",
+            subjectType: "user",
+            subjectId: userId,
           });
         }
       }),
