@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "admin:grant-team": "tsx --env-file-if-exists=../../.env src/commands/grant-team.ts",
     "admin:revoke-team": "tsx --env-file-if-exists=../../.env src/commands/revoke-team.ts",
+    "admin:repair-memberships": "tsx --env-file-if-exists=../../.env src/commands/repair-memberships.ts",
     "jobs:smoke": "tsx --env-file-if-exists=../../.env src/commands/smoke.ts",
     "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts"
   },
