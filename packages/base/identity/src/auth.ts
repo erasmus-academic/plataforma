@@ -11,6 +11,15 @@ import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
 
+// Azure Container Apps terminates TLS at an Envoy ingress proxy that sets
+// x-envoy-external-address to the single external client IP (overwriting any
+// client-supplied value). Falling back to x-forwarded-for only trusts a
+// single-value header: Better Auth ignores multi-IP chains without trustedProxies.
+export const CLIENT_IP_HEADERS = [
+  "x-envoy-external-address",
+  "x-forwarded-for",
+] as const;
+
 /**
  * Only authenticator-app TOTP and backup codes are supported for 2FA (S-04).
  * Rejects every email/SMS OTP 2FA request regardless of upstream defaults.
@@ -80,6 +89,11 @@ function createAuth() {
     // No social providers: only email and password.
     // Rate limits are stored in the database so several replicas share them.
     rateLimit: { enabled: true, storage: "database" },
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: [...CLIENT_IP_HEADERS],
+      },
+    },
     // Only TOTP (authenticator app) and backup codes are enabled (S-04).
     plugins: [twoFactor({ issuer: env.APP_NAME })],
     hooks: {
