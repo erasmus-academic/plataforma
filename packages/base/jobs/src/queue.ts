@@ -1,0 +1,294 @@
+import { PgBoss } from "pg-boss";
+import { z } from "zod";
+import {
+  assertIdOnlyPayload,
+  idempotencyKeyFor,
+  type JobPayload,
+} from "./payload.ts";
+import { type JobStatus, type QueueState, toJobStatus } from "./status.ts";
+
+/** pg-boss keeps its tables in their own schema (ARQUITECTURA, section 13). */
+export const JOBS_SCHEMA = "jobs";
+
+const envSchema = z.object({
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+});
+
+export type RetryPolicy = {
+  /** Attempts after the first one. */
+  retryLimit: number;
+  /** Seconds before the first retry; doubles on each attempt (backoff). */
+  retryDelaySeconds: number;
+  /** Upper bound for the growing delay. */
+  retryDelayMaxSeconds: number;
+};
+
+export const DEFAULT_RETRY: RetryPolicy = {
+  retryLimit: 4,
+  retryDelaySeconds: 30,
+  retryDelayMaxSeconds: 3600,
+};
+
+export type JobDefinition<P extends JobPayload> = {
+  /** Queue name: a dotted verb such as "system.ping". */
+  name: string;
+  schema: z.ZodType<P>;
+  retry: RetryPolicy;
+};
+
+const QUEUE_NAME = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$/;
+
+export function defineJob<P extends JobPayload>(
+  name: string,
+  schema: z.ZodType<P>,
+  retry: Partial<RetryPolicy> = {},
+): JobDefinition<P> {
+  if (!QUEUE_NAME.test(name)) throw new Error(`invalid job name: ${name}`);
+  return { name, schema, retry: { ...DEFAULT_RETRY, ...retry } };
+}
+
+export type JobContext = {
+  jobId: string;
+  /** 0 on the first attempt. */
+  attempt: number;
+};
+
+export type JobHandle<P extends JobPayload> = (
+  payload: P,
+  context: JobContext,
+) => Promise<void>;
+
+/** A job definition with its handler, ready for `drain()`. */
+export type JobHandler = {
+  readonly job: JobDefinition<JobPayload>;
+  readonly handle: JobHandle<JobPayload>;
+};
+
+/**
+ * Pairs a job with its handler. The handler must be idempotent: a job can
+ * run more than once (a retry after a crash or a timeout), so running it
+ * twice must leave the same result. The payload is validated again before
+ * the handler sees it.
+ */
+export function handleJob<P extends JobPayload>(
+  job: JobDefinition<P>,
+  handle: JobHandle<P>,
+): JobHandler {
+  return {
+    job: job as unknown as JobDefinition<JobPayload>,
+    handle: (payload, context) => handle(job.schema.parse(payload), context),
+  };
+}
+
+let boss: PgBoss | undefined;
+let starting: Promise<PgBoss> | undefined;
+const knownQueues = new Set<string>();
+
+function connectionString(): string {
+  return envSchema.parse(process.env).DATABASE_URL;
+}
+
+/**
+ * Lazy singleton. It never creates or migrates tables: that is done by
+ * `installJobsSchema()` from `pnpm db:migrate`, so the running app does not
+ * need permission to change the schema.
+ */
+async function getBoss(): Promise<PgBoss> {
+  if (boss) return boss;
+  starting ??= (async () => {
+    const instance = new PgBoss({
+      connectionString: connectionString(),
+      schema: JOBS_SCHEMA,
+      application_name: "ea-jobs",
+      migrate: false,
+      createSchema: false,
+      schedule: false,
+      max: 4,
+    });
+    // Errors from background maintenance must not crash the process; they
+    // carry no payloads, only the error class is logged by the caller.
+    instance.on("error", () => {});
+    await instance.start();
+    boss = instance;
+    return instance;
+  })();
+  try {
+    return await starting;
+  } finally {
+    starting = undefined;
+  }
+}
+
+/** Creates or upgrades the jobs schema. Run by `pnpm db:migrate`. */
+export async function installJobsSchema(): Promise<void> {
+  const installer = new PgBoss({
+    connectionString: connectionString(),
+    schema: JOBS_SCHEMA,
+    application_name: "ea-jobs-migrate",
+    migrate: true,
+    createSchema: true,
+    schedule: false,
+    supervise: false,
+    max: 1,
+  });
+  installer.on("error", () => {});
+  await installer.start();
+  await installer.stop({ graceful: false, close: true });
+}
+
+export async function closeJobs(): Promise<void> {
+  const current = boss;
+  boss = undefined;
+  knownQueues.clear();
+  await current?.stop({ graceful: true, close: true, timeout: 10_000 });
+}
+
+/**
+ * One queue per job name, with the "exclusive" policy: at most one job per
+ * idempotency key is waiting, retrying or running at any time.
+ */
+async function ensureQueue(
+  instance: PgBoss,
+  job: JobDefinition<JobPayload>,
+): Promise<void> {
+  if (knownQueues.has(job.name)) return;
+  if (!(await instance.getQueue(job.name))) {
+    try {
+      await instance.createQueue(job.name, {
+        policy: "exclusive",
+        retryLimit: job.retry.retryLimit,
+        retryDelay: job.retry.retryDelaySeconds,
+        retryBackoff: true,
+        retryDelayMax: job.retry.retryDelayMaxSeconds,
+      });
+    } catch (error) {
+      // Another process created it first.
+      if (!(await instance.getQueue(job.name))) throw error;
+    }
+  }
+  knownQueues.add(job.name);
+}
+
+export type EnqueueResult =
+  | { enqueued: true; jobId: string }
+  | { enqueued: false; reason: "duplicate" };
+
+/**
+ * Queues a job. The payload is validated by the job schema and must hold
+ * identifiers only. The same payload is not queued twice while a previous
+ * job with it is still waiting, retrying or running.
+ */
+export async function enqueue<P extends JobPayload>(
+  job: JobDefinition<P>,
+  payload: P,
+): Promise<EnqueueResult> {
+  const data = job.schema.parse(payload);
+  assertIdOnlyPayload(data);
+  const instance = await getBoss();
+  await ensureQueue(instance, job as JobDefinition<JobPayload>);
+  const jobId = await instance.send(job.name, data, {
+    singletonKey: idempotencyKeyFor(job.name, data),
+  });
+  return jobId
+    ? { enqueued: true, jobId }
+    : { enqueued: false, reason: "duplicate" };
+}
+
+export type JobInfo = {
+  id: string;
+  status: JobStatus;
+  /** Attempts already started (0 while it has not run). */
+  retryCount: number;
+  startAfter: Date;
+  completedOn: Date | null;
+};
+
+export async function getJobInfo(
+  job: JobDefinition<JobPayload>,
+  jobId: string,
+): Promise<JobInfo | null> {
+  const instance = await getBoss();
+  const found = await instance.getJobById(job.name, jobId);
+  if (!found) return null;
+  return {
+    id: found.id,
+    status: toJobStatus(found.state as QueueState),
+    retryCount: found.retryCount,
+    startAfter: found.startAfter,
+    completedOn: found.completedOn,
+  };
+}
+
+export type DrainResult = { completed: number; failed: number };
+
+export type DrainOptions = {
+  /** Stops after this many attempts, even if work remains. */
+  maxJobs?: number;
+  /** Lets a shutdown stop the loop between jobs. */
+  signal?: AbortSignal;
+  onJobDone?: (event: {
+    queue: string;
+    jobId: string;
+    attempt: number;
+    outcome: "completed" | "failed";
+    error?: string;
+  }) => void;
+};
+
+/**
+ * Runs every job that is due now, one at a time, until no queue has work
+ * left. Jobs waiting for a retry later are left for the next run. A failure
+ * goes back to pg-boss, which retries with a growing delay up to the limit
+ * and then marks the job as failed for good.
+ */
+export async function drain(
+  handlers: readonly JobHandler[],
+  options: DrainOptions = {},
+): Promise<DrainResult> {
+  const { maxJobs = 1000, signal, onJobDone } = options;
+  const instance = await getBoss();
+  for (const handler of handlers) await ensureQueue(instance, handler.job);
+
+  const result: DrainResult = { completed: 0, failed: 0 };
+  let foundWork = true;
+  while (foundWork && result.completed + result.failed < maxJobs) {
+    foundWork = false;
+    for (const handler of handlers) {
+      if (signal?.aborted) return result;
+      const [fetched] = await instance.fetch<JobPayload>(handler.job.name, {
+        batchSize: 1,
+      });
+      if (!fetched) continue;
+      foundWork = true;
+      const attempt = { id: fetched.id, retryCount: fetched.retryCount };
+      try {
+        await handler.handle(fetched.data, {
+          jobId: fetched.id,
+          attempt: fetched.retryCount,
+        });
+        await instance.complete(handler.job.name, attempt);
+        result.completed += 1;
+        onJobDone?.({
+          queue: handler.job.name,
+          jobId: fetched.id,
+          attempt: fetched.retryCount,
+          outcome: "completed",
+        });
+      } catch (error) {
+        // Only the error class: messages could echo personal data.
+        const errorName = error instanceof Error ? error.name : "unknown";
+        await instance.fail(handler.job.name, attempt, { error: errorName });
+        result.failed += 1;
+        onJobDone?.({
+          queue: handler.job.name,
+          jobId: fetched.id,
+          attempt: fetched.retryCount,
+          outcome: "failed",
+          error: errorName,
+        });
+      }
+      if (result.completed + result.failed >= maxJobs) break;
+    }
+  }
+  return result;
+}
