@@ -4,6 +4,11 @@
 // while there is no work. Needs the resources of platform.bicep and an
 // already migrated database. The database URL goes straight into a job
 // secret; it is never an output.
+//
+// The job has its own Container Apps environment: the web app's environment
+// was created as "express", which does not support jobs (AR-11). This one is
+// a workload profiles environment with only the Consumption profile, which
+// has no fixed cost: only running executions are billed.
 
 targetScope = 'resourceGroup'
 
@@ -34,12 +39,37 @@ param replicaTimeoutSeconds int = 1800
 
 // Same derivation as platform.bicep.
 var suffix = take(uniqueString(resourceGroup().id), 6)
-var environmentName = '${prefix}-env'
+var logsName = '${prefix}-logs'
+var jobsEnvironmentName = '${prefix}-jobs-env'
 var pgServerName = '${prefix}-pg-${suffix}'
 var jobName = '${prefix}-worker'
 
-resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
-  name: environmentName
+resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
+  name: logsName
+}
+
+// environmentMode is set explicitly: without it, Azure may create an
+// express environment, where jobs are not supported.
+resource jobsEnvironment 'Microsoft.App/managedEnvironments@2026-07-01' = {
+  name: jobsEnvironmentName
+  location: location
+  properties: {
+    environmentMode: 'WorkloadProfiles'
+    workloadProfiles: [
+      {
+        name: 'Consumption'
+        workloadProfileType: 'Consumption'
+      }
+    ]
+    appLogsConfiguration: {
+      destination: 'log-analytics'
+      logAnalyticsConfiguration: {
+        customerId: logs.properties.customerId
+        sharedKey: logs.listKeys().primarySharedKey
+      }
+    }
+    zoneRedundant: false
+  }
 }
 
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
@@ -49,11 +79,12 @@ resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existin
 // verify-full makes node-pg check the certificate chain and the host name.
 var databaseUrl = 'postgresql://${uriComponent(pgAdminLogin)}:${uriComponent(pgAdminPassword)}@${postgres.properties.fullyQualifiedDomainName}:5432/${databaseName}?sslmode=verify-full'
 
-resource worker 'Microsoft.App/jobs@2024-03-01' = {
+resource worker 'Microsoft.App/jobs@2026-07-01' = {
   name: jobName
   location: location
   properties: {
-    environmentId: environment.id
+    environmentId: jobsEnvironment.id
+    workloadProfileName: 'Consumption'
     configuration: {
       triggerType: 'Schedule'
       scheduleTriggerConfig: {
@@ -91,3 +122,4 @@ resource worker 'Microsoft.App/jobs@2024-03-01' = {
 }
 
 output jobName string = worker.name
+output jobsEnvironmentName string = jobsEnvironment.name
