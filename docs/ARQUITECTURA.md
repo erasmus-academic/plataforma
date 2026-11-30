@@ -279,7 +279,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files` y `jobs` | Base |
 | `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar) | — |
-| `.github/workflows/` | `ci` (cada PR), `deploy` (tras la CI en `main`) y `admin-team-role` (manual) | — |
+| `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
 | `docs/` | Los documentos vivos | — |
 | `brand/` | Entregables finales de marca. Se crea en la fase M (PLAN.md) | — |
@@ -308,7 +308,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - solo se importa `@ea/x`, nunca sus rutas internas;
   - `apps/web` no importa `pg`, `drizzle-orm`, `postgres` ni `pg-boss`.
 - **Superficie pública:** cada paquete expone solo su `src/index.ts`. Los `schema.ts` (tablas) **nunca** se exportan.
-- **Calidad:** TypeScript estricto y Biome (lint y formato).
+- **Calidad:** TypeScript estricto y Biome (lint y formato). Las acciones de GitHub están fijadas por SHA y verificadas por `tests/workflows.test.ts` (S-12).
 - **Pruebas:** Vitest (unitarias), integración contra PostgreSQL real y Playwright (de extremo a extremo y accesibilidad con axe). La CI ejecuta todo en menos de 2 minutos.
 - **`main` protegida:** solo se integra por PR con la CI `ci` en verde; sin *force push* y sin *squash* (PR-13).
 
