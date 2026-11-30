@@ -10,3 +10,5 @@ allowBuilds:
   "@swc/core": false
   "@prisma/client": false
   better-sqlite3: false
+  # Pulled by next-intl for its message extractor, which we do not use.
+  "@parcel/watcher": false

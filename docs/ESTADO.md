@@ -11,9 +11,11 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | Paquete | Qué | Quién | Estado |
 | --- | --- | --- | --- |
 | I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
-| I1-01 · I1-02 · I1-03 | Cola de trabajos y worker; archivos; textos en catálogos | Libre | Listos, en paralelo |
-| I1-04 | Evaluación de las fuentes de URJC y UAM (decisión Q-01) | Libre, con decisión de Fernán o Juan | Listo |
-| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02). Candidatos de la UAM evaluados en DOMINIO; la URJC no publica sus destinos | Fernán y Juan | UAM elegida: Bergen, Brno, Pázmány y AGH (Juan; falta que Fernán lo confirme). URJC pendiente: Fernán dirá 3–5 nombres |
+| I1-01 | Cola de trabajos y worker desplegable: el `system.ping` se ejecuta en `pruebas`, en el entorno propio del worker (AR-11) | Juan | Hecho |
+| I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure. Integrado (#74); el despliegue espera a que el titular de la suscripción registre el proveedor `Microsoft.Storage` | Juan | Bloqueado en Azure |
+| I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
+| I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
+| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | UAM decidida: Bergen, Brno (FIT), Pázmány (ITK) y AGH (Juan y Fernán). URJC pendiente: Fernán dirá 3–5 nombres |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
@@ -25,7 +27,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 ## Pendiente de decidir
 
-Las que bloquean paquetes (Q-01 a Q-08) están en PLAN.md, apartado 9. Las primeras son **Q-01** (fuentes de los pilotos), **Q-02** (destinos piloto) y **Q-04** (herramienta de diseño).
+Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las primeras son **Q-02** (destinos piloto) y **Q-04** (herramienta de diseño). Q-01 se decidió el 30/11 (FU-01 y FU-02).
 
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
@@ -33,12 +35,13 @@ Las que bloquean paquetes (Q-01 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
-- 30/11/2026 · I1-10 preparada: 16 destinos de la UAM para Ciencia e Ingeniería de Datos (Excel de la EPS 2026/27) y catálogos de 5 revisados. La URJC no publica destinos de Ingeniería del Software, así que dependen de lo que sepan Fernán y Juan.
+- 30/11/2026 · I1-10 (Q-02, parte UAM): Juan y Fernán eligen Bergen, Brno (FIT), Pázmány (ITK) y AGH, a partir del Excel de la EPS 2026/27 y de sus catálogos. La URJC no publica sus destinos; los indicará Fernán.
+- 30/11/2026 · I1-03: los textos de la web pasan a `apps/web/messages/es.json` con next-intl (solo español). Las claves se comprueban al compilar y una prueba impide escribir texto visible en los componentes.
+- 30/11/2026 · I1-02: `@ea/files` (clave SHA-256, una sola escritura, comprobación al leer), adaptadores de disco local y Azure Blob privado, cuenta de almacenamiento en Bicep y prueba `system.files_check` en el despliegue.
+- 30/11/2026 · I1-01 hecho: el worker corre en Azure en su entorno estándar `ea-pruebas-jobs-env` y el `system.ping` del despliegue consta como hecho. Vigilar R-09 (migración automática a *express*); aviso diario propuesto en #72.
+- 30/11/2026 · AR-11: el worker tendrá su propio entorno de Container Apps estándar (*workload profiles*, solo Consumption, sin coste fijo), porque el de la web es *express* y no admite Jobs.
+- 30/11/2026 · El despliegue del worker falló: Azure creó el entorno de Container Apps como *express*, que no admite Jobs. Se desactiva ese paso (variable `DEPLOY_WORKER`) hasta tener un entorno estándar aparte para el worker; la web sigue desplegándose.
+- 30/11/2026 · I1-01: cola de trabajos (`@ea/jobs`, pg-boss en el esquema `jobs`) con cargas útiles solo de identificadores, sin duplicados y con reintentos de espera creciente. Worker que hace lo pendiente y termina, como Container Apps Job diario, con prueba `system.ping` en el despliegue.
+- 30/11/2026 · I1-04: evaluadas las guías de URJC y UAM (DOMINIO, apartado 5.1). Las dos se pueden conectar con condiciones (Q-01, FU-01 y FU-02). En la URJC, el PDF cambia de huella en cada descarga, así que I1-05 tiene que detectar cambios por el texto.
 - 30/11/2026 · Especificación completa: `docs/PLAN.md` (paquetes por incremento, línea S de seguridad y fase M de marca); ARQUITECTURA v1 con el código tal como está, el modelo de datos y las recetas; issues de GitHub por paquete (PR-14, PR-15, PR-16, AR-07).
 - 29/11/2026 · Primera versión desplegada en Azure (`pruebas`, España Central), con pantallas de cuenta y áreas protegidas (#5). Flujo `admin-team-role` para dar el rol de equipo en la nube.
-- 29/11/2026 · Identidad y permisos (#3) y despliegue en Azure `spaincentral` (#4) integrados. `main` protegida por regla (PR y CI obligatorias, sin *squash*). Concreción del despliegue (AR-06).
-- 29/11/2026 · Esqueleto del monorepo con CI en GitHub Actions (lint, tipos, límites entre módulos, pruebas y compilación).
-- 29/11/2026 · Repositorio público creado en `erasmus-academic/plataforma` con el primer commit. Se aprobaron las decisiones técnicas (AR-02 a AR-05) y las reglas de repositorio público, autoría y commits (PR-11 a PR-13).
-- 29/11/2026 · Documentación unificada en este repositorio, con `AGENTS.md` como punto de entrada común. Se decidieron los pilotos (D14), la organización de GitHub (D15) y el uso de créditos de estudiante (D16).
-- 29/11/2026 · Arquitectura v0: se aprobó la división en tres capas (AR-01), construir la plataforma completa (D12) y que la plataforma obtenga las guías (D13).
-- 29/11/2026 · Se cerró la sesión 1 de visión (D01–D10) y se adoptó el nombre temporal «Erasmus Academic».

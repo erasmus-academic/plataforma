@@ -1,19 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { SignOutButton } from "../../components/sign-out-button";
 import { requireAccess } from "../../lib/access";
 
-export const metadata: Metadata = { title: "Tu espacio" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("Student");
+  return { title: t("metaTitle") };
+}
 
 export default async function EstudiantePage() {
   await requireAccess("student.area.enter", "/estudiante");
+  const t = await getTranslations();
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-3xl font-bold">Tu espacio</h1>
-      <p>Aquí prepararás tu movilidad internacional.</p>
+      <h1 className="text-3xl font-bold">{t("Student.title")}</h1>
+      <p>{t("Student.body")}</p>
       <p>
         <Link href="/cuenta/seguridad" className="underline">
-          Seguridad de la cuenta
+          {t("Common.accountSecurityLink")}
         </Link>
       </p>
       <div>
