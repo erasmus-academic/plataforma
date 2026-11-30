@@ -347,6 +347,12 @@ Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN
 - **Registros:** JSON por línea, solo con identificadores, nunca correos ni textos de usuarios.
 - **Fechas:** `timestamptz` en UTC y presentación en `Europe/Madrid`. El curso académico es un texto `AAAA-AA` (por ejemplo, `2026-27`).
 - **Identificadores:** `uuid` generados por la base. El código del emisor (por ejemplo, el de una asignatura) es un dato, no una clave primaria.
+- **Textos de interfaz** (ADR-016, next-intl): todos están en `apps/web/messages/es.json`. Por ahora solo hay español, sin idioma en la URL.
+  - Un espacio de nombres por pantalla o componente, en PascalCase (`SignIn`, `TwoFactorSetup`). Los textos que se repiten van en `Common`.
+  - Claves en camelCase según su función: `title`, `description`, `submit` y `submitting`, `metaTitle` (título de la pestaña) y errores con nombre descriptivo (`passwordTooShort`).
+  - En el servidor se usa `getTranslations`; en el cliente, `useTranslations`.
+  - Las claves se comprueban al compilar (`src/i18n/types.d.ts`). La prueba `no-hardcoded-text` falla si un `.tsx` escribe texto visible: texto JSX, cadenas como hijos y `aria-label`, `alt`, `title` o `placeholder`.
+  - El nombre temporal (PR-07) está en `Common.appName`; al cambiarlo (M1) solo se toca el catálogo.
 
 ## 13. Modelo de datos por módulo
 
@@ -409,8 +415,13 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 **Una página protegida**
 1. Crea `apps/web/src/app/<ruta>/page.tsx` y empieza con `await requireAccess("<acción>", "/<ruta>")`.
 2. La página solo muestra datos y pide acciones; las reglas viven en el núcleo.
-3. Los textos van en el catálogo de mensajes (ADR-016).
+3. Los textos van en `apps/web/messages/es.json`, con la convención del apartado 12.7 (ADR-016).
 4. Añade una prueba de extremo a extremo con el acceso permitido y el denegado.
+
+**Un texto de interfaz**
+1. Añádelo a `apps/web/messages/es.json`, en el espacio de la pantalla o en `Common` si se repite.
+2. Úsalo con `t("Espacio.clave")`. Si la clave no existe, la compilación falla.
+3. Nunca escribas el texto en el componente: la prueba `no-hardcoded-text` lo detecta.
 
 **Una tabla o columna**
 1. Edita el `schema.ts` del módulo dueño, en su `pgSchema`.

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import {
   Card,
   CardContent,
@@ -8,25 +9,24 @@ import {
   CardTitle,
 } from "../../../components/ui/card";
 
-export const metadata: Metadata = { title: "Revisa tu correo" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("CheckEmail");
+  return { title: t("metaTitle") };
+}
 
-export default function RevisaTuCorreoPage() {
+export default async function RevisaTuCorreoPage() {
+  const t = await getTranslations("CheckEmail");
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Revisa tu correo</CardTitle>
-        <CardDescription>
-          Te hemos enviado un enlace para confirmar tu correo electrónico.
-        </CardDescription>
+        <CardTitle as="h1">{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        <p>
-          Ábrelo para activar tu cuenta. Hasta que lo hagas no podrás entrar. Si
-          no lo encuentras, mira en la carpeta de correo no deseado.
-        </p>
+        <p>{t("body")}</p>
         <p>
           <Link href="/entrar" className="underline">
-            Ir a entrar
+            {t("signInLink")}
           </Link>
         </p>
       </CardContent>

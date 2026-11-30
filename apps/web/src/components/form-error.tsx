@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
@@ -22,6 +23,7 @@ export function FormErrorSummary({
   errors: FormErrors | null;
   id: string;
 }) {
+  const t = useTranslations("FormErrors");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (errors) ref.current?.focus();
@@ -38,7 +40,7 @@ export function FormErrorSummary({
       variant="destructive"
       className="focus:outline-2 focus:outline-offset-2 focus:outline-ring"
     >
-      <AlertTitle as="h2">No se ha podido completar la acción</AlertTitle>
+      <AlertTitle as="h2">{t("title")}</AlertTitle>
       <AlertDescription>
         <p>{errors.summary}</p>
         {fieldMessages.length > 0 && (

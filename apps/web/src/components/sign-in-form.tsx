@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { safeNextPath } from "../lib/safe-redirect";
@@ -10,13 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 
-// Same text for every failure: it must not reveal whether an email exists,
-// is unverified, or has a different password.
-const GENERIC_ERROR =
-  "No hemos podido iniciar sesión. Comprueba el correo y la contraseña, y que hayas confirmado tu correo electrónico.";
-
 /** `next` is already sanitized by the page; it is checked again before using it. */
 export function SignInForm({ next }: { next: string }) {
+  const t = useTranslations();
   const [errors, setErrors] = useState<FormErrors | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -27,10 +24,10 @@ export function SignInForm({ next }: { next: string }) {
     const password = String(data.get("password") ?? "");
 
     const fields: Record<string, string> = {};
-    if (!email) fields.email = "Escribe tu correo electrónico.";
-    if (!password) fields.password = "Escribe tu contraseña.";
+    if (!email) fields.email = t("Common.enterEmail");
+    if (!password) fields.password = t("Common.enterYourPassword");
     if (Object.keys(fields).length > 0) {
-      setErrors({ summary: "Revisa los campos marcados.", fields });
+      setErrors({ summary: t("Common.checkFields"), fields });
       return;
     }
 
@@ -47,8 +44,10 @@ export function SignInForm({ next }: { next: string }) {
       setErrors({
         summary:
           error.status === 429
-            ? "Demasiados intentos. Espera un momento y vuelve a probar."
-            : GENERIC_ERROR,
+            ? t("Common.tooManyAttempts")
+            : // Same text for every failure: it must not reveal whether an
+              // email exists, is unverified, or has a different password.
+              t("SignIn.genericError"),
       });
       return;
     }
@@ -62,18 +61,18 @@ export function SignInForm({ next }: { next: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Entrar</CardTitle>
+        <CardTitle as="h1">{t("SignIn.title")}</CardTitle>
       </CardHeader>
       <CardContent>
         <form
           onSubmit={onSubmit}
           noValidate
           className="flex flex-col gap-5"
-          aria-label="Entrar"
+          aria-label={t("SignIn.title")}
         >
           <FormErrorSummary errors={errors} id="entrar-errores" />
           <div className="flex flex-col gap-2">
-            <Label htmlFor="email">Correo electrónico</Label>
+            <Label htmlFor="email">{t("Common.emailLabel")}</Label>
             <Input
               id="email"
               name="email"
@@ -88,7 +87,7 @@ export function SignInForm({ next }: { next: string }) {
             <FieldError id="email-error" message={errors?.fields?.email} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="password">Contraseña</Label>
+            <Label htmlFor="password">{t("Common.passwordLabel")}</Label>
             <Input
               id="password"
               name="password"
@@ -106,12 +105,12 @@ export function SignInForm({ next }: { next: string }) {
             />
           </div>
           <Button type="submit" disabled={pending}>
-            {pending ? "Entrando…" : "Entrar"}
+            {pending ? t("SignIn.submitting") : t("SignIn.submit")}
           </Button>
           <p className="text-sm">
-            ¿No tienes cuenta?{" "}
+            {t("SignIn.noAccount")}{" "}
             <Link href="/registro" className="underline">
-              Crear cuenta
+              {t("SignIn.signUpLink")}
             </Link>
           </p>
         </form>
