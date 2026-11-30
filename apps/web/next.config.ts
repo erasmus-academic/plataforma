@@ -13,6 +13,9 @@ try {
 
 const config: NextConfig = {
   output: "standalone",
+  // Do not write apps/web/AGENTS.md on `next dev`: AGENTS.md at the root is
+  // the only entry point for agents (PR-10).
+  agentRules: false,
   // Enables forbidden() and app/forbidden.tsx (HTTP 403).
   experimental: { authInterrupts: true },
   // The monorepo root, so the standalone output traces workspace packages.
