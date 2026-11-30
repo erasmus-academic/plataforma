@@ -1,36 +1,39 @@
 # Estado del proyecto
 
-**Actualizado:** 29/11/2026
-**Fase:** incremento 0, el esqueleto. Desplegado en `pruebas`; falta la comprobación de punta a punta.
+**Actualizado:** 30/11/2026
+**Fase:** incremento 0 desplegado en `pruebas`; falta su comprobación de punta a punta (I0-01). El incremento 1, «Datos», está especificado y listo para empezar.
+**Web de pruebas:** https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io
 
 ## Siguiente paso
 
-**Incremento 0.** Ya están integrados el esqueleto con CI (#2), identidad y permisos (#3), el despliegue (#4, #6, #7) y las pantallas (#5). La web está en `pruebas`: https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io
+Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub (milestones «I0», «I1», «I2», «I3», «S» y «M»). **Asígnate la issue antes de empezar.**
 
-Para cerrar el incremento falta comprobarlo de punta a punta en la nube:
-1. Fernán se registra y confirma su correo.
-2. Recibe el rol de equipo con el flujo `admin-team-role`.
-3. Activa la verificación en dos pasos y entra en el back-office.
+| Paquete | Qué | Quién | Estado |
+| --- | --- | --- | --- |
+| I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
+| I1-01 · I1-02 · I1-03 | Cola de trabajos y worker; archivos; textos en catálogos | Libre | Listos, en paralelo |
+| I1-04 | Evaluación de las fuentes de URJC y UAM (decisión Q-01) | Libre, con decisión de Fernán o Juan | Listo |
+| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | Listo |
+| S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
+| M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
-**Endurecimiento antes de tener usuarios reales:**
-- IP real tras el proxy de Container Apps para el límite de intentos.
-- Usuario de base de datos con permisos mínimos.
-- Firewall de PostgreSQL más restringido.
-- Comprobar el método `otp` de la verificación en dos pasos.
-- Recuperación de contraseña.
-- Auditoría protegida en la base, diseñada junto con el borrado a petición.
-
-Después llega el **incremento 1, Datos**: los conectores de URJC y UAM (ARQUITECTURA, apartado 11).
+**Incorporación de Juan:**
+1. Aceptar la invitación a `erasmus-academic` (propietario).
+2. Clonar el repositorio y seguir el README («Cómo arrancar»).
+3. Registrarse en la web de pruebas y pedir el rol de equipo (I0-01).
+4. Dar a su agente el prompt de inicio y empezar por una issue asignada.
 
 ## Pendiente de decidir
 
+Las que bloquean paquetes (Q-01 a Q-08) están en PLAN.md, apartado 9. Las primeras son **Q-01** (fuentes de los pilotos), **Q-02** (destinos piloto) y **Q-04** (herramienta de diseño).
+
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
-| Proveedor de IA (AR-04) | Se decide con la evaluación del motor, en el incremento 2 | Fernán y Juan |
 | Tercera persona | Su papel y si ratifica lo decidido | Equipo |
 
 ## Últimos cambios
 
+- 30/11/2026 · Especificación completa: `docs/PLAN.md` (paquetes por incremento, línea S de seguridad y fase M de marca); ARQUITECTURA v1 con el código tal como está, el modelo de datos y las recetas; issues de GitHub por paquete (PR-14, PR-15, PR-16, AR-07).
 - 29/11/2026 · Primera versión desplegada en Azure (`pruebas`, España Central), con pantallas de cuenta y áreas protegidas (#5). Flujo `admin-team-role` para dar el rol de equipo en la nube.
 - 29/11/2026 · Identidad y permisos (#3) y despliegue en Azure `spaincentral` (#4) integrados. `main` protegida por regla (PR y CI obligatorias, sin *squash*). Concreción del despliegue (AR-06).
 - 29/11/2026 · Esqueleto del monorepo con CI en GitHub Actions (lint, tipos, límites entre módulos, pruebas y compilación).
