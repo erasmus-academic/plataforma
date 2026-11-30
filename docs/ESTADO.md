@@ -17,7 +17,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
 | I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | UAM decidida: Bergen, Brno (FIT), Pázmány (ITK) y AGH (Juan y Fernán). URJC pendiente: Fernán dirá 3–5 nombres |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
-| S-16 | Aviso diario del worker (#72): flujo `worker-watch` | Juan | En revisión (PR, cambio crítico: usa la identidad de Azure) |
+| S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
 **Incorporación de Juan:**
