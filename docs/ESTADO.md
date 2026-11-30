@@ -12,7 +12,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | --- | --- | --- | --- |
 | I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
 | I1-01 | Cola de trabajos y worker desplegable: el `system.ping` se ejecuta en `pruebas`, en el entorno propio del worker (AR-11) | Juan | Hecho |
-| I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure | Juan | En revisión (PR, cambio crítico: recurso con coste mínimo) |
+| I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure. Integrado (#74); el despliegue espera a que el titular de la suscripción registre el proveedor `Microsoft.Storage` | Juan | Bloqueado en Azure |
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | En revisión (PR) |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
 | I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | Listo |
