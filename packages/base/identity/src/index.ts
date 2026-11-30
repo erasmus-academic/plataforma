@@ -17,4 +17,13 @@ export {
   type Actor,
   authorize,
   type Decision,
+  GLOBAL_RESOURCE,
+  type GlobalResource,
+  hasActiveMembership,
+  type InstitutionResource,
+  membershipCovers,
+  ownsResource,
+  type Resource,
+  type ResourceFor,
+  type UserResource,
 } from "./authorization.ts";
