@@ -4,6 +4,7 @@ Plataforma para estudiantes universitarios que preparan una movilidad internacio
 
 - **Estado y siguiente paso:** [docs/ESTADO.md](docs/ESTADO.md).
 - **Agentes de IA:** empiezan por [AGENTS.md](AGENTS.md).
+- **Qué se construye y en qué orden:** [docs/PLAN.md](docs/PLAN.md).
 - **Equipo:** Fernán y Juan.
 
 ## Cómo arrancar
@@ -30,7 +31,6 @@ Base de datos y cuentas:
 
 - `pnpm db:up` / `pnpm db:down`: arranca y para PostgreSQL (Docker). `pnpm db:migrate` aplica las migraciones y `pnpm db:generate` las genera a partir de los `schema.ts` de cada módulo.
 - El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`.
-- Las variables de entorno están documentadas en `.env.example`. En producción no se admiten los transportes de correo `console` ni `file`.
 
 Primer miembro del equipo:
 
@@ -38,7 +38,7 @@ Primer miembro del equipo:
 - Dale el rol desde el servidor: `pnpm admin:grant-team -- --email <correo>`.
 - Al entrar en `/equipo`, la web lleva a `/cuenta/seguridad` para activar la verificación en dos pasos, obligatoria para el equipo. Después ya se puede entrar.
 
-- Las variables de entorno están documentadas en `.env.example`. En producción solo se admite el transporte de correo `azure` (`console` y `file` se rechazan).
+Las variables de entorno están documentadas en `.env.example`. En producción solo se admite el transporte de correo `azure` (`console` y `file` se rechazan).
 
 ## Despliegue
 

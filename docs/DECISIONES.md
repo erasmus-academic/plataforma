@@ -14,7 +14,7 @@ Documento vivo: qué está decidido, por qué, quién lo decidió, cuándo, y qu
 | --- | --- | --- |
 | PR-01 | Proyecto nuevo desde cero. El repositorio del proyecto anterior (`fernanrama/erasmus-academic`) es solo de consulta. Reutilizar código, datos o diseño concretos exige una decisión explícita | Fernán y Juan, 29/11/2026 |
 | PR-04 | Separar siempre las instituciones (las reglas de la URJC no valen para la UAM), los datos reales de los ficticios y lo decidido de lo hipotético. Ningún dato real ni personal entra en demos ni en el repositorio sin permiso | Fernán y Juan, 29/11 |
-| PR-05 | Pocos documentos vivos (los cinco de `docs/`) y este registro | Fernán y Juan, 29/11 |
+| PR-05 | Pocos documentos vivos en `docs/` (seis desde PR-14) | Fernán y Juan, 29/11 |
 | PR-06 | Fable lidera el proceso y puede cuestionar lo hecho; el equipo decide | Fernán, 29/11 |
 | PR-07 | Nombre temporal: Erasmus Academic | Fernán, 29/11 |
 | PR-09 | Se pasa directamente a arquitectura y desarrollo. Las decisiones de producto se toman dentro de la arquitectura | Fernán, 29/11 |
@@ -22,6 +22,9 @@ Documento vivo: qué está decidido, por qué, quién lo decidió, cuándo, y qu
 | PR-11 | Repositorio **público** en la organización `erasmus-academic`. Permite proteger `main` y usar la CI sin coste. Por eso nunca entran en el repositorio secretos, datos reales ni capturas de fuentes | Fernán, 29/11 |
 | PR-12 | Autoría: los commits y las PR van a nombre de la persona del equipo que encarga el trabajo. Los agentes nunca figuran como autores, coautores ni colaboradores | Fernán, 29/11 |
 | PR-13 | Cada PR se divide en varios commits, uno por cambio lógico, para poder seguir cada cambio | Fernán, 29/11 |
+| PR-14 | Sexto documento vivo: `docs/PLAN.md`, con **paquetes de trabajo** por incremento, la línea S (seguridad y operación) y la fase M (marca). Cada paquete tiene su issue en GitHub, que hay que asignarse antes de empezar. **Lo que no está en el plan no se programa**: se propone en una issue «Propuesta: …» y, si se aprueba, se añade antes al plan. Sustituye en parte a PR-05 | Fernán, 30/11 |
+| PR-15 | Fase M de marca, diseño y experiencia en paralelo a los incrementos 1–3, gestionada por Fernán y Juan. Las decisiones de marca se registran aquí (sección «Marca», `MA-xx`) y los entregables finales van en `brand/`. Los agentes no deciden marca ni la inventan en la interfaz | Fernán, 30/11 |
+| PR-16 | Fernán dio aprobación general a lo operativo: infraestructura, despliegue, CI y correcciones de lo ya aprobado. Los cambios críticos de producto (fuentes, motor, datos personales, textos de estado académico y servicios de pago) siguen avisándose en la PR para que Fernán o Juan puedan frenarlos (D09) | Fernán, 29/11 |
 
 ### Producto
 
@@ -49,8 +52,17 @@ D01–D10 salen de la sesión 1 de visión; el texto entre comillas es literal.
 | AR-02 | Se aprueban los ADR 002, 003, 004, 005, 009, 010 y 011 tal como están, y el principio de ADR-007, que se concreta en el incremento 1 | ARQUITECTURA, apartado 9 | Decidida (Fernán, 29/11) |
 | AR-03 | ADR-008: Azure for Students en una región de la UE (España Central o Suecia Central, según las permitidas), con Azure Container Apps para la web y el proceso en segundo plano, y Azure Database for PostgreSQL Flexible Server. Si la base consume demasiado crédito, se pasa a Neon en Fráncfort con copia diaria propia. Todo en contenedores y PostgreSQL estándar para poder cambiar de proveedor. Al principio, un solo entorno en la nube (pruebas). Correo concretado en AR-06; errores con Sentry (Student Pack) | Sin tarjeta, renovable cada curso, datos en la UE y un solo proveedor | Decidida (Fernán, 29/11) |
 | AR-06 | Concreción de AR-03 tras ver la suscripción: región `spaincentral` (Madrid). El correo pasa de Brevo a Azure Communication Services, con datos en Europa, pagado con crédito y sin dominio propio. Las imágenes van en ghcr.io, gratis, sin registro de Azure. GitHub despliega con identidad federada (OIDC), sin contraseñas guardadas, y solo desde `main` protegida. El proceso en segundo plano no se despliega hasta el incremento 1 | Mismo proveedor y crédito, y menos piezas | Decidida (Fernán, 29/11) |
+| AR-07 | ADR-012 a ADR-016 (ARQUITECTURA, apartado 9): worker como Container Apps Jobs, archivos en Blob Storage, sin claves foráneas entre módulos, navegador automatizado solo donde haga falta y textos en catálogos de mensajes desde el incremento 1 | Coste casi nulo en reposo, módulos dueños de sus datos e idiomas sin reescribir | Decidida (propuesta del arquitecto con la aprobación general de Fernán, PR-16, 30/11) |
 | AR-04 | ADR-006, proveedor de IA: se aplaza a la evaluación del motor (incremento 2). El plan gratuito de Gemini no sirve para usuarios de la UE y Azure OpenAI suele estar bloqueado en cuentas de estudiante | Probablemente haga falta un gasto pequeño; se decidirá entonces | Decidida (Fernán, 29/11) |
 | AR-05 | Techo de gasto (I-08): 0 € de bolsillo. Se revisa al llegar a la IA (incremento 2) | — | Decidida (Fernán, 29/11) |
+
+### Marca
+
+Fase M de [PLAN.md](PLAN.md), apartado 7.2. Todavía no hay decisiones de marca: «Erasmus Academic» sigue siendo un nombre temporal (PR-07) y la interfaz usa el estilo neutro de shadcn/ui.
+
+| ID | Decisión | Quién y cuándo |
+| --- | --- | --- |
+| — | — | — |
 
 ### Principios aplicados, pendientes de ratificar formalmente
 
@@ -65,6 +77,7 @@ Ambos fundadores los sostuvieron por separado y ya rigen en `AGENTS.md` y en la 
 
 ### Pendiente de decidir
 
+Las decisiones que bloquean paquetes de trabajo (Q-01 a Q-08) están en [PLAN.md](PLAN.md), apartado 9. Además:
 - **Tercera persona:** su papel y si ratifica lo decidido.
 - **Cuándo y cómo contactar con coordinación y universidades** (D01).
 - **No urgentes:** la relación futura con los sistemas oficiales (complementar, integrar o sustituir) y la forma jurídica o el modelo para sostener el proyecto.
