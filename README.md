@@ -53,9 +53,9 @@ Entorno de pruebas en Azure (suscripción Azure for Students a nombre de Fernán
 - **Correo:** Azure Communication Services con dominio gestionado por Azure; la cadena de conexión no sale de Azure.
 - **Registros:** Log Analytics, 30 días y tope de 1 GB al día.
 
-El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. Después, en un trabajo aparte que no bloquea la web, despliega `infra/worker.bicep`, encola los trabajos de prueba (`system.ping` y `system.files_check`), lanza el worker, comprueba que se hicieron y que el contenedor de archivos no se puede listar sin credenciales. Ese trabajo solo corre si la variable del repositorio `DEPLOY_WORKER` vale `true`.
+El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. Después, en un trabajo aparte que no bloquea la web, despliega `infra/worker.bicep`, encola los trabajos de prueba (`system.ping` y `system.files_check`), lanza el worker, comprueba que se hicieron y que el contenedor de archivos no se puede listar sin credenciales. Ese trabajo solo corre si la variable del repositorio `DEPLOY_WORKER` vale `true`. La URL queda en el resumen de la ejecución.
 
-Comprobación diaria del worker (S-16): el flujo `worker-watch` corre cada día a las 05:30 UTC, y también a mano desde Actions. Comprueba que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución del worker es de las últimas 26 h y terminó bien. Si no, abre o comenta la issue «Aviso: el worker o su entorno de Azure no están bien», que llega a quien vigile el repositorio. Solo lee Azure. La URL queda en el resumen de la ejecución.
+Comprobación diaria del worker (S-16): el flujo `worker-watch` corre cada día a las 05:30 UTC, y también a mano desde Actions. Comprueba que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución del worker es de las últimas 26 h y terminó bien. Si no, abre o comenta la issue «Aviso: el worker o su entorno de Azure no están bien», que llega a quien vigile el repositorio. Solo lee Azure.
 
 Configuración del entorno de GitHub `pruebas` (solo nombres):
 
