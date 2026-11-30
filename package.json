@@ -23,7 +23,8 @@
     "admin:revoke-team": "pnpm --filter @ea/worker run admin:revoke-team",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
-    "jobs:ping": "pnpm --filter @ea/worker run jobs:ping"
+    "jobs:ping": "pnpm --filter @ea/worker run jobs:ping",
+    "jobs:ping-status": "pnpm --filter @ea/worker run jobs:ping-status"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
