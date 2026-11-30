@@ -277,7 +277,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files` y `jobs` | Base |
-| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL y correo) y `web.bicep` (la web) | — |
+| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL y correo), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job) | — |
 | `.github/workflows/` | `ci` (cada PR), `deploy` (tras la CI en `main`) y `admin-team-role` (manual) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
 | `docs/` | Los documentos vivos | — |
@@ -291,7 +291,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, TOTP), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de rol de equipo | 0 |
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
-| `@ea/jobs` | Vacío. pg-boss | 1 |
+| `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
 | `@ea/files` | Vacío. Blob Storage o disco local | 1 |
 | `@ea/ai-port` | Vacío | 2 |
 | `institutions`, `catalog`, `sources` | Vacíos | 1 |
@@ -334,7 +334,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Entorno | Dónde | Cómo se actualiza |
 | --- | --- | --- |
 | Desarrollo | El PC de cada uno: PostgreSQL en Docker (puerto 5433), correo `console` | `pnpm dev` |
-| Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), PostgreSQL B1ms y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
+| Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), Container Apps Job del worker (una ejecución diaria y arranques a mano; sin coste en reposo), PostgreSQL B1ms y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
 | Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
 
 Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET` y `ADMIN_TARGET_EMAIL`. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
@@ -396,7 +396,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`ai-port` (incremento 2):** `ai_run`, con el proveedor, el modelo, los tokens, el coste, la duración y la huella de la entrada. **Nunca el texto de un usuario.**
 
-**`jobs` (incremento 1):** las tablas propias de pg-boss, en su propio esquema `jobs`.
+**`jobs` (hecho):** las tablas propias de pg-boss, en su propio esquema `jobs`. No las crea Drizzle: las instala `installJobsSchema()` dentro de `pnpm db:migrate`, y la aplicación en marcha nunca cambia el esquema. Una cola por trabajo, con la política `exclusive`.
 
 ## 14. Recetas: cómo añadir piezas sin inventar
 
@@ -423,10 +423,11 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 2. Si otro módulo la necesita, añade `@ea/<módulo>` a sus dependencias (`workspace:*`). dependency-cruiser comprobará que no se crean ciclos ni se rompen capas.
 
 **Un trabajo en segundo plano** (desde I1-01)
-1. Define la cola y su carga útil, solo con identificadores, en el módulo dueño.
-2. Registra el manejador en `apps/worker`.
-3. Haz el trabajo idempotente: puede ejecutarse dos veces.
-4. Añade una prueba de integración.
+1. Define el trabajo en el módulo dueño con `defineJob("<módulo>.<verbo>", esquemaZod, reintentos)`. La carga útil lleva solo identificadores: `enqueue` rechaza correos y textos.
+2. Encólalo con `enqueue(trabajo, carga)`. La misma carga no se encola dos veces mientras está pendiente.
+3. Registra el manejador en `apps/worker/src/handlers.ts` con `handleJob(trabajo, async (carga, contexto) => …)`.
+4. Hazlo idempotente: puede ejecutarse dos veces. Si falla, lanza un error. La cola reintenta con espera creciente y, al agotar los intentos, lo marca como fallido definitivo.
+5. Añade una prueba de integración en `tests/integration`.
 
 **Un conector de fuente** (desde I1-05)
 1. **Primero, la evaluación de la fuente** (I1-04): robots.txt, aviso legal y reserva de minería, formato y cómo se listan las guías. Se registra en DOMINIO.md y en `source`.
