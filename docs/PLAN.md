@@ -241,7 +241,11 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 
 ### I2-01 · Decisión: proveedor de IA, embeddings y presupuesto
 - **Es una decisión de Fernán y Juan** (AR-04 y AR-05). **Crítico:** sí (servicio con coste).
-- **Qué:** con 20–30 pares de la evaluación (I2-03), comparar 2–3 proveedores en calidad, coste por análisis, alojamiento en la UE y condiciones de uso de datos (que no entrenen con nuestros datos), y fijar el techo de gasto mensual.
+- **Qué:**
+  - con 20–30 pares de la evaluación (I2-03), comparar 2–3 proveedores en calidad, coste por análisis, alojamiento en la UE y condiciones de uso de datos (que no entrenen con nuestros datos), y fijar el techo de gasto mensual;
+  - **similitud multilingüe de la capa base** (ADR-020): elegir entre a) los *embeddings* de un proveedor, con el modelo fijado, y b) un modelo multilingüe pequeño que corra en el worker. Se comparan con la misma prueba: recall@K y aciertos, coste por análisis, memoria del worker y licencia del modelo. **La prueba de b) tiene un tiempo acotado;**
+  - fijar **K** (el corte de candidatas que pasan al LLM) y el umbral de **recall@K**;
+  - medir cuánto mejora el LLM sobre la capa base (I2-11).
 - **Hecho cuando:** la decisión está en DECISIONES.md con los números.
 
 ### I2-02 · Puerto de IA
@@ -260,6 +264,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Crítico:** sí (evaluación del motor).
 - **Qué:**
   - pares origen–destino reales etiquetados por el equipo (equivalente, parcial o no) con su justificación;
+  - **pares español → inglés** con las asignaturas de los destinos piloto (#68) y **negativos** (asignaturas que no deben salir), porque origen y destino están en idiomas distintos;
   - auditar el ZIP de precedentes de la UAM EPS (I-05): **eliminar datos personales** y comprobar si se puede reutilizar antes de usarlo;
   - el conjunto vive fuera del repositorio público si contiene datos sensibles; en el repositorio, solo los identificadores y las etiquetas.
 - **Hecho cuando:** hay al menos 50 pares por titulación piloto, con definición de «error crítico» (por ejemplo, recomendar una asignatura de otro periodo o contar créditos dos veces).
@@ -272,21 +277,26 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - un evaluador que devuelve `cumple`, `no_cumple` o `no_se_puede_comprobar`, con la cita.
 - **Hecho cuando:** hay pruebas por tipo de norma, y una norma sin fuente no se puede publicar.
 
-### I2-05 · Búsqueda de asignaturas candidatas
-- **Módulos:** `catalog` y `engine`. **Crítico:** sí.
-- **Qué:** búsqueda por texto completo (PostgreSQL) y por significado (pgvector con los embeddings del proveedor) sobre ediciones publicadas del destino, filtrando por periodo e idioma **sin descartar lo desconocido**.
-- **Hecho cuando:** el recall en el conjunto de evaluación alcanza el umbral que se fije en I2-01.
+### I2-05 · Búsqueda de asignaturas candidatas (capa base)
+- **Módulos:** `catalog` y `engine`. **Crítico:** sí. Decisión ADR-020 (AR-12).
+- **Qué:** la capa base del motor, **reproducible y sin llamadas externas** al analizar:
+  - **filtros solo con norma:** periodo e idioma, y solo si el dato se conoce y una norma con fuente lo hace incompatible. **Lo desconocido no se descarta**, queda «no confirmado». Los créditos **no** filtran candidatas sueltas: el ±1 ECTS y los 2/3 se aplican al bloque N:M o a la propuesta (I2-06), porque una asignatura de 3 ECTS puede formar bloque con otra;
+  - **orden por similitud multilingüe** (pgvector), según lo que decida I2-01. Si se elige a), los vectores se calculan **al publicar cada edición** y se guardan por versión, así que la búsqueda funciona con la IA apagada;
+  - las **K** primeras candidatas pasan al análisis. K es un corte de hecho, así que se mide.
+- **Hecho cuando:** el **recall@K** en el conjunto de evaluación alcanza el umbral que se fije en I2-01.
 
 ### I2-06 · Análisis
 - **Módulos:** `engine`, `@ea/jobs`. **Crítico:** sí.
 - **Qué:** el flujo 5.2 de ARQUITECTURA:
   - huella de las entradas;
   - trabajo asíncrono (modo por eventos de ADR-012);
+  - el LLM solo juzga las **K candidatas** de la capa base (I2-05);
   - afirmaciones con **cita verificada literalmente**: si no está en el fragmento, se descarta;
-  - normas aplicadas;
+  - normas aplicadas: las de créditos (±1 ECTS y 2/3) **al bloque o a la propuesta**, no a la candidata suelta;
   - bloques N:M sin repetir asignaturas ni créditos;
-  - estados `recomendada`, `condicional` o `sin_evaluar`, y abstención;
-  - dudas.
+  - estados `recomendada`, `condicional` o `sin_evaluar`, y abstención. **Sin juicio con cita no hay `condicional`;**
+  - dudas;
+  - **con la IA apagada o sin respuesta:** todo queda `sin_evaluar`. Se muestran las candidatas ordenadas («parecido de temario, sin evaluar») y los veredictos de las normas con su cita. El análisis queda **marcado como parcial**, con su propia huella, y se repite cuando vuelve la IA. **Estos textos son críticos** (afirman estados académicos).
 - **Hecho cuando:**
   - pruebas deterministas con un adaptador falso;
   - la puerta de evaluación (I2-11) pasa;
@@ -294,8 +304,12 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 
 ### I2-07 · Memoria mínima
 - **Módulos:** `memory`. **Crítico:** sí.
-- **Qué:** con la misma huella, se reutiliza el análisis; cuando cambia una edición o una norma, los análisis afectados pasan a «a revisar».
-- **Hecho cuando:** hay pruebas de integración de la reutilización y del marcado.
+- **Qué:**
+  - con la misma huella, se reutiliza el análisis;
+  - cuando cambia una edición o una norma, los análisis afectados pasan a «a revisar»;
+  - **la huella incluye la versión del modelo de similitud** (y la del LLM): si cambia, no se reutiliza;
+  - **un análisis parcial** (solo la capa base) **nunca se reutiliza como completo**.
+- **Hecho cuando:** hay pruebas de integración de la reutilización, del marcado y de que un análisis parcial no se sirve como completo.
 
 ### I2-08 · Contexto académico del estudiante
 - **Módulos:** `mobility`. **Crítico:** sí (datos personales).
@@ -322,6 +336,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 ### I2-11 · Puerta de evaluación
 - **Crítico:** sí.
 - **Qué:** una suite de evaluación del motor contra el conjunto de I2-03, fuera de la CI de cada PR. Se lanza a mano y antes de integrar cambios del motor, y publica las métricas y los errores críticos.
+  - **Una métrica común para las dos capas:** recall@K y aciertos sobre las etiquetas de I2-03, para la capa base sola y para la base más el LLM. Así se ve cuánto aporta el LLM (ADR-020).
 - **Hecho cuando:** ningún cambio del motor se integra con errores críticos.
 
 ### I2-12 · Cierre del incremento 2
