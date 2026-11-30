@@ -7,16 +7,28 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
 ## Empieza aquí
 
 1. Lee **[docs/ESTADO.md](docs/ESTADO.md)**: en qué fase estamos, qué toca ahora y qué falta por decidir. Es la única lectura obligatoria.
-2. Lee después solo lo que necesite tu tarea:
+2. Si vas a desarrollar, lee en **[docs/PLAN.md](docs/PLAN.md)** el apartado 1 («Cómo se usa este plan») y **el paquete de trabajo** que te toca.
+3. Lee después solo lo que necesite tu tarea:
 
 | Si necesitas… | Lee |
 | --- | --- |
 | Qué es el producto y qué no hace | [docs/VISION.md](docs/VISION.md) |
+| Qué se construye, en qué orden y cuándo está hecho | [docs/PLAN.md](docs/PLAN.md) |
 | Qué está decidido y qué sigue abierto | [docs/DECISIONES.md](docs/DECISIONES.md) |
-| Módulos, reglas entre módulos, permisos, tecnología y plan | [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) |
+| Módulos, reglas, permisos, tecnología, **cómo está construido el código**, modelo de datos y **recetas** | [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (apartados 12–14 para programar) |
 | Cómo funciona cada universidad, fuentes y lecciones del proyecto anterior | [docs/DOMINIO.md](docs/DOMINIO.md) |
+| Instalar, ejecutar, probar y desplegar | [README.md](README.md) |
 
-3. Si una petición contradice algo de DECISIONES.md, avisa y pregunta antes de seguir.
+4. Si una petición contradice algo de DECISIONES.md o del PLAN, avisa y pregunta antes de seguir.
+
+## Qué trabajo se puede hacer
+
+- **Solo paquetes de [PLAN.md](docs/PLAN.md)** que estén listos, con su issue de GitHub asignada a la persona que te encarga el trabajo.
+- **Lo que no está en el plan no se programa.** Se abre una issue «Propuesta: …» con el problema, la recomendación y su porqué. Si Fernán y Juan la aprueban, primero se añade al plan y después se programa.
+- **Si algo es ambiguo, no inventes:** pregunta en la issue. Nunca inventes datos de una institución: sin fuente con cita, la respuesta es «no se puede comprobar».
+- **Analizar, revisar o proponer** (sin cambiar código) se puede hacer siempre. El resultado va a una issue o a una PR de documentación.
+- **Marca y diseño:** los agentes no deciden ni inventan nombre, logo, colores ni tipografías. Hasta que la fase M entregue sus tokens, la interfaz usa el estilo neutro de shadcn/ui.
+- **Recursos:** no ejecutes en paralelo agentes, compilaciones ni suites pesadas en el PC de una persona. Cierra los servidores que abras.
 
 ## Reglas del producto (no negociables)
 
@@ -54,11 +66,12 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
 
 1. **Estado.** Actualiza [docs/ESTADO.md](docs/ESTADO.md): deja «Siguiente paso» al día y añade una línea con fecha en «Últimos cambios». Esa lista tiene como máximo 10 líneas; borra las más antiguas, Git conserva el historial.
 2. **Decisiones.** Si se tomó alguna, regístrala en [docs/DECISIONES.md](docs/DECISIONES.md).
-3. **Documentos.** Si tu cambio deja alguno desfasado, corrígelo en el mismo PR. Si ya no sirve, bórralo.
-4. **Resumen.** Cuenta a la persona qué hiciste, cómo comprobarlo y qué queda pendiente.
+3. **Documentos.** Si tu cambio deja alguno desfasado (también ARQUITECTURA, apartados 12–14, y el README), corrígelo en la misma PR. Si ya no sirve, bórralo.
+4. **Issue.** La PR cita el ID del paquete (por ejemplo «I1-05») y cierra su issue.
+5. **Resumen.** Cuenta a la persona qué hiciste, cómo comprobarlo y qué queda pendiente.
 
 ## Repositorio limpio
 
-- `docs/` tiene cinco documentos vivos. Antes de crear uno nuevo, actualiza los que existen.
+- `docs/` tiene seis documentos vivos (PR-14). Antes de crear uno nuevo, actualiza los que existen.
 - No van al repositorio informes de sesión, borradores, copias ni material histórico.
 - Si el código y un documento no coinciden, manda el código y se corrige el documento.
