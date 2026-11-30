@@ -36,6 +36,7 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
+- 30/11/2026 · Evaluación detallada de los otros cuatro destinos piloto (AGH Kraków, TU Dresden, Politecnico di Milano y Lodz, DOMINIO apdo. 5.2): los cuatro se pueden conectar con condiciones y sin navegador automatizado, y todos los destinos de I1-11 quedan evaluados; pendientes de aprobación.
 - 30/11/2026 · Evaluación detallada de las cuatro primeras fuentes de destino (Brno FIT, Jönköping JTH, Bergen y Pázmány ITK, DOMINIO apdo. 5.2): las cuatro se pueden conectar con condiciones y sin navegador automatizado, y se confirma `1 hp = 1 ECTS` en Jönköping; pendientes de aprobación para I1-11.
 - 30/11/2026 · S-16 al plan (#72, aprobada por Fernán y Juan): aviso diario si el worker no se ejecuta o su entorno deja de admitir Jobs (R-09).
 - 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
@@ -45,4 +46,3 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 - 30/11/2026 · I1-02: `@ea/files` (clave SHA-256, una sola escritura, comprobación al leer), adaptadores de disco local y Azure Blob privado, cuenta de almacenamiento en Bicep y prueba `system.files_check` en el despliegue.
 - 30/11/2026 · I1-01 hecho: el worker corre en Azure en su entorno estándar `ea-pruebas-jobs-env` y el `system.ping` del despliegue consta como hecho. Vigilar R-09 (migración automática a *express*); aviso diario propuesto en #72.
 - 30/11/2026 · AR-11: el worker tendrá su propio entorno de Container Apps estándar (*workload profiles*, solo Consumption, sin coste fijo), porque el de la web es *express* y no admite Jobs.
-- 30/11/2026 · El despliegue del worker falló: Azure creó el entorno de Container Apps como *express*, que no admite Jobs. Se desactiva ese paso (variable `DEPLOY_WORKER`) hasta tener un entorno estándar aparte para el worker; la web sigue desplegándose.
