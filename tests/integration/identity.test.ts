@@ -151,11 +151,92 @@ describe("sign-up", () => {
     expect(messages[0]?.text).toContain("token=");
   });
 
-  it("uses database rate limiting", () => {
+  it("uses database rate limiting with proxy client IP headers", () => {
     expect(getAuth().options.rateLimit).toMatchObject({
       enabled: true,
       storage: "database",
     });
+    expect(getAuth().options.advanced?.ipAddress?.ipAddressHeaders).toEqual([
+      "x-envoy-external-address",
+      "x-forwarded-for",
+    ]);
+  });
+});
+
+describe("rate limiting behind Container Apps proxy (S-01)", () => {
+  const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+
+  async function postSignIn(
+    email: string,
+    password: string,
+    headers: Record<string, string>,
+  ) {
+    return getAuth().handler(
+      new Request(new URL("/api/auth/sign-in/email", baseUrl), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: baseUrl,
+          ...headers,
+        },
+        body: JSON.stringify({ email, password }),
+      }),
+    );
+  }
+
+  it("keys rate limits by x-envoy-external-address, resists X-Forwarded-For spoofing, isolates clients and keeps sessions IP-free", async () => {
+    await sql().query(
+      "DELETE FROM identity.rate_limit WHERE key LIKE '198.51.100.%'",
+    );
+    const { email, userId } = await signUpVerified();
+    const clientA = "198.51.100.10";
+    const clientB = "198.51.100.20";
+
+    // /sign-in/email allows 3 requests per 10 s per client IP. Rotating a
+    // spoofed x-forwarded-for must not evade the bucket for clientA.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await postSignIn(email, "wrong-password", {
+        "x-envoy-external-address": clientA,
+        "x-forwarded-for": `192.0.2.${attempt}, ${clientA}`,
+      });
+      expect(res.status).not.toBe(429);
+    }
+
+    const blocked = await postSignIn(email, "wrong-password", {
+      "x-envoy-external-address": clientA,
+      "x-forwarded-for": `192.0.2.99, ${clientA}`,
+    });
+    expect(blocked.status).toBe(429);
+
+    // Another client behind the same proxy still gets its own bucket and can
+    // sign in, while session rows continue to store no IP or user agent.
+    const otherClient = await postSignIn(email, PASSWORD, {
+      "x-envoy-external-address": clientB,
+      "x-forwarded-for": clientB,
+      "user-agent": "S01-Test-Agent",
+    });
+    expect(otherClient.status).toBe(200);
+
+    const { rows: rateRows } = await sql().query(
+      "SELECT key, count FROM identity.rate_limit WHERE key LIKE '198.51.100.%' ORDER BY key",
+    );
+    expect(rateRows).toEqual([
+      { key: `${clientA}|/sign-in/email`, count: 3 },
+      { key: `${clientB}|/sign-in/email`, count: 1 },
+    ]);
+
+    const { rows: sessionRows } = await sql().query(
+      "SELECT ip_address, user_agent FROM identity.session WHERE user_id = $1",
+      [userId],
+    );
+    expect(sessionRows.length).toBeGreaterThanOrEqual(2);
+    expect(
+      sessionRows.every((r) => r.ip_address === null && r.user_agent === null),
+    ).toBe(true);
+
+    await sql().query(
+      "DELETE FROM identity.rate_limit WHERE key LIKE '198.51.100.%'",
+    );
   });
 });
 

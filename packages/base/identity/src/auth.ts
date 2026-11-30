@@ -10,6 +10,15 @@ import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
 
+// Azure Container Apps terminates TLS at an Envoy ingress proxy that sets
+// x-envoy-external-address to the single external client IP (overwriting any
+// client-supplied value). Falling back to x-forwarded-for only trusts a
+// single-value header: Better Auth ignores multi-IP chains without trustedProxies.
+export const CLIENT_IP_HEADERS = [
+  "x-envoy-external-address",
+  "x-forwarded-for",
+] as const;
+
 function createAuth() {
   const env = readIdentityEnv();
   // Throws at startup if the transport is invalid (e.g. console in production).
@@ -60,6 +69,11 @@ function createAuth() {
     // No social providers: only email and password.
     // Rate limits are stored in the database so several replicas share them.
     rateLimit: { enabled: true, storage: "database" },
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: [...CLIENT_IP_HEADERS],
+      },
+    },
     plugins: [twoFactor({ issuer: env.APP_NAME })],
     databaseHooks: {
       user: {
