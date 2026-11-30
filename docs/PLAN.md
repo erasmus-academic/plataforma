@@ -82,7 +82,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - cualquier función para el estudiante más allá de consultar el catálogo.
 
 **Orden recomendado:**
-- I1-01, I1-02, I1-03 e I1-15 en paralelo, y S-15 antes de I1-05;
+- I1-01, I1-02, I1-03 e I1-15 en paralelo, y S-15 en paralelo, hecho antes de cerrar el incremento 1;
 - I1-04 e I1-10 (decisiones) en paralelo;
 - después I1-05 → I1-06 → I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
 - I1-15 tiene que estar hecho antes de I1-07, que trae las primeras acciones nuevas.
@@ -238,6 +238,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - la decisión central pasa a ser `authorize(actor, action, resource)`;
   - el recurso es una unión cerrada que dice a quién pertenece lo que se pide: a nadie en concreto (global), a una institución o a un usuario (con su institución, si la tiene);
   - una membresía con ámbito `institution` solo cuenta sobre recursos de esa institución; una global, sobre lo que permita la regla de la acción;
+  - **el recurso se construye con datos leídos de la base** (a qué institución o usuario pertenece lo que se pide), **nunca con datos de la petición**;
   - `requireAccess` acepta el recurso;
   - las tres acciones actuales se comportan igual que hoy;
   - ARQUITECTURA (apartados 12.5 y 14) al día.
@@ -245,6 +246,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - una membresía de una institución no da acceso a recursos de otra ni a recursos globales;
   - un usuario no accede a un recurso de otro usuario;
   - las acciones actuales dan el mismo resultado que antes;
+  - un **identificador de institución manipulado en la petición no da acceso**;
   - hay casos negativos para cada actor: visitante, estudiante, equipo sin verificación en dos pasos, y membresías caducadas, revocadas y futuras.
 - **Fuera:** los roles de coordinación y universidad y sus acciones (incrementos 5 y 7).
 
@@ -358,15 +360,15 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Hecho cuando:** ningún cambio del motor se integra con errores críticos.
 
 ### I2-13 · Indicadores de valor para la universidad
-- **Módulos:** `mobility` y `@ea/audit` (eventos), y un informe del worker. **Crítico:** sí (datos). Decisión D17.
+- **Módulos:** `mobility` y un informe del worker. **Crítico:** sí (datos). Decisión D17.
 - **Qué:**
-  - registrar desde el primer estudiante real, **solo con identificadores y tiempos**:
+  - calcular desde el primer estudiante real, **con los datos que `mobility` ya guarda** (borradores, versiones y dudas, con sus fechas) y sin eventos nuevos en `@ea/audit`:
     - el tiempo desde el primer borrador hasta la primera versión;
     - el número de versiones por propuesta;
     - las dudas abiertas en cada versión y cuántas se cierran antes de la versión final;
   - un informe agregado por titulación y curso, que no muestra ningún grupo por debajo de un número mínimo de casos (se fija en el paquete) para que no se pueda identificar a nadie;
   - «propuestas devueltas con cambios» solo se mide si el estudiante lo declara como hecho externo, hasta que exista la revisión (incremento 5).
-- **Hecho cuando:** el informe sale en `pruebas` con datos ficticios, y hay pruebas de que ningún evento guarda correos, textos ni nada que identifique a una persona.
+- **Hecho cuando:** el informe sale en `pruebas` con datos ficticios, y hay pruebas de que el informe no contiene correos, textos ni nada que identifique a una persona.
 - **Fuera:** el panel para universidades (incremento 7) y abrir el módulo de seguimiento antes de tiempo (R-02).
 
 ### I2-12 · Cierre del incremento 2
@@ -416,7 +418,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-04 | Comprobar o desactivar el método `otp` de la verificación en dos pasos | Antes de estudiantes reales | Sí |
 | S-05 | Recuperación de contraseña por correo | Antes de estudiantes reales | Sí |
 | S-06 | Regenerar los códigos de respaldo | Antes de estudiantes reales | Sí |
-| S-07 | Retención y borrado: borrado de cuenta a petición y limpieza de `rate_limit`, `session` y `verification`. La auditoría no se toca: solo guarda identificadores, y al borrar la cuenta se rompe el vínculo (la protección de la auditoría pasa a S-15) | Antes de estudiantes reales | Sí |
+| S-07 | Retención y borrado: borrado de cuenta a petición y limpieza de `rate_limit`, `session` y `verification`. La auditoría no se toca, porque solo guarda identificadores y al borrar la cuenta se rompe el vínculo. Para respaldarlo: una **prueba** de que, tras borrar la cuenta, nada en `audit.event` identifica a la persona; el **plazo de conservación** de la auditoría, pendiente de la consulta legal (Q-06); y una **vía privilegiada documentada** para borrar por obligación legal | Antes de estudiantes reales | Sí |
 | S-08 | Alta atómica: reparar a un usuario sin membresía | Antes de estudiantes reales | Sí |
 | S-09 | Presupuesto de Azure con alertas y panel de coste | Ya | Sí |
 | S-10 | Prueba de restauración de copias (RPO de 24 h) | Antes de producción | Sí |
@@ -424,7 +426,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-12 | Fijar las acciones de GitHub por SHA y actualizar dependencias de forma automática (Dependabot) | Ya | No |
 | S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1) | Antes del lanzamiento público | Sí |
 | S-14 | Textos legales: privacidad, aviso legal y cookies, tras la consulta profesional (D13, I-06) | Antes del lanzamiento público | Sí |
-| S-15 | Auditoría inviolable en la base (AR-10): la base rechaza modificar o borrar filas de `audit.event`, también al usuario de la aplicación, con prueba de integración que lo intenta | Ya, antes de I1-05 | Sí |
+| S-15 | Auditoría protegida en la base (AR-10): un disparador rechaza modificar o borrar filas de `audit.event`, con una prueba de integración que lo intenta. **Mientras la aplicación se conecte como administrador (`eaadmin`), solo protege frente a errores**, porque el administrador puede desactivar el disparador. La protección frente a la propia aplicación llega con el usuario sin privilegios de S-02 | En paralelo; hecho antes de cerrar el incremento 1 | Sí |
 | S-16 | Aviso diario del worker (#72): un flujo de GitHub, después de la ejecución de las 03:00 UTC, comprueba con la identidad de Azure que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución de `ea-pruebas-worker` es de las últimas 26 h y terminó bien. Si no, abre o actualiza una issue de aviso. Sin coste | Ya | Sí |
 
 ### 7.2 Fase M · Marca, diseño y experiencia
