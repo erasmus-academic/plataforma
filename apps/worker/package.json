@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/main.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts --watch",
     "build": "tsup",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "admin:grant-team": "tsx --env-file-if-exists=../../.env src/commands/grant-team.ts",
-    "admin:revoke-team": "tsx --env-file-if-exists=../../.env src/commands/revoke-team.ts"
+    "admin:revoke-team": "tsx --env-file-if-exists=../../.env src/commands/revoke-team.ts",
+    "jobs:ping": "tsx --env-file-if-exists=../../.env src/commands/enqueue-ping.ts",
+    "jobs:ping-status": "tsx --env-file-if-exists=../../.env src/commands/ping-status.ts"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
@@ -17,6 +19,7 @@
   },
   "dependencies": {
     "@ea/db": "workspace:*",
-    "@ea/identity": "workspace:*"
+    "@ea/identity": "workspace:*",
+    "@ea/jobs": "workspace:*"
   }
 }
