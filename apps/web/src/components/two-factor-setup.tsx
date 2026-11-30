@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import QRCode from "qrcode";
 import { type FormEvent, useEffect, useState } from "react";
 import { authClient } from "../lib/auth-client";
@@ -25,11 +26,6 @@ type Phase =
   | { name: "backup"; backupCodes: string[] }
   | { name: "on" };
 
-const WRONG_PASSWORD: FormErrors = {
-  summary: "No hemos podido continuar.",
-  fields: { password: "La contraseña no es correcta." },
-};
-
 function secretFromUri(uri: string): string {
   try {
     return new URL(uri).searchParams.get("secret") ?? "";
@@ -46,6 +42,11 @@ export function TwoFactorSetup({
   /** The user was sent here because the team area requires a second factor. */
   teamReason: boolean;
 }) {
+  const t = useTranslations();
+  const wrongPassword: FormErrors = {
+    summary: t("TwoFactorSetup.cannotContinue"),
+    fields: { password: t("TwoFactorSetup.wrongPassword") },
+  };
   const [phase, setPhase] = useState<Phase>(
     mfaEnabled ? { name: "on" } : { name: "off" },
   );
@@ -59,8 +60,8 @@ export function TwoFactorSetup({
     );
     if (!password) {
       setErrors({
-        summary: "Revisa los campos marcados.",
-        fields: { password: "Escribe tu contraseña." },
+        summary: t("Common.checkFields"),
+        fields: { password: t("Common.enterYourPassword") },
       });
       return;
     }
@@ -74,8 +75,8 @@ export function TwoFactorSetup({
     if (error || !data || data.method !== "totp") {
       setErrors(
         error?.status === 429
-          ? { summary: "Demasiados intentos. Espera un momento." }
-          : WRONG_PASSWORD,
+          ? { summary: t("Common.tooManyAttemptsShort") }
+          : wrongPassword,
       );
       return;
     }
@@ -96,8 +97,8 @@ export function TwoFactorSetup({
       .trim();
     if (!code) {
       setErrors({
-        summary: "Revisa los campos marcados.",
-        fields: { code: "Escribe el código de 6 dígitos." },
+        summary: t("Common.checkFields"),
+        fields: { code: t("Common.enterCode6") },
       });
       return;
     }
@@ -107,10 +108,8 @@ export function TwoFactorSetup({
     setPending(false);
     if (error) {
       setErrors({
-        summary: "No hemos podido activar la verificación.",
-        fields: {
-          code: "El código no es correcto o ha caducado. Prueba con el siguiente.",
-        },
+        summary: t("TwoFactorSetup.activationFailed"),
+        fields: { code: t("TwoFactorSetup.codeWrongTryNext") },
       });
       return;
     }
@@ -124,8 +123,8 @@ export function TwoFactorSetup({
     );
     if (!password) {
       setErrors({
-        summary: "Revisa los campos marcados.",
-        fields: { password: "Escribe tu contraseña." },
+        summary: t("Common.checkFields"),
+        fields: { password: t("Common.enterYourPassword") },
       });
       return;
     }
@@ -136,8 +135,8 @@ export function TwoFactorSetup({
     if (error) {
       setErrors(
         error.status === 429
-          ? { summary: "Demasiados intentos. Espera un momento." }
-          : WRONG_PASSWORD,
+          ? { summary: t("Common.tooManyAttemptsShort") }
+          : wrongPassword,
       );
       return;
     }
@@ -148,10 +147,11 @@ export function TwoFactorSetup({
     <div className="flex flex-col gap-6">
       {teamReason && phase.name !== "on" && phase.name !== "backup" && (
         <Alert>
-          <AlertTitle as="h2">Verificación en dos pasos obligatoria</AlertTitle>
+          <AlertTitle as="h2">
+            {t("TwoFactorSetup.teamRequiredTitle")}
+          </AlertTitle>
           <AlertDescription>
-            El back-office del equipo exige tener activada la verificación en
-            dos pasos. Actívala aquí y vuelve a intentarlo.
+            {t("TwoFactorSetup.teamRequiredBody")}
           </AlertDescription>
         </Alert>
       )}
@@ -159,10 +159,9 @@ export function TwoFactorSetup({
       {phase.name === "off" && (
         <Card>
           <CardHeader>
-            <CardTitle as="h1">Seguridad de la cuenta</CardTitle>
+            <CardTitle as="h1">{t("TwoFactorSetup.title")}</CardTitle>
             <CardDescription>
-              La verificación en dos pasos añade un código de tu aplicación de
-              autenticación a tu contraseña.
+              {t("TwoFactorSetup.offDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -170,12 +169,14 @@ export function TwoFactorSetup({
               onSubmit={onEnable}
               noValidate
               className="flex flex-col gap-5"
-              aria-label="Activar la verificación en dos pasos"
+              aria-label={t("TwoFactorSetup.enableFormLabel")}
             >
               <FormErrorSummary errors={errors} id="activar-errores" />
               <PasswordField errors={errors} />
               <Button type="submit" disabled={pending}>
-                {pending ? "Activando…" : "Activar verificación en dos pasos"}
+                {pending
+                  ? t("TwoFactorSetup.enabling")
+                  : t("TwoFactorSetup.enable")}
               </Button>
             </form>
           </CardContent>
@@ -194,19 +195,19 @@ export function TwoFactorSetup({
       {phase.name === "backup" && (
         <Card>
           <CardHeader>
-            <CardTitle as="h1">Verificación en dos pasos activada</CardTitle>
+            <CardTitle as="h1">{t("TwoFactorSetup.enabledTitle")}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Alert variant="destructive">
-              <AlertTitle as="h2">Guarda estos códigos ahora</AlertTitle>
+              <AlertTitle as="h2">
+                {t("TwoFactorSetup.saveCodesTitle")}
+              </AlertTitle>
               <AlertDescription>
-                Solo se muestran esta vez. Cada código sirve una sola vez para
-                entrar si pierdes tu aplicación de autenticación. Guárdalos en
-                un lugar seguro, por ejemplo un gestor de contraseñas.
+                {t("TwoFactorSetup.saveCodesBody")}
               </AlertDescription>
             </Alert>
             <ul
-              aria-label="Códigos de respaldo"
+              aria-label={t("TwoFactorSetup.backupCodesLabel")}
               className="grid grid-cols-2 gap-2 font-mono text-sm"
             >
               {phase.backupCodes.map((code) => (
@@ -215,7 +216,7 @@ export function TwoFactorSetup({
             </ul>
             <div>
               <Button type="button" onClick={() => setPhase({ name: "on" })}>
-                Ya los he guardado
+                {t("TwoFactorSetup.savedCodes")}
               </Button>
             </div>
           </CardContent>
@@ -225,16 +226,16 @@ export function TwoFactorSetup({
       {phase.name === "on" && (
         <Card>
           <CardHeader>
-            <CardTitle as="h1">Seguridad de la cuenta</CardTitle>
+            <CardTitle as="h1">{t("TwoFactorSetup.title")}</CardTitle>
             <CardDescription>
-              La verificación en dos pasos está activada.
+              {t("TwoFactorSetup.onDescription")}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
             {teamReason && (
               <p>
                 <Link href="/equipo" className="underline">
-                  Ir al back-office del equipo
+                  {t("TwoFactorSetup.teamLink")}
                 </Link>
               </p>
             )}
@@ -242,15 +243,15 @@ export function TwoFactorSetup({
               onSubmit={onDisable}
               noValidate
               className="flex flex-col gap-5"
-              aria-label="Desactivar la verificación en dos pasos"
+              aria-label={t("TwoFactorSetup.disableFormLabel")}
             >
               <FormErrorSummary errors={errors} id="desactivar-errores" />
               <PasswordField errors={errors} />
               <div>
                 <Button type="submit" variant="destructive" disabled={pending}>
                   {pending
-                    ? "Desactivando…"
-                    : "Desactivar verificación en dos pasos"}
+                    ? t("TwoFactorSetup.disabling")
+                    : t("TwoFactorSetup.disable")}
                 </Button>
               </div>
             </form>
@@ -262,10 +263,11 @@ export function TwoFactorSetup({
 }
 
 function PasswordField({ errors }: { errors: FormErrors | null }) {
+  const t = useTranslations("Common");
   const message = errors?.fields?.password;
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor="password">Contraseña</Label>
+      <Label htmlFor="password">{t("passwordLabel")}</Label>
       <Input
         id="password"
         name="password"
@@ -291,6 +293,7 @@ function ScanStep({
   pending: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const t = useTranslations();
   const [qr, setQr] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -311,11 +314,8 @@ function ScanStep({
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Activar la verificación en dos pasos</CardTitle>
-        <CardDescription>
-          Añade la cuenta en tu aplicación de autenticación y escribe el código
-          que te muestre.
-        </CardDescription>
+        <CardTitle as="h1">{t("TwoFactorSetup.scanTitle")}</CardTitle>
+        <CardDescription>{t("TwoFactorSetup.scanDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         {qr && (
@@ -324,13 +324,11 @@ function ScanStep({
             src={qr}
             width={224}
             height={224}
-            alt="Código QR para añadir la cuenta a tu aplicación de autenticación. Si no puedes escanearlo, usa la clave de texto de abajo."
+            alt={t("TwoFactorSetup.qrAlt")}
           />
         )}
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">
-            Clave para introducir a mano en la aplicación
-          </p>
+          <p className="text-sm font-medium">{t("TwoFactorSetup.manualKey")}</p>
           <code
             data-testid="totp-secret"
             className="select-all break-all rounded-md bg-muted px-3 py-2 font-mono text-sm"
@@ -342,11 +340,11 @@ function ScanStep({
           onSubmit={onSubmit}
           noValidate
           className="flex flex-col gap-5"
-          aria-label="Confirmar el código"
+          aria-label={t("TwoFactorSetup.confirmFormLabel")}
         >
           <FormErrorSummary errors={errors} id="confirmar-errores" />
           <div className="flex flex-col gap-2">
-            <Label htmlFor="code">Código de 6 dígitos</Label>
+            <Label htmlFor="code">{t("Common.code6Label")}</Label>
             <Input
               id="code"
               name="code"
@@ -359,7 +357,7 @@ function ScanStep({
             <FieldError id="code-error" message={message} />
           </div>
           <Button type="submit" disabled={pending}>
-            {pending ? "Comprobando…" : "Confirmar y activar"}
+            {pending ? t("Common.checking") : t("TwoFactorSetup.confirm")}
           </Button>
         </form>
       </CardContent>

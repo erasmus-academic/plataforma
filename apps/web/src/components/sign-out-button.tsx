@@ -1,10 +1,12 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { Button } from "./ui/button";
 
 export function SignOutButton() {
+  const t = useTranslations("SignOut");
   const [pending, setPending] = useState(false);
   return (
     <Button
@@ -18,7 +20,7 @@ export function SignOutButton() {
         window.location.assign("/entrar");
       }}
     >
-      Cerrar sesión
+      {t("button")}
     </Button>
   );
 }
