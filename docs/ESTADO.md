@@ -1,7 +1,7 @@
 # Estado del proyecto
 
-**Actualizado:** 30/11/2026
-**Fase:** incremento 0 desplegado en `pruebas`; falta su comprobación de punta a punta (I0-01). El incremento 1, «Datos», está especificado y listo para empezar.
+**Actualizado:** 01/12/2026
+**Fase:** incremento 0 desplegado en `pruebas`; comprobación de punta a punta (I0-01) completada por Fernán, falta Juan. El incremento 1, «Datos», está especificado y en marcha.
 **Web de pruebas:** https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io
 
 ## Siguiente paso
@@ -10,7 +10,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 | Paquete | Qué | Quién | Estado |
 | --- | --- | --- | --- |
-| I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
+| I0-01 | Comprobación de punta a punta en la nube (#10) | Fernán, luego Juan | Fernán hecho (registro, verificación por correo, `/estudiante`, rol `team`, 2FA y `/equipo`); falta Juan |
 | I1-01 | Cola de trabajos y worker desplegable: el `system.ping` se ejecuta en `pruebas`, en el entorno propio del worker (AR-11) | Juan | Hecho |
 | I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure. En `pruebas`, `system.files_check` guarda y relee un archivo y el contenedor rechaza el acceso anónimo (HTTP 409) | Juan | Hecho |
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
@@ -20,7 +20,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
 | S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
 | S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
-| S-09 | Presupuesto de Azure con alertas | Libre | Listo |
+| S-09 | Presupuesto mensual de Azure (`ea-presupuesto-mensual`, 20 €/mes con alertas al 50 %, 80 % y 100 % real y 100 % previsto para Fernán y Juan) y panel de coste (`ea-panel-coste`) (#51) | Fernán | Hecho |
 | S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
 | S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
@@ -41,6 +41,8 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
+- 01/12/2026 · S-09 (#51): creado el presupuesto mensual de Azure `ea-presupuesto-mensual` (20 €/mes, alertas al 50 %, 80 % y 100 % real y 100 % previsto a Fernán y Juan) y el panel de coste `ea-panel-coste` (con gasto real y presupuesto anclados); verificada activa la alerta de Service Health `ea-service-health-r09` (R-09).
+- 01/12/2026 · I0-01 (#10, parte de Fernán): comprobación de punta a punta completada en `pruebas` (registro, verificación por correo, acceso a `/estudiante`, rol `team` vía `admin-team-role`, verificación en dos pasos y entrada en `/equipo`). Falta la parte de Juan para cerrar I0-01.
 - 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
 - 30/11/2026 · S-08 (#50): alta atómica en `@ea/identity` (auditoría `user.signed_up` y membresía inicial `student` en una transacción), autorreparación idempotente y segura frente a concurrencia al abrir sesión (solo si no existe ninguna fila en `identity.membership`, nunca resucita revocadas ni caducadas) y comando `pnpm admin:repair-memberships`.
 - 30/11/2026 · S-04 (#46): bloqueado explícitamente el método `otp` en la verificación en dos pasos (`/two-factor/enable` con `otp`, `/two-factor/send-otp` y `/two-factor/verify-otp`), dejando solo TOTP y códigos de respaldo, con pruebas unitarias y de integración.
@@ -49,5 +51,3 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 - 30/11/2026 · Evaluación detallada de los otros cuatro destinos piloto (AGH Kraków, TU Dresden, Politecnico di Milano y Lodz, DOMINIO apdo. 5.2): los cuatro se pueden conectar con condiciones y sin navegador automatizado, y todos los destinos de I1-11 quedan evaluados; pendientes de aprobación.
 - 30/11/2026 · Evaluación detallada de las cuatro primeras fuentes de destino (Brno FIT, Jönköping JTH, Bergen y Pázmány ITK, DOMINIO apdo. 5.2): las cuatro se pueden conectar con condiciones y sin navegador automatizado, y se confirma `1 hp = 1 ECTS` en Jönköping; pendientes de aprobación para I1-11.
 - 30/11/2026 · S-16 al plan (#72, aprobada por Fernán y Juan): aviso diario si el worker no se ejecuta o su entorno deja de admitir Jobs (R-09).
-- 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
-- 30/11/2026 · I1-02 hecho en Azure: tras registrar Fernán el proveedor `Microsoft.Storage`, el despliegue creó el Blob Storage privado, `system.files_check` pasó y el contenedor rechaza el acceso anónimo.
