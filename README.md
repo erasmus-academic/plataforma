@@ -43,7 +43,7 @@ Las variables de entorno están documentadas en `.env.example`. En producción s
 
 ## Despliegue
 
-Entorno de pruebas en Azure (suscripción Azure for Students, región `spaincentral`, grupo de recursos `ea-pruebas`, que se crea a mano). Todo se define en `infra/` (Bicep) y lo despliega `.github/workflows/deploy.yml`.
+Entorno de pruebas en Azure (suscripción Azure for Students a nombre de Fernán, región `spaincentral`, grupo de recursos `ea-pruebas`, que se crea a mano). La suscripción necesita registrados los proveedores de recursos que se usan, entre ellos `Microsoft.Storage`. Lo hace una vez un propietario de la suscripción, porque la identidad del despliegue solo tiene permisos sobre `ea-pruebas`. Todo se define en `infra/` (Bicep) y lo despliega `.github/workflows/deploy.yml`.
 
 - **Imágenes:** `ghcr.io/erasmus-academic/plataforma-web:<sha del commit>` (`apps/web/Dockerfile`) y `ghcr.io/erasmus-academic/plataforma-worker:<sha del commit>` (`apps/worker/Dockerfile`). Los paquetes de GHCR deben ser públicos para que Azure pueda descargarlos (se ajusta una vez por paquete, en su configuración).
 - **Web:** Azure Container Apps (0,25 vCPU, 0,5 GiB, de 0 a 2 réplicas; la primera petición tras un rato inactiva tarda unos segundos).
