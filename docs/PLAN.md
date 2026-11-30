@@ -438,7 +438,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | ID | Decisión | Bloquea | Recomendación | Quién |
 | --- | --- | --- | --- | --- |
 | Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | **Decidida:** las dos se pueden conectar, con condiciones (FU-01 y FU-02 en DECISIONES) | Juan, 30/11/2026 |
-| Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **UAM decidida** (Juan y Fernán, 30/11; DOMINIO, apartado 3); falta la URJC | Fernán y Juan |
+| Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
 | Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02 en adelante | Decidir con números (I2-01) | Fernán y Juan |
 | Q-04 | Herramienta de diseño | M1–M4 | Figma (gratis para estudiantes verificados) o Penpot (libre) | Fernán y Juan |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
