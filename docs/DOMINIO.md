@@ -81,6 +81,17 @@ Los datos llevan su fuente y se consultaron el 29/11/2026. Si cambia una convoca
 
 Sin evaluar todavía: Salzburgo, Amberes, VIVES, Lieja, Helsinki, Lorraine, Cagliari, Fontys y Eindhoven. Ninguno de sus portales principales bloquea a los rastreadores, pero sus catálogos no se han revisado.
 
+**Destinos piloto elegidos para Ciencia e Ingeniería de Datos (Q-02, Juan, 30/11/2026; pendiente de que Fernán lo confirme en la PR).** Cada uno tiene que pasar su evaluación de fuente, como en I1-04, antes de su conector (I1-11).
+
+| Destino | Código Erasmus | Plazas de grado (2026/27) | Catálogo | Por qué |
+| --- | --- | --- | --- | --- |
+| University of Bergen | N BERGEN01 | 2 | HTML por asignatura | Docencia en inglés; trae resultados de aprendizaje |
+| Universidad Tecnológica de Brno (FIT) | CZ BRNO01 | 2 | HTML por asignatura | Docencia en inglés; hay que confirmar que el convenio es con la FIT |
+| Pázmány Péter Catholic University (ITK) | HU BUDAPES12 | 4 | Un PDF único | Más plazas; es el formato PDF del conector genérico |
+| AGH University of Science and Technology | PL KRAKOW02 | 2 | Tabla por programa | Docencia en inglés; hay que confirmar los resultados de aprendizaje |
+
+**URJC (Ingeniería del Software):** sin destinos por ahora. Su oferta solo está en una zona privada. Cuando Fernán indique 3–5 nombres de universidades que conozca por su cuenta de estudiante, se anotarán aquí con la fuente «oferta URJC consultada por Fernán, no pública». No se copia, sube ni extrae nada de esa zona (D13, I1-10).
+
 ## 4. Resto de Madrid (para ampliar, D08)
 
 - **Censo:** 6 universidades públicas (UAH, UAM, UC3M, UCM, UPM y URJC), 13 privadas o de la Iglesia y la UNED.

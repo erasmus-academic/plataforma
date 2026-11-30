@@ -13,7 +13,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
 | I1-01 · I1-02 · I1-03 | Cola de trabajos y worker; archivos; textos en catálogos | Libre | Listos, en paralelo |
 | I1-04 | Evaluación de las fuentes de URJC y UAM (decisión Q-01) | Libre, con decisión de Fernán o Juan | Listo |
-| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02). Candidatos de la UAM evaluados en DOMINIO; la URJC no publica sus destinos | Fernán y Juan | Preparada (PR): falta decidir |
+| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02). Candidatos de la UAM evaluados en DOMINIO; la URJC no publica sus destinos | Fernán y Juan | UAM elegida: Bergen, Brno, Pázmány y AGH (Juan; falta que Fernán lo confirme). URJC pendiente: Fernán dirá 3–5 nombres |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
