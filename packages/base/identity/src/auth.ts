@@ -3,6 +3,7 @@ import { getDb } from "@ea/db";
 import { createEmailSender } from "@ea/notifications";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
 import { readIdentityEnv } from "./env.ts";
 import { grantMembership } from "./memberships.ts";
@@ -18,6 +19,25 @@ export const CLIENT_IP_HEADERS = [
   "x-envoy-external-address",
   "x-forwarded-for",
 ] as const;
+
+/**
+ * Only authenticator-app TOTP and backup codes are supported for 2FA (S-04).
+ * Rejects every email/SMS OTP 2FA request regardless of upstream defaults.
+ */
+export function isDisabledTwoFactorOtpRequest(
+  path: string,
+  body: unknown,
+): boolean {
+  if (path === "/two-factor/send-otp" || path === "/two-factor/verify-otp") {
+    return true;
+  }
+  return (
+    path === "/two-factor/enable" &&
+    typeof body === "object" &&
+    body !== null &&
+    (body as { method?: unknown }).method === "otp"
+  );
+}
 
 function createAuth() {
   const env = readIdentityEnv();
@@ -74,7 +94,18 @@ function createAuth() {
         ipAddressHeaders: [...CLIENT_IP_HEADERS],
       },
     },
+    // Only TOTP (authenticator app) and backup codes are enabled (S-04).
     plugins: [twoFactor({ issuer: env.APP_NAME })],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (isDisabledTwoFactorOtpRequest(ctx.path, ctx.body)) {
+          throw new APIError("BAD_REQUEST", {
+            code: "OTP_NOT_CONFIGURED",
+            message: "Two-factor OTP is disabled",
+          });
+        }
+      }),
+    },
     databaseHooks: {
       user: {
         create: {
@@ -106,8 +137,7 @@ function createAuth() {
                 subjectId: user.id,
               });
             } else if (
-              (path === "/two-factor/verify-totp" ||
-                path === "/two-factor/verify-otp") &&
+              path === "/two-factor/verify-totp" &&
               user.twoFactorEnabled === true
             ) {
               await recordAuditEvent({

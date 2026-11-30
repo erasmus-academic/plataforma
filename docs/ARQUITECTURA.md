@@ -289,7 +289,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Paquete | Estado a 30/11/2026 | Incremento en que se llena |
 | --- | --- | --- |
 | `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y `getDb()` | 0 |
-| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, TOTP, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de rol de equipo | 0 |
+| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, solo TOTP y códigos de respaldo con `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de rol de equipo | 0 |
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
