@@ -45,7 +45,7 @@ const alias = (name: string) => ({
 
 export default defineConfig({
   resolve: {
-    alias: ["db", "audit", "notifications", "identity"].map(alias),
+    alias: ["db", "audit", "notifications", "identity", "jobs"].map(alias),
   },
   test: {
     name: "integration",
