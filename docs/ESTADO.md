@@ -12,7 +12,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | --- | --- | --- | --- |
 | I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
 | I1-01 · I1-02 · I1-03 | Cola de trabajos y worker; archivos; textos en catálogos | Libre | Listos, en paralelo |
-| I1-04 | Evaluación de las fuentes de URJC y UAM (decisión Q-01) | Libre, con decisión de Fernán o Juan | Listo |
+| I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02) | Juan | En revisión (PR) |
 | I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | Listo |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
@@ -25,7 +25,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 ## Pendiente de decidir
 
-Las que bloquean paquetes (Q-01 a Q-08) están en PLAN.md, apartado 9. Las primeras son **Q-01** (fuentes de los pilotos), **Q-02** (destinos piloto) y **Q-04** (herramienta de diseño).
+Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las primeras son **Q-02** (destinos piloto) y **Q-04** (herramienta de diseño). Q-01 se decidió el 30/11 (FU-01 y FU-02).
 
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ Las que bloquean paquetes (Q-01 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
+- 30/11/2026 · I1-04: evaluadas las guías de URJC y UAM (DOMINIO, apartado 5.1). Las dos se pueden conectar con condiciones (Q-01, FU-01 y FU-02). En la URJC, el PDF cambia de huella en cada descarga, así que I1-05 tiene que detectar cambios por el texto.
 - 30/11/2026 · Especificación completa: `docs/PLAN.md` (paquetes por incremento, línea S de seguridad y fase M de marca); ARQUITECTURA v1 con el código tal como está, el modelo de datos y las recetas; issues de GitHub por paquete (PR-14, PR-15, PR-16, AR-07).
 - 29/11/2026 · Primera versión desplegada en Azure (`pruebas`, España Central), con pantallas de cuenta y áreas protegidas (#5). Flujo `admin-team-role` para dar el rol de equipo en la nube.
 - 29/11/2026 · Identidad y permisos (#3) y despliegue en Azure `spaincentral` (#4) integrados. `main` protegida por regla (PR y CI obligatorias, sin *squash*). Concreción del despliegue (AR-06).
