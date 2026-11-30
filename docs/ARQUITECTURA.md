@@ -1,6 +1,17 @@
 # Erasmus Academic · Arquitectura
 
-**v0 · 29/11/2026 · Documento vivo.** La división en tres capas está aprobada (AR-01 en [DECISIONES.md](DECISIONES.md)) y también las decisiones técnicas del apartado 9 (AR-02 a AR-05), salvo el proveedor de IA, que se aplaza al incremento 2. Las decisiones técnicas se resumen como ADR en el apartado 9. Pilotos: Ingeniería del Software (URJC) y Ciencia e Ingeniería de Datos (UAM), D14. El conocimiento de cada universidad está en [DOMINIO.md](DOMINIO.md).
+**v1 · 30/11/2026 · Documento vivo.** Explica **cómo es y cómo se construye** la plataforma. **Qué se hace y en qué orden** está en [PLAN.md](PLAN.md); lo decidido, en [DECISIONES.md](DECISIONES.md).
+
+Guía rápida del documento:
+- Apartados 1–8: qué tiene que cumplir el sistema, su división, su dominio, sus flujos, sus estados, sus permisos y los requisitos no funcionales.
+- Apartado 9: las decisiones técnicas (ADR).
+- Apartado 10: las condiciones para obtener guías.
+- Apartado 11: el plan resumido.
+- **Apartado 12: cómo está construido el código hoy.**
+- **Apartado 13: el modelo de datos de cada módulo.**
+- **Apartado 14: recetas para añadir piezas sin inventar.**
+
+Si este documento y el código no coinciden, manda el código y se corrige el documento. Pilotos: Ingeniería del Software (URJC) y Ciencia e Ingeniería de Datos (UAM), D14. El conocimiento de cada universidad está en [DOMINIO.md](DOMINIO.md).
 
 ## 1. Qué tiene que cumplir
 
@@ -215,6 +226,11 @@ flowchart TB
 | 009 | Un único repositorio en la organización de GitHub (D15), organizado como monorepo con pnpm: `apps/web`, `apps/worker` y `packages/*` por módulo. Límites comprobados en la CI, PR pequeñas, `main` protegida y revisión humana de los cambios críticos | Varios repositorios; sin límites automáticos | Un solo lugar y contexto completo para los agentes (D09) | **Aceptada (AR-02)** |
 | 010 | Pruebas unitarias (Vitest), de integración contra PostgreSQL real y de extremo a extremo de los flujos críticos (Playwright). Matriz de permisos con casos negativos. La evaluación del motor es una suite aparte | Solo extremo a extremo; sin integración real | Las pruebas de permisos con sesiones reales fueron lo que más protegió en el proyecto anterior | **Aceptada (AR-02)** |
 | 011 | Componentes accesibles (Tailwind y shadcn/ui), sin identidad visual definitiva hasta el final de la primera iteración | Diseño propio desde cero | Funcional desde el primer día y acabado al final, como pidió el equipo | **Aceptada (AR-02)** |
+| 012 | El proceso en segundo plano se despliega como **Azure Container Apps Jobs**. Hay tres modos: programado (ingesta periódica), manual y por eventos (escala con la longitud de la cola de pg-boss). No hay una réplica siempre encendida | Réplica siempre encendida (unos 14 $ al mes); funciones serverless | Coste casi nulo sin trabajo, con la misma imagen y el mismo código | **Aceptada (AR-07)** |
+| 013 | **Archivos** (capturas de fuentes y exportaciones) en Azure Blob Storage, privado, LRS y en `spaincentral`, a través de `@ea/files`. En desarrollo y en pruebas, sistema de archivos local. La clave de cada archivo es su huella SHA-256 | Guardarlos en PostgreSQL (`bytea`); otro proveedor | Barato, privado, deduplicado por contenido y sin hinchar la base | **Aceptada (AR-07)** |
+| 014 | **No hay claves foráneas entre esquemas de módulos distintos.** Un módulo guarda el identificador de otro y lo valida con su API pública. Dentro de un módulo, sí hay claves foráneas | Claves foráneas entre esquemas | Cada módulo es dueño de sus datos y de sus migraciones (regla 1 del apartado 3) | **Aceptada (AR-07)** |
+| 015 | **Navegador automatizado** (Playwright) solo en los conectores que lo necesiten, decidido en la evaluación de cada fuente. Si hace falta, va en una imagen de worker aparte | Navegador en todos los conectores | Imagen ligera y menos coste en el caso normal (HTML y PDF) | **Aceptada (AR-07)** |
+| 016 | **Textos de interfaz en catálogos de mensajes** (next-intl) desde el incremento 1: solo español al principio y el inglés en el acabado. Las rutas van en español | Textos fijos en los componentes | El requisito de idiomas (apartado 8) sin reescribir pantallas después | **Aceptada (AR-07)** |
 
 ## 10. Guías docentes: cómo las obtenemos (D13)
 
@@ -233,22 +249,190 @@ flowchart TB
 
 ## 11. Plan de construcción hasta la plataforma completa
 
+Resumen. **El detalle (paquetes de trabajo, criterios de «hecho» y lo que queda fuera) está en [PLAN.md](PLAN.md).**
+
 | Incremento | Entrega, siempre con interfaz funcional | Listo cuando |
 | --- | --- | --- |
 | 0 · Esqueleto | Repositorio, CI, despliegue, identidad y módulos vacíos con sus límites. Puertas mínimas de estudiante y de equipo | Un estudiante crea su cuenta y entra; el equipo entra en el back-office; la CI está en verde |
 | 1 · Datos | Conectores de las dos universidades piloto (URJC y UAM) y de 3–5 destinos de cada titulación. Captura, extracción, revisión y catálogo con versiones | Hay guías reales con procedencia, revisadas en el back-office |
 | 2 · Motor y propuesta | Análisis para un destino con citas verificadas. Propuesta con borrador, versión y exportación. Memoria mínima y puerta de evaluación | La evaluación no da errores críticos y un estudiante real exporta una propuesta |
 | 3 · Oferta y comparación | Convocatorias y plazas, cribado de todos los destinos de la titulación, destinos en estudio y comparación | El estudiante compara su oferta real |
-| — | **Fin de la primera iteración: acabado visual** | — |
+| — | **Fin de la primera iteración: acabado visual** (fase M de PLAN.md) | La marca aplicada, en español e inglés |
 | 4 · Escala de datos | Más universidades de Madrid y más destinos, detección de cambios y panel de cobertura | Se conoce el coste de incorporar una titulación |
 | 5 · Colaboración | Compartir versiones, invitar a coordinación, comentarios, revisión y correo | Una coordinación revisa una versión exacta |
 | 6 · Seguimiento | Plazos con fuente, tareas, hechos externos y espacio personal | — |
 | 7 · Universidad | Administración institucional, panel de la ORI, indicadores agregados y SSO si hace falta | — |
 | 8 · Integraciones y servicios | OLA y EWP según admisión; servicios y comunidad (D10) | — |
 
-## 12. Incremento 0: cómo se entrega
+En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, antes de tener estudiantes reales) y **M** (marca, diseño y experiencia; termina antes del acabado visual).
 
-Se entrega en PR pequeñas, cada una con varios commits:
-1. **Esqueleto del monorepo y CI:** módulos vacíos con sus límites comprobados.
-2. **Identidad y permisos:** cuentas, roles con ámbito y vigencia, la decisión de autorización central y las puertas mínimas de estudiante y de equipo. Es un cambio crítico.
-3. **Despliegue en Azure:** el entorno de pruebas, con sus secretos. Es un cambio crítico y necesita conocer las regiones permitidas de la suscripción.
+
+## 12. Cómo está construido (estado real del código)
+
+### 12.1 Mapa del repositorio
+
+| Ruta | Qué es | Capa |
+| --- | --- | --- |
+| `apps/web` | Next.js (App Router): las **puertas** (páginas por actor) y la API (`app/api`) | Puertas |
+| `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
+| `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
+| `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files` y `jobs` | Base |
+| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL y correo) y `web.bicep` (la web) | — |
+| `.github/workflows/` | `ci` (cada PR), `deploy` (tras la CI en `main`) y `admin-team-role` (manual) | — |
+| `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
+| `docs/` | Los documentos vivos | — |
+| `brand/` | Entregables finales de marca. Se crea en la fase M (PLAN.md) | — |
+
+### 12.2 Estado de cada módulo
+
+| Paquete | Estado a 30/11/2026 | Incremento en que se llena |
+| --- | --- | --- |
+| `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y `getDb()` | 0 |
+| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, TOTP), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de rol de equipo | 0 |
+| `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
+| `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
+| `@ea/jobs` | Vacío. pg-boss | 1 |
+| `@ea/files` | Vacío. Blob Storage o disco local | 1 |
+| `@ea/ai-port` | Vacío | 2 |
+| `institutions`, `catalog`, `sources` | Vacíos | 1 |
+| `engine`, `memory`, `mobility` | Vacíos | 2 |
+| `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
+
+### 12.3 Reglas que comprueba la máquina
+
+- **Límites entre módulos** (dependency-cruiser, `pnpm check:boundaries`, en la CI):
+  - la base no importa del núcleo ni de las apps;
+  - el núcleo no importa de las apps;
+  - sin ciclos;
+  - solo se importa `@ea/x`, nunca sus rutas internas;
+  - `apps/web` no importa `pg`, `drizzle-orm`, `postgres` ni `pg-boss`.
+- **Superficie pública:** cada paquete expone solo su `src/index.ts`. Los `schema.ts` (tablas) **nunca** se exportan.
+- **Calidad:** TypeScript estricto y Biome (lint y formato).
+- **Pruebas:** Vitest (unitarias), integración contra PostgreSQL real y Playwright (de extremo a extremo y accesibilidad con axe). La CI ejecuta todo en menos de 2 minutos.
+- **`main` protegida:** solo se integra por PR con la CI `ci` en verde; sin *force push* y sin *squash* (PR-13).
+
+### 12.4 Datos
+
+- **Un esquema de PostgreSQL por módulo** (`identity`, `audit`, `catalog`…), definido en `packages/<capa>/<módulo>/src/schema.ts`. Las migraciones están en `packages/base/db/migrations`: se generan con `pnpm db:generate` y **nunca se editan una vez integradas**.
+- **Sin claves foráneas entre esquemas** (ADR-014).
+- **Créditos:** `numeric` exacto más su sistema. Nunca `float` (DOMINIO, lección 2).
+- **Lo versionado** (capturas, extracciones, ediciones publicadas, análisis y versiones de propuesta) **no se actualiza**: se inserta una fila nueva.
+- **Datos personales:** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA.
+
+### 12.5 Permisos
+
+- **La única decisión** es `authorize(actor, action)` en `packages/base/identity/src/authorization.ts`. Deniega por defecto.
+- **Acciones actuales:**
+  - `student.area.enter` (exige la membresía `student`);
+  - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
+  - `account.security.manage` (cualquier usuario autenticado).
+- **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta)` (`apps/web/src/lib/access.ts`). Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
+- **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
+
+### 12.6 Entornos
+
+| Entorno | Dónde | Cómo se actualiza |
+| --- | --- | --- |
+| Desarrollo | El PC de cada uno: PostgreSQL en Docker (puerto 5433), correo `console` | `pnpm dev` |
+| Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), PostgreSQL B1ms y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
+| Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
+
+Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET` y `ADMIN_TARGET_EMAIL`. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
+
+### 12.7 Convenciones
+
+- **Idioma:** el código, los identificadores, los commits y las ramas van en inglés. La interfaz, la documentación y las rutas de la web van en español (`/entrar`, `/estudiante`, `/equipo/fuentes`…).
+- **Ramas:** `feat/…`, `fix/…`, `docs/…`, `chore/…`, `ci/…`. Una rama por paquete de trabajo, con el ID en la descripción de la PR (por ejemplo «I1-03»).
+- **Commits:** Conventional Commits, varios por PR (PR-13), sin atribución a agentes (PR-12).
+- **Registros:** JSON por línea, solo con identificadores, nunca correos ni textos de usuarios.
+- **Fechas:** `timestamptz` en UTC y presentación en `Europe/Madrid`. El curso académico es un texto `AAAA-AA` (por ejemplo, `2026-27`).
+- **Identificadores:** `uuid` generados por la base. El código del emisor (por ejemplo, el de una asignatura) es un dato, no una clave primaria.
+
+## 13. Modelo de datos por módulo
+
+Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de las tablas son orientativos y se fijan en el paquete de trabajo correspondiente, sin cambiar su sentido. Si un paquete necesita algo que no está aquí, primero se propone (PLAN.md, apartado 1).
+
+**`identity` (hecho):** `user`, `session`, `account`, `verification`, `two_factor`, `rate_limit` y `membership` (rol, ámbito `global` o `institution`, `valid_from`, `valid_until`, `revoked_at`, `granted_by`).
+
+**`audit` (hecho):** `event` (de solo inserción).
+
+**`institutions` (incremento 1 mínimo; incremento 3):**
+- `institution`: código interno, nombre, país, web y código Erasmus si existe.
+- `centre`.
+- `degree`: titulación, con nivel e institución.
+- `study_plan`: plan con su código, vigencia y fuente.
+- `plan_cohort`: qué plan sigue cada año de ingreso, con su fuente.
+- `vocabulary_term`: término propio de una institución, con su clave, etiqueta, ámbito y fuente.
+- `rule`: la **norma**, con ámbito, vigencia, tipo, parámetros y fuente con fragmento. Es del incremento 2.
+- Incremento 3: `programme`, `call` (convocatoria = programa × institución × curso, con plazos y fuente), `agreement` (convenio) y `offer` (plazas por convenio, titulación y convocatoria, con meses, nivel e idioma).
+
+**`sources` (incremento 1):**
+- `source`: URL, institución, tipo, conector, estado y **condiciones de uso**: resultado de robots.txt y su fecha, aviso legal y reserva de minería (`none`, `reserved` o `unknown`).
+- `capture`: inmutable. Fecha, estado HTTP, tipo, SHA-256, tamaño, clave del archivo y ETag o Last-Modified.
+- `capture_review`: estados y decisiones del equipo sobre una captura.
+- `extraction`: inmutable. Versión del extractor, campos extraídos, informe de calidad y número de datos personales eliminados.
+- `fragment`: inmutable. Texto citable **ya sin datos personales** y su localizador (página, sección y posiciones).
+- `fetch_attempt`: errores y reintentos, para respetar el ritmo de cada servidor.
+
+**`catalog` (incremento 1):**
+- `course`: identidad = institución emisora + código del emisor, y título original.
+- `course_edition`: por curso académico. Créditos (valor `numeric` y sistema), periodo tal como lo nombra el emisor más su normalización (`S1`, `S2`, `anual` o `desconocido`), idiomas declarados, contenidos, resultados de aprendizaje, la `extraction_id` de origen y las referencias a fragmentos por campo. Pasa de borrador a publicada; **una edición publicada no cambia**, la sustituye otra.
+- `plan_course`: qué asignaturas forman un plan, con curso, carácter y créditos.
+
+**`engine` (incremento 2):**
+- `analysis`: identificado por la **huella de sus entradas**; estados del apartado 6; modelo y versión del prompt.
+- `analysis_block`: bloque N:M, con estado `recomendada`, `condicional` o `sin_evaluar`.
+- `analysis_claim`: afirmación **con un fragmento citado literalmente y verificado**.
+- `analysis_doubt`: dudas abiertas.
+
+**`memory` (incremento 2 mínimo; incremento 4):** qué análisis dependen de qué versiones, marcas «a revisar» y, más adelante, `precedent` (declarado o institucional, nunca una regla).
+
+**`mobility` (incremento 2):**
+- `student_context`: institución, titulación, plan, periodo, idiomas y asignaturas de origen elegidas. No incluye el expediente.
+- `destination_interest`: destinos en estudio (incremento 3).
+- `proposal_draft`: privado y editable, con control de versión para detectar conflictos.
+- `proposal_version`: inmutable, con clave de idempotencia y referencias exactas a ediciones, normas y análisis.
+- `export`: el archivo generado, marcado como «no oficial».
+
+**`ai-port` (incremento 2):** `ai_run`, con el proveedor, el modelo, los tokens, el coste, la duración y la huella de la entrada. **Nunca el texto de un usuario.**
+
+**`jobs` (incremento 1):** las tablas propias de pg-boss, en su propio esquema `jobs`.
+
+## 14. Recetas: cómo añadir piezas sin inventar
+
+**Una acción de permiso nueva**
+1. Añádela a la unión `Action` y su regla al `switch` de `authorize`.
+2. Añade casos positivos y **negativos para cada actor** en `authorization.test.ts`: visitante, estudiante, equipo sin verificación en dos pasos, equipo con ella, y membresías caducadas, revocadas y futuras.
+3. Úsala en la página o el *handler* con `requireAccess` o `authorize`.
+4. Es un cambio crítico (permisos).
+
+**Una página protegida**
+1. Crea `apps/web/src/app/<ruta>/page.tsx` y empieza con `await requireAccess("<acción>", "/<ruta>")`.
+2. La página solo muestra datos y pide acciones; las reglas viven en el núcleo.
+3. Los textos van en el catálogo de mensajes (ADR-016).
+4. Añade una prueba de extremo a extremo con el acceso permitido y el denegado.
+
+**Una tabla o columna**
+1. Edita el `schema.ts` del módulo dueño, en su `pgSchema`.
+2. Ejecuta `pnpm db:generate` y revisa el SQL generado.
+3. Haz una prueba de integración que la use.
+4. Nunca edites una migración ya integrada. Es un cambio crítico (migraciones).
+
+**Una función pública de un módulo**
+1. Impleméntala dentro del módulo y expórtala en `src/index.ts`.
+2. Si otro módulo la necesita, añade `@ea/<módulo>` a sus dependencias (`workspace:*`). dependency-cruiser comprobará que no se crean ciclos ni se rompen capas.
+
+**Un trabajo en segundo plano** (desde I1-01)
+1. Define la cola y su carga útil, solo con identificadores, en el módulo dueño.
+2. Registra el manejador en `apps/worker`.
+3. Haz el trabajo idempotente: puede ejecutarse dos veces.
+4. Añade una prueba de integración.
+
+**Un conector de fuente** (desde I1-05)
+1. **Primero, la evaluación de la fuente** (I1-04): robots.txt, aviso legal y reserva de minería, formato y cómo se listan las guías. Se registra en DOMINIO.md y en `source`.
+2. Después, el conector. Es un cambio crítico (fuentes nuevas).
+
+**Una variable de entorno**
+1. Valídala con zod en el `env.ts` del paquete que la usa.
+2. Documéntala en `.env.example`.
+3. Si es secreta, va al entorno de GitHub y a Azure, nunca al repositorio.
