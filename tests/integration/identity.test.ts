@@ -7,6 +7,7 @@ import {
   getAuth,
   grantTeamRole,
   InvalidValidUntilError,
+  repairUsersWithoutMembership,
   revokeTeamRole,
   TeamRoleAlreadyGrantedError,
   UserNotFoundError,
@@ -522,5 +523,155 @@ describe("two-factor audit", () => {
 
     const events = await auditRowsAbout(userId);
     expect(events.map((e) => e.action)).not.toContain("mfa.enabled");
+  });
+});
+
+describe("atomic sign-up and missing-membership repair (S-08)", () => {
+  it("repairs an unverified user left without a membership on email verification auto sign-in", async () => {
+    const { email, userId } = await signUp();
+    // Simulate a crash after Better Auth created the user row and before the
+    // initial student membership was persisted.
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      userId,
+    ]);
+
+    const verified = await getAuth().api.verifyEmail({
+      query: { token: verificationTokenFor(email) },
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+
+    const { rows: memberships } = await sql().query(
+      "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(memberships).toEqual([
+      { role: "student", scope_type: "global", revoked_at: null },
+    ]);
+
+    const actor = await getActor(headers);
+    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+
+    const events = await auditRowsAbout(userId);
+    const repairedEvents = events.filter(
+      (e) =>
+        e.action === "membership.granted" &&
+        JSON.parse(e.metadata).repaired === true,
+    );
+    expect(repairedEvents).toHaveLength(1);
+    for (const e of events) {
+      expect(JSON.stringify(e)).not.toContain("@");
+      expect(JSON.stringify(e)).not.toContain(email);
+    }
+
+    // Signing in again must not create a duplicate student membership.
+    await signIn(email);
+    const { rows: afterSecondSignIn } = await sql().query(
+      "SELECT id FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(afterSecondSignIn).toHaveLength(1);
+  });
+
+  it("repairs a verified user left without a membership on sign-in", async () => {
+    const { email, userId } = await signUpVerified();
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      userId,
+    ]);
+
+    const headers = await signIn(email);
+    const actor = await getActor(headers);
+    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+
+    const { rows: memberships } = await sql().query(
+      "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(memberships).toEqual([
+      { role: "student", scope_type: "global", revoked_at: null },
+    ]);
+  });
+
+  it("repairs orphaned users via repairUsersWithoutMembership idempotently and safely under concurrency", async () => {
+    const unverifiedOrphan = await signUp();
+    const verifiedOrphan = await signUpVerified();
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      unverifiedOrphan.userId,
+    ]);
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      verifiedOrphan.userId,
+    ]);
+
+    const [runA, runB] = await Promise.all([
+      repairUsersWithoutMembership(),
+      repairUsersWithoutMembership(),
+    ]);
+    const combined = [...runA, ...runB].filter(
+      (item) =>
+        item.userId === unverifiedOrphan.userId ||
+        item.userId === verifiedOrphan.userId,
+    );
+    expect(combined.map((item) => item.userId).sort()).toEqual(
+      [unverifiedOrphan.userId, verifiedOrphan.userId].sort(),
+    );
+    expect(JSON.stringify(combined)).not.toContain("@");
+
+    for (const orphan of [unverifiedOrphan, verifiedOrphan]) {
+      const { rows } = await sql().query(
+        "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
+        [orphan.userId],
+      );
+      expect(rows).toEqual([
+        { role: "student", scope_type: "global", revoked_at: null },
+      ]);
+      const events = await auditRowsAbout(orphan.userId);
+      const repairedEvents = events.filter(
+        (e) =>
+          e.action === "membership.granted" &&
+          JSON.parse(e.metadata).repaired === true,
+      );
+      expect(repairedEvents).toHaveLength(1);
+    }
+
+    // Running again is a no-op.
+    expect(await repairUsersWithoutMembership()).toEqual([]);
+  });
+
+  it("never resurrects revoked, expired or future memberships on sign-in or batch repair", async () => {
+    const revoked = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET revoked_at = now() WHERE user_id = $1",
+      [revoked.userId],
+    );
+
+    const expired = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET valid_from = now() - interval '2 days', valid_until = now() - interval '1 day' WHERE user_id = $1",
+      [expired.userId],
+    );
+
+    const future = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET valid_from = now() + interval '1 day' WHERE user_id = $1",
+      [future.userId],
+    );
+
+    for (const account of [revoked, expired, future]) {
+      const headers = await signIn(account.email);
+      const actor = await getActor(headers);
+      expect(authorize(actor, "student.area.enter")).toEqual(forbidden);
+
+      const { rows } = await sql().query(
+        "SELECT id FROM identity.membership WHERE user_id = $1",
+        [account.userId],
+      );
+      expect(rows).toHaveLength(1);
+    }
+
+    const repaired = await repairUsersWithoutMembership();
+    const repairedIds = new Set(repaired.map((item) => item.userId));
+    expect(repairedIds.has(revoked.userId)).toBe(false);
+    expect(repairedIds.has(expired.userId)).toBe(false);
+    expect(repairedIds.has(future.userId)).toBe(false);
   });
 });

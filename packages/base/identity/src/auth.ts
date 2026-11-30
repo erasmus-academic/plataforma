@@ -6,7 +6,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
 import { readIdentityEnv } from "./env.ts";
-import { grantMembership } from "./memberships.ts";
+import { ensureInitialStudentMembership } from "./memberships.ts";
 import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
@@ -112,16 +112,22 @@ function createAuth() {
           // We collect no name and no image.
           before: async () => ({ data: { name: "", image: null } }),
           after: async (user) => {
-            await recordAuditEvent({
-              actorUserId: user.id,
-              action: "user.signed_up",
-              subjectType: "user",
-              subjectId: user.id,
-            });
-            await grantMembership({
-              userId: user.id,
-              role: "student",
-              scopeType: "global",
+            // Keep the sign-up audit event and initial student membership atomic (S-08).
+            await getDb().transaction(async (tx) => {
+              await recordAuditEvent(
+                {
+                  actorUserId: user.id,
+                  action: "user.signed_up",
+                  subjectType: "user",
+                  subjectId: user.id,
+                },
+                tx,
+              );
+              await ensureInitialStudentMembership(
+                user.id,
+                { repaired: false },
+                tx,
+              );
             });
           },
         },
@@ -155,11 +161,23 @@ function createAuth() {
           // Minimal personal data: do not keep the IP address or user agent.
           before: async () => ({ data: { ipAddress: null, userAgent: null } }),
           after: async (session) => {
-            await recordAuditEvent({
-              actorUserId: session.userId,
-              action: "session.created",
-              subjectType: "user",
-              subjectId: session.userId,
+            // Repair accounts left without any membership after an interrupted
+            // sign-up (S-08). Users with revoked or expired rows are untouched.
+            await getDb().transaction(async (tx) => {
+              await ensureInitialStudentMembership(
+                session.userId,
+                { repaired: true },
+                tx,
+              );
+              await recordAuditEvent(
+                {
+                  actorUserId: session.userId,
+                  action: "session.created",
+                  subjectType: "user",
+                  subjectId: session.userId,
+                },
+                tx,
+              );
             });
           },
         },
