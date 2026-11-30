@@ -191,6 +191,7 @@ flowchart TB
 
 **Reglas:**
 - Poder leer algo no da permiso para revisarlo.
+- La decisión mira **qué** se pide y **sobre qué**: `authorize(actor, action, resource)` (ADR-017). Una membresía con ámbito de institución solo cuenta sobre recursos de esa institución. Coordinación y universidad serán membresías con ámbito, no un sistema aparte.
 - La administración nunca revisa.
 - El equipo nunca revisa ni aprueba académicamente.
 - Todo pasa por la decisión de autorización central.
@@ -231,6 +232,9 @@ flowchart TB
 | 014 | **No hay claves foráneas entre esquemas de módulos distintos.** Un módulo guarda el identificador de otro y lo valida con su API pública. Dentro de un módulo, sí hay claves foráneas | Claves foráneas entre esquemas | Cada módulo es dueño de sus datos y de sus migraciones (regla 1 del apartado 3) | **Aceptada (AR-07)** |
 | 015 | **Navegador automatizado** (Playwright) solo en los conectores que lo necesiten, decidido en la evaluación de cada fuente. Si hace falta, va en una imagen de worker aparte | Navegador en todos los conectores | Imagen ligera y menos coste en el caso normal (HTML y PDF) | **Aceptada (AR-07)** |
 | 016 | **Textos de interfaz en catálogos de mensajes** (next-intl) desde el incremento 1: solo español al principio y el inglés en el acabado. Las rutas van en español | Textos fijos en los componentes | El requisito de idiomas (apartado 8) sin reescribir pantallas después | **Aceptada (AR-07)** |
+| 017 | **Autorización por recurso y ámbito:** `authorize(actor, action, resource)`, con el recurso como unión cerrada (global, de una institución o de un usuario). Se hace en I1-15 | Mantener `authorize(actor, action)` hasta el incremento 5; un sistema de permisos aparte para universidades | Coordinación y universidad son membresías con ámbito; cambiar la firma ahora es barato | **Aceptada (AR-08)** |
+| 018 | **Catálogo global, datos privados por institución:** catálogo y fuentes públicas sin `tenant_id`. Los datos internos de cada universidad irán en tablas con ámbito de institución cuando existan | Multiinquilino completo desde ya | El catálogo público es uno solo; sin complejidad antes de tener datos privados | **Aceptada (AR-09)** |
+| 019 | **Auditoría inviolable en la base:** permisos y un disparador impiden modificar o borrar `audit.event`, también al usuario de la aplicación. Solo guarda identificadores, así que borrar una cuenta (S-07) no obliga a tocarla. Se hace en S-15 | Protegerla solo en el código; hacerlo en S-07, antes de estudiantes reales | Un comprador institucional la pedirá; es más barato antes de tener datos | **Aceptada (AR-10)** |
 
 ## 10. Guías docentes: cómo las obtenemos (D13)
 
@@ -354,7 +358,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`identity` (hecho):** `user`, `session`, `account`, `verification`, `two_factor`, `rate_limit` y `membership` (rol, ámbito `global` o `institution`, `valid_from`, `valid_until`, `revoked_at`, `granted_by`).
 
-**`audit` (hecho):** `event` (de solo inserción).
+**`audit` (hecho):** `event` (de solo inserción). Con S-15, la base también impide modificarlo o borrarlo (ADR-019).
 
 **`institutions` (incremento 1 mínimo; incremento 3):**
 - `institution`: código interno, nombre, país, web y código Erasmus si existe.
