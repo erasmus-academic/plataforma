@@ -47,16 +47,16 @@ Entorno de pruebas en Azure (suscripción Azure for Students, región `spaincent
 
 - **Imágenes:** `ghcr.io/erasmus-academic/plataforma-web:<sha del commit>` (`apps/web/Dockerfile`) y `ghcr.io/erasmus-academic/plataforma-worker:<sha del commit>` (`apps/worker/Dockerfile`). Los paquetes de GHCR deben ser públicos para que Azure pueda descargarlos (se ajusta una vez por paquete, en su configuración).
 - **Web:** Azure Container Apps (0,25 vCPU, 0,5 GiB, de 0 a 2 réplicas; la primera petición tras un rato inactiva tarda unos segundos).
-- **Proceso en segundo plano:** Azure Container Apps Job `ea-pruebas-worker` (0,25 vCPU, 0,5 GiB). Se ejecuta una vez al día (`cronExpression` en `infra/worker.parameters.json`, en UTC) y se puede lanzar a mano con `az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas`. Cada ejecución hace los trabajos pendientes y termina, así que no cuesta nada en reposo.
+- **Proceso en segundo plano:** Azure Container Apps Job `ea-pruebas-worker` (0,25 vCPU, 0,5 GiB), en su propio entorno estándar `ea-pruebas-jobs-env`, porque el de la web es *express* y no admite Jobs (AR-11). Se ejecuta una vez al día (`cronExpression` en `infra/worker.parameters.json`, en UTC) y se puede lanzar a mano con `az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas`. Cada ejecución hace los trabajos pendientes y termina, así que no cuesta nada en reposo.
 - **Base de datos:** PostgreSQL Flexible Server 17 (`Standard_B1ms`), base `erasmus`. Acceso público limitado por cortafuegos: solo servicios de Azure; el despliegue abre y cierra una regla temporal para aplicar las migraciones.
 - **Correo:** Azure Communication Services con dominio gestionado por Azure; la cadena de conexión no sale de Azure.
 - **Registros:** Log Analytics, 30 días y tope de 1 GB al día.
 
-El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. Después, en un trabajo aparte que no bloquea la web, despliega `infra/worker.bicep`, encola un `system.ping`, lanza el worker y comprueba que el ping se hizo. La URL queda en el resumen de la ejecución.
+El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. Después, en un trabajo aparte que no bloquea la web, despliega `infra/worker.bicep`, encola un `system.ping`, lanza el worker y comprueba que el ping se hizo. Ese trabajo solo corre si la variable del repositorio `DEPLOY_WORKER` vale `true`. La URL queda en el resumen de la ejecución.
 
 Configuración del entorno de GitHub `pruebas` (solo nombres):
 
-- Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`).
+- Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`). Variable del repositorio `DEPLOY_WORKER` (`true` para desplegar el worker).
 - Secretos: `PG_ADMIN_PASSWORD` (administrador de PostgreSQL) y `BETTER_AUTH_SECRET` (al menos 32 caracteres; `openssl rand -base64 32`).
 
 Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `main`.
