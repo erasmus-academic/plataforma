@@ -291,6 +291,9 @@ importers:
       '@ea/db':
         specifier: workspace:*
         version: link:../../packages/base/db
+      '@ea/files':
+        specifier: workspace:*
+        version: link:../../packages/base/files
       '@ea/identity':
         specifier: workspace:*
         version: link:../../packages/base/identity
