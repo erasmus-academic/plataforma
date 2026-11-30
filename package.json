@@ -17,18 +17,20 @@
     "check": "pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
-    "db:migrate": "pnpm --filter @ea/db run migrate",
+    "db:migrate": "pnpm --filter @ea/db run migrate && pnpm --filter @ea/jobs run migrate",
     "db:generate": "pnpm --filter @ea/db run generate",
     "admin:grant-team": "pnpm --filter @ea/worker run admin:grant-team",
     "admin:revoke-team": "pnpm --filter @ea/worker run admin:revoke-team",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "jobs:ping": "pnpm --filter @ea/worker run jobs:ping"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.9",
     "@ea/db": "workspace:*",
     "@ea/identity": "workspace:*",
+    "@ea/jobs": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@swc/core": "^1.16.22",
     "@types/node": "^24.19.4",
@@ -37,6 +39,7 @@
     "otplib": "^13.6.0",
     "pg": "^8.23.1",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   }
 }
