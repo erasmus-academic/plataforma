@@ -115,7 +115,7 @@ flowchart TB
 1. Los créditos son un par: valor decimal exacto y sistema. No se convierten entre sistemas sin una norma que lo diga.
 2. Periodo e idioma son los del emisor. Si están vacíos, cuentan como no confirmados. Lo desconocido no es incompatible.
 3. Capturas, ediciones publicadas, análisis y versiones de propuesta son inmutables.
-4. Un análisis se identifica por la huella de sus entradas. Mismas entradas, mismo análisis reutilizado.
+4. Un análisis se identifica por la huella de sus entradas, incluidas las versiones de los modelos. Mismas entradas, mismo análisis reutilizado. Un análisis parcial (sin el juicio del LLM) nunca se reutiliza como completo.
 5. Una asignatura de destino no aparece en dos bloques de la misma propuesta, ni se cuentan créditos dos veces.
 6. Toda afirmación de una recomendación cita un fragmento que la contiene literalmente. Si no hay cita, no se afirma.
 7. Nada se muestra como «aprobado» o «reconocido» salvo que haya un hecho externo constatado.
@@ -141,16 +141,16 @@ flowchart TB
 1. El estudiante elige destino. La autorización comprueba que el contexto es suyo.
 2. Se calcula la huella de las entradas. Si ya existe un análisis con esa huella, se devuelve al momento.
 3. Si no existe, se encola un trabajo y la interfaz muestra «analizando».
-4. El proceso en segundo plano:
-   - busca asignaturas candidatas por texto y por significado;
-   - la IA devuelve afirmaciones con citas, y **cada cita se verifica literalmente**; la que no aparece en la fuente se descarta;
-   - aplica las normas;
+4. El proceso en segundo plano (ADR-020):
+   - **capa base, reproducible y sin llamadas externas:** filtra por periodo e idioma solo con norma y dato conocido, ordena las candidatas por similitud multilingüe y se queda con las K primeras;
+   - **LLM:** juzga esas K candidatas y devuelve afirmaciones con citas, y **cada cita se verifica literalmente**; la que no aparece en la fuente se descarta;
+   - aplica las normas (las de créditos, al bloque o a la propuesta);
    - forma los bloques N:M;
    - asigna un estado a cada bloque.
 5. Guarda el análisis y avisa a la interfaz.
 
 *Si algo falla:*
-- **El proveedor de IA no responde:** reintentos. Si persiste, «no se pudo analizar ahora», y el estudiante puede trabajar a mano con las guías.
+- **El proveedor de IA no responde o la IA está apagada:** reintentos. Si persiste, el análisis queda **parcial**: todo `sin_evaluar`, con las candidatas ordenadas («parecido de temario, sin evaluar») y los veredictos de las normas con su cita. Se repite cuando vuelve la IA.
 - **Faltan guías:** el bloque queda «sin evaluar», nunca una suposición.
 - **Se supera el techo de coste:** cola con prioridad y aviso al equipo.
 
@@ -231,6 +231,7 @@ flowchart TB
 | 014 | **No hay claves foráneas entre esquemas de módulos distintos.** Un módulo guarda el identificador de otro y lo valida con su API pública. Dentro de un módulo, sí hay claves foráneas | Claves foráneas entre esquemas | Cada módulo es dueño de sus datos y de sus migraciones (regla 1 del apartado 3) | **Aceptada (AR-07)** |
 | 015 | **Navegador automatizado** (Playwright) solo en los conectores que lo necesiten, decidido en la evaluación de cada fuente. Si hace falta, va en una imagen de worker aparte | Navegador en todos los conectores | Imagen ligera y menos coste en el caso normal (HTML y PDF) | **Aceptada (AR-07)** |
 | 016 | **Textos de interfaz en catálogos de mensajes** (next-intl) desde el incremento 1: solo español al principio y el inglés en el acabado. Las rutas van en español | Textos fijos en los componentes | El requisito de idiomas (apartado 8) sin reescribir pantallas después | **Aceptada (AR-07)** |
+| 020 | **Motor en dos capas medidas por separado.** Capa base reproducible y sin llamadas externas: filtros solo con norma y dato conocido (periodo e idioma; los créditos, al bloque), similitud multilingüe y top-K. El LLM solo juzga esas K, con cita verificada. Con la IA apagada, todo queda `sin_evaluar` y el análisis es parcial. La misma métrica (recall@K y aciertos) para las dos capas | Solo el LLM sobre todo el catálogo; solapamiento de términos como filtro (no funciona entre español e inglés) | Funciona con la IA apagada, reduce el coste y permite decidir proveedor y gasto (I2-01) con números | **Aceptada (AR-12)** |
 
 ## 10. Guías docentes: cómo las obtenemos (D13)
 
@@ -386,7 +387,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 - `plan_course`: qué asignaturas forman un plan, con curso, carácter y créditos.
 
 **`engine` (incremento 2):**
-- `analysis`: identificado por la **huella de sus entradas**; estados del apartado 6; modelo y versión del prompt.
+- `analysis`: identificado por la **huella de sus entradas** (con las versiones del modelo de similitud y del LLM); estados del apartado 6; modelo y versión del prompt; marca de **parcial** si solo tiene la capa base.
 - `analysis_block`: bloque N:M, con estado `recomendada`, `condicional` o `sin_evaluar`.
 - `analysis_claim`: afirmación **con un fragmento citado literalmente y verificado**.
 - `analysis_doubt`: dudas abiertas.
