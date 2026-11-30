@@ -322,12 +322,22 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 
 ### 12.5 Permisos
 
-- **La única decisión** es `authorize(actor, action)` en `packages/base/identity/src/authorization.ts`. Deniega por defecto.
+- **La única decisión** es `authorize(actor, action, resource)` en `packages/base/identity/src/authorization.ts`. Deniega por defecto.
+- **El recurso** dice a quién pertenece lo que se pide:
+  - `global`: no pertenece a nadie en concreto, como un área entera;
+  - `institution`: pertenece a una institución;
+  - `user`: pertenece a un usuario y, si la tiene, a su institución.
+
+  Cada acción declara en `ResourceFor` qué tipo de recurso admite, y TypeScript impide pasarle otro. Una llamada mal formada en tiempo de ejecución se deniega.
+- **Ámbito** (`membershipCovers`): una membresía global cuenta sobre todo lo que permita su rol. Una de institución, **solo sobre recursos de esa institución**: nunca sobre recursos globales, de otra institución o sin institución. `ownsResource` dice si un recurso `user` es del propio actor.
+- **El recurso se construye con datos leídos de la base** (la fila del módulo dueño), **nunca con datos de la petición**: un identificador de institución que envía el cliente no decide nada.
 - **Acciones actuales:**
   - `student.area.enter` (exige la membresía `student`);
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
   - `account.security.manage` (cualquier usuario autenticado).
-- **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta)` (`apps/web/src/lib/access.ts`). Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
+  
+  Las tres son globales (`GLOBAL_RESOURCE`).
+- **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 
 ### 12.6 Entornos
@@ -408,10 +418,11 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 ## 14. Recetas: cómo añadir piezas sin inventar
 
 **Una acción de permiso nueva**
-1. Añádela a la unión `Action` y su regla al `switch` de `authorize`.
-2. Añade casos positivos y **negativos para cada actor** en `authorization.test.ts`: visitante, estudiante, equipo sin verificación en dos pasos, equipo con ella, y membresías caducadas, revocadas y futuras.
-3. Úsala en la página o el *handler* con `requireAccess` o `authorize`.
-4. Es un cambio crítico (permisos).
+1. Añádela a `ResourceFor` con el tipo de recurso sobre el que actúa (`GlobalResource`, `InstitutionResource` o `UserResource`), y a `EXPECTED_KIND`. Escribe su regla en el `switch` de `authorize`, usando `hasActiveMembership` (respeta el ámbito) y, si hace falta, `ownsResource`.
+2. Construye el recurso **a partir de la fila leída de la base**, nunca de lo que llega en la petición.
+3. Añade casos positivos y **negativos para cada actor** en `authorization.test.ts`: visitante, estudiante, equipo sin verificación en dos pasos, equipo con ella, membresías caducadas, revocadas y futuras, **membresía de otra institución** y **recurso de otro usuario**.
+4. Úsala en la página o el *handler* con `requireAccess` o `authorize`.
+5. Es un cambio crítico (permisos).
 
 **Una página protegida**
 1. Crea `apps/web/src/app/<ruta>/page.tsx` y empieza con `await requireAccess("<acción>", "/<ruta>")`.
