@@ -19,6 +19,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-05 | Fuentes: modelo y descarga respetuosa, con huella del texto (AR-13) | Libre | Listo |
 | I1-16 | Retención de las guías originales (D18); antes de I1-09 | Libre | Listo tras I1-06 |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
+| S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
 **Incorporación de Juan:**
@@ -38,6 +39,7 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 ## Últimos cambios
 
 - 30/11/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
+- 30/11/2026 · S-16 al plan (#72, aprobada por Fernán y Juan): aviso diario si el worker no se ejecuta o su entorno deja de admitir Jobs (R-09).
 - 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
 - 30/11/2026 · I1-02 hecho en Azure: tras registrar Fernán el proveedor `Microsoft.Storage`, el despliegue creó el Blob Storage privado, `system.files_check` pasó y el contenedor rechaza el acceso anónimo.
 - 30/11/2026 · I1-10 (Q-02, parte UAM): Juan y Fernán eligen Bergen, Brno (FIT), Pázmány (ITK) y AGH, a partir del Excel de la EPS 2026/27 y de sus catálogos. La URJC no publica sus destinos; los indicará Fernán.
@@ -46,4 +48,3 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 - 30/11/2026 · I1-01 hecho: el worker corre en Azure en su entorno estándar `ea-pruebas-jobs-env` y el `system.ping` del despliegue consta como hecho. Vigilar R-09 (migración automática a *express*); aviso diario propuesto en #72.
 - 30/11/2026 · AR-11: el worker tendrá su propio entorno de Container Apps estándar (*workload profiles*, solo Consumption, sin coste fijo), porque el de la web es *express* y no admite Jobs.
 - 30/11/2026 · El despliegue del worker falló: Azure creó el entorno de Container Apps como *express*, que no admite Jobs. Se desactiva ese paso (variable `DEPLOY_WORKER`) hasta tener un entorno estándar aparte para el worker; la web sigue desplegándose.
-- 30/11/2026 · I1-01: cola de trabajos (`@ea/jobs`, pg-boss en el esquema `jobs`) con cargas útiles solo de identificadores, sin duplicados y con reintentos de espera creciente. Worker que hace lo pendiente y termina, como Container Apps Job diario, con prueba `system.ping` en el despliegue.

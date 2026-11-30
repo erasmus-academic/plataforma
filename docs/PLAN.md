@@ -416,6 +416,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-12 | Fijar las acciones de GitHub por SHA y actualizar dependencias de forma automática (Dependabot) | Ya | No |
 | S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1) | Antes del lanzamiento público | Sí |
 | S-14 | Textos legales: privacidad, aviso legal y cookies, tras la consulta profesional (D13, I-06) | Antes del lanzamiento público | Sí |
+| S-16 | Aviso diario del worker (#72): un flujo de GitHub, después de la ejecución de las 03:00 UTC, comprueba con la identidad de Azure que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución de `ea-pruebas-worker` es de las últimas 26 h y terminó bien. Si no, abre o actualiza una issue de aviso. Sin coste | Ya | Sí |
 
 ### 7.2 Fase M · Marca, diseño y experiencia
 
