@@ -112,11 +112,11 @@ test("regenerating backup codes invalidates the previous ones (S-06)", async ({
   await page.getByLabel("Código de 6 dígitos").fill(await totp(userSecret));
   await page.getByRole("button", { name: "Confirmar y activar" }).click();
 
+  const initialList = page.getByRole("list", { name: "Códigos de respaldo" });
+  await expect(initialList).toBeVisible();
+  await expect(initialList.getByRole("listitem")).not.toHaveCount(0);
   const initialCodes = (
-    await page
-      .getByRole("list", { name: "Códigos de respaldo" })
-      .getByRole("listitem")
-      .allTextContents()
+    await initialList.getByRole("listitem").allTextContents()
   ).map((code) => code.trim());
   expect(initialCodes.length).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Ya los he guardado" }).click();
@@ -146,12 +146,12 @@ test("regenerating backup codes invalidates the previous ones (S-06)", async ({
     page.getByText("Los códigos anteriores han dejado de funcionar."),
   ).toBeVisible();
 
-  const newCodes = (
-    await page
-      .getByRole("list", { name: "Códigos de respaldo" })
-      .getByRole("listitem")
-      .allTextContents()
-  ).map((code) => code.trim());
+  const newList = page.getByRole("list", { name: "Códigos de respaldo" });
+  await expect(newList).toBeVisible();
+  await expect(newList.getByRole("listitem")).not.toHaveCount(0);
+  const newCodes = (await newList.getByRole("listitem").allTextContents()).map(
+    (code) => code.trim(),
+  );
   expect(newCodes.length).toBeGreaterThan(0);
   const oldCode = initialCodes[0];
   const newCode = newCodes[0];
