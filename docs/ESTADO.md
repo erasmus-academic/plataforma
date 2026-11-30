@@ -35,7 +35,7 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
-- 30/11/2026 · I1-10 hecho: destinos de la URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), indicados por Fernán. Brno se comparte con la UAM. En TU Dresden hay riesgo de que la oferta de grado sea solo en alemán.
+- 30/11/2026 · I1-10 hecho: destinos de la URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), indicados por Fernán. Brno se comparte con la UAM. En TU Dresden, las asignaturas de grado se imparten en alemán: se recogen igual, con su idioma.
 - 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
 - 30/11/2026 · I1-02 hecho en Azure: tras registrar Fernán el proveedor `Microsoft.Storage`, el despliegue creó el Blob Storage privado, `system.files_check` pasó y el contenedor rechaza el acceso anónimo.
 - 30/11/2026 · I1-10 (Q-02, parte UAM): Juan y Fernán eligen Bergen, Brno (FIT), Pázmány (ITK) y AGH, a partir del Excel de la EPS 2026/27 y de sus catálogos. La URJC no publica sus destinos; los indicará Fernán.
