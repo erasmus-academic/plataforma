@@ -32,6 +32,29 @@ Los datos llevan su fuente y se consultaron el 29/11/2026. Si cambia una convoca
 | Volumen | Entre 1.100 y 1.230 estudiantes Erasmus salientes al año en toda la URJC (de 2021-22 a 2024-25) | [Transparencia URJC](https://transparencia.urjc.es/cifras/internacionalizacion.php) |
 | Aviso legal | Prohíbe explotar el diseño del portal, el código, los logotipos y las marcas. No menciona los contenidos ni la minería de textos | [Aviso legal](https://www.urjc.es/aviso-legal-urjc) |
 
+### Destinos para el piloto (I1-10)
+
+**Q-02, Fernán y Juan, 30/11/2026.**
+- **Fuente de los nombres:** oferta de la URJC consultada por Fernán con su cuenta de estudiante. **No es pública**, y de ella no se copia, sube ni extrae nada (D13, I1-10). Solo se anotan los nombres.
+- No se puede comprobar con una fuente pública con qué facultad o centro es cada convenio.
+- La revisión de catálogos es del 30/11/2026. Antes de su conector (I1-11), cada fuente necesita su evaluación completa, como en I1-04: aviso legal, reserva de minería y datos personales.
+
+| Destino | Catálogo público | robots.txt del servidor del catálogo | Qué trae | Valoración |
+| --- | --- | --- | --- | --- |
+| Brno University of Technology | El mismo que para la UAM: HTML por asignatura en `www.fit.vut.cz` | Permite `/study/` | Créditos, idioma, objetivos y programa | **Buena**. Comparte conector con la UAM si los dos convenios son con la Facultad de Informática (FIT); no se puede comprobar |
+| Technische Universität Dresden | Un PDF por módulo, en inglés, en `tu-dresden.de`, por ejemplo [INF-25-Ma-FSA-SE](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/modulbeschreibungen/inf-25/en/INF-25-Ma-FSA-SE.pdf). Hay una [lista Erasmus de invierno 2026/27](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/internationales/2026-2027-WiSe-Erasmusmodule-Master.pdf?lang=en) | `tu-dresden.de`: permite esas rutas | En la ficha: «Module number», «Module name», «Responsible» (un nombre, que hay que eliminar), «Content», «Prerequisites», «Applicability», «Credit points» y «Workload». En la lista Erasmus (titulada «Masters' Level»), los **18 módulos de grado aparecen en alemán (GER)**; de los de máster, 29 en inglés y 19 en alemán | **Buena:** las guías están en inglés. Las asignaturas de grado se imparten en alemán, y **se recogen igual**, con su idioma como dato. El idioma de docencia solo cuenta frente al idioma del estudiante (I2-08), nunca para descartar (AR-12). Para un estudiante que solo acredite inglés habrá pocas candidatas de grado; falta confirmarlo con una lista de grado, que no se ha encontrado |
+| Politecnico di Milano | Página pública del [programa en inglés](https://www.polimi.it/en/education/laurea-programmes/programme-detail/computer-science-and-engineering). Las fichas de asignatura estarían en `onlineservices.polimi.it` | `onlineservices.polimi.it`: `User-agent: *` y `Crawl-delay: 5`, sin `Disallow` | **No se ha comprobado** una ficha de asignatura | Pendiente de revisar el catálogo de asignaturas |
+| Lodz University of Technology | Portal de syllabus `sylabus.p.lodz.pl`, el mismo tipo de sistema que AGH | `sylabus.p.lodz.pl`: no tiene robots.txt (404) | La página revisada es de otro programa (máster de gestión). **No se ha comprobado** el programa de informática de grado en inglés | Pendiente |
+| Jönköping University | Plan de estudios en `syllabus.ju.se`, por ejemplo [este programa](https://syllabus.ju.se/Syllabus/ProgrammeOccasion/65f264a5-3a0f-11f0-b454-10049b20482b?lang=en). Las páginas de curso de `ju.se` dependen del curso y caducan (la de primavera de 2025 da 404) | `syllabus.ju.se`: no tiene robots.txt. `ju.se`: permite las páginas de cursos | Objetivos, resultados de aprendizaje y créditos en «credits» o «hp». **No se ha comprobado** con fuente su equivalencia con ECTS | **Buena**, con el formato más estructurado. Hay que confirmar la equivalencia de créditos |
+
+**Orden recomendado para los conectores (I1-11):**
+1. **Brno:** se comparte con la UAM.
+2. **Jönköping:** el catálogo es estructurado y trae resultados de aprendizaje.
+3. **TU Dresden:** sus guías en inglés sirven ya; su oferta de grado se imparte en alemán.
+4. **Politecnico di Milano** y **Lodz**, tras revisar sus fichas de asignatura.
+
+Si Politecnico di Milano, Lodz o TU Dresden no pasan su evaluación de fuente, Fernán indicará destinos que los sustituyan, también solo con el nombre.
+
 ## 3. UAM · Grado en Ciencia e Ingeniería de Datos (Escuela Politécnica Superior)
 
 | Tema | Dato | Fuente |
@@ -90,26 +113,6 @@ Sin evaluar todavía: Salzburgo, Amberes, VIVES, Lieja, Helsinki, Lorraine, Cagl
 | Universidad Tecnológica de Brno (FIT) | CZ BRNO01 | 2 | HTML por asignatura | Docencia en inglés; hay que confirmar que el convenio es con la FIT |
 | Pázmány Péter Catholic University (ITK) | HU BUDAPES12 | 4 | Un PDF único | Más plazas; es el formato PDF del conector genérico |
 | AGH University of Science and Technology | PL KRAKOW02 | 2 | Tabla por programa | Docencia en inglés; hay que confirmar los resultados de aprendizaje |
-
-**URJC · Ingeniería del Software (Q-02, Fernán y Juan, 30/11/2026).**
-- **Fuente de los nombres:** oferta de la URJC consultada por Fernán con su cuenta de estudiante. **No es pública**, y de ella no se copia, sube ni extrae nada (D13, I1-10). Solo se anotan los nombres y que piden inglés B2.
-- No se puede comprobar con una fuente pública con qué facultad o centro es cada convenio.
-- La revisión de catálogos es del 30/11/2026. Antes de su conector (I1-11), cada fuente necesita su evaluación completa, como en I1-04: aviso legal, reserva de minería y datos personales.
-
-| Destino | Catálogo público | robots.txt del servidor del catálogo | Qué trae | Valoración |
-| --- | --- | --- | --- | --- |
-| Brno University of Technology | El mismo que para la UAM: HTML por asignatura en `www.fit.vut.cz` | Permite `/study/` | Créditos, idioma, objetivos y programa | **Buena**. Comparte conector con la UAM si los dos convenios son con la Facultad de Informática (FIT); no se puede comprobar |
-| Technische Universität Dresden | Un PDF por módulo, en inglés, en `tu-dresden.de`, por ejemplo [INF-25-Ma-FSA-SE](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/modulbeschreibungen/inf-25/en/INF-25-Ma-FSA-SE.pdf). Hay una [lista Erasmus de invierno 2026/27](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/internationales/2026-2027-WiSe-Erasmusmodule-Master.pdf?lang=en) | `tu-dresden.de`: permite esas rutas | En la ficha: «Module number», «Module name», «Responsible» (un nombre, que hay que eliminar), «Content», «Prerequisites», «Applicability», «Credit points» y «Workload». En la lista Erasmus (titulada «Masters' Level»), los **18 módulos de grado aparecen en alemán (GER)**; de los de máster, 29 en inglés y 19 en alemán | **Buena:** las guías están en inglés. Las asignaturas de grado se imparten en alemán, y **se recogen igual**, con su idioma como dato. El idioma de docencia solo cuenta frente al idioma del estudiante (I2-08), nunca para descartar (AR-12). Para un estudiante que solo acredite inglés B2 habrá pocas candidatas de grado; falta confirmarlo con una lista de grado, que no se ha encontrado |
-| Politecnico di Milano | Página pública del [programa en inglés](https://www.polimi.it/en/education/laurea-programmes/programme-detail/computer-science-and-engineering). Las fichas de asignatura estarían en `onlineservices.polimi.it` | `onlineservices.polimi.it`: `User-agent: *` y `Crawl-delay: 5`, sin `Disallow` | **No se ha comprobado** una ficha de asignatura | Pendiente de revisar el catálogo de asignaturas |
-| Lodz University of Technology | Portal de syllabus `sylabus.p.lodz.pl`, el mismo tipo de sistema que AGH | `sylabus.p.lodz.pl`: no tiene robots.txt (404) | La página revisada es de otro programa (máster de gestión). **No se ha comprobado** el programa de informática de grado en inglés | Pendiente |
-| Jönköping University | Plan de estudios en `syllabus.ju.se`, por ejemplo [este programa](https://syllabus.ju.se/Syllabus/ProgrammeOccasion/65f264a5-3a0f-11f0-b454-10049b20482b?lang=en). Las páginas de curso de `ju.se` dependen del curso y caducan (la de primavera de 2025 da 404) | `syllabus.ju.se`: no tiene robots.txt. `ju.se`: permite las páginas de cursos | Objetivos, resultados de aprendizaje y créditos en «credits» o «hp». **No se ha comprobado** con fuente su equivalencia con ECTS | **Buena**, con el formato más estructurado. Hay que confirmar la equivalencia de créditos |
-
-**Orden recomendado para los conectores (I1-11):**
-1. **Brno:** se comparte con la UAM.
-2. **Jönköping:** el catálogo es estructurado y trae resultados de aprendizaje.
-3. **TU Dresden:** sus guías en inglés sirven ya; su oferta de grado se imparte en alemán.
-4. **Politecnico di Milano** y **Lodz**, tras revisar sus fichas de asignatura.
-
 ## 4. Resto de Madrid (para ampliar, D08)
 
 - **Censo:** 6 universidades públicas (UAH, UAM, UC3M, UCM, UPM y URJC), 13 privadas o de la Iglesia y la UNED.
