@@ -31,7 +31,7 @@ Base de datos y cuentas:
 
 - Cola de trabajos: `pnpm jobs:smoke` encola los trabajos de prueba (`system.ping` y `system.files_check`, que guarda y relee un archivo) y `pnpm jobs:status -- --job <nombre> --id <id>` dice si ya se hizo. Fuera de `pnpm dev`, el worker se ejecuta con `node apps/worker/dist/main.js` (tras `pnpm build`): hace lo pendiente y termina.
 - `pnpm db:up` / `pnpm db:down`: arranca y para PostgreSQL (Docker). `pnpm db:migrate` aplica las migraciones y `pnpm db:generate` las genera a partir de los `schema.ts` de cada módulo.
-- El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`.
+- El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`. Para reparar cuentas que quedaran sin membresía tras un alta interrumpida (S-08): `pnpm admin:repair-memberships`.
 
 Primer miembro del equipo:
 
