@@ -3,6 +3,7 @@ import { closeDb } from "@ea/db";
 import {
   authorize,
   EmailNotVerifiedError,
+  GLOBAL_RESOURCE,
   getActor,
   getAuth,
   grantTeamRole,
@@ -214,8 +215,12 @@ describe("getActor", () => {
     expect(actor).toMatchObject({ kind: "user", userId, mfaEnabled: false });
     if (actor.kind !== "user") throw new Error("expected a user");
     expect(actor.memberships.map((m) => m.role)).toEqual(["student"]);
-    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
-    expect(authorize(actor, "team.backoffice.enter")).toEqual(forbidden);
+    expect(authorize(actor, "student.area.enter", GLOBAL_RESOURCE)).toEqual({
+      allowed: true,
+    });
+    expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual(
+      forbidden,
+    );
   });
 
   it("ignores expired, revoked and not-yet-valid memberships", async () => {
@@ -232,7 +237,9 @@ describe("getActor", () => {
     const actor = await getActor(await signIn(email));
     if (actor.kind !== "user") throw new Error("expected a user");
     expect(actor.memberships.map((m) => m.role)).toEqual(["student"]);
-    expect(authorize(actor, "team.backoffice.enter")).toEqual(forbidden);
+    expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual(
+      forbidden,
+    );
   });
 });
 
@@ -246,7 +253,7 @@ describe("team role administration", () => {
 
     // Team membership alone is not enough: MFA is required.
     let actor = await getActor(headers);
-    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+    expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual({
       allowed: false,
       reason: "mfa_required",
     });
@@ -256,13 +263,15 @@ describe("team role administration", () => {
       [userId],
     );
     actor = await getActor(headers);
-    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+    expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual({
       allowed: true,
     });
 
     expect(await revokeTeamRole({ email })).toEqual({ userId, revoked: 1 });
     actor = await getActor(headers);
-    expect(authorize(actor, "team.backoffice.enter")).toEqual(forbidden);
+    expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual(
+      forbidden,
+    );
     // Revoking again changes nothing.
     expect(await revokeTeamRole({ email })).toEqual({ userId, revoked: 0 });
 
