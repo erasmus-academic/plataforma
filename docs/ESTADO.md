@@ -13,7 +13,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I0-01 | Comprobación de punta a punta en la nube | Fernán, luego Juan | Pendiente |
 | I1-01 · I1-02 · I1-03 | Cola de trabajos y worker; archivos; textos en catálogos | Libre | Listos, en paralelo |
 | I1-04 | Evaluación de las fuentes de URJC y UAM (decisión Q-01) | Libre, con decisión de Fernán o Juan | Listo |
-| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | Listo |
+| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02). Candidatos de la UAM evaluados en DOMINIO; la URJC no publica sus destinos | Fernán y Juan | Preparada (PR): falta decidir |
 | S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
@@ -33,6 +33,7 @@ Las que bloquean paquetes (Q-01 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
+- 30/11/2026 · I1-10 preparada: 16 destinos de la UAM para Ciencia e Ingeniería de Datos (Excel de la EPS 2026/27) y catálogos de 5 revisados. La URJC no publica destinos de Ingeniería del Software, así que dependen de lo que sepan Fernán y Juan.
 - 30/11/2026 · Especificación completa: `docs/PLAN.md` (paquetes por incremento, línea S de seguridad y fase M de marca); ARQUITECTURA v1 con el código tal como está, el modelo de datos y las recetas; issues de GitHub por paquete (PR-14, PR-15, PR-16, AR-07).
 - 29/11/2026 · Primera versión desplegada en Azure (`pruebas`, España Central), con pantallas de cuenta y áreas protegidas (#5). Flujo `admin-team-role` para dar el rol de equipo en la nube.
 - 29/11/2026 · Identidad y permisos (#3) y despliegue en Azure `spaincentral` (#4) integrados. `main` protegida por regla (PR y CI obligatorias, sin *squash*). Concreción del despliegue (AR-06).
