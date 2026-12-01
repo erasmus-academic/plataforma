@@ -306,7 +306,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - el núcleo no importa de las apps;
   - sin ciclos;
   - solo se importa `@ea/x`, nunca sus rutas internas;
-  - `apps/web` no importa `pg`, `drizzle-orm`, `postgres` ni `pg-boss`.
+  - `apps/web` accede a los datos mediante las APIs de los módulos. `check:boundaries` bloquea las importaciones directas de `@ea/db`, `pg`, `drizzle-orm`, `postgres` y `pg-boss`.
 - **Superficie pública:** cada paquete expone solo su `src/index.ts`. Los `schema.ts` (tablas) **nunca** se exportan.
 - **Calidad:** TypeScript estricto y Biome (lint y formato). Las acciones de GitHub están fijadas por SHA y verificadas por `tests/workflows.test.ts` (S-12).
 - **Pruebas:** Vitest (unitarias), integración contra PostgreSQL real y Playwright (de extremo a extremo y accesibilidad con axe). La CI ejecuta todo en menos de 2 minutos.
