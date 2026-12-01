@@ -54,6 +54,26 @@ export function isSuccessfulBackupCodesResponse(returned: unknown): boolean {
   );
 }
 
+export type BackgroundTaskHandler = (task: Promise<unknown>) => void;
+
+let backgroundTaskHandler: BackgroundTaskHandler | undefined;
+
+/**
+ * Registers the runtime scheduler (such as Next.js `after()`) used by Better
+ * Auth to run background tasks — including password-reset emails — after the
+ * HTTP response is sent, preventing latency-based account enumeration (S-05).
+ * When unset (for example in direct integration tests), tasks are awaited
+ * deterministically.
+ */
+export function setAuthBackgroundTaskHandler(
+  handler: BackgroundTaskHandler | undefined,
+): void {
+  if (backgroundTaskHandler !== handler) {
+    backgroundTaskHandler = handler;
+    auth = undefined;
+  }
+}
+
 function createAuth() {
   const env = readIdentityEnv();
   // Throws at startup if the transport is invalid (e.g. console in production).
@@ -133,6 +153,9 @@ function createAuth() {
       ipAddress: {
         ipAddressHeaders: [...CLIENT_IP_HEADERS],
       },
+      ...(backgroundTaskHandler
+        ? { backgroundTasks: { handler: backgroundTaskHandler } }
+        : {}),
     },
     // Only TOTP (authenticator app) and backup codes are enabled (S-04).
     plugins: [twoFactor({ issuer: env.APP_NAME })],

@@ -12,7 +12,12 @@ export {
   TeamRoleAlreadyGrantedError,
   UserNotFoundError,
 } from "./admin.ts";
-export { type Auth, getAuth } from "./auth.ts";
+export {
+  type Auth,
+  type BackgroundTaskHandler,
+  getAuth,
+  setAuthBackgroundTaskHandler,
+} from "./auth.ts";
 export {
   type Action,
   type ActiveMembership,
