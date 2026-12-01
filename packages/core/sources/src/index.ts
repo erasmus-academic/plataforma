@@ -93,6 +93,7 @@ export {
   CaptureNotFoundError,
   CaptureNotReviewableError,
   type CaptureRecord,
+  CaptureReviewConflictError,
   type CaptureReviewDecision,
   type CaptureReviewRecord,
   type CaptureStatus,
@@ -116,6 +117,15 @@ export {
   type TdmReservation,
   updateSourceStatus,
 } from "./repository.ts";
+export {
+  getReviewDetail,
+  getReviewOriginalStatus,
+  listActiveSourceCounts,
+  listCaptureCoverage,
+  listReviewQueue,
+  listSourceSummaries,
+  readReviewOriginal,
+} from "./review.ts";
 export {
   type CachedRobotsEntry,
   DEFAULT_BOT_NAME,

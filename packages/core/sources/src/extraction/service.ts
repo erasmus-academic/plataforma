@@ -7,6 +7,7 @@ import {
   CaptureNotFoundError,
   type CaptureReviewRecord,
   type CaptureStatus,
+  getLatestCaptureReview,
 } from "../repository.ts";
 import {
   capture,
@@ -113,7 +114,13 @@ export async function extractCapture(
     }
 
     let reviewRow: CaptureReviewRecord | null = null;
-    if (output.qualityReport.needsReview) {
+    const latestReview = output.qualityReport.needsReview
+      ? await getLatestCaptureReview(cap.id, tx)
+      : null;
+    if (
+      output.qualityReport.needsReview &&
+      (!latestReview || latestReview.decision === "in_review")
+    ) {
       const [insertedReview] = await tx
         .insert(captureReview)
         .values({
@@ -170,6 +177,7 @@ export async function getExtractionOrigin(
       captureStatus: capture.status,
       fileKey: capture.fileKey,
       institutionId: source.institutionId,
+      sourceUrl: capture.sourceUrl,
     })
     .from(extraction)
     .innerJoin(capture, eq(extraction.captureId, capture.id))
@@ -198,6 +206,7 @@ export async function getExtractionOrigin(
     captureId: row.captureId,
     capturedAt: row.capturedAt,
     institutionId: row.institutionId,
+    sourceUrl: row.sourceUrl,
     reviewed: review?.valid ?? false,
   };
 }
