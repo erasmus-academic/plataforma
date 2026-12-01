@@ -400,6 +400,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Fuera:** el panel para universidades (incremento 7) y abrir el módulo de seguimiento antes de tiempo (R-02).
 
 ### I2-12 · Cierre del incremento 2
+- **Requisito previo:** S-03 cerrada con la red privada de S-13 antes de incorporar datos de estudiantes reales.
 - **Qué:** 3–5 estudiantes reales (en la ventana de acuerdos) preparan y exportan su propuesta; se observa si sirve en el canal oficial (H-05).
 - **Hecho cuando:** se cumple el «Listo cuando» y se registran las conclusiones sobre las hipótesis H-02, H-04, H-05 y H-07.
 
@@ -442,7 +443,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | --- | --- | --- | --- |
 | S-01 | IP real del cliente tras el proxy de Container Apps para el límite de intentos (`advanced.ipAddress` de Better Auth), con prueba | Antes de estudiantes reales | Sí |
 | S-02 | Usuario de base de datos con permisos mínimos para la aplicación y otro para migrar | Antes de estudiantes reales | Sí |
-| S-03 | Restringir el firewall de PostgreSQL (red privada o reglas concretas) y valorar su coste | Antes de producción | Sí |
+| S-03 | `pruebas`: AR-14; red privada en S-13 | Cerrar antes de I2-12 y antes de que entren datos de estudiantes reales en cualquier entorno | Sí |
 | S-04 | Comprobar o desactivar el método `otp` de la verificación en dos pasos | Antes de estudiantes reales | Sí |
 | S-05 | Recuperación de contraseña por correo | Antes de estudiantes reales | Sí |
 | S-06 | Regenerar los códigos de respaldo | Antes de estudiantes reales | Sí |
@@ -452,7 +453,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-10 | Prueba de restauración de copias (RPO de 24 h) | Antes de producción | Sí |
 | S-11 | Sentry para errores de la web y del worker, sin datos personales | Antes de estudiantes reales | Sí |
 | S-12 | Fijar las acciones de GitHub por SHA y actualizar dependencias de forma automática (Dependabot) | Ya | No |
-| S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1) | Antes del lanzamiento público | Sí |
+| S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1). PostgreSQL privado y entornos en red privada desde su creación | Red privada antes de I2-12 y de cualquier dato de estudiantes reales. Producción y dominio antes del lanzamiento público | Sí |
 | S-14 | Textos legales: privacidad, aviso legal y cookies, tras la consulta profesional (D13, I-06) | Antes del lanzamiento público | Sí |
 | S-15 | Auditoría protegida en la base (AR-10): un disparador rechaza modificar o borrar filas de `audit.event`, con una prueba de integración que lo intenta. **Mientras la aplicación se conecte como administrador (`eaadmin`), solo protege frente a errores**, porque el administrador puede desactivar el disparador. La protección frente a la propia aplicación llega con el usuario sin privilegios de S-02 | En paralelo; hecho antes de cerrar el incremento 1 | Sí |
 | S-16 | Aviso diario del worker (#72): un flujo de GitHub, después de la ejecución de las 03:00 UTC, comprueba con la identidad de Azure que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución de `ea-pruebas-worker` es de las últimas 26 h y terminó bien. Si no, abre o actualiza una issue de aviso. Sin coste | Ya | Sí |
