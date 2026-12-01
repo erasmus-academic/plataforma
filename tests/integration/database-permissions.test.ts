@@ -86,6 +86,49 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("can insert and read one purge mark per capture as ea_app", async () => {
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [source],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO sources.source (institution_id, url, kind, connector)
+        VALUES (gen_random_uuid(), 'https://example.test/permission', 'html', 'test')
+        RETURNING id
+      `);
+      const {
+        rows: [capture],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO sources.capture (source_id, source_url, status)
+        VALUES ($1, 'https://example.test/permission', 'downloaded')
+        RETURNING id
+      `,
+        [source?.id],
+      );
+      const id = capture?.id;
+      const insert =
+        "INSERT INTO sources.capture_purge (capture_id, reason) VALUES ($1, 'retention_expired')";
+      await app.query(insert, [id]);
+      const { rows } = await app.query(
+        "SELECT * FROM sources.capture_purge WHERE capture_id = $1",
+        [id],
+      );
+      expect(rows).toEqual([
+        {
+          capture_id: id,
+          reason: "retention_expired",
+          purged_at: expect.any(Date),
+        },
+      ]);
+      await expect(app.query(insert, [id])).rejects.toMatchObject({
+        code: "23505",
+      });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
   it("can delete a user and account on self-deletion while direct membership deletion stays blocked (S-07)", async () => {
     await app.query("BEGIN");
     try {
@@ -198,6 +241,12 @@ describe("application database login (S-02)", () => {
       "UPDATE sources.capture SET status = 'reserved' WHERE false",
     ],
     ["delete captures", "DELETE FROM sources.capture WHERE false"],
+    [
+      "update purge marks",
+      "UPDATE sources.capture_purge SET reason = 'changed' WHERE false",
+    ],
+    ["delete purge marks", "DELETE FROM sources.capture_purge WHERE false"],
+    ["truncate purge marks", "TRUNCATE sources.capture_purge"],
     [
       "update capture reviews",
       "UPDATE sources.capture_review SET decision = 'rejected' WHERE false",
