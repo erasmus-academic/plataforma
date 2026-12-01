@@ -1,0 +1,222 @@
+import {
+  extractTextItems,
+  getDocumentProxy,
+  getMeta,
+  type StructuredTextItem,
+} from "unpdf";
+import { normalizeLine } from "./text.ts";
+import type {
+  ConnectorExtractionProfile,
+  KeyValuePair,
+  StructuredDocument,
+  StructuredPage,
+  StructuredSection,
+} from "./types.ts";
+
+export const MAX_PDF_BYTES = 25 * 1024 * 1024;
+export const MAX_PDF_PAGES = 200;
+
+function shouldExcludeLine(line: string, patterns?: RegExp[]): boolean {
+  if (!line) return true;
+  if (!patterns || patterns.length === 0) return false;
+  return patterns.some((re) => {
+    re.lastIndex = 0;
+    return re.test(line);
+  });
+}
+
+function isHeadingLine(line: string, patterns?: RegExp[]): boolean {
+  if (!patterns || patterns.length === 0) return false;
+  return patterns.some((re) => {
+    re.lastIndex = 0;
+    return re.test(line);
+  });
+}
+
+function extractInlineKeyValue(
+  line: string,
+  page: number,
+  section: string | null,
+): KeyValuePair | null {
+  const colonIdx = line.indexOf(":");
+  if (colonIdx <= 0 || colonIdx > 80) return null;
+  const label = line.slice(0, colonIdx).trim();
+  const value = line.slice(colonIdx + 1).trim();
+  if (!label || !value) return null;
+  if (value.startsWith("//")) return null;
+  return { label, value, page, section, selector: null };
+}
+
+/**
+ * Reconstructs ordered visual lines from PDF text items by grouping items with
+ * close Y coordinates (top-to-bottom) and sorting tokens left-to-right.
+ */
+function reconstructPageLines(
+  items: StructuredTextItem[],
+  excludeLinePatterns?: RegExp[],
+): string[] {
+  const nonEmpty = items.filter((item) => item.str.length > 0);
+  if (nonEmpty.length === 0) return [];
+
+  // Sort deterministically: top-to-bottom (higher Y first in PDF space), then left-to-right.
+  const sorted = nonEmpty.sort((a, b) => b.y - a.y || a.x - b.x);
+
+  type LineBucket = {
+    y: number;
+    fontSize: number;
+    items: StructuredTextItem[];
+  };
+  const buckets: LineBucket[] = [];
+
+  for (const item of sorted) {
+    const last = buckets[buckets.length - 1];
+    const tol = Math.max(
+      2,
+      Math.min(item.fontSize || 10, last?.fontSize || 10) * 0.35,
+    );
+    if (last && Math.abs(last.y - item.y) <= tol) {
+      last.items.push(item);
+    } else {
+      buckets.push({
+        y: item.y,
+        fontSize: item.fontSize || 10,
+        items: [item],
+      });
+    }
+  }
+
+  const lines: string[] = [];
+  for (const bucket of buckets) {
+    bucket.items.sort((a, b) => a.x - b.x);
+    let line = "";
+    let prevEnd: number | null = null;
+    for (const item of bucket.items) {
+      const part = item.str;
+      if (prevEnd !== null) {
+        const gap = item.x - prevEnd;
+        const spaceThreshold = Math.max(1.5, (item.fontSize || 10) * 0.18);
+        if (
+          gap > spaceThreshold &&
+          !line.endsWith(" ") &&
+          !part.startsWith(" ")
+        ) {
+          line += " ";
+        }
+      }
+      line += part;
+      prevEnd = item.x + item.width;
+    }
+    const cleaned = normalizeLine(line);
+    if (cleaned && !shouldExcludeLine(cleaned, excludeLinePatterns)) {
+      lines.push(cleaned);
+    }
+  }
+
+  return lines;
+}
+
+/**
+ * Deterministically parses a PDF into pages and structured sections using
+ * `unpdf`. PDF metadata such as `/Author` is never preserved; if present, it is
+ * counted in `droppedMetadataCount` and discarded.
+ */
+export async function parsePdfDocument(
+  bytes: Uint8Array,
+  profile: ConnectorExtractionProfile,
+): Promise<StructuredDocument> {
+  if (bytes.byteLength > MAX_PDF_BYTES) {
+    throw new RangeError("PDF extraction byte limit exceeded");
+  }
+  // Copy bytes so PDF.js cannot detach or mutate the caller's Uint8Array.
+  const proxy = await getDocumentProxy(new Uint8Array(bytes));
+  try {
+    if (proxy.numPages > MAX_PDF_PAGES) {
+      throw new RangeError("PDF extraction page limit exceeded");
+    }
+    let droppedMetadataCount = 0;
+    try {
+      const meta = await getMeta(proxy);
+      const author =
+        typeof meta.info?.Author === "string" ? meta.info.Author.trim() : "";
+      if (author.length > 0) {
+        droppedMetadataCount++;
+      }
+    } catch {
+      // Malformed or absent PDF info dictionary is non-fatal.
+    }
+
+    const { totalPages, items: pageItems } = await extractTextItems(proxy);
+    const skippedPiiPages = new Set(profile.piiPages ?? []);
+
+    const pages: StructuredPage[] = [];
+    const sections: StructuredSection[] = [];
+    let droppedPiiSectionsCount = 0;
+    let activeHeading: string | null = null;
+    let sectionSeq = 0;
+
+    for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+      const pageNumber = pageIdx + 1;
+      if (skippedPiiPages.has(pageNumber)) {
+        droppedPiiSectionsCount++;
+        continue;
+      }
+
+      const rawItems = pageItems[pageIdx] ?? [];
+      const lines = reconstructPageLines(rawItems, profile.excludeLinePatterns);
+      const pageText = lines.join("\n");
+      pages.push({ pageNumber, lines, text: pageText });
+
+      let currentSection: StructuredSection | null = null;
+
+      const startSection = (heading: string | null): StructuredSection => {
+        const sec: StructuredSection = {
+          id: `p${pageNumber}-s${sectionSeq++}`,
+          heading,
+          path: heading ? [heading] : [],
+          page: pageNumber,
+          selector: null,
+          lines: [],
+          text: "",
+          pairs: [],
+        };
+        sections.push(sec);
+        currentSection = sec;
+        return sec;
+      };
+
+      for (const line of lines) {
+        if (isHeadingLine(line, profile.sectionHeadingPatterns)) {
+          activeHeading = line;
+          startSection(activeHeading);
+          continue;
+        }
+        const sec = currentSection ?? startSection(activeHeading);
+        sec.lines.push(line);
+        const kv = extractInlineKeyValue(line, pageNumber, sec.heading);
+        if (kv) sec.pairs.push(kv);
+      }
+    }
+
+    const finalizedSections = sections
+      .map((sec) => ({
+        ...sec,
+        text: sec.lines.join("\n"),
+      }))
+      .filter((sec) => sec.heading !== null || sec.text.length > 0);
+
+    return {
+      format: "pdf",
+      pages,
+      sections: finalizedSections,
+      droppedMetadataCount,
+      droppedPiiSectionsCount,
+      droppedPiiTableColumnsCount: 0,
+    };
+  } finally {
+    try {
+      await proxy.cleanup();
+    } finally {
+      await proxy.loadingTask.destroy();
+    }
+  }
+}

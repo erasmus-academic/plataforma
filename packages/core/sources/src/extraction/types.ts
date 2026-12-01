@@ -1,0 +1,177 @@
+export type DocumentFormat = "html" | "pdf";
+
+export type ExtractedFieldName =
+  | "code"
+  | "title"
+  | "credits"
+  | "period"
+  | "languages"
+  | "contents"
+  | "learningOutcomes";
+
+export type FragmentField = ExtractedFieldName | "section";
+
+export type KeyValuePair = {
+  label: string;
+  value: string;
+  page: number | null;
+  section: string | null;
+  selector: string | null;
+};
+
+export type StructuredPage = {
+  pageNumber: number;
+  lines: string[];
+  text: string;
+};
+
+export type StructuredSection = {
+  id: string;
+  heading: string | null;
+  path: string[];
+  page: number | null;
+  selector: string | null;
+  lines: string[];
+  text: string;
+  pairs: KeyValuePair[];
+};
+
+export type StructuredDocument = {
+  format: DocumentFormat;
+  pages: StructuredPage[];
+  sections: StructuredSection[];
+  droppedMetadataCount: number;
+  droppedPiiSectionsCount: number;
+  droppedPiiTableColumnsCount: number;
+  droppedPiiInlineZonesCount?: number;
+};
+
+export type ExtractedCredits = {
+  /** Exact decimal string normalized with a dot (e.g. "1.1", "4.35", "6"). Never a float. */
+  value: string;
+  /** Credit system declared by the issuer (e.g. "ECTS", "hp", "CFU", "CP"). */
+  system: string;
+  /** Original cleaned text from which credits were parsed. */
+  raw: string;
+};
+
+export type ExtractedFields = {
+  code: string | null;
+  title: string | null;
+  credits: ExtractedCredits | null;
+  period: string | null;
+  languages: string[];
+  contents: string | null;
+  learningOutcomes: string | null;
+};
+
+export type FragmentLocator = {
+  page: number | null;
+  section: string | null;
+  selector: string | null;
+  startOffset: number;
+  endOffset: number;
+};
+
+export type ExtractedFragment = {
+  field: FragmentField;
+  text: string;
+  locator: FragmentLocator;
+  orderIndex: number;
+};
+
+export type PiiRemovalBreakdown = {
+  metadata: number;
+  sections: number;
+  tableColumns: number;
+  inlineZones: number;
+  emails: number;
+  phones: number;
+  personalUrls: number;
+};
+
+export type PiiRemovalSummary = {
+  totalRemoved: number;
+  breakdown: PiiRemovalBreakdown;
+};
+
+export type QualityIssue = {
+  field: ExtractedFieldName;
+  reason: string;
+};
+
+export type QualityReport = {
+  missingFields: ExtractedFieldName[];
+  doubtfulFields: QualityIssue[];
+  needsReview: boolean;
+  reasons: string[];
+};
+
+export type FieldExtractionRule = {
+  /** CSS selector (HTML only) matched against the scoped document root. */
+  selector?: string;
+  /** Matches the heading of a structured section and reads its body text. */
+  sectionHeadingPattern?: RegExp;
+  /** Matches a key-value pair label or `Label: Value` line. */
+  labelPattern?: RegExp;
+  /** Optional regex applied to the matched text; capturing group 1 is returned if present. */
+  valuePattern?: RegExp;
+  /** Default credit system when the value omits an explicit unit (credits field only). */
+  defaultCreditSystem?: string;
+};
+
+export type PiiProfileRules = {
+  /** CSS selectors (HTML) for blocks containing faculty/staff personal data. */
+  sectionSelectors?: string[];
+  /** Section heading patterns whose entire section must be discarded as PII. */
+  sectionHeadingPatterns?: RegExp[];
+  /** Table column header patterns (HTML) whose column cells must be discarded as PII. */
+  tableColumnPatterns?: RegExp[];
+  /** Inline label patterns (key-value pairs or `Label: value` lines) containing personal names. */
+  inlineLabelPatterns?: RegExp[];
+  /** Personal directory or profile URL patterns to strip from text. */
+  personalUrlPatterns?: RegExp[];
+};
+
+export type ConnectorExtractionProfile = {
+  /** Stable identifier for the connector extraction mapping (e.g. "syllabus-html-v1"). */
+  profileId: string;
+  /** Semantic version of the profile rules. */
+  version: string;
+  format: DocumentFormat;
+  /** Fallback text encoding for HTML when neither headers nor meta charset declare one. */
+  defaultEncoding?: "utf-8" | "iso-8859-1" | "windows-1252";
+  /** Optional CSS selector scoping HTML extraction (e.g. active language tab). */
+  rootSelector?: string;
+  /** Non-PII structural noise selectors (nav, breadcrumbs, footers) stripped before parsing. */
+  excludeSelectors?: string[];
+  /** Dynamic noise lines (e.g. per-download signature footers or print dates) stripped before parsing. */
+  excludeLinePatterns?: RegExp[];
+  /** 1-based PDF page numbers to skip entirely as declared PII directories. */
+  piiPages?: number[];
+  /** Heading detection patterns for PDF text lines. */
+  sectionHeadingPatterns?: RegExp[];
+  pii?: PiiProfileRules;
+  fields: Partial<Record<ExtractedFieldName, FieldExtractionRule[]>>;
+  /** Fields whose absence or doubt triggers automatic `in_review`. */
+  criticalFields?: ExtractedFieldName[];
+  /** Values treated as empty/doubtful placeholders (e.g. "NA.", "TBD", "-"). */
+  placeholderPatterns?: RegExp[];
+  /** Whether to also emit clean section-level citable fragments alongside field fragments. */
+  includeSectionFragments?: boolean;
+};
+
+export type ExtractionInput = {
+  bytes: Uint8Array;
+  contentType?: string | null;
+};
+
+export type ExtractionOutput = {
+  extractorVersion: string;
+  profileId: string;
+  document: StructuredDocument;
+  fields: ExtractedFields;
+  fragments: ExtractedFragment[];
+  pii: PiiRemovalSummary;
+  qualityReport: QualityReport;
+};
