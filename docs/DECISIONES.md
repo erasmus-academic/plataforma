@@ -141,7 +141,7 @@ Las decisiones que bloquean paquetes de trabajo (Q-01 a Q-08) están en [PLAN.md
 | R-05 | Perder la ventana estacional de los estudiantes | Calendario de cada piloto |
 | R-07 | Coste de operar gratis | Techo de gasto y reutilización de análisis por versión |
 | R-08 | Ambición por encima de la capacidad del equipo | Un frente cada vez; agentes con revisión de los cambios críticos |
-| R-09 | Que Azure pase sola a *express* el entorno del worker, que no admite Jobs, y la ingesta se pare sin que nadie toque nada. Microsoft avisa «25 to 30 days before the migration» y la hace «unless you opt out» ([FAQ](https://learn.microsoft.com/en-us/azure/container-apps/express-faq)). No consta si un entorno con Jobs puede ser elegido | Quien recibe los correos de la suscripción de Azure vigila los avisos de migración a *express* y excluye `ea-pruebas-jobs-env` a tiempo. Aviso diario si el worker deja de ejecutarse o su entorno cambia de modo (S-16, #72). Fernán añade una alerta de Azure Service Health que también avisa a Juan |
+| R-09 | Que Azure pase sola a *express* el entorno del worker, que no admite Jobs, y la ingesta se pare sin que nadie toque nada. Microsoft avisa «25 to 30 days before the migration» y la hace «unless you opt out» ([FAQ](https://learn.microsoft.com/en-us/azure/container-apps/express-faq)). No consta si un entorno con Jobs puede ser elegido | Quien recibe los correos de la suscripción de Azure vigila los avisos de migración a *express* y excluye `ea-pruebas-jobs-env` a tiempo. Aviso diario si el worker deja de ejecutarse o su entorno cambia de modo (S-16, #72). Alerta de Azure Service Health creada (`ea-service-health-r09`) con aviso por correo a Fernán y Juan |
 
 ## Sustituidas
 
