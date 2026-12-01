@@ -2,6 +2,68 @@
 export const moduleInfo = { name: "sources", layer: "core" } as const;
 
 export {
+  type ExtractCaptureWithConnectorOptions,
+  type ExtractCaptureWithConnectorResult,
+  extractCaptureWithConnector,
+  fetchRegisteredSourceWithConnector,
+  getSourceConnector,
+  isRegisteredConnectorId,
+  listSourceConnectors,
+  requireSourceConnector,
+  SOURCE_CONNECTORS,
+  UnknownConnectorError,
+} from "./connectors/registry.ts";
+export type {
+  ConnectorFetchOptions,
+  OriginConnectorId,
+  SourceConnector,
+} from "./connectors/types.ts";
+export {
+  buildUamGuideUrl,
+  buildUamListingUrl,
+  type DiscoverUamGuidesInput,
+  type DiscoverUamGuidesResult,
+  discoverUamGuides,
+  fetchUamGuide,
+  parseUamGuideUrl,
+  parseUamListingHtml,
+  toSigmaAcademicYear,
+  UAM_CONNECTOR_ID,
+  UAM_DEFAULT_BASE_URL,
+  UAM_LEGAL_NOTICE_URL,
+  UAM_MIN_INTERVAL_SECONDS,
+  UAM_NORMALIZER_VERSION,
+  type UamDiscoveredGuide,
+  type UamGuideRequestParams,
+  uamConnector,
+  uamExtractionProfile,
+  uamHtmlNormalizer,
+} from "./connectors/uam.ts";
+export {
+  buildUrjcGuideUrl,
+  type DiscoverUrjcGuidesInput,
+  type DiscoverUrjcGuidesResult,
+  discoverUrjcGuides,
+  type FetchUrjcGuideOptions,
+  fetchUrjcGuide,
+  parseUrjcGuideStatusesHtml,
+  parseUrjcGuideUrl,
+  parseUrjcSubjectsXml,
+  URJC_CONNECTOR_ID,
+  URJC_DEFAULT_BASE_URL,
+  URJC_LEGAL_NOTICE_URL,
+  URJC_MIN_INTERVAL_SECONDS,
+  URJC_NORMALIZER_VERSION,
+  type UrjcDiscoveredGuide,
+  type UrjcGuideParams,
+  type UrjcGuideStatusEntry,
+  type UrjcSubjectEntry,
+  urjcConnector,
+  urjcExtractionProfile,
+  urjcPdfNormalizer,
+} from "./connectors/urjc.ts";
+
+export {
   type CreditParseResult,
   parseExactCredits,
 } from "./extraction/credits.ts";
