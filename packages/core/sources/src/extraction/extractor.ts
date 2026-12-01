@@ -1,0 +1,433 @@
+import type { ContentNormalizer } from "../normalizer.ts";
+import { parseExactCredits } from "./credits.ts";
+import {
+  normalizeLine,
+  type ParsedHtmlResult,
+  parseHtmlDocument,
+} from "./html-parser.ts";
+import { parsePdfDocument } from "./pdf-parser.ts";
+import {
+  isInlinePiiLine,
+  sanitizeDocumentPii,
+  scrubPiiText,
+  sumPiiBreakdown,
+} from "./pii.ts";
+import type {
+  ConnectorExtractionProfile,
+  ExtractedFieldName,
+  ExtractedFields,
+  ExtractedFragment,
+  ExtractionInput,
+  ExtractionOutput,
+  FieldExtractionRule,
+  FragmentLocator,
+  PiiRemovalBreakdown,
+  QualityIssue,
+  QualityReport,
+  StructuredDocument,
+  StructuredSection,
+} from "./types.ts";
+
+export const EXTRACTOR_ENGINE_VERSION = "rules@1.0.0";
+
+const ALL_FIELDS: readonly ExtractedFieldName[] = [
+  "code",
+  "title",
+  "credits",
+  "period",
+  "languages",
+  "contents",
+  "learningOutcomes",
+];
+
+export const DEFAULT_CRITICAL_FIELDS: readonly ExtractedFieldName[] = [
+  "code",
+  "title",
+  "credits",
+  "contents",
+];
+
+const DEFAULT_PLACEHOLDER_PATTERNS: readonly RegExp[] = [
+  /^(?:n\/?a\.?|none|null|tbd|tba|n\.?\s*d\.?|-+|—+|\.+)$/i,
+];
+
+type CandidateMatch = {
+  text: string;
+  locator: FragmentLocator;
+};
+
+function matchesRegex(value: string, pattern: RegExp): boolean {
+  pattern.lastIndex = 0;
+  return pattern.test(value);
+}
+
+function applyValuePattern(text: string, pattern?: RegExp): string | null {
+  if (!pattern) return text.trim() || null;
+  pattern.lastIndex = 0;
+  const match = pattern.exec(text);
+  if (!match) return null;
+  const captured = match[1] ?? match[0];
+  return captured.trim() || null;
+}
+
+function isPlaceholder(value: string, extraPatterns?: RegExp[]): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  const patterns = [...DEFAULT_PLACEHOLDER_PATTERNS, ...(extraPatterns ?? [])];
+  return patterns.some((re) => matchesRegex(trimmed, re));
+}
+
+function computeLocator(
+  section: StructuredSection | null,
+  matchedText: string,
+  overrideSelector?: string | null,
+): FragmentLocator {
+  const haystack = section?.text ?? matchedText;
+  const idx = haystack.indexOf(matchedText);
+  const startOffset = Math.max(idx, 0);
+  const endOffset = startOffset + matchedText.length;
+  return {
+    page: section?.page ?? null,
+    section: section?.heading ?? null,
+    selector: overrideSelector ?? section?.selector ?? null,
+    startOffset,
+    endOffset,
+  };
+}
+
+function findRuleMatches(
+  rule: FieldExtractionRule,
+  cleanDoc: StructuredDocument,
+  htmlResult: ParsedHtmlResult | null,
+  profile: ConnectorExtractionProfile,
+): CandidateMatch[] {
+  const candidates: CandidateMatch[] = [];
+
+  if (rule.selector && htmlResult) {
+    for (const hit of htmlResult.querySelectorAll(rule.selector)) {
+      // Defense in depth: filter inline PII lines and scrub patterns even on direct
+      // selector hits (counts were already recorded during document sanitization).
+      const safeLines = hit.text
+        .split("\n")
+        .filter(
+          (line) => !isInlinePiiLine(line, profile.pii?.inlineLabelPatterns),
+        );
+      const scrubbed = scrubPiiText(safeLines.join("\n"), profile.pii);
+      if (!scrubbed.text) continue;
+      const extracted = applyValuePattern(scrubbed.text, rule.valuePattern);
+      if (!extracted) continue;
+      const startOffset = scrubbed.text.indexOf(extracted);
+      const safeStart = Math.max(startOffset, 0);
+      candidates.push({
+        text: extracted,
+        locator: {
+          page: null,
+          section: hit.section,
+          selector: hit.selector,
+          startOffset: safeStart,
+          endOffset: safeStart + extracted.length,
+        },
+      });
+    }
+    if (candidates.length > 0) return candidates;
+  }
+
+  if (rule.sectionHeadingPattern) {
+    for (const section of cleanDoc.sections) {
+      if (
+        section.heading &&
+        matchesRegex(section.heading, rule.sectionHeadingPattern) &&
+        section.text.length > 0
+      ) {
+        const extracted = applyValuePattern(section.text, rule.valuePattern);
+        if (!extracted) continue;
+        candidates.push({
+          text: extracted,
+          locator: computeLocator(section, extracted),
+        });
+      }
+    }
+    if (candidates.length > 0) return candidates;
+  }
+
+  if (rule.labelPattern) {
+    for (const section of cleanDoc.sections) {
+      for (const pair of section.pairs) {
+        if (matchesRegex(pair.label, rule.labelPattern)) {
+          const extracted = applyValuePattern(pair.value, rule.valuePattern);
+          if (!extracted) continue;
+          candidates.push({
+            text: extracted,
+            locator: computeLocator(section, extracted, pair.selector),
+          });
+        }
+      }
+      if (candidates.length > 0) return candidates;
+
+      for (const line of section.lines) {
+        if (matchesRegex(line, rule.labelPattern)) {
+          const colonIdx = line.indexOf(":");
+          const rawVal =
+            colonIdx > 0 ? line.slice(colonIdx + 1).trim() : line.trim();
+          const extracted = applyValuePattern(rawVal, rule.valuePattern);
+          if (!extracted) continue;
+          candidates.push({
+            text: extracted,
+            locator: computeLocator(section, extracted),
+          });
+        }
+      }
+      if (candidates.length > 0) return candidates;
+    }
+  }
+
+  return candidates;
+}
+
+function parseLanguagesList(raw: string): string[] {
+  const parts = raw
+    .split(/(?:,|;|\/|\||\band\b|\by\b)/i)
+    .map((part) => normalizeLine(part))
+    .filter((part) => part.length > 0);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const part of parts) {
+    const key = part.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(part);
+    }
+  }
+  return unique;
+}
+
+function isMultiPartField(field: ExtractedFieldName): boolean {
+  return field === "contents" || field === "learningOutcomes";
+}
+
+/**
+ * Pure, deterministic document extraction pipeline (I1-06):
+ * 1. Parses HTML or PDF into structured pages and sections.
+ * 2. Strips all PII (metadata, declared sections/columns/inline zones, emails,
+ *    phones and personal URLs) before creating any fields or fragments.
+ * 3. Extracts structured academic fields using the connector profile rules,
+ *    preserving exact decimal credit strings (never float).
+ * 4. Emits immutable PII-free fragments with page/section/offset locators and
+ *    a quality report determining whether the capture must go to `in_review`.
+ */
+export async function extractDocument(
+  input: ExtractionInput,
+  profile: ConnectorExtractionProfile,
+): Promise<ExtractionOutput> {
+  let htmlResult: ParsedHtmlResult | null = null;
+  let parsedDoc: StructuredDocument;
+
+  if (profile.format === "html") {
+    htmlResult = parseHtmlDocument(input.bytes, profile, input.contentType);
+    parsedDoc = htmlResult.document;
+  } else {
+    parsedDoc = await parsePdfDocument(input.bytes, profile);
+  }
+
+  const sanitized = sanitizeDocumentPii(parsedDoc, profile.pii);
+  const cleanDoc = sanitized.document;
+  const breakdown: PiiRemovalBreakdown = { ...sanitized.breakdown };
+
+  const fields: ExtractedFields = {
+    code: null,
+    title: null,
+    credits: null,
+    period: null,
+    languages: [],
+    contents: null,
+    learningOutcomes: null,
+  };
+
+  const fragments: ExtractedFragment[] = [];
+  const doubtfulFields: QualityIssue[] = [];
+  let orderIndex = 0;
+
+  const pushFragment = (
+    field: ExtractedFragment["field"],
+    text: string,
+    locator: FragmentLocator,
+  ) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    fragments.push({
+      field,
+      text: trimmed,
+      locator,
+      orderIndex: orderIndex++,
+    });
+  };
+
+  for (const field of ALL_FIELDS) {
+    const rules = profile.fields[field];
+    if (!rules || rules.length === 0) continue;
+
+    let matchedRule: FieldExtractionRule | null = null;
+    let matches: CandidateMatch[] = [];
+    for (const rule of rules) {
+      const found = findRuleMatches(rule, cleanDoc, htmlResult, profile);
+      if (found.length > 0) {
+        matchedRule = rule;
+        matches = found;
+        break;
+      }
+    }
+
+    if (matches.length === 0 || !matchedRule) continue;
+
+    if (field === "credits") {
+      const first = matches[0] as CandidateMatch;
+      if (isPlaceholder(first.text, profile.placeholderPatterns)) {
+        doubtfulFields.push({ field: "credits", reason: "placeholder" });
+        continue;
+      }
+      const parsed = parseExactCredits(
+        first.text,
+        matchedRule.defaultCreditSystem,
+      );
+      if (!parsed.ok) {
+        doubtfulFields.push({ field: "credits", reason: parsed.reason });
+        continue;
+      }
+      fields.credits = parsed.credits;
+      pushFragment("credits", first.text, first.locator);
+      continue;
+    }
+
+    if (field === "languages") {
+      const combined = matches.map((m) => m.text).join(", ");
+      if (isPlaceholder(combined, profile.placeholderPatterns)) {
+        doubtfulFields.push({ field: "languages", reason: "placeholder" });
+        continue;
+      }
+      const langs = parseLanguagesList(combined);
+      if (langs.length > 0) {
+        fields.languages = langs;
+        for (const match of matches) {
+          pushFragment("languages", match.text, match.locator);
+        }
+      }
+      continue;
+    }
+
+    if (isMultiPartField(field)) {
+      const validMatches = matches.filter(
+        (m) => !isPlaceholder(m.text, profile.placeholderPatterns),
+      );
+      if (validMatches.length === 0) {
+        doubtfulFields.push({ field, reason: "placeholder" });
+        continue;
+      }
+      fields[field] = validMatches.map((m) => m.text).join("\n\n");
+      for (const match of validMatches) {
+        pushFragment(field, match.text, match.locator);
+      }
+      continue;
+    }
+
+    // Single-value string fields: code, title, period.
+    const first = matches[0] as CandidateMatch;
+    if (isPlaceholder(first.text, profile.placeholderPatterns)) {
+      doubtfulFields.push({ field, reason: "placeholder" });
+      continue;
+    }
+    fields[field] = first.text;
+    pushFragment(field, first.text, first.locator);
+  }
+
+  if (profile.includeSectionFragments) {
+    const existingKeys = new Set(
+      fragments.map(
+        (f) => `${f.locator.page ?? ""}|${f.locator.section ?? ""}|${f.text}`,
+      ),
+    );
+    for (const section of cleanDoc.sections) {
+      if (!section.text) continue;
+      const key = `${section.page ?? ""}|${section.heading ?? ""}|${section.text}`;
+      if (existingKeys.has(key)) continue;
+      pushFragment(
+        "section",
+        section.text,
+        computeLocator(section, section.text),
+      );
+    }
+  }
+
+  const missingFields = ALL_FIELDS.filter((field) => {
+    if (field === "languages") return fields.languages.length === 0;
+    return fields[field] === null;
+  });
+
+  const criticalSet = new Set(
+    profile.criticalFields ?? DEFAULT_CRITICAL_FIELDS,
+  );
+  const reasons: string[] = [];
+
+  const isEmptyDocument =
+    cleanDoc.sections.length === 0 ||
+    cleanDoc.sections.every((s) => s.text.length === 0 && !s.heading);
+  if (isEmptyDocument) {
+    reasons.push("empty_document");
+  }
+
+  for (const field of missingFields) {
+    if (criticalSet.has(field)) {
+      reasons.push(`missing:${field}`);
+    }
+  }
+
+  for (const issue of doubtfulFields) {
+    if (criticalSet.has(issue.field)) {
+      reasons.push(`doubtful:${issue.field}:${issue.reason}`);
+    }
+  }
+
+  const qualityReport: QualityReport = {
+    missingFields,
+    doubtfulFields,
+    needsReview: reasons.length > 0,
+    reasons,
+  };
+
+  return {
+    extractorVersion: `${EXTRACTOR_ENGINE_VERSION}+${profile.profileId}@${profile.version}`,
+    profileId: profile.profileId,
+    document: cleanDoc,
+    fields,
+    fragments,
+    pii: {
+      totalRemoved: sumPiiBreakdown(breakdown),
+      breakdown,
+    },
+    qualityReport,
+  };
+}
+
+/**
+ * Builds a `ContentNormalizer` (AR-13) backed by a connector's deterministic
+ * parser and dynamic-noise filters (`excludeLinePatterns`), so per-download
+ * footers (e.g. signature timestamps or print dates) do not create duplicate
+ * captures in `fetchSource`.
+ */
+export function createExtractionNormalizer(
+  profile: ConnectorExtractionProfile,
+): ContentNormalizer {
+  return {
+    version: `extract-norm:${profile.profileId}@${profile.version}`,
+    normalize: async ({ bytes, contentType }) => {
+      const parsed =
+        profile.format === "html"
+          ? parseHtmlDocument(bytes, profile, contentType).document
+          : await parsePdfDocument(bytes, profile);
+      const { document } = sanitizeDocumentPii(parsed, profile.pii);
+      return document.sections
+        .map((s) => (s.heading ? `${s.heading}\n${s.text}` : s.text))
+        .filter((part) => part.length > 0)
+        .join("\n\n");
+    },
+  };
+}
