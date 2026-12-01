@@ -16,6 +16,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
 | I1-05 | Fuentes: modelo y descarga respetuosa, con huella del texto (AR-13) (#15) | Libre | Listo |
+| I1-07 | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente (#17) | Fernán | En revisión (D09). Tras la integración, el equipo dará de alta los dos pilotos con fuentes públicas verificadas |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
 | I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
@@ -48,6 +49,7 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
+- 01/12/2026 · I1-07 (#17): curación de seis tipos de registro en `/equipo/instituciones` con URL, cita literal y auditoría en la misma transacción; acceso del equipo global con verificación en dos pasos y permisos limitados de `ea_app`. Editar un plan crea una versión nueva y conserva la asignación de las cohortes.
 - 01/12/2026 · S-05 (#47): recuperación de contraseña por correo en `/recuperar-contrasena` y `/restablecer-contrasena` (respuesta neutra sin enumeración ni fugas por latencia, enlace de un solo uso de 1 h, revocación de sesiones activas al cambiar contraseña, auditoría `password.reset` sin secretos y pruebas de integración y E2E).
 - 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con verificador SCRAM, permisos por operación y pruebas negativas.
 - 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
@@ -57,4 +59,3 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 - 01/12/2026 · I0-01 (#10, parte de Fernán): comprobación de punta a punta completada en `pruebas` (registro, verificación por correo, acceso a `/estudiante`, rol `team` vía `admin-team-role`, verificación en dos pasos y entrada en `/equipo`). Falta la parte de Juan para cerrar I0-01.
 - 01/12/2026 · I1-10 hecho: destinos de la URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), indicados por Fernán. Brno se comparte con la UAM; las fuentes de los 8 destinos piloto quedan evaluadas en DOMINIO (apdo. 5.2).
 - 01/12/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
-- 01/12/2026 · Preparación para la universidad sin reescribir (#65): paquetes I1-15, I2-13 y S-15, aclaración de I2-10 y decisiones AR-08 a AR-10 y D17.
