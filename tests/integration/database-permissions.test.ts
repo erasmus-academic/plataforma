@@ -188,6 +188,25 @@ describe("application database login (S-02)", () => {
       "UPDATE identity.membership SET revoked_at = now() WHERE false",
     ],
     ["delete memberships", "DELETE FROM identity.membership WHERE false"],
+    [
+      "create a table in sources",
+      "CREATE TABLE sources.forbidden (id integer)",
+    ],
+    ["delete sources", "DELETE FROM sources.source WHERE false"],
+    [
+      "update captures",
+      "UPDATE sources.capture SET status = 'reserved' WHERE false",
+    ],
+    ["delete captures", "DELETE FROM sources.capture WHERE false"],
+    [
+      "update capture reviews",
+      "UPDATE sources.capture_review SET decision = 'rejected' WHERE false",
+    ],
+    [
+      "delete capture reviews",
+      "DELETE FROM sources.capture_review WHERE false",
+    ],
+    ["delete fetch attempts", "DELETE FROM sources.fetch_attempt WHERE false"],
   ])("cannot %s", async (_label, statement) => {
     await app.query("BEGIN");
     try {
