@@ -133,6 +133,8 @@ test("password recovery via email resets the password and rejects the old one (S
   const resetLink = await resetPasswordLinkFor(email);
   await page.goto(resetLink);
   await expectPath(page, "/restablecer-contrasena");
+  // The reset token is stripped from the browser URL once loaded.
+  await expect(page).toHaveURL((url) => !url.searchParams.has("token"));
 
   // Too-short password is rejected accessibly.
   await page.getByLabel("Nueva contraseña", { exact: true }).fill("short");

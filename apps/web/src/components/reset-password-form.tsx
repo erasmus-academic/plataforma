@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { FieldError, FormErrorSummary, type FormErrors } from "./form-error";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
@@ -29,6 +29,21 @@ export function ResetPasswordForm({
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
   const [tokenExpired, setTokenExpired] = useState(invalidToken || !token);
+
+  // Strip the reset token (or error marker) from the browser URL so it does
+  // not linger in session history or leak through a Referer header.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("token") || url.searchParams.has("error")) {
+      url.searchParams.delete("token");
+      url.searchParams.delete("error");
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
