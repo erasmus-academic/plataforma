@@ -1,0 +1,80 @@
+import { getActor } from "@ea/identity";
+import {
+  deleteStudentContext,
+  getStudentContext,
+  saveStudentContext,
+} from "@ea/mobility";
+
+const PRIVATE_HEADERS = {
+  "cache-control": "private, no-store",
+} as const;
+
+function jsonError(error: string, status: number): Response {
+  return Response.json({ error }, { status, headers: PRIVATE_HEADERS });
+}
+
+function statusForError(
+  error:
+    | "unauthenticated"
+    | "forbidden"
+    | "mfa_required"
+    | "invalid"
+    | "reference",
+): number {
+  switch (error) {
+    case "unauthenticated":
+      return 401;
+    case "forbidden":
+    case "mfa_required":
+      return 403;
+    case "invalid":
+    case "reference":
+      return 400;
+  }
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const url = new URL(request.url);
+  const ownerUserId = url.searchParams.get("ownerUserId") ?? undefined;
+  const result = await getStudentContext(actor, { ownerUserId });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { context: result.context },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}
+
+export async function PUT(request: Request): Promise<Response> {
+  const actor = await getActor(request.headers);
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("invalid", 400);
+  }
+  const result = await saveStudentContext(actor, body);
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { context: result.context, created: result.created },
+    { status: result.created ? 201 : 200, headers: PRIVATE_HEADERS },
+  );
+}
+
+export async function DELETE(request: Request): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const url = new URL(request.url);
+  const ownerUserId = url.searchParams.get("ownerUserId") ?? undefined;
+  const result = await deleteStudentContext(actor, { ownerUserId });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { deleted: result.deleted, id: result.id },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}

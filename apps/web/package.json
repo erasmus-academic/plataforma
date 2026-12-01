@@ -14,6 +14,7 @@
     "@ea/error-reporting": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/institutions": "workspace:*",
+    "@ea/mobility": "workspace:*",
     "@ea/sources": "workspace:*",
     "@radix-ui/react-label": "^2.1.17",
     "@radix-ui/react-slot": "^1.5.0",
