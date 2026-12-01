@@ -15,8 +15,11 @@ const citation = "Guía académica ficticia de la institución.";
 const sourceUrl = "https://example.test/guia";
 
 async function activateMfa(page: Page) {
-  await page.getByLabel("Contraseña").fill(PASSWORD);
-  await page
+  const enableForm = page.getByRole("form", {
+    name: "Activar la verificación en dos pasos",
+  });
+  await enableForm.getByLabel("Contraseña").fill(PASSWORD);
+  await enableForm
     .getByRole("button", { name: "Activar verificación en dos pasos" })
     .click();
   const secret = (
