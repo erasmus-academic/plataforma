@@ -143,6 +143,36 @@ describe("application database login (S-02)", () => {
     ]);
   });
 
+  it("enforces least-privilege column updates and blocks DELETE/TRUNCATE on offer tables as ea_app (I3-01)", async () => {
+    for (const table of ["programme", "call", "agreement", "offer"]) {
+      for (const statement of [
+        `DELETE FROM institutions.${table} WHERE false`,
+        `TRUNCATE institutions.${table}`,
+        `ALTER TABLE institutions.${table} ADD COLUMN unexpected integer`,
+      ]) {
+        await expect(app.query(statement)).rejects.toMatchObject({
+          code: "42501",
+        });
+      }
+    }
+
+    // Parent/scope keys must remain immutable to ea_app.
+    for (const statement of [
+      "UPDATE institutions.call SET institution_id = institution_id WHERE false",
+      "UPDATE institutions.call SET programme_id = programme_id WHERE false",
+      "UPDATE institutions.call SET academic_year = academic_year WHERE false",
+      "UPDATE institutions.agreement SET origin_institution_id = origin_institution_id WHERE false",
+      "UPDATE institutions.agreement SET destination_institution_id = destination_institution_id WHERE false",
+      "UPDATE institutions.offer SET call_id = call_id WHERE false",
+      "UPDATE institutions.offer SET agreement_id = agreement_id WHERE false",
+      "UPDATE institutions.offer SET degree_id = degree_id WHERE false",
+    ]) {
+      await expect(app.query(statement)).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {
