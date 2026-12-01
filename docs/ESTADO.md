@@ -21,12 +21,13 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-08 | Catálogo académico con créditos exactos, citas por campo, ediciones inmutables y asociación a planes (#18) | Fernán | Hecho (PR #119) |
 | I1-09 | Conectores de origen: URJC (`urjc-guias-pdf`, FU-01) y UAM (`uam-sigma-html`, FU-02), registro de conectores y manejadores `sources.fetch` y `sources.extract` en `apps/worker` (#19) | Fernán | Integrado (PR #122); pendiente ejecutar la captura real en `pruebas` cuando se den de alta los pilotos |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
-| I1-11 | Conectores de destino: conector configurable HTML/PDF y los 8 conectores piloto (`FU-03`–`FU-10`), bloqueo de hosts (`www4.ceda.polimi.it`), limpieza de datos personales y pruebas sin internet (#21) | Fernán | Implementado; pendiente ejecutar la captura real en `pruebas` cuando se den de alta los destinos piloto |
+| I1-11 | Conectores de destino: conector configurable HTML/PDF y los 8 conectores piloto (`FU-03`–`FU-10`), bloqueo de hosts (`www4.ceda.polimi.it`), limpieza de datos personales y pruebas sin internet (#21) | Fernán | Integrado (PR #123); pendiente ejecutar la captura real en `pruebas` cuando se den de alta los destinos piloto |
 | I1-12 | Back-office de fuentes, revisión y publicación de capturas, y cobertura por plan e institución (#22) | Fernán | Hecho (PR #121) |
 | I1-13 | Catálogo público de instituciones, titulaciones y ediciones vigentes con fecha y enlace a la captura de origen (#23) | Fernán | Hecho (PR #120) |
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
 | I1-16 | Retención de las guías originales (D18, #107). Depende de I1-05 y precede a I1-09 e I1-11 | Fernán | Hecho |
 | I2-04 | Curación y evaluación de normas con vigencia, versiones y cita literal (#28) | Fernán | Hecho. Falta verificar las fuentes vigentes y curar las normas piloto en `/equipo/normas` |
+| I3-01 | Oferta: modelo `programme`, `call`, `agreement` y `offer` en `institutions` con plazos, fuente obligatoria, migración `0009` y permisos mínimos de `ea_app` (#37) | Fernán | Hecho |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Hecho |
 | S-03 | Cortafuegos de PostgreSQL en `pruebas` según AR-14 (#45). Red privada en S-13 antes de I2-12 y de cualquier dato de estudiantes reales | Fernán | En `pruebas`, AR-14 verificado en Azure. Red privada pendiente en S-13 ([despliegue verificado](https://github.com/erasmus-academic/plataforma/actions/runs/46735239985)) |
@@ -59,7 +60,8 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
-- 01/12/2026 · I1-11 (#21): conector configurable HTML/PDF, bloqueo de hosts en descarga y redirecciones (`www4.ceda.polimi.it`), y los 8 conectores de destino (`FU-03`–`FU-10`: Brno FIT, Jönköping `hp`, Bergen 10 s + 304, Pázmány `1-4`/`NA.` a revisión, AGH y Lodz compartidos, TU Dresden `GER`/`ENG`, PoliMi `CFU` + normalizador AR-13 sin fecha de pie), sin navegador automatizado y con pruebas locales. Captura real en `pruebas` pendiente del alta de destinos.
+- 01/12/2026 · I3-01 (#37): modelo de oferta (`programme`, `call`, `agreement`, `offer`) en `institutions` con migración `0009`, claves foráneas compuestas que garantizan coherencia de programa e institución de origen, plazos y citas obligatorias, auditoría transaccional y permisos por columna de `ea_app`.
+- 01/12/2026 · I1-11 (#21, PR #123): conector configurable HTML/PDF, bloqueo de hosts en descarga y redirecciones (`www4.ceda.polimi.it`), y los 8 conectores de destino (`FU-03`–`FU-10`), sin navegador automatizado y con pruebas locales. Captura real en `pruebas` pendiente del alta de destinos.
 - 01/12/2026 · I1-09 (#19, PR #122): conectores de origen URJC (`urjc-guias-pdf`, FU-01, 10 s, normalizador AR-13 sin pie de firma y sin `IX.-Profesorado`) y UAM (`uam-sigma-html`, FU-02, 5 s, listado ISO-8859-1 sin docentes, solo pestaña en español y sin `1.11. Coordinador/a`), registro tipado y manejadores `sources.fetch`/`sources.extract` en `apps/worker` con pruebas contra servidor local. Captura real en `pruebas` pendiente del alta de pilotos.
 - 01/12/2026 · I1-12 (#22, PR #121) incorpora el back-office de fuentes, revisión y cobertura, con publicación auditada y descarga autenticada de originales sujetos a retención.
 - 01/12/2026 · I1-13 (#23, PR #120) añade `/catalogo`, el permiso de lectura para visitantes y la proyección de ediciones vigentes con enlace al original.
@@ -68,4 +70,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · I1-06 (#16, PR #115): extracción determinista, limpieza previa a los selectores y fragmentos, límites de procesamiento de HTML y PDF, pruebas con guías ficticias y migración `0006` tras la de retención de originales.
 - 01/12/2026 · S-03 (#45, AR-14): la regla para todo Azure y TLS obligatorio quedan en Bicep. El despliegue comprueba el cortafuegos y retira las reglas `ea-outbound-*`. Revisión D09 pendiente.
 - 01/12/2026 · I1-16 (#107): purga diaria de originales compartidos con bloqueo por clave, marcas y auditoría de solo inserción, recuperación bajo demanda y regla de ciclo de vida de Azure para capturas.
-- 01/12/2026 · S-03 (#45, PR #113): sincronización de IP de salida `/32` de la web y del worker en `pruebas`, retirada de la regla para todo Azure y limpieza de aperturas de runners. Pendiente verificar el primer despliegue en Azure.
