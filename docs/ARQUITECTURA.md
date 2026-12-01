@@ -405,7 +405,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`ai-port` (incremento 2):** `ai_run`, con el proveedor, el modelo, los tokens, el coste, la duración y la huella de la entrada. **Nunca el texto de un usuario.**
 
-**`jobs` (hecho):** `installJobsSchema()` instala y actualiza las tablas de pg-boss con la cuenta de migración, dentro de `pnpm db:migrate`. La aplicación registra una cola por trabajo mediante DML, con la política `exclusive`, y guarda los trabajos en la partición común. El rol de aplicación gestiona la ejecución, expiración y retención de trabajos, con la reindexación automática y la persistencia de estadísticas particionadas desactivadas.
+**`jobs` (hecho):** `installJobsSchema()` instala y actualiza las tablas de pg-boss con la cuenta de migración, dentro de `pnpm db:migrate`. La aplicación registra una cola por trabajo mediante DML, con la política `exclusive`, y guarda los trabajos en la partición común. El rol de aplicación gestiona la ejecución, expiración y retención de trabajos, con la reindexación automática y la persistencia de estadísticas particionadas desactivadas. El supervisor puede bloquear filas y purgar el registro de instancias. La política RLS impide cambiar los valores de sus filas. Los errores de pg-boss registran el tipo y el código SQLSTATE cuando está disponible.
 
 ## 14. Recetas: cómo añadir piezas sin inventar
 

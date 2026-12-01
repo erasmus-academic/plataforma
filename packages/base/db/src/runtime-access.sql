@@ -68,3 +68,11 @@ GRANT UPDATE (
 ) ON jobs.queue TO ea_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON jobs.job, jobs.job_common TO ea_app;
 GRANT SELECT, DELETE ON jobs.job_dependency TO ea_app;
+-- The supervisor prunes stale instance records even with registration disabled.
+GRANT SELECT (id, heartbeat_on, heartbeat_seconds, started_on, stopped_on) ON jobs.instance TO ea_app;
+GRANT DELETE ON jobs.instance TO ea_app;
+-- FOR UPDATE SKIP LOCKED requires UPDATE on a column. Allow locks without writes.
+GRANT UPDATE (id) ON jobs.instance TO ea_app;
+ALTER TABLE jobs.instance ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_instance_prune ON jobs.instance;
+CREATE POLICY app_instance_prune ON jobs.instance TO ea_app USING (true) WITH CHECK (false);

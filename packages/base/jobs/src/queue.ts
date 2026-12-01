@@ -88,12 +88,25 @@ function connectionString(): string {
   return envSchema.parse(process.env).DATABASE_URL;
 }
 
+function logBossError(error: unknown): void {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? error.code
+      : undefined;
+  // Error messages, stacks and query details may include personal data.
+  console.error("pg-boss error", {
+    code:
+      typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined,
+    type: error instanceof Error ? "Error" : "UnknownError",
+  });
+}
+
 /**
  * Lazy singleton. It never creates or migrates tables: that is done by
  * `installJobsSchema()` from `pnpm db:migrate`, so the running app does not
  * need permission to change the schema.
  */
-async function getBoss(): Promise<PgBoss> {
+export async function getBoss(): Promise<PgBoss> {
   if (boss) return boss;
   starting ??= (async () => {
     const instance = new PgBoss({
@@ -109,9 +122,7 @@ async function getBoss(): Promise<PgBoss> {
       registerInstance: false,
       max: 4,
     });
-    // Errors from background maintenance must not crash the process; they
-    // carry no payloads, only the error class is logged by the caller.
-    instance.on("error", () => {});
+    instance.on("error", logBossError);
     await instance.start();
     boss = instance;
     return instance;
@@ -136,7 +147,7 @@ export async function installJobsSchema(adminUrl: string): Promise<void> {
     registerInstance: false,
     max: 1,
   });
-  installer.on("error", () => {});
+  installer.on("error", logBossError);
   await installer.start();
   await installer.stop({ graceful: false, close: true });
 }
