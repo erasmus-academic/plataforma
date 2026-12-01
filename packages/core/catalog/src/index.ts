@@ -12,6 +12,7 @@ export {
   listCurrentEditions,
   listEditionHistory,
   listPlanCourses,
+  listPublicEditions,
 } from "./queries.ts";
 export {
   type AssociatePlanCourseInput,

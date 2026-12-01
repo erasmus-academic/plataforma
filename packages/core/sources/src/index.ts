@@ -26,6 +26,7 @@ export {
   scrubPiiText,
   sumPiiBreakdown,
 } from "./extraction/pii.ts";
+export { listPublicGuideOrigins } from "./extraction/public-origins.ts";
 export {
   CaptureNotExtractableError,
   type ExtractCaptureInput,
