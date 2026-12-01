@@ -19,6 +19,7 @@ for (const path of [
   "/registro",
   "/recuperar-contrasena",
   "/restablecer-contrasena",
+  "/cuenta/eliminada",
 ]) {
   test(`no serious accessibility violations on ${path}`, async ({ page }) => {
     await page.goto(path);

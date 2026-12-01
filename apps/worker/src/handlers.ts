@@ -1,6 +1,8 @@
 import { getFileStore } from "@ea/files";
+import { pruneExpiredIdentityData } from "@ea/identity";
 import {
   handleJob,
+  identityPruneExpired,
   type JobHandler,
   systemFilesCheck,
   systemPing,
@@ -36,6 +38,15 @@ export const handlers: readonly JobHandler[] = [
       jobId: context.jobId,
       attempt: context.attempt,
       fileKey: key,
+    });
+  }),
+  // Idempotent retention cleanup of expired auth/rate-limit rows (S-07).
+  handleJob(identityPruneExpired, async (_payload, context) => {
+    const result = await pruneExpiredIdentityData();
+    log("info", "identity.prune_expired done", {
+      jobId: context.jobId,
+      attempt: context.attempt,
+      ...result,
     });
   }),
 ];

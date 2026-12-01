@@ -86,6 +86,23 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("can delete a user and account on self-deletion while direct membership deletion stays blocked (S-07)", async () => {
+    await app.query("BEGIN");
+    try {
+      await expect(
+        app.query('DELETE FROM identity."user" WHERE false'),
+      ).resolves.toMatchObject({ command: "DELETE" });
+      await expect(
+        app.query("DELETE FROM identity.account WHERE false"),
+      ).resolves.toMatchObject({ command: "DELETE" });
+      await expect(
+        app.query("DELETE FROM identity.membership WHERE false"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
   it("revokes existing grants and keeps new objects private by default", async () => {
     try {
       await sql().query(`
@@ -166,8 +183,6 @@ describe("application database login (S-02)", () => {
     ],
     ["delete audit events", "DELETE FROM audit.event WHERE false"],
     ["truncate audit events", "TRUNCATE audit.event"],
-    ["delete users", 'DELETE FROM identity."user" WHERE false'],
-    ["delete accounts", "DELETE FROM identity.account WHERE false"],
     [
       "update team permissions",
       "UPDATE identity.membership SET revoked_at = now() WHERE false",
