@@ -299,9 +299,10 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
-| `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura. `put(bytes)` devuelve el SHA-256 y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
+| `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura, con espacios separados (`captures/` y `exports/`). `put(bytes, { space })` devuelve la clave con prefijo opcional y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
-| `institutions`, `catalog`, `sources` | Vacíos | 1 |
+| `sources` | En marcha (I1-05 hecho): esquema `sources` (`source`, `capture`, `capture_review`, `fetch_attempt`), descargador respetuoso (robots.txt con caché y detección *soft-404*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera creciente, reserva TDM sin descarga), doble huella AR-13 con punto de extensión `ContentNormalizer` y trabajo `sources.fetch` | 1 |
+| `institutions`, `catalog` | Vacíos | 1 |
 | `engine`, `memory`, `mobility` | Vacíos | 2 |
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 

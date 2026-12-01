@@ -15,7 +15,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure. En `pruebas`, `system.files_check` guarda y relee un archivo y el contenedor rechaza el acceso anónimo (HTTP 409) | Juan | Hecho |
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
-| I1-05 | Fuentes: modelo y descarga respetuosa, con huella del texto (AR-13) (#15) | Libre | Listo |
+| I1-05 | Fuentes: esquema `sources` (`source`, `capture`, `capture_review`, `fetch_attempt`), descargador respetuoso (robots.txt con caché y detección soft-404, bot, ritmo por servidor, ETag/304, reintentos, reserva TDM), doble huella AR-13 y espacio `captures/` en `@ea/files` (#15) | Juan | Hecho |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
 | I1-15 · S-15 | Autorización por recurso y ámbito (#104, antes de I1-07); auditoría protegida en la base (#105, antes de cerrar I1) | Juan (#104) / Libre (#105) | En revisión (#88) / Listo |
 | I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
@@ -45,6 +45,7 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
+- 01/12/2026 · I1-05 (#15): esquema `sources` con migración (`source`, `capture`, `capture_review`, `fetch_attempt`), espacio `captures/` en `@ea/files`, descargador respetuoso (robots.txt con caché y *soft-404*, bot, ritmo por host, ETag/304, reintentos, bloqueo de reserva TDM) y doble huella AR-13 con punto de extensión de normalización, probado contra servidor local simulado.
 - 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
 - 01/12/2026 · S-09 (#51): creado el presupuesto mensual de Azure `ea-presupuesto-mensual` (20 €/mes, alertas al 50 %, 80 % y 100 % real y 100 % previsto a Fernán y Juan) y el panel de coste `ea-panel-coste` (con gasto real y presupuesto anclados); verificada activa la alerta de Service Health `ea-service-health-r09` (R-09).
 - 01/12/2026 · I0-01 (#10, parte de Fernán): comprobación de punta a punta completada en `pruebas` (registro, verificación por correo, acceso a `/estudiante`, rol `team` vía `admin-team-role`, verificación en dos pasos y entrada en `/equipo`). Falta la parte de Juan para cerrar I0-01.
@@ -54,4 +55,3 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 - 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
 - 30/11/2026 · S-08 (#50): alta atómica en `@ea/identity` (auditoría `user.signed_up` y membresía inicial `student` en una transacción), autorreparación idempotente y segura frente a concurrencia al abrir sesión (solo si no existe ninguna fila en `identity.membership`, nunca resucita revocadas ni caducadas) y comando `pnpm admin:repair-memberships`.
 - 30/11/2026 · S-04 (#46): bloqueado explícitamente el método `otp` en la verificación en dos pasos (`/two-factor/enable` con `otp`, `/two-factor/send-otp` y `/two-factor/verify-otp`), dejando solo TOTP y códigos de respaldo, con pruebas unitarias y de integración.
-- 30/11/2026 · S-01 (#43): configurado `advanced.ipAddress.ipAddressHeaders` (`x-envoy-external-address`, respaldo `x-forwarded-for`) en Better Auth para el límite de intentos tras el proxy Envoy de Azure Container Apps, con prueba de integración (sin guardar IP en sesión).
