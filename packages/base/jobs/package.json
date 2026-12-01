@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "migrate": "tsx --env-file-if-exists=../../../.env src/cli.ts"
+    "migrate": "tsx --env-file-if-exists=../../../.env.admin src/cli.ts"
   },
   "dependencies": {
     "pg-boss": "12.40.0",

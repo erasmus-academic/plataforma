@@ -3,6 +3,7 @@ import {
   expectPath,
   newEmail,
   PASSWORD,
+  resetPasswordLinkFor,
   signIn,
   signOut,
   signUp,
@@ -100,4 +101,114 @@ test("an external ?siguiente= is ignored after sign-in", async ({ page }) => {
   // A local path is honored.
   await signIn(page, email, "/entrar?siguiente=/cuenta/seguridad");
   await expectPath(page, "/cuenta/seguridad");
+});
+
+test("a user can delete their account on request from security settings (S-07)", async ({
+  page,
+}) => {
+  const email = newEmail();
+  await signUpAndVerify(page, email);
+  await page.goto("/cuenta/seguridad");
+
+  const deleteForm = page.getByRole("form", { name: "Eliminar cuenta" });
+
+  // Submitting without confirmation checkbox or password reports errors accessibly.
+  await deleteForm
+    .getByRole("button", { name: "Eliminar cuenta definitivamente" })
+    .click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+
+  // Wrong password is rejected accessibly without deleting the account.
+  await deleteForm
+    .getByLabel("Contraseña actual para confirmar el borrado")
+    .fill(`${PASSWORD} wrong`);
+  await deleteForm.getByRole("checkbox").check();
+  await deleteForm
+    .getByRole("button", { name: "Eliminar cuenta definitivamente" })
+    .click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+  await expectPath(page, "/cuenta/seguridad");
+
+  // Valid password + confirmation deletes the account and ends on /cuenta/eliminada.
+  await deleteForm
+    .getByLabel("Contraseña actual para confirmar el borrado")
+    .fill(PASSWORD);
+  await deleteForm
+    .getByRole("button", { name: "Eliminar cuenta definitivamente" })
+    .click();
+  await expectPath(page, "/cuenta/eliminada");
+  await expect(
+    page.getByRole("heading", { name: "Cuenta eliminada", level: 1 }),
+  ).toBeVisible();
+
+  // Protected areas redirect to sign-in, and the deleted credentials no longer work.
+  await page.goto("/estudiante");
+  await expect(page).toHaveURL(/\/entrar\?siguiente=%2Festudiante$/);
+  await signIn(page, email);
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+  await expectPath(page, "/entrar");
+});
+
+test("password recovery via email resets the password and rejects the old one (S-05)", async ({
+  page,
+}) => {
+  const email = newEmail();
+  const newPassword = "new horse battery staple";
+  await signUpAndVerify(page, email);
+  await signOut(page);
+
+  await page
+    .getByRole("link", { name: "¿Has olvidado tu contraseña?" })
+    .click();
+  await expectPath(page, "/recuperar-contrasena");
+
+  // Unknown emails get the exact same neutral confirmation (no enumeration).
+  await page.getByLabel("Correo electrónico").fill(newEmail());
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Revisa tu correo", level: 1 }),
+  ).toBeVisible();
+
+  await page.goto("/recuperar-contrasena");
+  await page.getByLabel("Correo electrónico").fill(email);
+  await page.getByRole("button", { name: "Enviar enlace" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Revisa tu correo", level: 1 }),
+  ).toBeVisible();
+
+  const resetLink = await resetPasswordLinkFor(email);
+  await page.goto(resetLink);
+  await expectPath(page, "/restablecer-contrasena");
+  // The reset token is stripped from the browser URL once loaded.
+  await expect(page).toHaveURL((url) => !url.searchParams.has("token"));
+
+  // Too-short password is rejected accessibly.
+  await page.getByLabel("Nueva contraseña", { exact: true }).fill("short");
+  await page.getByRole("button", { name: "Guardar nueva contraseña" }).click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+
+  await page.getByLabel("Nueva contraseña", { exact: true }).fill(newPassword);
+  await page.getByRole("button", { name: "Guardar nueva contraseña" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Contraseña actualizada", level: 1 }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Ir a entrar" }).click();
+  await expectPath(page, "/entrar");
+
+  // Old password is rejected; new password enters the student area.
+  await signIn(page, email);
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+  await expectPath(page, "/entrar");
+
+  await page.getByLabel("Contraseña").fill(newPassword);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expectPath(page, "/estudiante");
+
+  // Reusing the reset link reports it as invalid or expired.
+  await page.goto(resetLink);
+  await expectPath(page, "/restablecer-contrasena");
+  await expect(
+    page.getByRole("heading", { name: "Enlace no válido o caducado" }),
+  ).toBeVisible();
 });

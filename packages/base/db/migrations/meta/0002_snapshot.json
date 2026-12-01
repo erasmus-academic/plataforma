@@ -1,5 +1,5 @@
 {
-  "id": "8c4f2991-1dda-4af7-b9e5-7955024a6537",
+  "id": "4f4f2c9b-4a7d-4855-a8f5-6f7b39c48870",
   "prevId": "9c252d1f-6b91-4417-9b88-1c3dd670daf2",
   "version": "7",
   "dialect": "postgresql",
@@ -157,21 +157,21 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "account_user_id_user_id_fk": {
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -262,31 +262,31 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "membership_user_id_user_id_fk": {
           "name": "membership_user_id_user_id_fk",
           "tableFrom": "membership",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "membership_granted_by_user_id_fk": {
           "name": "membership_granted_by_user_id_fk",
           "tableFrom": "membership",
+          "columnsFrom": ["granted_by"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["granted_by"],
           "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -339,8 +339,8 @@
       "uniqueConstraints": {
         "rate_limit_key_unique": {
           "name": "rate_limit_key_unique",
-          "nullsNotDistinct": false,
-          "columns": ["key"]
+          "columns": ["key"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -413,29 +413,29 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "session_user_id_user_id_fk": {
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "session_token_unique": {
           "name": "session_token_unique",
-          "nullsNotDistinct": false,
-          "columns": ["token"]
+          "columns": ["token"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -503,9 +503,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "two_factor_user_id_idx": {
           "name": "two_factor_user_id_idx",
@@ -518,21 +518,21 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "two_factor_user_id_user_id_fk": {
           "name": "two_factor_user_id_user_id_fk",
           "tableFrom": "two_factor",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -604,8 +604,8 @@
       "uniqueConstraints": {
         "user_email_unique": {
           "name": "user_email_unique",
-          "nullsNotDistinct": false,
-          "columns": ["email"]
+          "columns": ["email"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -667,9 +667,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -677,568 +677,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "sources.capture": {
-      "name": "capture",
-      "schema": "sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "capture_status",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "captured_at": {
-          "name": "captured_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "http_status": {
-          "name": "http_status",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "content_type": {
-          "name": "content_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_sha256": {
-          "name": "file_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_size_bytes": {
-          "name": "file_size_bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_key": {
-          "name": "file_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "normalized_text_sha256": {
-          "name": "normalized_text_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "normalizer_version": {
-          "name": "normalizer_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "etag": {
-          "name": "etag",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_modified": {
-          "name": "last_modified",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "capture_source_captured_at_idx": {
-          "name": "capture_source_captured_at_idx",
-          "columns": [
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "captured_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "capture_source_url_text_hash_idx": {
-          "name": "capture_source_url_text_hash_idx",
-          "columns": [
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_url",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "normalized_text_sha256",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "capture_source_id_source_id_fk": {
-          "name": "capture_source_id_source_id_fk",
-          "tableFrom": "capture",
-          "tableTo": "source",
-          "schemaTo": "sources",
-          "columnsFrom": ["source_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "capture_non_content_has_no_file": {
-          "name": "capture_non_content_has_no_file",
-          "value": "\"sources\".\"capture\".\"status\" = 'downloaded' OR (\"sources\".\"capture\".\"file_key\" IS NULL AND \"sources\".\"capture\".\"file_sha256\" IS NULL AND \"sources\".\"capture\".\"file_size_bytes\" IS NULL)"
-        },
-        "capture_file_key_space_prefix": {
-          "name": "capture_file_key_space_prefix",
-          "value": "\"sources\".\"capture\".\"file_key\" IS NULL OR \"sources\".\"capture\".\"file_key\" LIKE 'captures/%'"
-        },
-        "capture_file_size_non_negative": {
-          "name": "capture_file_size_non_negative",
-          "value": "\"sources\".\"capture\".\"file_size_bytes\" IS NULL OR \"sources\".\"capture\".\"file_size_bytes\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "sources.capture_review": {
-      "name": "capture_review",
-      "schema": "sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "capture_id": {
-          "name": "capture_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decision": {
-          "name": "decision",
-          "type": "capture_review_decision",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "capture_review_capture_decided_at_idx": {
-          "name": "capture_review_capture_decided_at_idx",
-          "columns": [
-            {
-              "expression": "capture_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "decided_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "capture_review_capture_id_capture_id_fk": {
-          "name": "capture_review_capture_id_capture_id_fk",
-          "tableFrom": "capture_review",
-          "tableTo": "capture",
-          "schemaTo": "sources",
-          "columnsFrom": ["capture_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "sources.fetch_attempt": {
-      "name": "fetch_attempt",
-      "schema": "sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_url": {
-          "name": "target_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "host": {
-          "name": "host",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "fetch_outcome",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "http_status": {
-          "name": "http_status",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempt_number": {
-          "name": "attempt_number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "capture_id": {
-          "name": "capture_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_code": {
-          "name": "error_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "duration_ms": {
-          "name": "duration_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempted_at": {
-          "name": "attempted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fetch_attempt_host_attempted_at_idx": {
-          "name": "fetch_attempt_host_attempted_at_idx",
-          "columns": [
-            {
-              "expression": "host",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "attempted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fetch_attempt_source_attempted_at_idx": {
-          "name": "fetch_attempt_source_attempted_at_idx",
-          "columns": [
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "attempted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fetch_attempt_source_id_source_id_fk": {
-          "name": "fetch_attempt_source_id_source_id_fk",
-          "tableFrom": "fetch_attempt",
-          "tableTo": "source",
-          "schemaTo": "sources",
-          "columnsFrom": ["source_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "fetch_attempt_capture_id_capture_id_fk": {
-          "name": "fetch_attempt_capture_id_capture_id_fk",
-          "tableFrom": "fetch_attempt",
-          "tableTo": "capture",
-          "schemaTo": "sources",
-          "columnsFrom": ["capture_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fetch_attempt_number_positive": {
-          "name": "fetch_attempt_number_positive",
-          "value": "\"sources\".\"fetch_attempt\".\"attempt_number\" >= 1"
-        },
-        "fetch_attempt_duration_non_negative": {
-          "name": "fetch_attempt_duration_non_negative",
-          "value": "\"sources\".\"fetch_attempt\".\"duration_ms\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "sources.source": {
-      "name": "source",
-      "schema": "sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "institution_id": {
-          "name": "institution_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "source_kind",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector": {
-          "name": "connector",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "source_status",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "min_interval_seconds": {
-          "name": "min_interval_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 5
-        },
-        "robots_status": {
-          "name": "robots_status",
-          "type": "robots_status",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'unknown'"
-        },
-        "robots_checked_at": {
-          "name": "robots_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "robots_rules": {
-          "name": "robots_rules",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "legal_notice_url": {
-          "name": "legal_notice_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "legal_notice_summary": {
-          "name": "legal_notice_summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tdm_reservation": {
-          "name": "tdm_reservation",
-          "type": "tdm_reservation",
-          "typeSchema": "sources",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'unknown'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "source_institution_id_idx": {
-          "name": "source_institution_id_idx",
-          "columns": [
-            {
-              "expression": "institution_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "source_url_unique": {
-          "name": "source_url_unique",
-          "nullsNotDistinct": false,
-          "columns": ["url"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "source_min_interval_positive": {
-          "name": "source_min_interval_positive",
-          "value": "\"sources\".\"source\".\"min_interval_seconds\" > 0"
-        }
-      },
       "isRLSEnabled": false
     }
   },
@@ -1252,61 +690,16 @@
       "name": "membership_scope_type",
       "schema": "identity",
       "values": ["global", "institution"]
-    },
-    "sources.capture_review_decision": {
-      "name": "capture_review_decision",
-      "schema": "sources",
-      "values": ["in_review", "published", "rejected"]
-    },
-    "sources.capture_status": {
-      "name": "capture_status",
-      "schema": "sources",
-      "values": ["discovered", "downloaded", "unavailable", "reserved"]
-    },
-    "sources.fetch_outcome": {
-      "name": "fetch_outcome",
-      "schema": "sources",
-      "values": [
-        "downloaded",
-        "not_modified",
-        "unchanged",
-        "reserved",
-        "robots_disallowed",
-        "unavailable",
-        "retryable_error",
-        "failed"
-      ]
-    },
-    "sources.robots_status": {
-      "name": "robots_status",
-      "schema": "sources",
-      "values": ["allowed", "disallowed", "missing", "error", "unknown"]
-    },
-    "sources.source_kind": {
-      "name": "source_kind",
-      "schema": "sources",
-      "values": ["html", "pdf", "index", "sitemap"]
-    },
-    "sources.source_status": {
-      "name": "source_status",
-      "schema": "sources",
-      "values": ["active", "paused", "blocked", "retired"]
-    },
-    "sources.tdm_reservation": {
-      "name": "tdm_reservation",
-      "schema": "sources",
-      "values": ["none", "reserved", "unknown"]
     }
   },
   "schemas": {
     "audit": "audit",
-    "identity": "identity",
-    "sources": "sources"
+    "identity": "identity"
   },
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

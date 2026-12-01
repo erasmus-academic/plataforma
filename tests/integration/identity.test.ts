@@ -8,8 +8,10 @@ import {
   getAuth,
   grantTeamRole,
   InvalidValidUntilError,
+  pruneExpiredIdentityData,
   repairUsersWithoutMembership,
   revokeTeamRole,
+  setAuthBackgroundTaskHandler,
   TeamRoleAlreadyGrantedError,
   UserNotFoundError,
 } from "@ea/identity";
@@ -278,6 +280,25 @@ describe("sign-in", () => {
         body: { email, password: "not the password" },
       }),
     ).rejects.toThrow();
+  });
+
+  it("can change the password and revoke sessions using the application login", async () => {
+    const { email, userId } = await signUpVerified();
+    const headers = await signIn(email);
+    const newPassword = "another test-only password";
+    await getAuth().api.changePassword({
+      headers,
+      body: {
+        currentPassword: PASSWORD,
+        newPassword,
+        revokeOtherSessions: true,
+      },
+    });
+    expect(await getAuth().api.getSession({ headers })).toBeNull();
+    const { user } = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+    });
+    expect(user.id).toBe(userId);
   });
 });
 
@@ -804,5 +825,494 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
     expect(repairedIds.has(revoked.userId)).toBe(false);
     expect(repairedIds.has(expired.userId)).toBe(false);
     expect(repairedIds.has(future.userId)).toBe(false);
+  });
+});
+
+describe("password recovery (S-05)", () => {
+  function resetTokenFor(email: string): string {
+    const messages = readOutbox().filter(
+      (m) => m.to === email && m.subject === "Restablece tu contraseña",
+    );
+    const last = messages.at(-1);
+    if (!last) throw new Error("no password reset email in the outbox");
+    const match = last.text.match(/\/reset-password\/([^?\s]+)/);
+    if (!match?.[1]) throw new Error("no reset token in the email");
+    return match[1];
+  }
+
+  it("responds identically for unknown emails without sending mail", async () => {
+    const unknown = newEmail();
+    const res = await getAuth().api.requestPasswordReset({
+      body: { email: unknown, redirectTo: "/restablecer-contrasena" },
+    });
+    expect(res.status).toBe(true);
+    expect(readOutbox().filter((m) => m.to === unknown)).toHaveLength(0);
+  });
+
+  it("resets the password, revokes existing sessions, rejects token reuse and audits without secrets", async () => {
+    const { email, userId } = await signUpVerified();
+    const oldSessionHeaders = await signIn(email);
+    expect(await getActor(oldSessionHeaders)).toMatchObject({
+      kind: "user",
+      userId,
+    });
+
+    const req = await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    expect(req.status).toBe(true);
+
+    const token = resetTokenFor(email);
+    const newPassword = "new horse battery staple";
+
+    // Negative cases: short password and unknown token.
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword: "short" },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token: "bogus-reset-token", newPassword },
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "password.reset",
+    );
+
+    // Positive case: reset succeeds with the valid token and new password.
+    const reset = await getAuth().api.resetPassword({
+      body: { token, newPassword },
+    });
+    expect(reset.status).toBe(true);
+
+    // Existing sessions must be revoked on password reset.
+    expect(await getActor(oldSessionHeaders)).toEqual({ kind: "visitor" });
+
+    // Old password no longer works; new password does.
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).rejects.toThrow();
+
+    const signedIn = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+      returnHeaders: true,
+    });
+    expect(await getActor(cookieHeaders(signedIn.headers))).toMatchObject({
+      kind: "user",
+      userId,
+    });
+
+    // Token is single-use.
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword: "another valid password" },
+      }),
+    ).rejects.toThrow();
+
+    // Audit trail records password.reset with ids only (never emails, tokens or passwords).
+    const events = await auditRowsAbout(userId);
+    const resetEvents = events.filter((e) => e.action === "password.reset");
+    expect(resetEvents).toHaveLength(1);
+    expect(resetEvents[0]).toMatchObject({
+      actor_user_id: userId,
+      subject_type: "user",
+      subject_id: userId,
+    });
+    for (const e of events) {
+      const serialized = JSON.stringify(e);
+      expect(serialized).not.toContain("@");
+      expect(serialized).not.toContain(email);
+      expect(serialized).not.toContain(token);
+      expect(serialized).not.toContain(newPassword);
+    }
+  });
+
+  it("does not bypass email verification after an unverified account resets its password", async () => {
+    const { email } = await signUp();
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "unverified new password";
+
+    await getAuth().api.resetPassword({
+      body: { token, newPassword },
+    });
+
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: newPassword } }),
+    ).rejects.toMatchObject({ status: "FORBIDDEN" });
+  });
+
+  it("dispatches the reset email through the registered background task handler without blocking the response", async () => {
+    const { email } = await signUpVerified();
+    const scheduled: Promise<unknown>[] = [];
+    setAuthBackgroundTaskHandler((task) => {
+      scheduled.push(task);
+    });
+    try {
+      const res = await getAuth().api.requestPasswordReset({
+        body: { email, redirectTo: "/restablecer-contrasena" },
+      });
+      expect(res.status).toBe(true);
+      expect(scheduled.length).toBeGreaterThanOrEqual(1);
+      await Promise.all(scheduled);
+      expect(resetTokenFor(email)).toBeTruthy();
+    } finally {
+      setAuthBackgroundTaskHandler(undefined);
+    }
+  });
+
+  it("keeps two-factor authentication required and opens no session after resetting a team account password", async () => {
+    const { email, userId } = await signUpVerified();
+    await grantTeamRole({ email });
+    const initialHeaders = await signIn(email);
+
+    const enabled = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD, method: "totp" },
+      headers: initialHeaders,
+    });
+    if (!("totpURI" in enabled)) {
+      throw new Error("expected TOTP enrollment payload");
+    }
+    const secret = new URL(enabled.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: initialHeaders,
+      returnHeaders: true,
+    });
+    const mfaHeaders = cookieHeaders(verified.headers);
+    const beforeReset = await getActor(mfaHeaders);
+    expect(beforeReset).toMatchObject({
+      kind: "user",
+      userId,
+      mfaEnabled: true,
+    });
+    expect(
+      authorize(beforeReset, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual({ allowed: true });
+
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "team new horse battery staple";
+
+    const reset = await getAuth().api.resetPassword({
+      body: { token, newPassword },
+      returnHeaders: true,
+    });
+    expect(reset.response.status).toBe(true);
+
+    // Resetting must revoke old sessions, never open a new session, and keep 2FA enabled.
+    expect(await getActor(mfaHeaders)).toEqual({ kind: "visitor" });
+    expect(await getActor(cookieHeaders(reset.headers))).toEqual({
+      kind: "visitor",
+    });
+
+    const { rows: users } = await sql().query(
+      "SELECT two_factor_enabled FROM identity.user WHERE id = $1",
+      [userId],
+    );
+    expect(users).toEqual([{ two_factor_enabled: true }]);
+
+    // Signing in with the new password must still require the second factor.
+    const pending = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+      returnHeaders: true,
+    });
+    expect(pending.response).toMatchObject({ twoFactorRedirect: true });
+    const pendingHeaders = cookieHeaders(pending.headers);
+    const pendingActor = await getActor(pendingHeaders);
+    expect(pendingActor).toEqual({ kind: "visitor" });
+    expect(
+      authorize(pendingActor, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual({ allowed: false, reason: "unauthenticated" });
+
+    // Only after completing TOTP does the team account get a session again.
+    const secondFactor = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret, Date.now() + 30_000) },
+      headers: pendingHeaders,
+      returnHeaders: true,
+    });
+    const afterReset = await getActor(cookieHeaders(secondFactor.headers));
+    expect(afterReset).toMatchObject({
+      kind: "user",
+      userId,
+      mfaEnabled: true,
+    });
+    expect(
+      authorize(afterReset, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual({ allowed: true });
+  });
+
+  it("rejects an expired reset token without changing the password or auditing password.reset", async () => {
+    const { email, userId } = await signUpVerified();
+    const existingHeaders = await signIn(email);
+
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "expired token new password";
+
+    const { rowCount } = await sql().query(
+      "UPDATE identity.verification SET expires_at = now() - interval '1 minute' WHERE identifier = $1",
+      [`reset-password:${token}`],
+    );
+    expect(rowCount).toBe(1);
+
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword },
+      }),
+    ).rejects.toThrow();
+
+    // Password unchanged, existing session still active, and no password.reset audit row.
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: newPassword } }),
+    ).rejects.toThrow();
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).resolves.toBeDefined();
+    expect(await getActor(existingHeaders)).toMatchObject({
+      kind: "user",
+      userId,
+    });
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "password.reset",
+    );
+  });
+});
+
+describe("account deletion and retention cleanup (S-07)", () => {
+  it("deletes user, sessions, memberships, 2FA and pending verifications on request while leaving control users intact and audit.event free of personal data or IPs", async () => {
+    const { email, userId } = await signUpVerified();
+    await grantTeamRole({ email });
+    const firstHeaders = await signIn(email);
+
+    // Control user whose rows (including pending verification) must remain intact.
+    const control = await signUpVerified();
+    const controlHeaders = await signIn(control.email);
+    const controlTokenId = `pending-control-${control.userId}`;
+    await sql().query(
+      `INSERT INTO identity.verification (id, identifier, value, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')`,
+      [controlTokenId, `reset-password:${controlTokenId}`, control.userId],
+    );
+
+    const enabled = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD, method: "totp" },
+      headers: firstHeaders,
+    });
+    if (!("totpURI" in enabled)) {
+      throw new Error("expected TOTP enrollment payload");
+    }
+    const secret = new URL(enabled.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: firstHeaders,
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+    const syntheticIp = "203.0.113.77";
+    headers.set("x-envoy-external-address", syntheticIp);
+
+    // Insert a pending verification token linked to this userId.
+    const pendingTokenId = `pending-${userId}`;
+    await sql().query(
+      `INSERT INTO identity.verification (id, identifier, value, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')`,
+      [pendingTokenId, `reset-password:${pendingTokenId}`, userId],
+    );
+
+    // Negative cases: unauthenticated, missing password (even on fresh session) and wrong password.
+    await expect(
+      getAuth().api.deleteUser({
+        body: { password: PASSWORD },
+        headers: new Headers(),
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.deleteUser({
+        body: {},
+        headers,
+      }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "PASSWORD_REQUIRED" },
+    });
+
+    await expect(
+      getAuth().api.deleteUser({
+        body: { password: "wrong-password" },
+        headers,
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "user.deleted",
+    );
+
+    const beforeAuditCount = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+
+    // Positive case: delete account with valid password.
+    const deleted = await getAuth().api.deleteUser({
+      body: { password: PASSWORD },
+      headers,
+      returnHeaders: true,
+    });
+    expect(deleted.response.success).toBe(true);
+
+    // Every identity table referencing the deleted user is completely cleaned up
+    // (including memberships, so S-08 repair can never recreate access).
+    for (const [table, column] of [
+      ["identity.user", "id"],
+      ["identity.session", "user_id"],
+      ["identity.account", "user_id"],
+      ["identity.two_factor", "user_id"],
+      ["identity.membership", "user_id"],
+      ["identity.verification", "value"],
+    ] as const) {
+      const { rows } = await sql().query(
+        `SELECT count(*)::int AS n FROM ${table} WHERE ${column} = $1`,
+        [userId],
+      );
+      expect(rows[0].n, `${table} should have 0 rows`).toBe(0);
+    }
+
+    // Control user and its pending verification remain completely intact.
+    expect(await getActor(controlHeaders)).toMatchObject({
+      kind: "user",
+      userId: control.userId,
+    });
+    const { rows: controlVer } = await sql().query(
+      "SELECT count(*)::int AS n FROM identity.verification WHERE id = $1",
+      [controlTokenId],
+    );
+    expect(controlVer[0].n).toBe(1);
+
+    // Old session cookie no longer authenticates; sign-in with old credentials fails.
+    expect(await getActor(headers)).toEqual({ kind: "visitor" });
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).rejects.toThrow();
+
+    // Audit trail is never deleted (it gained user.deleted), and after deleting
+    // the account nothing anywhere in audit.event identifies the person or IP.
+    const afterAuditCount = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+    expect(afterAuditCount).toBeGreaterThanOrEqual(beforeAuditCount + 1);
+
+    const userEvents = await auditRowsAbout(userId);
+    expect(userEvents.map((e) => e.action)).toContain("user.deleted");
+
+    const { rows: allAuditRows } = await sql().query(
+      "SELECT t::text AS row FROM audit.event t",
+    );
+    for (const { row } of allAuditRows) {
+      expect(row).not.toContain("@");
+      expect(row).not.toContain(email);
+      expect(row).not.toContain(PASSWORD);
+      expect(row).not.toContain(secret);
+      expect(row).not.toContain(syntheticIp);
+    }
+  });
+
+  it("prunes expired sessions, expired verifications and stale rate limits idempotently without touching active rows or audit.event", async () => {
+    const { userId } = await signUpVerified();
+    const tag = `s07-${userId}`;
+    const now = new Date();
+    const staleMs = now.getTime() - 48 * 60 * 60 * 1000;
+    const freshMs = now.getTime() - 60 * 1000;
+
+    await sql().query(
+      `INSERT INTO identity.session (id, token, user_id, expires_at, updated_at)
+       VALUES ($1, $1, $3, now() - interval '2 hours', now()),
+              ($2, $2, $3, now() + interval '2 hours', now())`,
+      [`${tag}-exp-sess`, `${tag}-act-sess`, userId],
+    );
+    await sql().query(
+      `INSERT INTO identity.verification (id, identifier, value, expires_at)
+       VALUES ($1, $1, 'expired', now() - interval '2 hours'),
+              ($2, $2, 'active', now() + interval '2 hours')`,
+      [`${tag}-exp-ver`, `${tag}-act-ver`],
+    );
+    await sql().query(
+      `INSERT INTO identity.rate_limit (id, key, count, last_request)
+       VALUES ($1, $1, 3, $3),
+              ($2, $2, 1, $4)`,
+      [`${tag}-stale-rl`, `${tag}-fresh-rl`, staleMs, freshMs],
+    );
+
+    const auditBefore = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+
+    const first = await pruneExpiredIdentityData({ now });
+    expect(first.deletedSessions).toBeGreaterThanOrEqual(1);
+    expect(first.deletedVerifications).toBeGreaterThanOrEqual(1);
+    expect(first.deletedRateLimits).toBeGreaterThanOrEqual(1);
+
+    // Expired/stale rows are gone; active/fresh rows remain untouched.
+    const checkIds = async (table: string, ids: string[]) => {
+      const { rows } = await sql().query(
+        `SELECT id FROM ${table} WHERE id = ANY($1::text[])`,
+        [ids],
+      );
+      return rows.map((r: { id: string }) => r.id);
+    };
+
+    expect(
+      await checkIds("identity.session", [
+        `${tag}-exp-sess`,
+        `${tag}-act-sess`,
+      ]),
+    ).toEqual([`${tag}-act-sess`]);
+    expect(
+      await checkIds("identity.verification", [
+        `${tag}-exp-ver`,
+        `${tag}-act-ver`,
+      ]),
+    ).toEqual([`${tag}-act-ver`]);
+    expect(
+      await checkIds("identity.rate_limit", [
+        `${tag}-stale-rl`,
+        `${tag}-fresh-rl`,
+      ]),
+    ).toEqual([`${tag}-fresh-rl`]);
+
+    // Second run is idempotent and audit.event is untouched.
+    const second = await pruneExpiredIdentityData({ now });
+    expect(second).toEqual({
+      deletedSessions: 0,
+      deletedVerifications: 0,
+      deletedRateLimits: 0,
+    });
+    const auditAfter = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+    expect(auditAfter).toBe(auditBefore);
+
+    // Clean up our synthetic active fixtures.
+    await sql().query("DELETE FROM identity.session WHERE id = $1", [
+      `${tag}-act-sess`,
+    ]);
+    await sql().query("DELETE FROM identity.verification WHERE id = $1", [
+      `${tag}-act-ver`,
+    ]);
+    await sql().query("DELETE FROM identity.rate_limit WHERE id = $1", [
+      `${tag}-fresh-rl`,
+    ]);
   });
 });

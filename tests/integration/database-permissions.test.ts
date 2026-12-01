@@ -1,0 +1,335 @@
+import { grantRuntimeAccess } from "@ea/db";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { closeSql, sql } from "./helpers.ts";
+
+const app = new pg.Client({ connectionString: process.env.DATABASE_URL });
+
+beforeAll(async () => {
+  await app.connect();
+});
+
+afterAll(async () => {
+  await app.end();
+  await closeSql();
+});
+
+describe("application database login (S-02)", () => {
+  it("provisions and authenticates a password using only a SCRAM verifier in SQL", async () => {
+    const original = process.env.DATABASE_URL;
+    if (!original) throw new Error("DATABASE_URL is required");
+    const password = "synthetic-'\\-½-password";
+    const testUrl = new URL(original);
+    testUrl.password = encodeURIComponent(password);
+    process.env.DATABASE_URL = testUrl.toString();
+
+    const query = vi.spyOn(pg.Client.prototype, "query");
+    try {
+      // This also signs in as ea_app with the original, unnormalized password.
+      await grantRuntimeAccess();
+      const statements = query.mock.calls.map(([statement]) => statement);
+      const validVerifier = statements.some(
+        (statement) =>
+          typeof statement === "string" &&
+          /^ALTER ROLE ea_app PASSWORD 'SCRAM-SHA-256\$\d+:[\w+/=]+\$[\w+/=]+:[\w+/=]+'$/.test(
+            statement,
+          ),
+      );
+      expect(validVerifier).toBe(true);
+      expect(
+        statements.some(
+          (statement) =>
+            typeof statement === "string" && statement.includes("synthetic-"),
+        ),
+      ).toBe(false);
+    } finally {
+      query.mockRestore();
+      process.env.DATABASE_URL = original;
+      await grantRuntimeAccess();
+    }
+  });
+
+  it("authenticates as a login without elevated role attributes or ownership", async () => {
+    const { rows } = await app.query(`
+      SELECT current_user AS login,
+             NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) AS restricted,
+             NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid) AS no_memberships,
+             NOT EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+                         AND refobjid = r.oid AND deptype = 'o') AS no_ownership
+      FROM pg_roles r WHERE rolname = current_user
+    `);
+    expect(rows).toEqual([
+      {
+        login: "ea_app",
+        restricted: true,
+        no_memberships: true,
+        no_ownership: true,
+      },
+    ]);
+  });
+
+  it("can delete an expired rate limit row as ea_app", async () => {
+    const key = "rate-limit-permission-check";
+    await app.query("BEGIN");
+    try {
+      await app.query(
+        "INSERT INTO identity.rate_limit (id, key, count, last_request) VALUES ($1, $1, 1, 0)",
+        [key],
+      );
+      const { rowCount } = await app.query(
+        "DELETE FROM identity.rate_limit WHERE key = $1",
+        [key],
+      );
+      expect(rowCount).toBe(1);
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
+  it("can delete a user and account on self-deletion while direct membership deletion stays blocked (S-07)", async () => {
+    await app.query("BEGIN");
+    try {
+      await expect(
+        app.query('DELETE FROM identity."user" WHERE false'),
+      ).resolves.toMatchObject({ command: "DELETE" });
+      await expect(
+        app.query("DELETE FROM identity.account WHERE false"),
+      ).resolves.toMatchObject({ command: "DELETE" });
+      await expect(
+        app.query("DELETE FROM identity.membership WHERE false"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
+  it("revokes existing grants and keeps new objects private by default", async () => {
+    try {
+      await sql().query(`
+        CREATE SEQUENCE identity.permission_existing_seq;
+        CREATE FUNCTION identity.permission_existing() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+        CREATE FUNCTION audit.permission_existing() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+        GRANT USAGE ON SEQUENCE identity.permission_existing_seq TO PUBLIC, ea_app;
+        GRANT EXECUTE ON FUNCTION identity.permission_existing(), audit.permission_existing() TO PUBLIC, ea_app;
+        ALTER DEFAULT PRIVILEGES GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA audit GRANT EXECUTE ON ROUTINES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA audit GRANT SELECT ON TABLES TO PUBLIC;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE audit.permission_future_table (id integer);
+        CREATE SEQUENCE identity.permission_future_seq;
+        CREATE FUNCTION identity.permission_future() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+        CREATE FUNCTION audit.permission_future() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+
+      for (const statement of [
+        "SELECT nextval('identity.permission_existing_seq')",
+        "SELECT nextval('identity.permission_future_seq')",
+        "SELECT identity.permission_existing()",
+        "SELECT identity.permission_future()",
+        "SELECT audit.permission_existing()",
+        "SELECT audit.permission_future()",
+        "SELECT * FROM audit.permission_future_table",
+      ]) {
+        await expect(app.query(statement), statement).rejects.toMatchObject({
+          code: "42501",
+        });
+      }
+    } finally {
+      await sql().query(`
+        DROP TABLE IF EXISTS audit.permission_future_table;
+        DROP SEQUENCE IF EXISTS identity.permission_existing_seq, identity.permission_future_seq;
+        DROP FUNCTION IF EXISTS identity.permission_existing(), identity.permission_future(), audit.permission_existing(), audit.permission_future();
+      `);
+    }
+  });
+
+  it.each([
+    ["create a schema", "CREATE SCHEMA forbidden"],
+    ["create a table in public", "CREATE TABLE public.forbidden (id integer)"],
+    [
+      "create a table in identity",
+      "CREATE TABLE identity.forbidden (id integer)",
+    ],
+    ["create a table in jobs", "CREATE TABLE jobs.forbidden (id integer)"],
+    ["create a temporary table", "CREATE TEMP TABLE forbidden (id integer)"],
+    [
+      "alter a table",
+      "ALTER TABLE identity.session ADD COLUMN forbidden integer",
+    ],
+    ["drop a table", "DROP TABLE jobs.job_common"],
+    ["create a role", "CREATE ROLE forbidden"],
+    ["grant a role", "GRANT pg_read_all_data TO ea_app"],
+    ["disable triggers", "ALTER TABLE identity.session DISABLE TRIGGER ALL"],
+    ["bypass triggers", "SET session_replication_role = replica"],
+    [
+      "create a queue with a new partition",
+      `SELECT jobs.create_queue('test.forbidden', '{"partition":true,"policy":"exclusive"}')`,
+    ],
+    ["truncate the job table", "TRUNCATE jobs.job_common"],
+    [
+      "read the migration journal",
+      "SELECT * FROM drizzle.__drizzle_migrations",
+    ],
+    [
+      "change the pg-boss schema version",
+      "UPDATE jobs.version SET version = 0",
+    ],
+    ["read audit events", "SELECT * FROM audit.event"],
+    [
+      "update audit events",
+      "UPDATE audit.event SET action = 'changed' WHERE false",
+    ],
+    ["delete audit events", "DELETE FROM audit.event WHERE false"],
+    ["truncate audit events", "TRUNCATE audit.event"],
+    [
+      "update team permissions",
+      "UPDATE identity.membership SET revoked_at = now() WHERE false",
+    ],
+    ["delete memberships", "DELETE FROM identity.membership WHERE false"],
+  ])("cannot %s", async (_label, statement) => {
+    await app.query("BEGIN");
+    try {
+      await expect(app.query(statement)).rejects.toMatchObject({
+        code: "42501",
+      });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
+  it("cannot grant or revoke table privileges", async () => {
+    // PostgreSQL may accept the statement with a warning and leave the ACL intact.
+    const tableAcl = () =>
+      sql().query(
+        "SELECT relacl::text AS acl FROM pg_class WHERE oid = 'audit.event'::regclass",
+      );
+    const before = await tableAcl();
+    const { rows } = await app.query(`
+      SELECT has_table_privilege('audit.event', 'INSERT') AS can_insert,
+             has_table_privilege('audit.event', 'INSERT WITH GRANT OPTION') AS can_grant
+    `);
+    expect(rows).toEqual([{ can_insert: true, can_grant: false }]);
+    await app.query("GRANT INSERT ON audit.event TO PUBLIC");
+    await app.query("REVOKE INSERT ON audit.event FROM ea_app");
+    expect((await tableAcl()).rows).toEqual(before.rows);
+  });
+
+  it("can update only password and updated_at on account", async () => {
+    const { rows } = await app.query<{ column_name: string }>(`
+      SELECT attname AS column_name FROM pg_attribute
+      WHERE attrelid = 'identity.account'::regclass AND attnum > 0 AND NOT attisdropped
+        AND attname NOT IN ('password', 'updated_at')
+    `);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const { column_name } of rows) {
+      const column = app.escapeIdentifier(column_name);
+      await expect(
+        app.query(
+          `UPDATE identity.account SET ${column} = DEFAULT WHERE false`,
+        ),
+        column_name,
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(
+      app.query(
+        "UPDATE identity.account SET password = NULL, updated_at = now() WHERE false",
+      ),
+    ).resolves.toMatchObject({ command: "UPDATE" });
+  });
+
+  it.each([
+    ["jobs.delete_queue(text)", "SELECT jobs.delete_queue('test.forbidden')"],
+    [
+      "jobs.job_table_run(text,text,text)",
+      "SELECT jobs.job_table_run('SELECT 1', 'job_common')",
+    ],
+    [
+      "jobs.job_table_run_async(text,integer,text,text,text)",
+      "SELECT jobs.job_table_run_async('test.forbidden', 1, 'SELECT 1', 'job_common')",
+    ],
+  ])(
+    "cannot execute the internal function %s",
+    async (signature, statement) => {
+      const { rows } = await app.query(
+        "SELECT has_function_privilege(current_user, $1, 'EXECUTE') AS allowed",
+        [signature],
+      );
+      expect(rows).toEqual([{ allowed: false }]);
+      await app.query("BEGIN");
+      try {
+        await expect(app.query(statement)).rejects.toMatchObject({
+          code: "42501",
+        });
+      } finally {
+        await app.query("ROLLBACK");
+      }
+    },
+  );
+
+  it("cannot modify an instance registry row even though it can lock it", async () => {
+    const {
+      rows: [instance],
+    } = await sql().query<{ id: string }>(`
+      INSERT INTO jobs.instance (
+        id, host, pid, version, node_version, heartbeat_seconds, supervise,
+        schedule, migrate, persist_queue_stats, persist_warnings
+      ) VALUES (gen_random_uuid(), 'test', 1, 'test', 'test', 60, false, false, false, false, false)
+      RETURNING id
+    `);
+    if (!instance) throw new Error("instance fixture was not inserted");
+
+    try {
+      await app.query("BEGIN");
+      try {
+        await expect(
+          app.query("SELECT id FROM jobs.instance WHERE id = $1 FOR UPDATE", [
+            instance.id,
+          ]),
+        ).resolves.toMatchObject({ rows: [instance] });
+        await expect(
+          app.query(
+            "UPDATE jobs.instance SET id = gen_random_uuid() WHERE id = $1",
+            [instance.id],
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+      } finally {
+        await app.query("ROLLBACK");
+      }
+    } finally {
+      await sql().query("DELETE FROM jobs.instance WHERE id = $1", [
+        instance.id,
+      ]);
+    }
+  });
+
+  it.each([
+    ["team role", "'team', 'global', NULL, NULL, NULL, NULL"],
+    ["institution scope", "'student', 'institution', 'test', NULL, NULL, NULL"],
+    ["a scope ID", "'student', 'global', 'test', NULL, NULL, NULL"],
+    [
+      "a granting user",
+      "'student', 'global', NULL, 'privilege-check', NULL, NULL",
+    ],
+    [
+      "an expiry",
+      "'student', 'global', NULL, NULL, now() + interval '1 day', NULL",
+    ],
+    ["a revocation", "'student', 'global', NULL, NULL, NULL, now()"],
+  ])("cannot insert a membership with %s", async (_label, fields) => {
+    await app.query("BEGIN");
+    try {
+      await app.query(`INSERT INTO identity."user" (id, name, email)
+                       VALUES ('privilege-check', '', 'privilege-check@example.test')`);
+      await expect(
+        app.query(`
+        INSERT INTO identity.membership (user_id, role, scope_type, scope_id, granted_by, valid_until, revoked_at)
+        VALUES ('privilege-check', ${fields})
+      `),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+});

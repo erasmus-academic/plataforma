@@ -47,17 +47,26 @@ function readOutbox(): OutboxMessage[] {
 
 /** The verification link of the latest email sent to `email`. */
 export async function verificationLinkFor(email: string): Promise<string> {
+  return emailLinkFor(email, "Confirma tu correo electrónico");
+}
+
+/** The password reset link of the latest reset email sent to `email`. */
+export async function resetPasswordLinkFor(email: string): Promise<string> {
+  return emailLinkFor(email, "Restablece tu contraseña");
+}
+
+async function emailLinkFor(email: string, subject: string): Promise<string> {
   let link = "";
   await expect
     .poll(
       () => {
         const message = readOutbox()
-          .filter((m) => m.to === email)
+          .filter((m) => m.to === email && m.subject === subject)
           .at(-1);
         link = message?.text.match(/https?:\/\/\S+/)?.[0] ?? "";
         return link;
       },
-      { message: "verification email in the outbox" },
+      { message: `email "${subject}" in the outbox` },
     )
     .not.toBe("");
   return link;

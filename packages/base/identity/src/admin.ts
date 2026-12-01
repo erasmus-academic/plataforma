@@ -1,5 +1,5 @@
 import { recordAuditEvent } from "@ea/audit";
-import { getDb } from "@ea/db";
+import { getAdminDb } from "@ea/db";
 import { and, asc, eq, gt, isNull, notExists, or } from "drizzle-orm";
 import {
   ensureInitialStudentMembership,
@@ -40,7 +40,7 @@ export class InvalidValidUntilError extends Error {
 }
 
 async function findUserByEmail(
-  executor: Pick<ReturnType<typeof getDb>, "select">,
+  executor: Pick<ReturnType<typeof getAdminDb>, "select">,
   email: string,
 ) {
   const [row] = await executor
@@ -63,7 +63,7 @@ export async function grantTeamRole(input: {
   ) {
     throw new InvalidValidUntilError();
   }
-  return getDb().transaction(async (tx) => {
+  return getAdminDb().transaction(async (tx) => {
     const found = await findUserByEmail(tx, input.email);
     if (!found) throw new UserNotFoundError();
     if (!found.emailVerified) throw new EmailNotVerifiedError();
@@ -98,7 +98,7 @@ export async function grantTeamRole(input: {
 export async function revokeTeamRole(input: {
   email: string;
 }): Promise<{ userId: string; revoked: number }> {
-  return getDb().transaction(async (tx) => {
+  return getAdminDb().transaction(async (tx) => {
     const found = await findUserByEmail(tx, input.email);
     if (!found) throw new UserNotFoundError();
     const revoked = await tx
@@ -142,7 +142,7 @@ export type RepairedMembership = {
 export async function repairUsersWithoutMembership(): Promise<
   RepairedMembership[]
 > {
-  const db = getDb();
+  const db = getAdminDb();
   const orphans = await db
     .select({ id: user.id })
     .from(user)

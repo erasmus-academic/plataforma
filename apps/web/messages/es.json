@@ -38,8 +38,36 @@
     "genericError": "No hemos podido iniciar sesión. Comprueba el correo y la contraseña, y que hayas confirmado tu correo electrónico.",
     "submit": "Entrar",
     "submitting": "Entrando…",
+    "forgotPasswordLink": "¿Has olvidado tu contraseña?",
     "noAccount": "¿No tienes cuenta?",
     "signUpLink": "Crear cuenta"
+  },
+  "ForgotPassword": {
+    "metaTitle": "Recuperar contraseña",
+    "title": "Recuperar contraseña",
+    "description": "Escribe tu correo electrónico y, si existe una cuenta asociada, te enviaremos un enlace para elegir una nueva contraseña.",
+    "submit": "Enviar enlace",
+    "submitting": "Enviando…",
+    "sentTitle": "Revisa tu correo",
+    "sentDescription": "Si existe una cuenta con ese correo electrónico, te hemos enviado un enlace para restablecer tu contraseña.",
+    "sentBody": "El enlace caduca en una hora. Si no lo encuentras, mira en la carpeta de correo no deseado.",
+    "backToSignIn": "Volver a entrar"
+  },
+  "ResetPassword": {
+    "metaTitle": "Restablecer contraseña",
+    "title": "Elegir nueva contraseña",
+    "description": "Escribe una nueva contraseña para tu cuenta. Por seguridad, se cerrarán las sesiones anteriores.",
+    "newPasswordLabel": "Nueva contraseña",
+    "submit": "Guardar nueva contraseña",
+    "submitting": "Guardando…",
+    "invalidTokenTitle": "Enlace no válido o caducado",
+    "invalidTokenBody": "Este enlace ya no sirve para cambiar la contraseña. Solicita uno nuevo.",
+    "requestNewLink": "Pedir un nuevo enlace",
+    "doneTitle": "Contraseña actualizada",
+    "doneDescription": "Ya puedes entrar con tu nueva contraseña.",
+    "doneBody": "Por seguridad, hemos cerrado las sesiones anteriores.",
+    "signInLink": "Ir a entrar",
+    "genericError": "No hemos podido actualizar la contraseña. Solicita un enlace nuevo e inténtalo otra vez."
   },
   "SignUp": {
     "metaTitle": "Crear cuenta",
@@ -128,5 +156,26 @@
     "manualKey": "Clave para introducir a mano en la aplicación",
     "confirmFormLabel": "Confirmar el código",
     "confirm": "Confirmar y activar"
+  },
+  "DeleteAccount": {
+    "title": "Eliminar cuenta",
+    "description": "Esta acción es irreversible. Se borrarán tu correo electrónico, tu contraseña, tus sesiones activas, tu verificación en dos pasos y tus membresías.",
+    "auditNote": "Los registros técnicos de auditoría no contienen datos personales y conservan solo identificadores internos; al borrar la cuenta se rompe definitivamente cualquier vínculo con tu identidad.",
+    "formLabel": "Eliminar cuenta",
+    "passwordLabel": "Contraseña actual para confirmar el borrado",
+    "confirmLabel": "Entiendo que esta acción es irreversible y quiero eliminar mi cuenta.",
+    "confirmRequired": "Marca la casilla para confirmar que quieres eliminar tu cuenta.",
+    "wrongPassword": "La contraseña no es correcta.",
+    "cannotDelete": "No hemos podido eliminar la cuenta.",
+    "genericError": "No hemos podido eliminar la cuenta. Vuelve a intentarlo.",
+    "submit": "Eliminar cuenta definitivamente",
+    "submitting": "Eliminando cuenta…"
+  },
+  "AccountDeleted": {
+    "metaTitle": "Cuenta eliminada",
+    "title": "Cuenta eliminada",
+    "description": "Tu cuenta y tus sesiones se han borrado de forma permanente.",
+    "body": "Ya no guardamos tu correo electrónico ni tus credenciales. Si quieres volver a usar la plataforma más adelante, podrás crear una cuenta nueva.",
+    "homeLink": "Volver al inicio"
   }
 }
