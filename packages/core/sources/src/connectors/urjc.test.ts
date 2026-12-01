@@ -1,0 +1,471 @@
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { extractDocument } from "../extraction/extractor.ts";
+import { buildSyntheticPdf } from "../extraction/test-pdf.ts";
+import { computeFingerprints } from "../normalizer.ts";
+import { HostRateLimiter } from "../rate-limiter.ts";
+import { DEFAULT_USER_AGENT, RobotsCache } from "../robots.ts";
+import {
+  buildUrjcGuideUrl,
+  discoverUrjcGuides,
+  parseUrjcGuideStatusesHtml,
+  parseUrjcGuideUrl,
+  parseUrjcSubjectsXml,
+  URJC_CONNECTOR_ID,
+  URJC_MIN_INTERVAL_SECONDS,
+  URJC_NORMALIZER_VERSION,
+  urjcExtractionProfile,
+  urjcPdfNormalizer,
+} from "./urjc.ts";
+
+function buildFictitiousUrjcPdf(signatureTimestamp: string, hash: string) {
+  return buildSyntheticPdf({
+    author: "Prof. Metadato Ficticio URJC",
+    title: "Guía Docente Ficticia URJC",
+    pages: [
+      [
+        "Guía Docente - Curso 2026-27",
+        "Fecha de publicación: 01-07-2026",
+        "I.-Identificación de la Asignatura",
+        "Código: 2034030",
+        "Nombre de la asignatura: Calidad del Software Ficticia",
+        "Tipo: Obligatoria",
+        "Período de impartición: 3 curso, 2Q semestre",
+        "Nº de créditos: 6",
+        "Idioma en el que se imparte: Castellano",
+        "II.-Presentación",
+        "Asignatura ficticia sobre aseguramiento de calidad y pruebas.",
+        "II.B-Presentación en inglés",
+        "Fictitious course on software quality assurance and testing.",
+        `Fecha firma: ${signatureTimestamp} | Hash: ${hash}`,
+        "Página 1 de 3",
+      ],
+      [
+        "III.-Resultados de Aprendizaje",
+        "RA1: Aplicar técnicas de verificación, validación y pruebas automatizadas.",
+        "RA2: Evaluar métricas de mantenibilidad y fiabilidad del software.",
+        "IV.-Contenido",
+        "Tema 1: Fundamentos de calidad y modelos de proceso.",
+        "Tema 2: Pruebas unitarias, de integración y análisis estático.",
+        "Consultas técnicas en contacto.ficticio@urjc.test o +34 91 555 44 33.",
+        `Fecha firma: ${signatureTimestamp} | Hash: ${hash}`,
+        "Página 2 de 3",
+      ],
+      [
+        "IX.-Profesorado",
+        "Nombre y apellidos: Dra. Docente Ficticia Uno",
+        "Correo electrónico: docente.uno@urjc.test",
+        "Departamento: Ciencias de la Computación Ficticio",
+        "Campus: Móstoles",
+        "Perfil: https://gestion2.urjc.es/pdi/ver/docente-ficticia-uno",
+        "Teléfono: +34 91 555 00 99",
+        "Responsable de la asignatura: Sí",
+        "Evaluaciones Docentia: Excelente",
+        `Fecha firma: ${signatureTimestamp} | Hash: ${hash}`,
+        "Página 3 de 3",
+      ],
+    ],
+  });
+}
+
+describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, FU-01)", () => {
+  it("parses URJC subject XML and mostrarGuias status HTML cleanly", () => {
+    const xml = `<?xml version="1.0" encoding="ISO-8859-1"?>
+      <asignaturas>
+        <asignatura cod='2034030'>CALIDAD DEL SOFTWARE &amp; PRUEBAS</asignatura>
+        <asignatura cod="2034031">ARQUITECTURA DEL SOFTWARE</asignatura>
+        <asignatura cod='2034030'>DUPLICADA</asignatura>
+      </asignaturas>`;
+
+    expect(parseUrjcSubjectsXml(xml)).toEqual([
+      { code: "2034030", title: "CALIDAD DEL SOFTWARE & PRUEBAS" },
+      { code: "2034031", title: "ARQUITECTURA DEL SOFTWARE" },
+    ]);
+
+    const statusHtml = `<html><body>
+      <table>
+        <thead><tr><th>Código</th><th>Asignatura</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>2034030<input type="hidden" name="txtAsignatura" value="2034030" /></td>
+            <td>CALIDAD DEL SOFTWARE &amp; PRUEBAS</td>
+            <td>Finalizada</td>
+          </tr>
+          <tr>
+            <td>2034031</td>
+            <td>ARQUITECTURA DEL SOFTWARE</td>
+            <td>Pendiente</td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    expect(parseUrjcGuideStatusesHtml(statusHtml)).toEqual([
+      {
+        code: "2034030",
+        title: "CALIDAD DEL SOFTWARE & PRUEBAS",
+        status: "Finalizada",
+        finalized: true,
+      },
+      {
+        code: "2034031",
+        title: "ARQUITECTURA DEL SOFTWARE",
+        status: "Pendiente",
+        finalized: false,
+      },
+    ]);
+  });
+
+  it("builds and parses canonical URJC guide URLs", () => {
+    const url = buildUrjcGuideUrl({
+      baseUrl: "https://servicios.urjc.es/guiasdocentes/",
+      academicYear: "2026-27",
+      planCode: "2034",
+      subjectCode: "2034030",
+    });
+
+    expect(url).toBe(
+      "https://servicios.urjc.es/guiasdocentes/pdfGuia.jsp?txtAsignatura=2034030&txtCursoAcademico=2026-27&txtTitulacion=2034",
+    );
+    expect(parseUrjcGuideUrl(url)).toEqual({
+      endpointUrl: "https://servicios.urjc.es/guiasdocentes/pdfGuia.jsp",
+      directoryUrl: "https://servicios.urjc.es/guiasdocentes/",
+      academicYear: "2026-27",
+      planCode: "2034",
+      subjectCode: "2034030",
+    });
+  });
+
+  it("produces identical normalizedTextSha256 for two URJC PDFs differing only in signing footer (AR-13)", async () => {
+    const pdf1 = buildFictitiousUrjcPdf(
+      "01-12-2026 10:00:01",
+      "aaaaaaaaaaaaaaaa1111111111111111",
+    );
+    const pdf2 = buildFictitiousUrjcPdf(
+      "01-12-2026 10:05:42",
+      "bbbbbbbbbbbbbbbb2222222222222222",
+    );
+
+    const fp1 = await computeFingerprints(
+      {
+        bytes: pdf1,
+        contentType: "application/pdf",
+        url: "https://servicios.urjc.es/guiasdocentes/pdfGuia.jsp",
+      },
+      urjcPdfNormalizer,
+    );
+    const fp2 = await computeFingerprints(
+      {
+        bytes: pdf2,
+        contentType: "application/pdf",
+        url: "https://servicios.urjc.es/guiasdocentes/pdfGuia.jsp",
+      },
+      urjcPdfNormalizer,
+    );
+
+    expect(fp1.fileSha256).not.toBe(fp2.fileSha256);
+    expect(fp1.normalizedTextSha256).toBe(fp2.normalizedTextSha256);
+    expect(fp1.normalizerVersion).toBe(URJC_NORMALIZER_VERSION);
+    expect(fp2.normalizerVersion).toBe(URJC_NORMALIZER_VERSION);
+
+    // Falls back safely to raw-bytes when input is not a valid PDF.
+    const invalidBytes = new TextEncoder().encode("not a pdf");
+    const invalidFp = await computeFingerprints(
+      {
+        bytes: invalidBytes,
+        contentType: "application/pdf",
+        url: "https://servicios.urjc.es/guiasdocentes/pdfGuia.jsp",
+      },
+      urjcPdfNormalizer,
+    );
+    expect(invalidFp.normalizedTextSha256).toBe(invalidFp.fileSha256);
+  });
+
+  it("extracts exact URJC fields and removes IX.-Profesorado and all PII completely (FU-01)", async () => {
+    const pdf = buildFictitiousUrjcPdf(
+      "01-12-2026 11:00:00",
+      "cccccccccccccccc3333333333333333",
+    );
+
+    const output = await extractDocument(
+      { bytes: pdf, contentType: "application/pdf" },
+      urjcExtractionProfile,
+    );
+
+    expect(output.profileId).toBe(URJC_CONNECTOR_ID);
+    expect(output.fields.code).toBe("2034030");
+    expect(output.fields.title).toBe("Calidad del Software Ficticia");
+    expect(output.fields.credits).toEqual({
+      value: "6",
+      system: "ECTS",
+      raw: "6",
+    });
+    expect(output.fields.period).toBe("3 curso, 2Q semestre");
+    expect(output.fields.languages).toEqual(["Castellano"]);
+    expect(output.fields.learningOutcomes).toContain("RA1:");
+    expect(output.fields.contents).toContain("Tema 1:");
+    expect(output.qualityReport.needsReview).toBe(false);
+    expect(output.qualityReport.missingFields).toEqual([]);
+    expect(output.qualityReport.doubtfulFields).toEqual([]);
+
+    const serialized = JSON.stringify({
+      fields: output.fields,
+      fragments: output.fragments,
+      document: output.document,
+    });
+    for (const forbidden of [
+      "Metadato Ficticio",
+      "IX.-Profesorado",
+      "Docente Ficticia Uno",
+      "docente.uno@urjc.test",
+      "contacto.ficticio@urjc.test",
+      "gestion2.urjc.es/pdi",
+      "555 00 99",
+      "555 44 33",
+      "Docentia",
+      "Fecha firma",
+      "cccccccccccccccc",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+
+    expect(output.pii.breakdown.metadata).toBe(1);
+    expect(output.pii.breakdown.sections).toBeGreaterThanOrEqual(1);
+    expect(output.pii.breakdown.emails).toBeGreaterThanOrEqual(1);
+    expect(output.pii.breakdown.phones).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () => {
+  type RouteHandler = (
+    req: IncomingMessage,
+    body: string,
+    res: ServerResponse,
+  ) => void;
+
+  let baseUrl = "";
+  let closeServer: () => Promise<void>;
+  const routes = new Map<string, RouteHandler>();
+  const requests: {
+    method: string | undefined;
+    url: string;
+    cookie: string | undefined;
+    userAgent: string | undefined;
+    body: string;
+  }[] = [];
+
+  beforeAll(async () => {
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        const reqUrl = req.url ?? "/";
+        requests.push({
+          method: req.method,
+          url: reqUrl,
+          cookie: req.headers.cookie,
+          userAgent: req.headers["user-agent"],
+          body,
+        });
+        const pathname = reqUrl.split("?", 1)[0] ?? "/";
+        const handler = routes.get(reqUrl) ?? routes.get(pathname);
+        if (handler) {
+          handler(req, body, res);
+          return;
+        }
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("Not Found");
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}/guiasdocentes`;
+    closeServer = () =>
+      new Promise((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+  });
+
+  afterAll(async () => {
+    await closeServer();
+  });
+
+  function virtualClock() {
+    let clock = 500_000;
+    const waited: number[] = [];
+    const now = () => clock;
+    const sleep = async (ms: number) => {
+      waited.push(ms);
+      clock += ms;
+    };
+    return {
+      now,
+      sleep,
+      waited,
+      rateLimiter: new HostRateLimiter({ now, sleep }),
+      robotsCache: new RobotsCache({ now }),
+    };
+  }
+
+  it("discovers Finalizada guides via technical cookie + XML + mostrarGuias.jsp enforcing 10s rate limit", async () => {
+    routes.clear();
+    requests.length = 0;
+
+    routes.set("/robots.txt", (_req, _body, res) => {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not Found");
+    });
+    routes.set("/guiasdocentes/", (_req, _body, res) => {
+      res.writeHead(200, {
+        "content-type": "text/html; charset=ISO-8859-1",
+        "set-cookie":
+          "JSESSIONID=TECHSESSION123; Path=/guiasdocentes; HttpOnly",
+      });
+      res.end("<html><body>Selector de guías ficticio</body></html>");
+    });
+    routes.set(
+      "/guiasdocentes/getAsignaturasAlumnoAjax.jsp",
+      (req, _body, res) => {
+        if (req.headers.cookie !== "JSESSIONID=TECHSESSION123") {
+          res.writeHead(403, { "content-type": "text/plain" });
+          res.end("Missing session cookie");
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "application/xml; charset=ISO-8859-1",
+        });
+        res.end(
+          Buffer.from(
+            `<?xml version="1.0" encoding="ISO-8859-1"?><asignaturas>
+              <asignatura cod='2034030'>CALIDAD DEL SOFTWARE</asignatura>
+              <asignatura cod='2034031'>SEGURIDAD INFORMÁTICA</asignatura>
+            </asignaturas>`,
+            "latin1",
+          ),
+        );
+      },
+    );
+    routes.set("/guiasdocentes/mostrarGuias.jsp", (req, body, res) => {
+      if (req.headers.cookie !== "JSESSIONID=TECHSESSION123") {
+        res.writeHead(403, { "content-type": "text/plain" });
+        res.end("Missing session cookie");
+        return;
+      }
+      const params = new URLSearchParams(body);
+      expect(params.get("txtCursoAcademico")).toBe("2026-27");
+      expect(params.get("txtTitulacion")).toBe("2034");
+      expect(params.get("txtAsignatura")).toBe("Todas");
+      res.writeHead(200, { "content-type": "text/html; charset=ISO-8859-1" });
+      res.end(
+        Buffer.from(
+          `<html><body><table>
+            <tr><th>Código</th><th>Asignatura</th><th>Estado</th></tr>
+            <tr><td>2034030</td><td>CALIDAD DEL SOFTWARE</td><td>Finalizada</td></tr>
+            <tr><td>2034031</td><td>SEGURIDAD INFORMÁTICA</td><td>Pendiente</td></tr>
+          </table></body></html>`,
+          "latin1",
+        ),
+      );
+    });
+
+    const { now, sleep, waited, rateLimiter, robotsCache } = virtualClock();
+    const result = await discoverUrjcGuides({
+      baseUrl,
+      planCode: "2034",
+      academicYear: "2026-27",
+      allowPrivateAddresses: true,
+      rateLimiter,
+      robotsCache,
+      now,
+      sleep,
+    });
+
+    expect(result.outcome).toBe("ok");
+    expect(result.totalListed).toBe(2);
+    expect(result.finalizedCount).toBe(1);
+    expect(result.guides).toEqual([
+      {
+        code: "2034030",
+        title: "CALIDAD DEL SOFTWARE",
+        academicYear: "2026-27",
+        planCode: "2034",
+        status: "Finalizada",
+        finalized: true,
+        guideUrl: `${baseUrl}/pdfGuia.jsp?txtAsignatura=2034030&txtCursoAcademico=2026-27&txtTitulacion=2034`,
+      },
+    ]);
+
+    // Every request used the project bot User-Agent and respected the 10-second floor.
+    expect(requests.every((r) => r.userAgent === DEFAULT_USER_AGENT)).toBe(
+      true,
+    );
+    expect(waited.length).toBeGreaterThanOrEqual(3);
+    expect(waited.every((ms) => ms >= URJC_MIN_INTERVAL_SECONDS * 1_000)).toBe(
+      true,
+    );
+  });
+
+  it("stops immediately when robots.txt disallows /guiasdocentes/ or TDM is reserved", async () => {
+    routes.clear();
+    requests.length = 0;
+
+    routes.set("/robots.txt", (_req, _body, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("User-agent: *\nDisallow: /guiasdocentes/\n");
+    });
+
+    const clock1 = virtualClock();
+    const blocked = await discoverUrjcGuides({
+      baseUrl,
+      planCode: "2034",
+      academicYear: "2026-27",
+      allowPrivateAddresses: true,
+      rateLimiter: clock1.rateLimiter,
+      robotsCache: clock1.robotsCache,
+      now: clock1.now,
+      sleep: clock1.sleep,
+    });
+    expect(blocked.outcome).toBe("robots_disallowed");
+    expect(requests.map((r) => r.url)).toEqual(["/robots.txt"]);
+
+    // TDM reservation header stops discovery before reading XML or HTML.
+    routes.clear();
+    requests.length = 0;
+    routes.set("/robots.txt", (_req, _body, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    routes.set("/guiasdocentes/", (_req, _body, res) => {
+      res.writeHead(200, {
+        "content-type": "text/html",
+        "tdm-reservation": "1",
+      });
+      res.end("<html>reserved</html>");
+    });
+
+    const clock2 = virtualClock();
+    const reserved = await discoverUrjcGuides({
+      baseUrl,
+      planCode: "2034",
+      academicYear: "2026-27",
+      allowPrivateAddresses: true,
+      rateLimiter: clock2.rateLimiter,
+      robotsCache: clock2.robotsCache,
+      now: clock2.now,
+      sleep: clock2.sleep,
+    });
+    expect(reserved.outcome).toBe("reserved");
+    expect(requests.map((r) => r.url)).toEqual([
+      "/robots.txt",
+      "/guiasdocentes/",
+    ]);
+  });
+});

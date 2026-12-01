@@ -1,0 +1,658 @@
+import { parse } from "node-html-parser";
+import { decodeHtmlBytes } from "../extraction/html-parser.ts";
+import { parsePdfDocument } from "../extraction/pdf-parser.ts";
+import { sanitizeDocumentPii } from "../extraction/pii.ts";
+import { normalizeLine } from "../extraction/text.ts";
+import type { ConnectorExtractionProfile } from "../extraction/types.ts";
+import { type FetchSourceResult, fetchSource } from "../fetcher.ts";
+import {
+  extractCookieHeader,
+  type PoliteHttpOptions,
+  politeHttpRequest,
+} from "../http-polite.ts";
+import type { ContentNormalizer } from "../normalizer.ts";
+import type { SourceRecord } from "../repository.ts";
+import type { ConnectorFetchOptions, SourceConnector } from "./types.ts";
+
+export const URJC_CONNECTOR_ID = "urjc-guias-pdf" as const;
+/** FU-01: 1 request every 10 seconds (matching www.urjc.es Crawl-delay: 10). */
+export const URJC_MIN_INTERVAL_SECONDS = 10;
+export const URJC_DEFAULT_BASE_URL = "https://servicios.urjc.es/guiasdocentes";
+export const URJC_LEGAL_NOTICE_URL = "https://www.urjc.es/aviso-legal-urjc";
+export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.0.0";
+
+const URJC_SIGNATURE_LINE_PATTERN =
+  /^Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
+const URJC_SIGNATURE_INLINE_PATTERN =
+  /\bFecha\s+firma\s*:[^\n]*(?:\|\s*Hash\s*:[^\n]*)?/gi;
+const URJC_HASH_LINE_PATTERN = /^Hash\s*:\s*[0-9a-f]{8,}$/i;
+const URJC_PAGE_NUMBER_PATTERN = /^P[aá]gina\s+\d+\s+de\s+\d+$/i;
+
+/**
+ * Deterministic extraction and PII removal profile for URJC PDF teaching guides
+ * (`FU-01`, `DOMINIO.md` §5.1).
+ *
+ * - Strips per-download signature footers (`Fecha firma: ... | Hash: ...`).
+ * - Discards the entire `IX.-Profesorado` section plus personal URLs, emails
+ *   and phone numbers before creating any fragments.
+ * - Extracts exact credits (`6` ECTS), code, title, period, language of
+ *   instruction, contents (`IV`) and learning outcomes (`III`).
+ */
+export const urjcExtractionProfile: ConnectorExtractionProfile = {
+  profileId: URJC_CONNECTOR_ID,
+  version: "1.0.0",
+  format: "pdf",
+  excludeLinePatterns: [
+    URJC_SIGNATURE_LINE_PATTERN,
+    URJC_HASH_LINE_PATTERN,
+    URJC_PAGE_NUMBER_PATTERN,
+  ],
+  sectionHeadingPatterns: [
+    /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
+  ],
+  pii: {
+    sectionHeadingPatterns: [
+      /^(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b/i,
+      /\bequipo\s+docente\b/i,
+    ],
+    inlineLabelPatterns: [
+      /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor[ií]as?|nombre\s+y\s+apellidos)$/i,
+    ],
+    personalUrlPatterns: [
+      /https?:\/\/(?:gestion2|servicios|www)\.urjc\.es\/(?:pdi|directorio|profesorado)\/\S+/i,
+    ],
+  },
+  fields: {
+    code: [
+      { labelPattern: /^c[oó]digo(?:\s+de\s+la\s+asignatura)?$/i },
+      { labelPattern: /^cod\.?\s*asignatura$/i },
+    ],
+    title: [
+      { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
+      { labelPattern: /^denominaci[oó]n$/i },
+      { labelPattern: /^t[ií]tulo$/i },
+    ],
+    credits: [
+      {
+        labelPattern: /^n\.?[º°o.]?\s*(?:de\s+)?cr[eé]ditos(?:\s+ects)?$/i,
+        defaultCreditSystem: "ECTS",
+      },
+      {
+        labelPattern: /^cr[eé]ditos(?:\s+ects)?$/i,
+        defaultCreditSystem: "ECTS",
+      },
+    ],
+    period: [
+      { labelPattern: /^per[ií]odo\s+de\s+impartici[oó]n$/i },
+      { labelPattern: /^per[ií]odo$/i },
+      { labelPattern: /^(?:cuatrimestre|semestre)$/i },
+    ],
+    languages: [
+      { labelPattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte$/i },
+      { labelPattern: /^idioma(?:s)?$/i },
+    ],
+    learningOutcomes: [
+      {
+        sectionHeadingPattern:
+          /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias)/i,
+      },
+      { sectionHeadingPattern: /resultados\s+de\s+aprendizaje/i },
+    ],
+    contents: [
+      {
+        sectionHeadingPattern: /^IV\s*\.?\s*[-–—]\s*(?:contenidos?|temario)/i,
+      },
+      { sectionHeadingPattern: /contenidos?/i },
+    ],
+  },
+  criticalFields: ["code", "title", "credits", "contents"],
+};
+
+/**
+ * AR-13 content normalizer for URJC PDFs: extracts deterministic, PII-free text
+ * without the dynamic per-download signing footer (`Fecha firma: ... | Hash: ...`)
+ * so repeated downloads of the same guide produce one capture by
+ * `normalizedTextSha256`. Falls back to `null` (raw file SHA-256) if the PDF
+ * cannot be parsed.
+ */
+export const urjcPdfNormalizer: ContentNormalizer = {
+  version: URJC_NORMALIZER_VERSION,
+  normalize: async ({ bytes }) => {
+    try {
+      const parsed = await parsePdfDocument(bytes, urjcExtractionProfile);
+      const { document } = sanitizeDocumentPii(
+        parsed,
+        urjcExtractionProfile.pii,
+      );
+      const normalized = document.sections
+        .map((section) =>
+          section.heading
+            ? `${section.heading}\n${section.text}`
+            : section.text,
+        )
+        .map((part) =>
+          part
+            .replace(URJC_SIGNATURE_INLINE_PATTERN, "")
+            .split("\n")
+            .map((line) => normalizeLine(line))
+            .filter((line) => line.length > 0)
+            .join("\n"),
+        )
+        .filter((part) => part.length > 0)
+        .join("\n\n");
+      return normalized.length > 0 ? normalized : null;
+    } catch {
+      return null;
+    }
+  },
+};
+
+export type UrjcSubjectEntry = {
+  code: string;
+  title: string;
+};
+
+export type UrjcGuideStatusEntry = {
+  code: string | null;
+  title: string;
+  status: string;
+  finalized: boolean;
+};
+
+export type UrjcDiscoveredGuide = {
+  code: string;
+  title: string;
+  academicYear: string;
+  planCode: string;
+  status: string;
+  finalized: boolean;
+  guideUrl: string;
+};
+
+export type UrjcGuideParams = {
+  endpointUrl: string;
+  directoryUrl: string;
+  academicYear: string;
+  planCode: string;
+  subjectCode: string;
+};
+
+export type DiscoverUrjcGuidesInput = PoliteHttpOptions & {
+  /** Base URL of the URJC teaching guides application (parametrizable for tests). */
+  baseUrl?: string;
+  /** Degree / study plan code (e.g. "2034"). Never hardcoded in business logic. */
+  planCode: string;
+  /** Academic year in `YYYY-YY` format (e.g. "2026-27"). */
+  academicYear: string;
+  /** When true (default), returns only guides whose status is «Finalizada». */
+  onlyFinalized?: boolean;
+};
+
+export type DiscoverUrjcGuidesResult =
+  | {
+      outcome: "ok";
+      guides: UrjcDiscoveredGuide[];
+      totalListed: number;
+      finalizedCount: number;
+    }
+  | {
+      outcome: "robots_disallowed" | "reserved" | "failed";
+      guides: [];
+      totalListed: 0;
+      finalizedCount: 0;
+      errorCode: string;
+    };
+
+function trimTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_, dec: string) =>
+      String.fromCodePoint(Number.parseInt(dec, 10)),
+    )
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+}
+
+function normalizeLookupKey(text: string): string {
+  return normalizeLine(text)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/** Builds the canonical public URL identifying a URJC guide for a plan, year and subject. */
+export function buildUrjcGuideUrl(input: {
+  baseUrl?: string;
+  academicYear: string;
+  planCode: string;
+  subjectCode: string;
+}): string {
+  const base = trimTrailingSlash(input.baseUrl ?? URJC_DEFAULT_BASE_URL);
+  const params = new URLSearchParams({
+    txtAsignatura: input.subjectCode.trim(),
+    txtCursoAcademico: input.academicYear.trim(),
+    txtTitulacion: input.planCode.trim(),
+  });
+  return `${base}/pdfGuia.jsp?${params.toString()}`;
+}
+
+/** Extracts URJC `pdfGuia.jsp` POST parameters from a canonical guide URL, if present. */
+export function parseUrjcGuideUrl(rawUrl: string): UrjcGuideParams | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const academicYear = parsed.searchParams.get("txtCursoAcademico")?.trim();
+  const planCode = parsed.searchParams.get("txtTitulacion")?.trim();
+  const subjectCode = parsed.searchParams.get("txtAsignatura")?.trim();
+  if (!academicYear || !planCode || !subjectCode) return null;
+
+  const endpointUrl = `${parsed.origin}${parsed.pathname}`;
+  const lastSlash = parsed.pathname.lastIndexOf("/");
+  const dirPath =
+    lastSlash >= 0 ? parsed.pathname.slice(0, lastSlash + 1) : "/";
+  const directoryUrl = `${parsed.origin}${dirPath}`;
+
+  return {
+    endpointUrl,
+    directoryUrl,
+    academicYear,
+    planCode,
+    subjectCode,
+  };
+}
+
+const ASIGNATURA_XML_PATTERN =
+  /<asignatura\b[^>]*\bcod\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/asignatura>/gi;
+
+/**
+ * Parses the XML returned by `getAsignaturasAlumnoAjax.jsp` into `{ code, title }`
+ * entries without carrying any personal data.
+ */
+export function parseUrjcSubjectsXml(xmlText: string): UrjcSubjectEntry[] {
+  const seen = new Set<string>();
+  const subjects: UrjcSubjectEntry[] = [];
+
+  for (const match of xmlText.matchAll(ASIGNATURA_XML_PATTERN)) {
+    const code = normalizeLine(decodeXmlEntities(match[1] ?? match[2] ?? ""));
+    const title = normalizeLine(decodeXmlEntities(match[3] ?? ""));
+    if (!code || !title || seen.has(code)) continue;
+    seen.add(code);
+    subjects.push({ code, title });
+  }
+
+  return subjects;
+}
+
+/**
+ * Parses the HTML table returned by `mostrarGuias.jsp` to extract each subject's
+ * publication status (specifically whether it is «Finalizada»).
+ */
+export function parseUrjcGuideStatusesHtml(
+  htmlText: string,
+): UrjcGuideStatusEntry[] {
+  const root = parse(htmlText, { comment: false });
+  const entries: UrjcGuideStatusEntry[] = [];
+
+  for (const table of root.querySelectorAll("table")) {
+    const rows = table
+      .querySelectorAll("tr")
+      .filter((row) => row.closest("table") === table);
+    if (rows.length === 0) continue;
+
+    let codeCol = -1;
+    let titleCol = -1;
+    let statusCol = -1;
+
+    for (const row of rows) {
+      const cells = row.querySelectorAll("th, td").filter((cell) => {
+        return cell.parentNode === row;
+      });
+      if (cells.length === 0) continue;
+
+      const isHeaderRow = cells.every((cell) => cell.tagName === "TH");
+      if (isHeaderRow) {
+        cells.forEach((cell, idx) => {
+          const header = normalizeLookupKey(cell.text);
+          if (header.includes("codigo") || header === "cod") codeCol = idx;
+          else if (header.includes("asignatura") || header.includes("nombre")) {
+            titleCol = idx;
+          } else if (header.includes("estado")) statusCol = idx;
+        });
+        continue;
+      }
+
+      const hiddenInput = row.querySelector('input[name="txtAsignatura"]');
+      let code: string | null =
+        hiddenInput?.getAttribute("value")?.trim() || null;
+
+      if (!code) {
+        const attrTarget = row
+          .querySelector("[data-asignatura], [onclick], a[href]")
+          ?.getAttribute("data-asignatura")
+          ?.trim();
+        if (attrTarget) code = attrTarget;
+      }
+
+      if (!code && codeCol >= 0) {
+        const codeCell = cells[codeCol];
+        if (codeCell) {
+          const candidate = normalizeLine(codeCell.text);
+          if (/^[A-Za-z0-9_-]{3,20}$/.test(candidate)) code = candidate;
+        }
+      }
+
+      if (!code) {
+        const rowHtml = row.innerHTML;
+        const paramMatch =
+          /(?:txtAsignatura|codAsignatura|pdfGuia)\s*(?:=|\()\s*['"]?([0-9]{4,12})['"]?/i.exec(
+            rowHtml,
+          );
+        if (paramMatch?.[1]) code = paramMatch[1];
+      }
+
+      const cellTexts = cells.map((cell) => normalizeLine(cell.text));
+      const statusCellText = statusCol >= 0 ? cellTexts[statusCol] : undefined;
+      const statusText =
+        statusCellText ||
+        (cellTexts.find((text) =>
+          /\b(?:finalizada|pendiente|borrador|en\s+elaboraci[oó]n|publicada)\b/i.test(
+            text,
+          ),
+        ) ??
+          "");
+
+      const titleCellText = titleCol >= 0 ? cellTexts[titleCol] : undefined;
+      const titleText =
+        titleCellText ||
+        (cellTexts.find(
+          (text) =>
+            text.length > 2 &&
+            text !== code &&
+            text !== statusText &&
+            !/^(?:ver|descargar|pdf|gu[ií]a)$/i.test(text),
+        ) ??
+          "");
+
+      if (!code && !titleText) continue;
+      if (!statusText) continue;
+
+      entries.push({
+        code,
+        title: titleText,
+        status: statusText,
+        finalized: /\bfinalizada\b/i.test(normalizeLookupKey(statusText)),
+      });
+    }
+  }
+
+  return entries;
+}
+
+/**
+ * Discovers public URJC guides for a given plan and academic year following
+ * `FU-01` (`DOMINIO.md` §5.1) without an automated browser (ADR-015):
+ * 1. `GET /guiasdocentes/` to acquire a technical session cookie.
+ * 2. `POST getAsignaturasAlumnoAjax.jsp?codPlan=...&alumno=1&cursoAcademico=...`
+ *    to obtain the XML list of subjects.
+ * 3. `POST mostrarGuias.jsp` to inspect each guide's publication status
+ *    (keeping «Finalizada» guides by default).
+ */
+export async function discoverUrjcGuides(
+  input: DiscoverUrjcGuidesInput,
+): Promise<DiscoverUrjcGuidesResult> {
+  const baseUrl = trimTrailingSlash(input.baseUrl ?? URJC_DEFAULT_BASE_URL);
+  const minIntervalSeconds = Math.max(
+    URJC_MIN_INTERVAL_SECONDS,
+    input.minIntervalSeconds ?? URJC_MIN_INTERVAL_SECONDS,
+  );
+  const sharedOptions: PoliteHttpOptions = {
+    ...input,
+    minIntervalSeconds,
+  };
+
+  // 1. Technical session bootstrap.
+  const landing = await politeHttpRequest({
+    ...sharedOptions,
+    url: `${baseUrl}/`,
+    method: "GET",
+  });
+  if (landing.outcome !== "ok") {
+    return {
+      outcome: landing.outcome,
+      guides: [],
+      totalListed: 0,
+      finalizedCount: 0,
+      errorCode: landing.errorCode,
+    };
+  }
+  const cookieHeader = extractCookieHeader(landing.headers);
+  const sessionHeaders: Record<string, string> = cookieHeader
+    ? { cookie: cookieHeader }
+    : {};
+
+  // 2. Subject XML listing.
+  const ajaxParams = new URLSearchParams({
+    codPlan: input.planCode.trim(),
+    alumno: "1",
+    cursoAcademico: input.academicYear.trim(),
+  });
+  const xmlResponse = await politeHttpRequest({
+    ...sharedOptions,
+    url: `${baseUrl}/getAsignaturasAlumnoAjax.jsp?${ajaxParams.toString()}`,
+    method: "POST",
+    headers: sessionHeaders,
+  });
+  if (xmlResponse.outcome !== "ok") {
+    return {
+      outcome: xmlResponse.outcome,
+      guides: [],
+      totalListed: 0,
+      finalizedCount: 0,
+      errorCode: xmlResponse.errorCode,
+    };
+  }
+  const xmlText = decodeHtmlBytes(
+    xmlResponse.bytes,
+    xmlResponse.contentType,
+    "iso-8859-1",
+  );
+  const subjects = parseUrjcSubjectsXml(xmlText);
+
+  // 3. Publication status table (`mostrarGuias.jsp`).
+  const statusBody = new URLSearchParams({
+    txtCursoAcademico: input.academicYear.trim(),
+    txtTitulacion: input.planCode.trim(),
+    txtAsignatura: "Todas",
+  }).toString();
+  const statusResponse = await politeHttpRequest({
+    ...sharedOptions,
+    url: `${baseUrl}/mostrarGuias.jsp`,
+    method: "POST",
+    body: statusBody,
+    headers: {
+      ...sessionHeaders,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+  });
+  if (statusResponse.outcome !== "ok") {
+    return {
+      outcome: statusResponse.outcome,
+      guides: [],
+      totalListed: 0,
+      finalizedCount: 0,
+      errorCode: statusResponse.errorCode,
+    };
+  }
+
+  const statusHtml = decodeHtmlBytes(
+    statusResponse.bytes,
+    statusResponse.contentType,
+    "iso-8859-1",
+  );
+  const statusEntries = parseUrjcGuideStatusesHtml(statusHtml);
+  const byCode = new Map<string, UrjcGuideStatusEntry>();
+  const byTitle = new Map<string, UrjcGuideStatusEntry>();
+  for (const entry of statusEntries) {
+    if (entry.code) byCode.set(entry.code, entry);
+    if (entry.title) byTitle.set(normalizeLookupKey(entry.title), entry);
+  }
+
+  const allGuides: UrjcDiscoveredGuide[] = subjects.map((subject) => {
+    const matched =
+      byCode.get(subject.code) ??
+      byTitle.get(normalizeLookupKey(subject.title));
+    return {
+      code: subject.code,
+      title: subject.title,
+      academicYear: input.academicYear.trim(),
+      planCode: input.planCode.trim(),
+      status: matched?.status ?? "Desconocido",
+      finalized: matched?.finalized ?? false,
+      guideUrl: buildUrjcGuideUrl({
+        baseUrl,
+        academicYear: input.academicYear,
+        planCode: input.planCode,
+        subjectCode: subject.code,
+      }),
+    };
+  });
+
+  const onlyFinalized = input.onlyFinalized ?? true;
+  const finalizedCount = allGuides.filter((guide) => guide.finalized).length;
+  const guides = onlyFinalized
+    ? allGuides.filter((guide) => guide.finalized)
+    : allGuides;
+
+  return {
+    outcome: "ok",
+    guides,
+    totalListed: allGuides.length,
+    finalizedCount,
+  };
+}
+
+export type FetchUrjcGuideOptions = ConnectorFetchOptions & {
+  /** Optional already-acquired technical session cookie for batch runs. */
+  sessionCookie?: string;
+};
+
+/**
+ * Fetches one registered URJC PDF guide through the respectful `fetchSource`
+ * pipeline using POST `pdfGuia.jsp`, technical session cookie bootstrap,
+ * 10-second rate limit floor (`FU-01`) and AR-13 signature-stripping normalizer.
+ */
+export async function fetchUrjcGuide(
+  src: SourceRecord,
+  options: FetchUrjcGuideOptions = {},
+): Promise<FetchSourceResult> {
+  const targetUrl = options.targetUrl ?? src.url;
+  const minIntervalSeconds = Math.max(
+    URJC_MIN_INTERVAL_SECONDS,
+    src.minIntervalSeconds,
+    options.minIntervalSeconds ?? 0,
+  );
+
+  // Do not perform session bootstrap when the source is inactive or TDM-reserved;
+  // let fetchSource record the policy outcome with zero HTTP traffic.
+  const params =
+    src.status === "active" && src.tdmReservation !== "reserved"
+      ? parseUrjcGuideUrl(targetUrl)
+      : null;
+
+  if (!params) {
+    return fetchSource({
+      ...options,
+      sourceId: src.id,
+      targetUrl,
+      normalizer: urjcPdfNormalizer,
+      minIntervalSeconds,
+    });
+  }
+
+  let cookieHeader: string | null = options.sessionCookie ?? null;
+  if (!cookieHeader) {
+    const bootstrap = await politeHttpRequest({
+      url: params.directoryUrl,
+      method: "GET",
+      minIntervalSeconds,
+      fetchFn: options.fetchFn,
+      robotsCache: options.robotsCache,
+      rateLimiter: options.rateLimiter,
+      lookupAddresses: options.lookupAddresses,
+      userAgent: options.userAgent,
+      botName: options.botName,
+      maxAttempts: options.maxAttempts,
+      baseBackoffMs: options.baseBackoffMs,
+      maxRedirects: options.maxRedirects,
+      robotsTimeoutMs: options.robotsTimeoutMs,
+      requestTimeoutMs: options.requestTimeoutMs,
+      maxBytes: options.maxBytes,
+      maxRetryAfterMs: options.maxRetryAfterMs,
+      allowPrivateAddresses: options.allowPrivateAddresses,
+      now: options.now,
+      sleep: options.sleep,
+    });
+    if (bootstrap.outcome === "ok") {
+      cookieHeader = extractCookieHeader(bootstrap.headers);
+    } else if (bootstrap.outcome === "reserved") {
+      // Do not POST pdfGuia.jsp when the host itself signals TDM reservation.
+      return {
+        outcome: "reserved",
+        captureId: null,
+        storedNewCapture: false,
+        httpStatus: bootstrap.httpStatus,
+        attempts: 1,
+        fileKey: null,
+        fileSha256: null,
+        normalizedTextSha256: null,
+        normalizerVersion: null,
+      };
+    }
+  }
+
+  const requestBody = new URLSearchParams({
+    txtAsignatura: params.subjectCode,
+    txtTitulacion: params.planCode,
+    txtCursoAcademico: params.academicYear,
+  }).toString();
+
+  const requestHeaders: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    ...(cookieHeader ? { cookie: cookieHeader } : {}),
+  };
+
+  return fetchSource({
+    ...options,
+    sourceId: src.id,
+    targetUrl,
+    requestUrl: params.endpointUrl,
+    method: "POST",
+    requestBody,
+    requestHeaders,
+    normalizer: urjcPdfNormalizer,
+    minIntervalSeconds,
+  });
+}
+
+export const urjcConnector: SourceConnector = {
+  id: URJC_CONNECTOR_ID,
+  format: "pdf",
+  defaultMinIntervalSeconds: URJC_MIN_INTERVAL_SECONDS,
+  defaultBaseUrl: URJC_DEFAULT_BASE_URL,
+  legalNoticeUrl: URJC_LEGAL_NOTICE_URL,
+  normalizer: urjcPdfNormalizer,
+  extractionProfile: urjcExtractionProfile,
+  fetch: fetchUrjcGuide,
+};
