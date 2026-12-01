@@ -56,6 +56,7 @@ export const GLOBAL_RESOURCE: GlobalResource = Object.freeze({
  * `authorize`.
  */
 export type ResourceFor = {
+  "catalog.public.read": GlobalResource;
   "student.area.enter": GlobalResource;
   "team.backoffice.enter": GlobalResource;
   "team.institutions.manage": GlobalResource;
@@ -65,6 +66,7 @@ export type ResourceFor = {
 export type Action = keyof ResourceFor;
 
 const EXPECTED_KIND: { [A in Action]: ResourceFor[A]["kind"] } = {
+  "catalog.public.read": "global",
   "student.area.enter": "global",
   "team.backoffice.enter": "global",
   "team.institutions.manage": "global",
@@ -162,6 +164,9 @@ export function authorize<A extends Action>(
   resource: ResourceFor[A],
   now: Date = new Date(),
 ): Decision {
+  if (actor.kind === "visitor" && action === "catalog.public.read") {
+    return resource?.kind === EXPECTED_KIND[action] ? ALLOW : FORBIDDEN;
+  }
   if (actor.kind !== "user") {
     return { allowed: false, reason: "unauthenticated" };
   }
@@ -169,6 +174,8 @@ export function authorize<A extends Action>(
   // kind, but a cast at runtime must not widen access.
   if (resource?.kind !== EXPECTED_KIND[action as Action]) return FORBIDDEN;
   switch (action as Action) {
+    case "catalog.public.read":
+      return ALLOW;
     case "account.security.manage":
       // Every signed-in user manages their own security (2FA), whatever their
       // memberships. This is also where a team member without MFA is sent.

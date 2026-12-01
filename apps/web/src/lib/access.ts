@@ -28,19 +28,35 @@ type ResourceArg<A extends Action> = ResourceFor[A] extends GlobalResource
  * input); it is where sign-in returns to. The resource, when the action needs
  * one, is built from data read from the database, never from the request.
  */
+export async function requireAccess(
+  action: "catalog.public.read",
+  currentPath: string,
+  ...resource: ResourceArg<"catalog.public.read">
+): Promise<Actor>;
+export async function requireAccess<
+  A extends Exclude<Action, "catalog.public.read">,
+>(
+  action: A,
+  currentPath: string,
+  ...resource: ResourceArg<A>
+): Promise<SignedInActor>;
 export async function requireAccess<A extends Action>(
   action: A,
   currentPath: string,
   ...[resource]: ResourceArg<A>
-): Promise<SignedInActor> {
+): Promise<Actor> {
   const actor = await getActor(await headers());
   const decision = authorize(
     actor,
     action,
     (resource ?? GLOBAL_RESOURCE) as ResourceFor[A],
   );
-  if (decision.allowed && actor.kind === "user") return actor;
-
+  if (
+    decision.allowed &&
+    (actor.kind === "user" || action === "catalog.public.read")
+  ) {
+    return actor;
+  }
   const reason = decision.allowed ? "unauthenticated" : decision.reason;
   switch (reason) {
     case "unauthenticated":

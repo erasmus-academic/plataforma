@@ -67,7 +67,19 @@ describe("requireAccess", () => {
     ).rejects.toThrow("forbidden");
   });
 
-  it("never lets through an allowed decision for a visitor", async () => {
+  it("allows a visitor to read the public catalog when authorized", async () => {
+    const visitor = { kind: "visitor" };
+    getActor.mockResolvedValue(visitor);
+    authorize.mockReturnValue({ allowed: true });
+    await expect(
+      requireAccess("catalog.public.read", "/catalogo"),
+    ).resolves.toBe(visitor);
+    expect(authorize).toHaveBeenCalledWith(visitor, "catalog.public.read", {
+      kind: "global",
+    });
+  });
+
+  it("never lets through an allowed decision for a visitor on a private page", async () => {
     getActor.mockResolvedValue({ kind: "visitor" });
     authorize.mockReturnValue({ allowed: true });
     await expect(

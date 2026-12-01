@@ -293,6 +293,64 @@ describe("authorize: defaults", () => {
   });
 });
 
+describe("authorize: catalog.public.read", () => {
+  const action = "catalog.public.read";
+  const visitor = { kind: "visitor" } satisfies Actor;
+
+  it.each([
+    ["visitor", visitor],
+    ["student", user([membership("student")])],
+    ["team without MFA", user([membership("team")])],
+    ["team with MFA", user([membership("team")], true)],
+    [
+      "expired membership",
+      user([membership("team", { validUntil: NOW })], true),
+    ],
+    [
+      "revoked membership",
+      user([membership("team", { revokedAt: hours(-1) })], true),
+    ],
+    [
+      "future membership",
+      user([membership("team", { validFrom: hours(1) })], true),
+    ],
+    [
+      "scoped membership",
+      user(
+        [membership("team", { scopeType: "institution", scopeId: "other" })],
+        true,
+      ),
+    ],
+  ] as const)("allows %s to read only the global catalog", (_name, actor) => {
+    expect(authorize(actor, action, GLOBAL_RESOURCE, NOW)).toEqual(allowed);
+    for (const resource of [
+      { kind: "institution", institutionId: "other" },
+      { kind: "user", ownerUserId: "user_2", institutionId: null },
+      undefined,
+    ]) {
+      expect(authorize(actor, action, resource as never, NOW)).toEqual(
+        denied("forbidden"),
+      );
+    }
+  });
+
+  it.each([
+    "student.area.enter",
+    "team.backoffice.enter",
+    "team.institutions.manage",
+    "team.rules.manage",
+    "account.security.manage",
+  ] as const)(
+    "keeps %s private for a visitor who can read the catalog",
+    (privateAction) => {
+      expect(authorize(visitor, action, GLOBAL_RESOURCE, NOW)).toEqual(allowed);
+      expect(authorize(visitor, privateAction, GLOBAL_RESOURCE, NOW)).toEqual(
+        denied("unauthenticated"),
+      );
+    },
+  );
+});
+
 describe("resources and scope (I1-15)", () => {
   const INST_A = "inst_a";
   const INST_B = "inst_b";
