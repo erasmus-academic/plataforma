@@ -30,6 +30,7 @@ const config: NextConfig = {
     "@ea/collaboration",
     "@ea/tracking",
     "@ea/services",
+    "@ea/error-reporting",
     "@ea/identity",
     "@ea/audit",
     "@ea/notifications",

@@ -282,7 +282,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `apps/web` | Next.js (App Router): las **puertas** (páginas por actor) y la API (`app/api`) | Puertas |
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
-| `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files` y `jobs` | Base |
+| `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files`, `jobs` y `error-reporting` | Base |
 | `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar) | — |
 | `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
@@ -291,12 +291,13 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 
 ### 12.2 Estado de cada módulo
 
-| Paquete | Estado a 30/11/2026 | Incremento en que se llena |
+| Paquete | Estado a 01/12/2026 | Incremento en que se llena |
 | --- | --- | --- |
 | `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y `getDb()` | 0 |
 | `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team` y `repair-memberships`) | 0 |
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
+| `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
 | `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura. `put(bytes)` devuelve el SHA-256 y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
@@ -354,7 +355,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), Container Apps Job del worker en su propio entorno `ea-pruebas-jobs-env` (una ejecución diaria y arranques a mano; sin coste en reposo; su despliegue se activa con la variable `DEPLOY_WORKER`), PostgreSQL B1ms, Blob Storage privado (LRS, contenedor `files`) y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
 | Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
 
-Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET` y `ADMIN_TARGET_EMAIL`. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
+Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`. La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
 
 ### 12.7 Convenciones
 

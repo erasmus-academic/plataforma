@@ -14,7 +14,7 @@ const modules = layers.flatMap((layer) =>
 
 describe("module packages", () => {
   it("finds the expected number of modules", () => {
-    expect(modules.filter((m) => m.layer === "base")).toHaveLength(7);
+    expect(modules.filter((m) => m.layer === "base")).toHaveLength(8);
     expect(modules.filter((m) => m.layer === "core")).toHaveLength(9);
   });
 
