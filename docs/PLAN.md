@@ -82,9 +82,11 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - cualquier función para el estudiante más allá de consultar el catálogo.
 
 **Orden recomendado:**
-- I1-01, I1-02 e I1-03 en paralelo;
+- I1-01, I1-02, I1-03 e I1-15 en paralelo, y S-15 en paralelo, hecho antes de cerrar el incremento 1;
 - I1-04 e I1-10 (decisiones) en paralelo;
-- después I1-05 → I1-06 → I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
+- después I1-05 → I1-06 → I1-16, I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
+- I1-15 tiene que estar hecho antes de I1-07, que trae las primeras acciones nuevas.
+- I1-16 tiene que estar hecho antes de I1-09 e I1-11, que son los primeros en guardar guías reales con datos del profesorado.
 
 ### I1-01 · Cola de trabajos y proceso en segundo plano desplegable
 - **Módulos:** `@ea/jobs`, `apps/worker`, `infra/`. **Crítico:** sí (despliegue).
@@ -142,10 +144,16 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
     - usa ETag y Last-Modified;
     - reintenta con espera creciente;
     - **no descarga si hay reserva**: entonces solo guarda el enlace;
-  - captura inmutable por SHA-256; si la huella no cambia, no crea captura nueva;
+  - captura inmutable con **dos huellas** (AR-13, #15):
+    - SHA-256 del archivo, que es la clave en `@ea/files`;
+    - **huella del texto normalizado**: I1-05 solo define el **punto de extensión** para que cada conector aporte su normalización, y lo prueba con un normalizador falso. La regla real de la URJC (quitar el pie «Fecha firma: … | Hash: …», que cambia en cada descarga) entra con su conector en I1-09;
+    - `capture` guarda también la **versión de la normalización**: si cambia, se sabe por qué cambian las huellas;
+    - se crea captura nueva **solo si cambia la huella del texto**. Si el texto no se puede obtener, se usa la del archivo;
+  - las capturas se guardan en `@ea/files` en un **espacio propio de capturas** (prefijo `captures/`), separado de las exportaciones (I1-16);
   - estados de captura del apartado 6 de ARQUITECTURA.
 - **Hecho cuando:**
   - pruebas con un servidor local simulado: robots que prohíbe, reserva, 304, 5xx con reintentos y cambio de contenido;
+  - una prueba con un **normalizador falso** y dos archivos ficticios que solo se diferencian en lo que este quita: dan una sola captura;
   - ninguna prueba sale a internet.
 - **Fuera:** conectores concretos (I1-09, I1-11) y extracción (I1-06).
 
@@ -189,7 +197,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Fuera:** búsqueda por significado (I2-05).
 
 ### I1-09 · Conectores de origen: URJC y UAM
-- **Módulos:** `sources`. **Crítico:** sí (fuentes nuevas). **Depende de** I1-04 aprobado, I1-05 e I1-06.
+- **Módulos:** `sources`. **Crítico:** sí (fuentes nuevas). **Depende de** I1-04 aprobado, I1-05, I1-06 e I1-16.
 - **Qué:** un conector por fuente aprobada que lista las guías del plan piloto y curso vigente, las captura y aplica su mapa de extracción.
 - **Hecho cuando:** en `pruebas` están capturadas y extraídas todas las asignaturas de los planes piloto, y el informe de calidad está revisado.
 - **Fuera:** otras titulaciones.
@@ -200,7 +208,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Hecho cuando:** la lista está en DOMINIO.md con la fuente de cada destino.
 
 ### I1-11 · Conectores de destino
-- **Módulos:** `sources`. **Crítico:** sí. **Depende de** I1-10 y de una evaluación por fuente, igual que I1-04.
+- **Módulos:** `sources`. **Crítico:** sí. **Depende de** I1-10, I1-16 y de una evaluación por fuente, igual que I1-04.
 - **Qué:** un conector genérico configurable (HTML o PDF con mapa de campos) y, solo si hace falta, conectores específicos.
 - **Hecho cuando:** las guías de los destinos elegidos están capturadas y extraídas en `pruebas`.
 
@@ -224,12 +232,51 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - acción `catalog.public.read`, permitida a todos.
 - **Hecho cuando:** pasa axe y hay una prueba de extremo a extremo de visitante.
 
+### I1-16 · Retención de las guías originales
+- **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). Decisión D18 (#75).
+- **Por qué:** la guía original se guarda tal cual y trae datos del profesorado (DOMINIO 5.1). Los fragmentos ya se guardan limpios (I1-06), pero el original no caduca nunca.
+- **Qué:**
+  - **se guardan siempre:** los metadatos de la captura (URL, fecha, estado HTTP, las dos huellas y la versión de la normalización) y la extracción y los fragmentos limpios;
+  - **cubre todas las capturas con datos del profesorado:** las guías y también los **listados** (por ejemplo, el de la UAM, que trae la columna de docentes);
+  - **la prueba de una cita, tras borrar el original,** es el fragmento limpio más la huella del texto de su captura: con eso se comprueba que la cita salió de esa versión de la guía;
+  - **caducan** solo los bytes del original. Se borran **30 días** después de que el equipo publique o rechace la captura, y como máximo a los **90 días** si nadie la revisa (Q-09);
+  - `@ea/files` separa las capturas del resto con un **espacio de nombres** (prefijo `captures/` en Blob y una carpeta propia en disco), porque en el mismo contenedor van las exportaciones (ADR-013) y las claves son solo la SHA-256;
+  - `@ea/files` gana `delete(key)`, que solo usa el módulo `sources`. **Una prueba de límites en la CI** falla si se usa desde otro sitio;
+  - tabla `capture_purge` de solo inserción (captura, fecha y motivo): **la captura no se modifica** y pasa a mostrarse como «original eliminado por retención»;
+  - trabajo diario `sources.purge_originals` en el worker. Es idempotente, **tolera que el archivo ya no exista** y solo borra un archivo si ninguna captura vigente lo comparte. Cada borrado queda en la auditoría;
+  - **red de seguridad en Azure:** una regla de ciclo de vida **solo sobre el prefijo `captures/`** borra cualquier blob con más de **120 días**. No toca las exportaciones;
+  - documentar que el *soft delete* de 7 días retrasa una semana el borrado definitivo.
+- **Hecho cuando:**
+  - pruebas de integración: borra al cumplir el plazo, respeta los archivos compartidos (también con **una captura simultánea** que comparte archivo), tolera un archivo ya borrado, no modifica la captura y registra la auditoría;
+  - la prueba de límites de `delete(key)` está en la CI;
+  - la regla de ciclo de vida está en Bicep;
+  - si hace falta el original después, se vuelve a descargar de la fuente pública como captura nueva.
+- **Fuera:** el borrado de cuentas y datos de usuarios (S-07).
+
 ### I1-14 · Cierre del incremento 1
 - **Qué:**
   - medir la cobertura y el tiempo y coste por guía;
   - observación con 1–2 estudiantes reales que revisan si los datos de su titulación son correctos (sin cuentas reales en las pruebas);
   - ESTADO.md y DOMINIO.md al día.
 - **Hecho cuando:** se cumple el «Listo cuando» del incremento y se conoce el coste de incorporar una titulación.
+
+### I1-15 · Autorización por recurso y ámbito
+- **Módulos:** `@ea/identity`, `apps/web`. **Crítico:** sí (permisos). Decisión AR-08.
+- **Qué:**
+  - la decisión central pasa a ser `authorize(actor, action, resource)`;
+  - el recurso es una unión cerrada que dice a quién pertenece lo que se pide: a nadie en concreto (global), a una institución o a un usuario (con su institución, si la tiene);
+  - una membresía con ámbito `institution` solo cuenta sobre recursos de esa institución; una global, sobre lo que permita la regla de la acción;
+  - **el recurso se construye con datos leídos de la base** (a qué institución o usuario pertenece lo que se pide), **nunca con datos de la petición**;
+  - `requireAccess` acepta el recurso;
+  - las tres acciones actuales se comportan igual que hoy;
+  - ARQUITECTURA (apartados 12.5 y 14) al día.
+- **Hecho cuando:** hay pruebas de que:
+  - una membresía de una institución no da acceso a recursos de otra ni a recursos globales;
+  - un usuario no accede a un recurso de otro usuario;
+  - las acciones actuales dan el mismo resultado que antes;
+  - un **identificador de institución manipulado en la petición no da acceso**;
+  - hay casos negativos para cada actor: visitante, estudiante, equipo sin verificación en dos pasos, y membresías caducadas, revocadas y futuras.
+- **Fuera:** los roles de coordinación y universidad y sus acciones (incrementos 5 y 7).
 
 ## 5. Incremento 2 · Motor y propuesta
 
@@ -330,14 +377,27 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Qué:** el flujo 5.3 de ARQUITECTURA:
   - borrador con guardado automático y detección de conflictos;
   - «Guardar versión» inmutable con clave de idempotencia;
+  - la versión es **el objeto que revisará la coordinación** (incremento 5): guarda referencias exactas a las ediciones, normas, análisis y fragmentos citados, y se puede mostrar y compartir tal como se guardó, sin recalcular nada;
   - exportación en PDF marcada «No oficial», con fuentes, fechas y dudas.
-- **Hecho cuando:** hay pruebas de idempotencia, de conflicto y de inmutabilidad.
+- **Hecho cuando:** hay pruebas de idempotencia, de conflicto y de inmutabilidad, y una versión guardada se muestra igual aunque después cambien sus fuentes.
 
 ### I2-11 · Puerta de evaluación
 - **Crítico:** sí.
 - **Qué:** una suite de evaluación del motor contra el conjunto de I2-03, fuera de la CI de cada PR. Se lanza a mano y antes de integrar cambios del motor, y publica las métricas y los errores críticos.
   - **Una métrica común para las dos capas:** recall@K y aciertos sobre las etiquetas de I2-03, para la capa base sola y para la base más el LLM. Así se ve cuánto aporta el LLM (ADR-020).
 - **Hecho cuando:** ningún cambio del motor se integra con errores críticos.
+
+### I2-13 · Indicadores de valor para la universidad
+- **Módulos:** `mobility` y un informe del worker. **Crítico:** sí (datos). Decisión D17.
+- **Qué:**
+  - calcular desde el primer estudiante real, **con los datos que `mobility` ya guarda** (borradores, versiones y dudas, con sus fechas) y sin eventos nuevos en `@ea/audit`:
+    - el tiempo desde el primer borrador hasta la primera versión;
+    - el número de versiones por propuesta;
+    - las dudas abiertas en cada versión y cuántas se cierran antes de la versión final;
+  - un informe agregado por titulación y curso, que no muestra ningún grupo por debajo de un número mínimo de casos (se fija en el paquete) para que no se pueda identificar a nadie;
+  - «propuestas devueltas con cambios» solo se mide si el estudiante lo declara como hecho externo, hasta que exista la revisión (incremento 5).
+- **Hecho cuando:** el informe sale en `pruebas` con datos ficticios, y hay pruebas de que el informe no contiene correos, textos ni nada que identifique a una persona.
+- **Fuera:** el panel para universidades (incremento 7) y abrir el módulo de seguimiento antes de tiempo (R-02).
 
 ### I2-12 · Cierre del incremento 2
 - **Qué:** 3–5 estudiantes reales (en la ventana de acuerdos) preparan y exportan su propuesta; se observa si sirve en el canal oficial (H-05).
@@ -386,7 +446,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-04 | Comprobar o desactivar el método `otp` de la verificación en dos pasos | Antes de estudiantes reales | Sí |
 | S-05 | Recuperación de contraseña por correo | Antes de estudiantes reales | Sí |
 | S-06 | Regenerar los códigos de respaldo | Antes de estudiantes reales | Sí |
-| S-07 | Retención y borrado: borrado de cuenta a petición, limpieza de `rate_limit`, `session` y `verification`, y auditoría protegida en la base con seudonimización al borrar | Antes de estudiantes reales | Sí |
+| S-07 | Retención y borrado: borrado de cuenta a petición y limpieza de `rate_limit`, `session` y `verification`. La auditoría no se toca, porque solo guarda identificadores y al borrar la cuenta se rompe el vínculo. Para respaldarlo: una **prueba** de que, tras borrar la cuenta, nada en `audit.event` identifica a la persona; el **plazo de conservación** de la auditoría, pendiente de la consulta legal (Q-06); y una **vía privilegiada documentada** para borrar por obligación legal | Antes de estudiantes reales | Sí |
 | S-08 | Alta atómica: reparar a un usuario sin membresía | Antes de estudiantes reales | Sí |
 | S-09 | Presupuesto de Azure con alertas y panel de coste | Ya | Sí |
 | S-10 | Prueba de restauración de copias (RPO de 24 h) | Antes de producción | Sí |
@@ -394,6 +454,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-12 | Fijar las acciones de GitHub por SHA y actualizar dependencias de forma automática (Dependabot) | Ya | No |
 | S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1) | Antes del lanzamiento público | Sí |
 | S-14 | Textos legales: privacidad, aviso legal y cookies, tras la consulta profesional (D13, I-06) | Antes del lanzamiento público | Sí |
+| S-15 | Auditoría protegida en la base (AR-10): un disparador rechaza modificar o borrar filas de `audit.event`, con una prueba de integración que lo intenta. **Mientras la aplicación se conecte como administrador (`eaadmin`), solo protege frente a errores**, porque el administrador puede desactivar el disparador. La protección frente a la propia aplicación llega con el usuario sin privilegios de S-02 | En paralelo; hecho antes de cerrar el incremento 1 | Sí |
 | S-16 | Aviso diario del worker (#72): un flujo de GitHub, después de la ejecución de las 03:00 UTC, comprueba con la identidad de Azure que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución de `ea-pruebas-worker` es de las últimas 26 h y terminó bien. Si no, abre o actualiza una issue de aviso. Sin coste | Ya | Sí |
 
 ### 7.2 Fase M · Marca, diseño y experiencia
@@ -439,13 +500,14 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | ID | Decisión | Bloquea | Recomendación | Quién |
 | --- | --- | --- | --- | --- |
 | Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | **Decidida:** las dos se pueden conectar, con condiciones (FU-01 y FU-02 en DECISIONES) | Juan, 30/11/2026 |
-| Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **UAM decidida** (Juan y Fernán, 30/11; DOMINIO, apartado 3); falta la URJC | Fernán y Juan |
+| Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
 | Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02 en adelante | Decidir con números (I2-01) | Fernán y Juan |
 | Q-04 | Herramienta de diseño | M1–M4 | Figma (gratis para estudiantes verificados) o Penpot (libre) | Fernán y Juan |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
 | Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |
 | Q-08 | Tercera persona | — | — | Equipo |
+| Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras revisar, máximo 90 sin revisar y red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
 
 ## 10. Fuera de alcance (hasta que una decisión diga lo contrario)
 
