@@ -135,11 +135,11 @@ test("password recovery via email resets the password and rejects the old one (S
   await expectPath(page, "/restablecer-contrasena");
 
   // Too-short password is rejected accessibly.
-  await page.getByLabel("Nueva contraseña").fill("short");
+  await page.getByLabel("Nueva contraseña", { exact: true }).fill("short");
   await page.getByRole("button", { name: "Guardar nueva contraseña" }).click();
   await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
 
-  await page.getByLabel("Nueva contraseña").fill(newPassword);
+  await page.getByLabel("Nueva contraseña", { exact: true }).fill(newPassword);
   await page.getByRole("button", { name: "Guardar nueva contraseña" }).click();
   await expect(
     page.getByRole("heading", { name: "Contraseña actualizada", level: 1 }),
