@@ -4,7 +4,10 @@ import {
   check,
   date,
   foreignKey,
+  index,
+  integer,
   jsonb,
+  numeric,
   pgSchema,
   text,
   unique,
@@ -12,6 +15,15 @@ import {
 } from "drizzle-orm/pg-core";
 import { type RuleParameters, ruleTypes } from "./rule-parameters.ts";
 import { ruleSourceUrlPattern } from "./rule-source.ts";
+
+export type CallDeadline = {
+  key: string;
+  label: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  sourceUrl: string;
+  sourceQuote: string;
+};
 
 export const institutions = pgSchema("institutions");
 
@@ -228,5 +240,154 @@ export const rule = institutions.table(
       columns: [table.degreeId, table.studyPlanId],
       foreignColumns: [studyPlan.degreeId, studyPlan.id],
     }).onDelete("restrict"),
+  ],
+);
+
+function academicYearFormat(column: AnyPgColumn) {
+  return check(
+    "academic_year_format",
+    sql`CASE
+    WHEN ${column} ~ '^[1-9][0-9]{3}-[0-9]{2}$'
+    THEN (left(${column}, 4)::integer + 1) % 100 = right(${column}, 2)::integer
+    ELSE false END`,
+  );
+}
+
+export const programme = institutions.table(
+  "programme",
+  {
+    ...sourcedRecord(),
+    code: text("code").notNull().unique(),
+    name: text("name").notNull(),
+    description: text("description"),
+  },
+  (table) => [
+    requiredSource(table),
+    check("programme_code_non_empty", sql`btrim(${table.code}) <> ''`),
+    check("programme_name_non_empty", sql`btrim(${table.name}) <> ''`),
+  ],
+);
+
+export const call = institutions.table(
+  "call",
+  {
+    ...sourcedRecord(),
+    programmeId: uuid("programme_id")
+      .notNull()
+      .references(() => programme.id, { onDelete: "restrict" }),
+    institutionId: uuid("institution_id")
+      .notNull()
+      .references(() => institution.id, { onDelete: "restrict" }),
+    academicYear: text("academic_year").notNull(),
+    title: text("title").notNull(),
+    applicationOpensAt: date("application_opens_at"),
+    applicationClosesAt: date("application_closes_at"),
+    deadlines: jsonb("deadlines")
+      .$type<CallDeadline[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+  },
+  (table) => [
+    requiredSource(table),
+    academicYearFormat(table.academicYear),
+    check("call_title_non_empty", sql`btrim(${table.title}) <> ''`),
+    check(
+      "call_application_window_order",
+      sql`${table.applicationOpensAt} IS NULL
+        OR ${table.applicationClosesAt} IS NULL
+        OR ${table.applicationClosesAt} >= ${table.applicationOpensAt}`,
+    ),
+    check(
+      "call_deadlines_array",
+      sql`jsonb_typeof(${table.deadlines}) = 'array'`,
+    ),
+    unique().on(table.programmeId, table.institutionId, table.academicYear),
+    unique().on(table.institutionId, table.programmeId, table.id),
+  ],
+);
+
+export const agreement = institutions.table(
+  "agreement",
+  {
+    ...sourcedRecord(),
+    ...validity(),
+    programmeId: uuid("programme_id")
+      .notNull()
+      .references(() => programme.id, { onDelete: "restrict" }),
+    originInstitutionId: uuid("origin_institution_id")
+      .notNull()
+      .references(() => institution.id, { onDelete: "restrict" }),
+    originCentreId: uuid("origin_centre_id"),
+    destinationInstitutionId: uuid("destination_institution_id")
+      .notNull()
+      .references(() => institution.id, { onDelete: "restrict" }),
+    destinationCentreId: uuid("destination_centre_id"),
+    code: text("code"),
+    iscedCode: text("isced_code"),
+  },
+  (table) => [
+    requiredSource(table),
+    orderedDates(table),
+    check(
+      "agreement_distinct_institutions",
+      sql`${table.originInstitutionId} <> ${table.destinationInstitutionId}`,
+    ),
+    unique().on(table.originInstitutionId, table.programmeId, table.id),
+    foreignKey({
+      columns: [table.originInstitutionId, table.originCentreId],
+      foreignColumns: [centre.institutionId, centre.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.destinationInstitutionId, table.destinationCentreId],
+      foreignColumns: [centre.institutionId, centre.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const offer = institutions.table(
+  "offer",
+  {
+    ...sourcedRecord(),
+    originInstitutionId: uuid("origin_institution_id").notNull(),
+    programmeId: uuid("programme_id").notNull(),
+    callId: uuid("call_id").notNull(),
+    agreementId: uuid("agreement_id").notNull(),
+    degreeId: uuid("degree_id").notNull(),
+    places: integer("places").notNull(),
+    months: numeric("months", { precision: 5, scale: 2 }),
+    level: text("level"),
+    languages: text("languages").array().notNull().default(sql`'{}'::text[]`),
+    languageRequirement: text("language_requirement"),
+    notes: text("notes"),
+  },
+  (table) => [
+    requiredSource(table),
+    check("offer_places_positive", sql`${table.places} > 0`),
+    check(
+      "offer_months_positive",
+      sql`${table.months} IS NULL OR ${table.months} > 0`,
+    ),
+    foreignKey({
+      columns: [table.originInstitutionId, table.programmeId, table.callId],
+      foreignColumns: [call.institutionId, call.programmeId, call.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [
+        table.originInstitutionId,
+        table.programmeId,
+        table.agreementId,
+      ],
+      foreignColumns: [
+        agreement.originInstitutionId,
+        agreement.programmeId,
+        agreement.id,
+      ],
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.originInstitutionId, table.degreeId],
+      foreignColumns: [degree.institutionId, degree.id],
+    }).onDelete("restrict"),
+    index("offer_call_degree_idx").on(table.callId, table.degreeId),
+    index("offer_agreement_idx").on(table.agreementId),
   ],
 );

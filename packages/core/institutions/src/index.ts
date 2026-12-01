@@ -6,6 +6,25 @@ export {
   type RuleVerdict,
 } from "./evaluate-rules.ts";
 export {
+  type AgreementRecord,
+  type CallDeadline,
+  type CallRecord,
+  type ListAgreementsFilter,
+  type ListCallsFilter,
+  type ListOffersFilter,
+  listAgreements,
+  listCalls,
+  listOffers,
+  listProgrammes,
+  type OfferDetail,
+  type OfferRecord,
+  type ProgrammeRecord,
+  saveAgreement,
+  saveCall,
+  saveOffer,
+  saveProgramme,
+} from "./offers.ts";
+export {
   getPublicDegree,
   getPublicInstitution,
   listPublicInstitutions,
