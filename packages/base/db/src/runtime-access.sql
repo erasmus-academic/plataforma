@@ -1,0 +1,90 @@
+-- Applied after Drizzle and pg-boss. The administrator owns all schema objects.
+SELECT pg_advisory_xact_lock(hashtext('ea.runtime-access'));
+
+DO $$
+DECLARE
+  app_oid oid;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ea_app') THEN
+    CREATE ROLE ea_app LOGIN NOINHERIT;
+  END IF;
+
+  SELECT oid INTO app_oid FROM pg_roles
+    WHERE rolname = 'ea_app' AND rolcanlogin AND NOT
+      (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls);
+  IF app_oid IS NULL
+    OR EXISTS (SELECT FROM pg_auth_members WHERE member = app_oid)
+    OR EXISTS (SELECT FROM pg_shdepend
+      WHERE refclassid = 'pg_authid'::regclass AND refobjid = app_oid AND deptype = 'o')
+  THEN
+    RAISE EXCEPTION 'ea_app must be an unprivileged login without role memberships or ownership';
+  END IF;
+
+  EXECUTE format('REVOKE CREATE, TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+  EXECUTE format('REVOKE ALL ON DATABASE %I FROM ea_app', current_database());
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO ea_app', current_database());
+  IF has_database_privilege('ea_app', current_database(), 'CREATE, TEMPORARY') THEN
+    RAISE EXCEPTION 'ea_app cannot have CREATE or TEMPORARY on the application database';
+  END IF;
+END
+$$;
+
+REVOKE ALL ON SCHEMA public FROM PUBLIC, ea_app;
+REVOKE ALL ON SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+GRANT USAGE ON SCHEMA identity, audit, jobs TO ea_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+
+-- Defaults belong to the migration role. PUBLIC's built-in routine EXECUTE
+-- is global, and any defaults added per schema must be revoked separately.
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+
+-- Better Auth: registration, verification, session, 2FA and rate limiting.
+GRANT SELECT, INSERT, UPDATE ON identity."user" TO ea_app;
+GRANT SELECT, INSERT ON identity.account TO ea_app;
+GRANT UPDATE (password, updated_at) ON identity.account TO ea_app;
+-- Better Auth prunes expired rate limit rows with deleteMany.
+GRANT SELECT, INSERT, UPDATE, DELETE ON identity.session, identity.verification, identity.two_factor, identity.rate_limit TO ea_app;
+GRANT SELECT, INSERT ON identity.membership TO ea_app;
+GRANT INSERT ON audit.event TO ea_app;
+
+-- The web inserts the initial student membership. Team grants and revocations
+-- use the owner, which bypasses RLS.
+ALTER TABLE identity.membership ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_membership_read ON identity.membership;
+CREATE POLICY app_membership_read ON identity.membership FOR SELECT TO ea_app USING (true);
+DROP POLICY IF EXISTS app_membership_insert_student ON identity.membership;
+CREATE POLICY app_membership_insert_student ON identity.membership FOR INSERT TO ea_app
+  WITH CHECK (
+    role = 'student' AND scope_type = 'global' AND scope_id IS NULL
+    AND granted_by IS NULL AND valid_until IS NULL AND revoked_at IS NULL
+  );
+
+-- pg-boss 12: common partition, runtime queue creation (DML only), job
+-- transitions and retention. Keep the migration metadata and DDL helpers private.
+GRANT EXECUTE ON FUNCTION jobs.job_now(), jobs.create_queue(text, jsonb) TO ea_app;
+GRANT SELECT ON jobs.version TO ea_app;
+GRANT UPDATE (flow_on, monitor_backoff_on) ON jobs.version TO ea_app;
+GRANT SELECT, INSERT ON jobs.queue TO ea_app;
+GRANT UPDATE (
+  monitor_claim_on, monitor_on, maintain_on, deferred_count, blocked_count,
+  queued_count, ready_count, active_count, failed_count, retained_count,
+  retained_on, total_count, singletons_active, ready_history
+) ON jobs.queue TO ea_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON jobs.job, jobs.job_common TO ea_app;
+GRANT SELECT, DELETE ON jobs.job_dependency TO ea_app;
+-- The supervisor prunes stale instance records even with registration disabled.
+GRANT SELECT (id, heartbeat_on, heartbeat_seconds, started_on, stopped_on) ON jobs.instance TO ea_app;
+GRANT DELETE ON jobs.instance TO ea_app;
+-- FOR UPDATE SKIP LOCKED requires UPDATE on a column. Allow locks without writes.
+GRANT UPDATE (id) ON jobs.instance TO ea_app;
+ALTER TABLE jobs.instance ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_instance_prune ON jobs.instance;
+CREATE POLICY app_instance_prune ON jobs.instance TO ea_app USING (true) WITH CHECK (false);

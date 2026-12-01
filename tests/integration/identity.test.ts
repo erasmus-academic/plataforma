@@ -10,6 +10,7 @@ import {
   InvalidValidUntilError,
   repairUsersWithoutMembership,
   revokeTeamRole,
+  setAuthBackgroundTaskHandler,
   TeamRoleAlreadyGrantedError,
   UserNotFoundError,
 } from "@ea/identity";
@@ -278,6 +279,25 @@ describe("sign-in", () => {
         body: { email, password: "not the password" },
       }),
     ).rejects.toThrow();
+  });
+
+  it("can change the password and revoke sessions using the application login", async () => {
+    const { email, userId } = await signUpVerified();
+    const headers = await signIn(email);
+    const newPassword = "another test-only password";
+    await getAuth().api.changePassword({
+      headers,
+      body: {
+        currentPassword: PASSWORD,
+        newPassword,
+        revokeOtherSessions: true,
+      },
+    });
+    expect(await getAuth().api.getSession({ headers })).toBeNull();
+    const { user } = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+    });
+    expect(user.id).toBe(userId);
   });
 });
 
@@ -804,5 +824,267 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
     expect(repairedIds.has(revoked.userId)).toBe(false);
     expect(repairedIds.has(expired.userId)).toBe(false);
     expect(repairedIds.has(future.userId)).toBe(false);
+  });
+});
+
+describe("password recovery (S-05)", () => {
+  function resetTokenFor(email: string): string {
+    const messages = readOutbox().filter(
+      (m) => m.to === email && m.subject === "Restablece tu contraseña",
+    );
+    const last = messages.at(-1);
+    if (!last) throw new Error("no password reset email in the outbox");
+    const match = last.text.match(/\/reset-password\/([^?\s]+)/);
+    if (!match?.[1]) throw new Error("no reset token in the email");
+    return match[1];
+  }
+
+  it("responds identically for unknown emails without sending mail", async () => {
+    const unknown = newEmail();
+    const res = await getAuth().api.requestPasswordReset({
+      body: { email: unknown, redirectTo: "/restablecer-contrasena" },
+    });
+    expect(res.status).toBe(true);
+    expect(readOutbox().filter((m) => m.to === unknown)).toHaveLength(0);
+  });
+
+  it("resets the password, revokes existing sessions, rejects token reuse and audits without secrets", async () => {
+    const { email, userId } = await signUpVerified();
+    const oldSessionHeaders = await signIn(email);
+    expect(await getActor(oldSessionHeaders)).toMatchObject({
+      kind: "user",
+      userId,
+    });
+
+    const req = await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    expect(req.status).toBe(true);
+
+    const token = resetTokenFor(email);
+    const newPassword = "new horse battery staple";
+
+    // Negative cases: short password and unknown token.
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword: "short" },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token: "bogus-reset-token", newPassword },
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "password.reset",
+    );
+
+    // Positive case: reset succeeds with the valid token and new password.
+    const reset = await getAuth().api.resetPassword({
+      body: { token, newPassword },
+    });
+    expect(reset.status).toBe(true);
+
+    // Existing sessions must be revoked on password reset.
+    expect(await getActor(oldSessionHeaders)).toEqual({ kind: "visitor" });
+
+    // Old password no longer works; new password does.
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).rejects.toThrow();
+
+    const signedIn = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+      returnHeaders: true,
+    });
+    expect(await getActor(cookieHeaders(signedIn.headers))).toMatchObject({
+      kind: "user",
+      userId,
+    });
+
+    // Token is single-use.
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword: "another valid password" },
+      }),
+    ).rejects.toThrow();
+
+    // Audit trail records password.reset with ids only (never emails, tokens or passwords).
+    const events = await auditRowsAbout(userId);
+    const resetEvents = events.filter((e) => e.action === "password.reset");
+    expect(resetEvents).toHaveLength(1);
+    expect(resetEvents[0]).toMatchObject({
+      actor_user_id: userId,
+      subject_type: "user",
+      subject_id: userId,
+    });
+    for (const e of events) {
+      const serialized = JSON.stringify(e);
+      expect(serialized).not.toContain("@");
+      expect(serialized).not.toContain(email);
+      expect(serialized).not.toContain(token);
+      expect(serialized).not.toContain(newPassword);
+    }
+  });
+
+  it("does not bypass email verification after an unverified account resets its password", async () => {
+    const { email } = await signUp();
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "unverified new password";
+
+    await getAuth().api.resetPassword({
+      body: { token, newPassword },
+    });
+
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: newPassword } }),
+    ).rejects.toMatchObject({ status: "FORBIDDEN" });
+  });
+
+  it("dispatches the reset email through the registered background task handler without blocking the response", async () => {
+    const { email } = await signUpVerified();
+    const scheduled: Promise<unknown>[] = [];
+    setAuthBackgroundTaskHandler((task) => {
+      scheduled.push(task);
+    });
+    try {
+      const res = await getAuth().api.requestPasswordReset({
+        body: { email, redirectTo: "/restablecer-contrasena" },
+      });
+      expect(res.status).toBe(true);
+      expect(scheduled.length).toBeGreaterThanOrEqual(1);
+      await Promise.all(scheduled);
+      expect(resetTokenFor(email)).toBeTruthy();
+    } finally {
+      setAuthBackgroundTaskHandler(undefined);
+    }
+  });
+
+  it("keeps two-factor authentication required and opens no session after resetting a team account password", async () => {
+    const { email, userId } = await signUpVerified();
+    await grantTeamRole({ email });
+    const initialHeaders = await signIn(email);
+
+    const enabled = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD, method: "totp" },
+      headers: initialHeaders,
+    });
+    if (!("totpURI" in enabled)) {
+      throw new Error("expected TOTP enrollment payload");
+    }
+    const secret = new URL(enabled.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: initialHeaders,
+      returnHeaders: true,
+    });
+    const mfaHeaders = cookieHeaders(verified.headers);
+    const beforeReset = await getActor(mfaHeaders);
+    expect(beforeReset).toMatchObject({
+      kind: "user",
+      userId,
+      mfaEnabled: true,
+    });
+    expect(
+      authorize(beforeReset, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual({ allowed: true });
+
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "team new horse battery staple";
+
+    const reset = await getAuth().api.resetPassword({
+      body: { token, newPassword },
+      returnHeaders: true,
+    });
+    expect(reset.response.status).toBe(true);
+
+    // Resetting must revoke old sessions, never open a new session, and keep 2FA enabled.
+    expect(await getActor(mfaHeaders)).toEqual({ kind: "visitor" });
+    expect(await getActor(cookieHeaders(reset.headers))).toEqual({
+      kind: "visitor",
+    });
+
+    const { rows: users } = await sql().query(
+      "SELECT two_factor_enabled FROM identity.user WHERE id = $1",
+      [userId],
+    );
+    expect(users).toEqual([{ two_factor_enabled: true }]);
+
+    // Signing in with the new password must still require the second factor.
+    const pending = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+      returnHeaders: true,
+    });
+    expect(pending.response).toMatchObject({ twoFactorRedirect: true });
+    const pendingHeaders = cookieHeaders(pending.headers);
+    const pendingActor = await getActor(pendingHeaders);
+    expect(pendingActor).toEqual({ kind: "visitor" });
+    expect(
+      authorize(pendingActor, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual({ allowed: false, reason: "unauthenticated" });
+
+    // Only after completing TOTP does the team account get a session again.
+    const secondFactor = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret, Date.now() + 30_000) },
+      headers: pendingHeaders,
+      returnHeaders: true,
+    });
+    const afterReset = await getActor(cookieHeaders(secondFactor.headers));
+    expect(afterReset).toMatchObject({
+      kind: "user",
+      userId,
+      mfaEnabled: true,
+    });
+    expect(
+      authorize(afterReset, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual({ allowed: true });
+  });
+
+  it("rejects an expired reset token without changing the password or auditing password.reset", async () => {
+    const { email, userId } = await signUpVerified();
+    const existingHeaders = await signIn(email);
+
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "expired token new password";
+
+    const { rowCount } = await sql().query(
+      "UPDATE identity.verification SET expires_at = now() - interval '1 minute' WHERE identifier = $1",
+      [`reset-password:${token}`],
+    );
+    expect(rowCount).toBe(1);
+
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword },
+      }),
+    ).rejects.toThrow();
+
+    // Password unchanged, existing session still active, and no password.reset audit row.
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: newPassword } }),
+    ).rejects.toThrow();
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).resolves.toBeDefined();
+    expect(await getActor(existingHeaders)).toMatchObject({
+      kind: "user",
+      userId,
+    });
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "password.reset",
+    );
   });
 });
