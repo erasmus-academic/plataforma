@@ -16,9 +16,10 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
 | I1-05 | Fuentes: esquema `sources` (`source`, `capture`, `capture_review`, `fetch_attempt`), descargador respetuoso (robots.txt con caché y detección soft-404, bot, ritmo por servidor, ETag/304, reintentos, reserva TDM), doble huella AR-13 y espacio `captures/` en `@ea/files` (#15) | Juan | Hecho |
+| I1-06 | Extracción determinista por reglas (PDF y HTML, créditos decimales exactos), limpieza de datos personales en tres capas antes de guardar fragmentos inmutables, tablas `sources.extraction` y `sources.fragment` e informe de calidad con paso automático a `in_review` (#16) | Juan | Hecho |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
-| I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
+| I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Hecho |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
@@ -49,6 +50,7 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
+- 01/12/2026 · I1-06 (#16): extracción determinista por reglas de PDF (`unpdf`) y HTML (`node-html-parser`, UTF-8 e ISO-8859-1) con créditos decimales exactos (`1,1`, `4,35`), limpieza de datos personales en tres capas antes de guardar `sources.fragment` inmutables, tablas `sources.extraction` y `sources.fragment` (migración `0004` + permisos `ea_app`), informe de calidad con paso automático a `in_review` y pruebas con guías ficticias.
 - 01/12/2026 · I1-05 (#15): esquema `sources` con migración (`source`, `capture`, `capture_review`, `fetch_attempt`), espacio `captures/` en `@ea/files`, descargador respetuoso (robots.txt con caché y *soft-404*, bot, ritmo por host, ETag/304, reintentos, bloqueo de reserva TDM) y doble huella AR-13 con punto de extensión de normalización, probado contra servidor local simulado.
 - 01/12/2026 · S-07 (#49): borrado de cuenta a petición desde `/cuenta/seguridad` (exigiendo contraseña y confirmación, eliminando en cascada `user`, `session`, `account`, `two_factor`, `membership` y verificaciones pendientes), trabajo diario `identity.prune_expired` + `pnpm admin:prune-identity` para `session`, `verification` y `rate_limit`, prueba de auditoría sin PII y vía privilegiada + plazo pendiente de `Q-06` documentados en `README.md`.
 - 01/12/2026 · S-15 (#105): migración SQL con el disparador `audit_event_append_only` en `audit.event` que rechaza `UPDATE`, `DELETE` y `TRUNCATE` en PostgreSQL (ADR-019), con prueba de integración.
@@ -58,4 +60,3 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 - 01/12/2026 · Fuentes piloto de destino (`FU-03`–`FU-10`, DECISIONES): aprobadas las 8 fuentes evaluadas en DOMINIO 5.2 para `pruebas` con sus condiciones; Brno FIT (`GPTBot`/`ClaudeBot`) y TU Dresden (Impressum) quedan bloqueadas para producción hasta la consulta legal `Q-06`.
 - 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
 - 01/12/2026 · S-09 (#51): creado el presupuesto mensual de Azure `ea-presupuesto-mensual` (20 €/mes, alertas al 50 %, 80 % y 100 % real y 100 % previsto a Fernán y Juan) y el panel de coste `ea-panel-coste` (con gasto real y presupuesto anclados); verificada activa la alerta de Service Health `ea-service-health-r09` (R-09).
-- 01/12/2026 · I0-01 (#10, parte de Fernán): comprobación de punta a punta completada en `pruebas` (registro, verificación por correo, acceso a `/estudiante`, rol `team` vía `admin-team-role`, verificación en dos pasos y entrada en `/equipo`). Falta la parte de Juan para cerrar I0-01.
