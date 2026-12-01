@@ -14,6 +14,8 @@ Object.assign(process.env, {
   BETTER_AUTH_URL: `http://localhost:${PORT}`,
   EMAIL_TRANSPORT: "file",
   EMAIL_OUTBOX_FILE: join(import.meta.dirname, ".tmp", "e2e-outbox.jsonl"),
+  FILES_DRIVER: "local",
+  FILES_LOCAL_DIR: join(import.meta.dirname, ".tmp", "e2e-files"),
 });
 
 export default defineConfig({
