@@ -1,4 +1,4 @@
-import { normalizeLine } from "./html-parser.ts";
+import { normalizeLine } from "./text.ts";
 import type {
   KeyValuePair,
   PiiProfileRules,
@@ -7,23 +7,23 @@ import type {
   StructuredSection,
 } from "./types.ts";
 
-const MAILTO_PATTERN =
-  /\bmailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/gi;
-const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+// Anchor at the start of a token and bound each component to avoid rescanning long words.
+const EMAIL_PATTERN =
+  /(?<![a-z0-9._%+-])(?:mailto:)?[a-z0-9._%+-]{1,64}(?:@|[ \t]{0,3}(?:\[(?:at|arroba)\]|\((?:at|arroba)\))[ \t]{0,3})[a-z0-9.-]{1,253}(?:\.|[ \t]{0,3}(?:\[dot\]|\(dot\))[ \t]{0,3})[a-z]{2,63}(?![a-z0-9-])/gi;
 
-// Explicit labeled phone numbers (e.g. "Tel: +34 91 488 70 00", "Phone: 914-887-000").
+// Explicit labeled phone numbers, including a parenthesized country code.
 const LABELED_PHONE_PATTERN =
-  /\b(?:tel(?:[eé]fono)?|tfno|tlf|phone|mobile|m[oó]vil|fax|ext)\.?\s*[:#]?\s*(?:\+|00)?\d(?:[\d\s().-]{6,18}\d)/gi;
+  /\b(?:tel(?:[eé]fono)?|tfno|tlf|phone|mobile|m[oó]vil|fax|ext)\.?[ \t]*[:#]?[ \t]*(?:\(\+?\d{1,3}\)|\+?\d)[\d \t().-]{5,23}\d(?!\d)/gi;
 
 // International phone numbers starting with +CC or 00CC followed by at least 7 digits.
 const INTERNATIONAL_PHONE_PATTERN =
-  /(?<![\w/])(?:\+|00)[1-9]\d{0,2}(?:[\s().-]*\d){7,13}(?!\w)/g;
+  /(?<![\w/])(?:\+|00[ \t]{0,3})[1-9]\d{0,2}(?:[ \t().-]{0,4}\d){7,13}(?!\w)/g;
 
 // Grouped local phone numbers (9 to 12 digits in standard 2-3-2-2 / 3-3-3 / 3-2-2-2 blocks).
 // Guarded by negative lookarounds so course codes (e.g. "S02-CSC-1SO-00036-00") and dates
 // (e.g. "2026-12-01") are never falsely matched.
 const GROUPED_LOCAL_PHONE_PATTERN =
-  /(?<![A-Za-z0-9/-])(?:\d{3}[\s.-]\d{3}[\s.-]\d{3,4}|\d{2}[\s.-]\d{3}[\s.-]\d{2}[\s.-]\d{2}|\d{3}[\s.-]\d{2}[\s.-]\d{2}[\s.-]\d{2})(?![A-Za-z0-9/-])/g;
+  /(?<![A-Za-z0-9/-])(?:\d{3}[ .-]\d{3}[ .-]\d{3,4}|\d{2}[ .-]\d{3}(?:[ .-]\d{2}[ .-]\d{2}|[ .-]?\d{4})|\d{3}[ .-]\d{2}[ .-]\d{2}[ .-]\d{2})(?![A-Za-z0-9/-])/g;
 
 export function emptyPiiBreakdown(): PiiRemovalBreakdown {
   return {
@@ -90,11 +90,9 @@ function tidyAfterScrub(text: string): string {
     .map((line) =>
       normalizeLine(
         line
-          .replace(/\(\s*[,;/|-]*\s*\)/g, " ")
-          .replace(/\[\s*[,;/|-]*\s*\]/g, " ")
-          .replace(/\s*[,;|]\s*[,;|]+/g, ", ")
-          .replace(/^\s*[,;|/-]+\s*/, "")
-          .replace(/\s*[,;|/-]+\s*$/, ""),
+          .replace(/\([\s,;/|-]*\)|\[[\s,;/|-]*\]/g, " ")
+          .replace(/[,;|](?:\s*[,;|])+/g, ", ")
+          .replace(/^[\s,;|/-]+|(?<![\s,;|/-])[\s,;|/-]+$/g, ""),
       ),
     )
     .filter((line) => line.length > 0)
@@ -130,11 +128,7 @@ export function scrubPiiText(
     });
   }
 
-  // 2. Emails (mailto: links first, then bare addresses).
-  text = text.replace(MAILTO_PATTERN, () => {
-    breakdown.emails++;
-    return " ";
-  });
+  // 2. Plain addresses, mailto links and common text obfuscations.
   text = text.replace(EMAIL_PATTERN, () => {
     breakdown.emails++;
     return " ";
@@ -166,12 +160,47 @@ export function scrubPiiText(
 export function isInlinePiiLine(line: string, patterns?: RegExp[]): boolean {
   if (!patterns || patterns.length === 0) return false;
   if (matchesAny(line, patterns)) return true;
-  const colonIdx = line.indexOf(":");
+  const colonIdx = line.search(/[:：]/);
   if (colonIdx > 0 && colonIdx <= 80) {
     const label = line.slice(0, colonIdx).trim();
     if (matchesAny(label, patterns)) return true;
   }
   return false;
+}
+
+export function normalizePiiLabel(label: string): string {
+  return label
+    .trim()
+    .replace(/[:：]\s*$/, "")
+    .trim();
+}
+
+export function isBarePiiLabel(line: string, patterns?: RegExp[]): boolean {
+  return matchesAny(normalizePiiLabel(line), patterns);
+}
+
+/** Drops configured labels and the next nonempty line when the value wraps. */
+export function stripInlinePiiLines(lines: string[], patterns?: RegExp[]) {
+  const kept: string[] = [];
+  const removed = new Set<string>();
+  let count = 0;
+  let awaitingValue = false;
+  for (const rawLine of lines) {
+    for (const line of rawLine.split("\n")) {
+      if (!line.trim()) continue;
+      if (isInlinePiiLine(line, patterns)) {
+        awaitingValue = isBarePiiLabel(line, patterns);
+        removed.add(line);
+        count++;
+      } else if (awaitingValue) {
+        removed.add(line);
+        awaitingValue = false;
+      } else {
+        kept.push(line);
+      }
+    }
+  }
+  return { kept, removed, count };
 }
 
 export type SanitizedDocumentResult = {
@@ -193,6 +222,7 @@ export function sanitizeDocumentPii(
   breakdown.metadata = document.droppedMetadataCount;
   breakdown.sections = document.droppedPiiSectionsCount;
   breakdown.tableColumns = document.droppedPiiTableColumnsCount;
+  breakdown.inlineZones = document.droppedPiiInlineZonesCount ?? 0;
 
   const cleanSections: StructuredSection[] = [];
 
@@ -213,12 +243,13 @@ export function sanitizeDocumentPii(
         : { text: "", breakdown: emptyPiiBreakdown() };
     addPiiBreakdown(breakdown, cleanHeading.breakdown);
 
+    const { kept, removed, count } = stripInlinePiiLines(
+      section.lines,
+      rules?.inlineLabelPatterns,
+    );
+    breakdown.inlineZones += count;
     const cleanLines: string[] = [];
-    for (const line of section.lines) {
-      if (isInlinePiiLine(line, rules?.inlineLabelPatterns)) {
-        breakdown.inlineZones++;
-        continue;
-      }
+    for (const line of kept) {
       const scrubbed = scrubPiiText(line, rules);
       addPiiBreakdown(breakdown, scrubbed.breakdown);
       if (scrubbed.text.length > 0) {
@@ -228,23 +259,28 @@ export function sanitizeDocumentPii(
 
     const cleanPairs: KeyValuePair[] = [];
     for (const pair of section.pairs) {
+      const label = normalizePiiLabel(pair.label);
+      const firstValueLine = pair.value.split("\n", 1)[0];
       if (
-        matchesAny(pair.label, rules?.inlineLabelPatterns) ||
-        matchesAny(`${pair.label}: ${pair.value}`, rules?.inlineLabelPatterns)
+        isInlinePiiLine(
+          `${label}: ${pair.value}`,
+          rules?.inlineLabelPatterns,
+        ) ||
+        removed.has(`${label}: ${firstValueLine}`)
       ) {
-        // Only increment inlineZones if this pair was not already counted via `section.lines`.
-        const expectedLine = `${pair.label}: ${pair.value}`;
-        const wasInLines = section.lines.some((l) => l === expectedLine);
-        if (!wasInLines) {
-          breakdown.inlineZones++;
-        }
         continue;
       }
-      const scrubbedVal = scrubPiiText(pair.value, rules);
+      const safeLabel = scrubPiiText(label, rules).text;
+      const safeValueLines = stripInlinePiiLines(
+        pair.value.split("\n"),
+        rules?.inlineLabelPatterns,
+      ).kept;
+      const scrubbedVal = scrubPiiText(safeValueLines.join("\n"), rules);
       // Avoid double-counting pattern removals that were already counted in `section.lines`.
-      if (scrubbedVal.text.length > 0) {
+      if (safeLabel && scrubbedVal.text) {
         cleanPairs.push({
           ...pair,
+          label: safeLabel,
           section: cleanHeading.text || null,
           value: scrubbedVal.text,
         });

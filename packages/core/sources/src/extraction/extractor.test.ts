@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseExactCredits } from "./credits.ts";
 import { createExtractionNormalizer, extractDocument } from "./extractor.ts";
+import { MAX_HTML_BYTES, MAX_HTML_DEPTH } from "./html-parser.ts";
+import { MAX_PDF_BYTES, MAX_PDF_PAGES } from "./pdf-parser.ts";
 import { scrubPiiText } from "./pii.ts";
 import { buildSyntheticPdf } from "./test-pdf.ts";
 import type { ConnectorExtractionProfile } from "./types.ts";
@@ -31,6 +33,10 @@ describe("parseExactCredits (I1-06)", () => {
         raw: "6 credit points (180 hours)",
       },
     });
+    expect(parseExactCredits("6 ECTS (150-180 hours)")).toMatchObject({
+      ok: true,
+      credits: { value: "6", system: "ECTS" },
+    });
   });
 
   it("flags credit ranges and invalid values as doubtful", () => {
@@ -50,6 +56,14 @@ describe("parseExactCredits (I1-06)", () => {
       ok: false,
       reason: "non_positive_credits",
     });
+    expect(parseExactCredits("-6 ECTS")).toEqual({
+      ok: false,
+      reason: "non_positive_credits",
+    });
+    expect(parseExactCredits(".5 ECTS")).toEqual({
+      ok: false,
+      reason: "unparseable_credits",
+    });
     expect(parseExactCredits("NA.")).toEqual({
       ok: false,
       reason: "unparseable_credits",
@@ -63,7 +77,7 @@ describe("scrubPiiText (I1-06)", () => {
       "Course S02-CSC-1SO-00036-00 (code 054443) for 2026/27, published 2026-12-01.",
       "Credits: 4,35 ECTS and 1,1 hp.",
       "Write to fake.teacher@ficticia.test or mailto:other.staff@ficticia.test.",
-      "Tel.: +34 91 555 12 34 / +46 (0)36 10 10 00 / 914 887 001.",
+      "Tel.: +34 91 555 12 34 / +46 (0)36 10 10 00 / 915 550 001.",
       "Profile: https://dir.ficticia.test/people/docente-42",
     ].join("\n");
 
@@ -80,12 +94,35 @@ describe("scrubPiiText (I1-06)", () => {
     expect(result.text).not.toContain("@");
     expect(result.text).not.toContain("555 12 34");
     expect(result.text).not.toContain("10 10 00");
-    expect(result.text).not.toContain("914 887 001");
+    expect(result.text).not.toContain("915 550 001");
     expect(result.text).not.toContain("docente-42");
 
     expect(result.breakdown.emails).toBe(2);
     expect(result.breakdown.phones).toBe(3);
     expect(result.breakdown.personalUrls).toBe(1);
+  });
+
+  it("removes obfuscated addresses and grouped phone formats", () => {
+    const values = [
+      "test [at] ficticia [dot] test",
+      "test(at)ficticia.test",
+      "test [arroba] ficticia [dot] test",
+      "Tel: (+34) 91 555 00 00",
+      "91 555 0000",
+      "91-5550000",
+      "00 34 91 555 00 00",
+    ];
+    const result = scrubPiiText(values.join("\n"));
+    expect(result.text).toBe("");
+    expect(result.breakdown.emails).toBe(3);
+    expect(result.breakdown.phones).toBe(4);
+  });
+
+  it("keeps long non-email tokens and handles separators after a redaction", () => {
+    const longToken = "a".repeat(16_384);
+    expect(scrubPiiText(`${longToken} [ test@ficticia.test ; ]`).text).toBe(
+      longToken,
+    );
   });
 });
 
@@ -130,7 +167,8 @@ describe("extractDocument with fictitious PDF syllabus (I1-06)", () => {
           "Créditos: 4,35 ECTS",
           "Periodo: Primer cuatrimestre",
           "Idioma: Español / Inglés",
-          "Responsible lecturer: Dr. Docente Inline Ficticio",
+          "Responsible lecturer:",
+          "Dr. Docente Inline Ficticio: Oficina 21",
           "II.-Resultados de aprendizaje",
           "Diseñar servicios tolerantes a fallos y verificar propiedades de consistencia.",
           `Fecha firma: 2026-12-01 12:00:0${signatureSuffix} | Hash: abc${signatureSuffix}`,
@@ -230,6 +268,32 @@ describe("extractDocument with fictitious PDF syllabus (I1-06)", () => {
     expect(norm1).toBe(norm2);
     expect(norm1).not.toContain("Fecha firma");
     expect(norm1).not.toContain("Nombre Inventado");
+  });
+
+  it("groups nearby Y coordinates only after sorting by the baseline", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          { text: "right", x: 200, y: 760 },
+          { text: "left", x: 48, y: 758 },
+          { text: "lower", x: 48, y: 755 },
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, pdfProfile);
+    expect(result.document.pages[0]?.lines).toEqual(["left right", "lower"]);
+  });
+
+  it("rejects oversized or excessively long PDFs before reading pages", async () => {
+    await expect(
+      extractDocument({ bytes: new Uint8Array(MAX_PDF_BYTES + 1) }, pdfProfile),
+    ).rejects.toThrow("PDF extraction byte limit exceeded");
+    const bytes = buildSyntheticPdf({
+      pages: Array.from({ length: MAX_PDF_PAGES + 1 }, () => ["Academic text"]),
+    });
+    await expect(extractDocument({ bytes }, pdfProfile)).rejects.toThrow(
+      "PDF extraction page limit exceeded",
+    );
   });
 });
 
@@ -364,6 +428,82 @@ describe("extractDocument with fictitious ISO-8859-1 HTML syllabus (I1-06)", () 
       expect(frag.locator.startOffset).toBeGreaterThanOrEqual(0);
       expect(frag.locator.endOffset).toBeGreaterThan(frag.locator.startOffset);
     }
+  });
+
+  it("redacts private sections, wrapped values and logical table columns before selecting fields", async () => {
+    const bytes = new TextEncoder().encode(`<html><head>
+      <meta name="Author" content="PRIVATE META 1">
+      <meta name="DC.creator" content="PRIVATE META 2">
+      <meta property="article:author" content="PRIVATE META 3">
+    </head><body><main id="guide">
+      <h1>Academic title</h1>
+      <h2>Coordinator</h2>
+      <section><p>PRIVATE HEADING VALUE</p><h3>Office</h3><p>PRIVATE SUBSECTION</p>
+      <h2>Academic topics</h2><p>Topic retained after the private heading.</p></section>
+      <dl>
+        <dt>Lecturer:</dt><dd>PRIVATE FIRST DD</dd><dd>PRIVATE SECOND DD</dd>
+        <dt>Academic note:</dt><dd>Note retained<br>Lecturer: PRIVATE INNER DD</dd>
+      </dl>
+      <p>Lecturer:</p><p id="lone-value">PRIVATE WRAPPED VALUE</p>
+      <table><tr><th>Lecturer:</th><td>PRIVATE ROW VALUE</td></tr></table>
+      <table>
+        <thead><tr><th colspan="2">Topic</th><th>Docente</th><th>Hours</th></tr></thead>
+        <tbody>
+          <tr><td rowspan="2">Topic group</td><td>Topic one</td><td>PRIVATE COLUMN A</td><td>10 hours</td></tr>
+          <tr><td>Topic two</td><td>PRIVATE COLUMN B</td><td>20 hours</td></tr>
+        </tbody>
+      </table>
+    </main></body></html>`);
+    const result = await extractDocument(
+      { bytes },
+      {
+        ...htmlProfile,
+        rootSelector: undefined,
+        defaultEncoding: "utf-8",
+        includeSectionFragments: true,
+        pii: { ...htmlProfile.pii, sectionHeadingPatterns: [/^Coordinator$/i] },
+        fields: {
+          code: [{ selector: "#lone-value" }],
+          contents: [{ selector: "#guide" }],
+          learningOutcomes: [{ labelPattern: /^Academic note$/i }],
+        },
+      },
+    );
+
+    expect(JSON.stringify(result)).not.toContain("PRIVATE");
+    expect(result.fields.code).toBeNull();
+    expect(result.fields.learningOutcomes).toBe("Note retained");
+    for (const academic of [
+      "Topic retained",
+      "Topic group",
+      "Topic one",
+      "Topic two",
+      "10 hours",
+      "20 hours",
+    ]) {
+      expect(result.fields.contents).toContain(academic);
+    }
+    expect(result.pii.breakdown).toMatchObject({
+      metadata: 3,
+      sections: 2,
+      tableColumns: 2,
+    });
+  });
+
+  it("rejects excessive HTML bytes and nesting before traversing the DOM", async () => {
+    await expect(
+      extractDocument(
+        { bytes: new Uint8Array(MAX_HTML_BYTES + 1) },
+        htmlProfile,
+      ),
+    ).rejects.toThrow("HTML extraction byte limit exceeded");
+    const deep =
+      "<div>".repeat(MAX_HTML_DEPTH + 1) +
+      "Text" +
+      "</div>".repeat(MAX_HTML_DEPTH + 1);
+    await expect(
+      extractDocument({ bytes: new TextEncoder().encode(deep) }, htmlProfile),
+    ).rejects.toThrow("HTML extraction depth limit exceeded");
   });
 });
 

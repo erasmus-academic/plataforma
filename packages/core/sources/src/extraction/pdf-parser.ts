@@ -4,7 +4,7 @@ import {
   getMeta,
   type StructuredTextItem,
 } from "unpdf";
-import { normalizeLine } from "./html-parser.ts";
+import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
   KeyValuePair,
@@ -12,6 +12,9 @@ import type {
   StructuredPage,
   StructuredSection,
 } from "./types.ts";
+
+export const MAX_PDF_BYTES = 25 * 1024 * 1024;
+export const MAX_PDF_PAGES = 200;
 
 function shouldExcludeLine(line: string, patterns?: RegExp[]): boolean {
   if (!line) return true;
@@ -56,16 +59,7 @@ function reconstructPageLines(
   if (nonEmpty.length === 0) return [];
 
   // Sort deterministically: top-to-bottom (higher Y first in PDF space), then left-to-right.
-  const sorted = [...nonEmpty].sort((a, b) => {
-    const tol = Math.max(
-      2,
-      Math.min(a.fontSize || 10, b.fontSize || 10) * 0.35,
-    );
-    if (Math.abs(a.y - b.y) > tol) {
-      return b.y - a.y;
-    }
-    return a.x - b.x;
-  });
+  const sorted = nonEmpty.sort((a, b) => b.y - a.y || a.x - b.x);
 
   type LineBucket = {
     y: number;
@@ -130,9 +124,15 @@ export async function parsePdfDocument(
   bytes: Uint8Array,
   profile: ConnectorExtractionProfile,
 ): Promise<StructuredDocument> {
+  if (bytes.byteLength > MAX_PDF_BYTES) {
+    throw new RangeError("PDF extraction byte limit exceeded");
+  }
   // Copy bytes so PDF.js cannot detach or mutate the caller's Uint8Array.
-  const proxy = await getDocumentProxy(bytes.slice());
+  const proxy = await getDocumentProxy(new Uint8Array(bytes));
   try {
+    if (proxy.numPages > MAX_PDF_PAGES) {
+      throw new RangeError("PDF extraction page limit exceeded");
+    }
     let droppedMetadataCount = 0;
     try {
       const meta = await getMeta(proxy);
@@ -213,8 +213,10 @@ export async function parsePdfDocument(
       droppedPiiTableColumnsCount: 0,
     };
   } finally {
-    if (typeof proxy.cleanup === "function") {
+    try {
       await proxy.cleanup();
+    } finally {
+      await proxy.loadingTask.destroy();
     }
   }
 }

@@ -1,17 +1,14 @@
 import type { ContentNormalizer } from "../normalizer.ts";
 import { parseExactCredits } from "./credits.ts";
-import {
-  normalizeLine,
-  type ParsedHtmlResult,
-  parseHtmlDocument,
-} from "./html-parser.ts";
+import { type ParsedHtmlResult, parseHtmlDocument } from "./html-parser.ts";
 import { parsePdfDocument } from "./pdf-parser.ts";
 import {
-  isInlinePiiLine,
   sanitizeDocumentPii,
   scrubPiiText,
+  stripInlinePiiLines,
   sumPiiBreakdown,
 } from "./pii.ts";
+import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
   ExtractedFieldName,
@@ -107,11 +104,10 @@ function findRuleMatches(
     for (const hit of htmlResult.querySelectorAll(rule.selector)) {
       // Defense in depth: filter inline PII lines and scrub patterns even on direct
       // selector hits (counts were already recorded during document sanitization).
-      const safeLines = hit.text
-        .split("\n")
-        .filter(
-          (line) => !isInlinePiiLine(line, profile.pii?.inlineLabelPatterns),
-        );
+      const safeLines = stripInlinePiiLines(
+        hit.text.split("\n"),
+        profile.pii?.inlineLabelPatterns,
+      ).kept;
       const scrubbed = scrubPiiText(safeLines.join("\n"), profile.pii);
       if (!scrubbed.text) continue;
       const extracted = applyValuePattern(scrubbed.text, rule.valuePattern);

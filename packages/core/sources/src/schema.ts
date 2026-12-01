@@ -7,6 +7,7 @@ import {
   pgSchema,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type {
@@ -257,7 +258,7 @@ export const fragment = sourcesSchema.table(
     createdAt: tz("created_at").defaultNow().notNull(),
   },
   (table) => [
-    index("fragment_extraction_order_idx").on(
+    uniqueIndex("fragment_extraction_order_idx").on(
       table.extractionId,
       table.orderIndex,
     ),

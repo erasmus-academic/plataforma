@@ -43,6 +43,7 @@ export type StructuredDocument = {
   droppedMetadataCount: number;
   droppedPiiSectionsCount: number;
   droppedPiiTableColumnsCount: number;
+  droppedPiiInlineZonesCount?: number;
 };
 
 export type ExtractedCredits = {

@@ -2,10 +2,10 @@ import type { ExtractedCredits } from "./types.ts";
 
 // Matches credit ranges like "1-4", "3 – 6", "2 to 5", "1 - 4 ECTS", "2 a 4".
 const CREDIT_RANGE_PATTERN =
-  /(?:^|[^\d.,])(\d+(?:[.,]\d+)?)\s*(?:[-–—]|to|a)\s*(\d+(?:[.,]\d+)?)(?:$|[^\d.,])/i;
+  /^\d+(?:[.,]\d+)?\s*(?:[-–—]|\b(?:to|a)\b)\s*\d+(?:[.,]\d+)?\b/i;
 
-// Matches an exact decimal or integer number (dot or comma decimal separator).
-const EXACT_DECIMAL_PATTERN = /\b(\d+(?:[.,]\d+)?)\b/g;
+// Match the whole token, including a sign or a missing leading zero, before validating it.
+const CREDIT_TOKEN_PATTERN = /(?<![\w.,])[-−]?(?:\d+(?:[.,]\d+)?|[.,]\d+)\b/;
 
 const CREDIT_SYSTEM_PATTERNS: { pattern: RegExp; system: string }[] = [
   { pattern: /\bCFU\b/i, system: "CFU" },
@@ -50,31 +50,22 @@ export function parseExactCredits(
     return { ok: false, reason: "unparseable_credits" };
   }
 
-  if (CREDIT_RANGE_PATTERN.test(raw)) {
-    return { ok: false, reason: "credit_range" };
-  }
-
-  const matches: string[] = [];
-  EXACT_DECIMAL_PATTERN.lastIndex = 0;
-  for (const match of raw.matchAll(EXACT_DECIMAL_PATTERN)) {
-    const token = match[1];
-    if (token) {
-      matches.push(token.replace(",", "."));
-    }
-  }
-
-  if (matches.length === 0) {
+  const token = CREDIT_TOKEN_PATTERN.exec(raw);
+  if (!token) {
     return { ok: false, reason: "unparseable_credits" };
+  }
+  if (CREDIT_RANGE_PATTERN.test(raw.slice(token.index))) {
+    return { ok: false, reason: "credit_range" };
   }
 
   // Take the first exact decimal token (e.g. "6 ECTS (150 hours)" -> "6",
   // "4,35 ECTS" -> "4.35", "5.0 / 5.00 CFU" -> "5.0").
-  const value = matches[0] as string;
+  const value = token[0].replace(",", ".");
+  if (/^[-−]/.test(value) || isZeroDecimal(value)) {
+    return { ok: false, reason: "non_positive_credits" };
+  }
   if (!/^\d+(?:\.\d+)?$/.test(value)) {
     return { ok: false, reason: "unparseable_credits" };
-  }
-  if (isZeroDecimal(value)) {
-    return { ok: false, reason: "non_positive_credits" };
   }
 
   return {

@@ -150,7 +150,7 @@ export async function getLatestExtractionForCapture(
     .select()
     .from(extraction)
     .where(eq(extraction.captureId, captureId))
-    .orderBy(desc(extraction.extractedAt))
+    .orderBy(desc(extraction.extractedAt), desc(extraction.id))
     .limit(1);
   return row ?? null;
 }
@@ -163,7 +163,7 @@ export async function listExtractionsForCapture(
     .select()
     .from(extraction)
     .where(eq(extraction.captureId, captureId))
-    .orderBy(desc(extraction.extractedAt));
+    .orderBy(desc(extraction.extractedAt), desc(extraction.id));
 }
 
 export async function listFragmentsForExtraction(

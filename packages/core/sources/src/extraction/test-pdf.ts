@@ -26,7 +26,7 @@ function escapePdfString(text: string): string {
 export type SyntheticPdfInput = {
   author?: string;
   title?: string;
-  pages: string[][];
+  pages: (string | { text: string; x: number; y: number })[][];
 };
 
 export function buildSyntheticPdf(input: SyntheticPdfInput): Uint8Array {
@@ -48,7 +48,11 @@ export function buildSyntheticPdf(input: SyntheticPdfInput): Uint8Array {
     const ops: string[] = ["BT", "/F1 11 Tf"];
     let y = 760;
     for (const line of lines) {
-      ops.push(`1 0 0 1 48 ${y} Tm (${escapePdfString(line)}) Tj`);
+      const position =
+        typeof line === "string" ? { text: line, x: 48, y } : line;
+      ops.push(
+        `1 0 0 1 ${position.x} ${position.y} Tm (${escapePdfString(position.text)}) Tj`,
+      );
       y -= 16;
     }
     ops.push("ET");

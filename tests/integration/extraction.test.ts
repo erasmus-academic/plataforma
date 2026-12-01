@@ -36,6 +36,7 @@ const htmlProfile: ConnectorExtractionProfile = {
   format: "html",
   pii: {
     sectionSelectors: [".faculty-box"],
+    sectionHeadingPatterns: [/^Teaching staff$/i],
     inlineLabelPatterns: [/^Coordinator$/i],
   },
   fields: {
@@ -44,7 +45,10 @@ const htmlProfile: ConnectorExtractionProfile = {
     credits: [{ labelPattern: /^Credits$/i, defaultCreditSystem: "ECTS" }],
     period: [{ labelPattern: /^Period$/i }],
     languages: [{ labelPattern: /^Language$/i }],
-    contents: [{ sectionHeadingPattern: /^Contents$/i }],
+    contents: [
+      { selector: "#guide-contents" },
+      { sectionHeadingPattern: /^Contents$/i },
+    ],
     learningOutcomes: [{ sectionHeadingPattern: /^Learning outcomes$/i }],
   },
 };
@@ -95,12 +99,15 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
   <p>Credits: 4,35 ECTS</p>
   <p>Period: Semester 1</p>
   <p>Language: English</p>
-  <p>Coordinator: Dr. Persona Ficticia</p>
+  <p>Coordinator:</p><p>Dr. Persona Ficticia</p>
   <div class="faculty-box">
     <p>Dr. Docente Ficticio - docente@ficticia.test - +34 91 555 22 33</p>
   </div>
-  <h2>Contents</h2>
-  <p>Transactions, MVCC and replication. Contact: ayuda@ficticia.test.</p>
+  <section id="guide-contents">
+    <h2>Teaching staff</h2><p>Dr. En Cabecera Ficticio</p>
+    <h2>Contents</h2>
+    <p>Transactions, MVCC and replication. Contact: ayuda [at] ficticia [dot] test.</p>
+  </section>
   <h2>Learning outcomes</h2>
   <p>Analyze isolation levels and query plans.</p>
 </body>
@@ -121,7 +128,7 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
     });
 
     expect(res.review).toBeNull();
-    expect(res.extraction.piiRemovedCount).toBe(4); // metadata + section + inline + email
+    expect(res.extraction.piiRemovedCount).toBe(5); // metadata + 2 sections + inline + email
     expect(res.extraction.extractedFields.credits).toEqual({
       value: "4.35",
       system: "ECTS",
@@ -148,10 +155,15 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
       "Meta Ficticio",
       "Persona Ficticia",
       "Docente Ficticio",
+      "En Cabecera Ficticio",
       "@ficticia.test",
+      "[at]",
       "555 22 33",
     ]) {
       expect(allFragmentText).not.toContain(forbidden);
+      expect(JSON.stringify(res.extraction.extractedFields)).not.toContain(
+        forbidden,
+      );
     }
 
     // No automatic review row when all critical fields are clean.
@@ -166,7 +178,7 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
       sourceId: src.id,
       extractionId: res.extraction.id,
       profileId: "it-fictitious-html",
-      piiRemovedCount: 4,
+      piiRemovedCount: 5,
       needsReview: false,
     });
   });
@@ -276,6 +288,14 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
        VALUES ($1, $2, 'title', 0, 'Valid fragment text', '{}'::jsonb)`,
       [extractionId, reservedCaptureId],
     );
+
+    await expect(
+      sql().query(
+        `INSERT INTO sources.fragment (extraction_id, capture_id, field, order_index, text, locator)
+         VALUES ($1, $2, 'title', 0, 'Duplicate order index', '{}'::jsonb)`,
+        [extractionId, reservedCaptureId],
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
 
     await expect(
       sql().query("DELETE FROM sources.extraction WHERE id = $1", [
