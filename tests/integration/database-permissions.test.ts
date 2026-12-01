@@ -173,6 +173,72 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("grants student_context CRUD without user_id/id reassignment and keeps new mobility objects private (I2-08)", async () => {
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [row],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO mobility.student_context
+          (user_id, institution_id, degree_id, period, languages, origin_course_ids)
+        VALUES ('synthetic-perm-user', gen_random_uuid(), gen_random_uuid(), 'S1', ARRAY['Inglés'], '{}')
+        RETURNING id
+      `);
+      await app.query(
+        "UPDATE mobility.student_context SET period = 'S2' WHERE id = $1",
+        [row?.id],
+      );
+      const { rowCount } = await app.query(
+        "DELETE FROM mobility.student_context WHERE id = $1",
+        [row?.id],
+      );
+      expect(rowCount).toBe(1);
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    for (const statement of [
+      "UPDATE mobility.student_context SET user_id = user_id WHERE false",
+      "UPDATE mobility.student_context SET id = id WHERE false",
+      "UPDATE mobility.student_context SET created_at = created_at WHERE false",
+      "TRUNCATE mobility.student_context",
+      "ALTER TABLE mobility.student_context ADD COLUMN unexpected integer",
+    ]) {
+      await expect(app.query(statement)).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+
+    try {
+      await sql().query(`
+        ALTER DEFAULT PRIVILEGES IN SCHEMA mobility GRANT SELECT ON TABLES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA mobility GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA mobility GRANT EXECUTE ON ROUTINES TO ea_app;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE mobility.ungranted_probe (id integer);
+        CREATE SEQUENCE mobility.ungranted_probe_seq;
+        CREATE FUNCTION mobility.ungranted_probe_fn() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+      await expect(
+        app.query("SELECT * FROM mobility.ungranted_probe"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT nextval('mobility.ungranted_probe_seq')"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT mobility.ungranted_probe_fn()"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await sql().query(`
+        DROP FUNCTION IF EXISTS mobility.ungranted_probe_fn();
+        DROP SEQUENCE IF EXISTS mobility.ungranted_probe_seq;
+        DROP TABLE IF EXISTS mobility.ungranted_probe;
+      `);
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {
