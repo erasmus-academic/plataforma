@@ -8,6 +8,7 @@ export default defineConfig({
     "../audit/src/schema.ts",
     "../identity/src/schema.ts",
     "../../core/sources/src/schema.ts",
+    "../../core/institutions/src/schema.ts",
   ],
   out: "./migrations",
 });

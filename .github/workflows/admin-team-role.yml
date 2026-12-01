@@ -16,6 +16,7 @@ on:
 permissions: {}
 
 concurrency:
+  # Shared with deploy so another run is never using a rule we reap.
   group: deploy-pruebas
   cancel-in-progress: false
 
@@ -31,10 +32,10 @@ jobs:
       contents: read
     env:
       RESOURCE_GROUP: ea-pruebas
-      PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
-      TARGET_EMAIL: ${{ secrets.ADMIN_TARGET_EMAIL }}
     steps:
       - name: Check the target email is set
+        env:
+          TARGET_EMAIL: ${{ secrets.ADMIN_TARGET_EMAIL }}
         run: |
           if [ -z "$TARGET_EMAIL" ]; then
             echo "::error::Set the environment secret ADMIN_TARGET_EMAIL first"
@@ -77,14 +78,13 @@ jobs:
         env:
           PG_SERVER: ${{ steps.pg.outputs.server }}
         run: |
-          ip=$(curl -fsS https://api.ipify.org)
-          az postgres flexible-server firewall-rule create \
-            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-            --name "admin-${GITHUB_RUN_ID}" \
-            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+          ip=$(curl -fsS --max-time 30 https://api.ipify.org)
+          node infra/postgres-firewall.mjs open admin "$ip"
 
       - name: Run the admin command
         env:
+          PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+          TARGET_EMAIL: ${{ secrets.ADMIN_TARGET_EMAIL }}
           PG_FQDN: ${{ steps.pg.outputs.fqdn }}
           PG_LOGIN: ${{ steps.pg.outputs.login }}
           OPERATION: ${{ inputs.operation }}
@@ -94,7 +94,7 @@ jobs:
           DATABASE_ADMIN_URL="postgresql://${PG_LOGIN}:${encoded}@${PG_FQDN}:5432/erasmus?sslmode=verify-full"
           echo "::add-mask::$DATABASE_ADMIN_URL"
           export DATABASE_ADMIN_URL
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 16); do
             if pnpm --silent "admin:${OPERATION}-team" -- --email "$TARGET_EMAIL"; then exit 0; fi
             echo "Attempt $attempt failed; retrying in 20 s"
             sleep 20
@@ -102,10 +102,7 @@ jobs:
           exit 1
 
       - name: Close the database firewall
-        if: always() && steps.firewall.outcome != 'skipped'
+        if: always() && steps.firewall.outcome && steps.firewall.outcome != 'skipped'
         env:
           PG_SERVER: ${{ steps.pg.outputs.server }}
-        run: |
-          az postgres flexible-server firewall-rule delete \
-            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-            --name "admin-${GITHUB_RUN_ID}" --yes
+        run: node infra/postgres-firewall.mjs close admin

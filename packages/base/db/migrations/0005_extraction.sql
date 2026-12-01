@@ -28,5 +28,5 @@ ALTER TABLE "sources"."extraction" ADD CONSTRAINT "extraction_capture_id_capture
 ALTER TABLE "sources"."fragment" ADD CONSTRAINT "fragment_extraction_id_extraction_id_fk" FOREIGN KEY ("extraction_id") REFERENCES "sources"."extraction"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sources"."fragment" ADD CONSTRAINT "fragment_capture_id_capture_id_fk" FOREIGN KEY ("capture_id") REFERENCES "sources"."capture"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "extraction_capture_extracted_at_idx" ON "sources"."extraction" USING btree ("capture_id","extracted_at");--> statement-breakpoint
-CREATE INDEX "fragment_extraction_order_idx" ON "sources"."fragment" USING btree ("extraction_id","order_index");--> statement-breakpoint
+CREATE UNIQUE INDEX "fragment_extraction_order_idx" ON "sources"."fragment" USING btree ("extraction_id","order_index");--> statement-breakpoint
 CREATE INDEX "fragment_capture_idx" ON "sources"."fragment" USING btree ("capture_id");

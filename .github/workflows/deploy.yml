@@ -14,6 +14,8 @@ on:
 permissions: {}
 
 concurrency:
+  # Shared with admin-team-role: temporary firewall rules are safe to reap
+  # only while every writer uses this group.
   group: deploy-pruebas
   cancel-in-progress: false
 
@@ -145,11 +147,8 @@ jobs:
         env:
           PG_SERVER: ${{ steps.platform.outputs.pg_server }}
         run: |
-          ip=$(curl -fsS https://api.ipify.org)
-          az postgres flexible-server firewall-rule create \
-            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-            --name "runner-${GITHUB_RUN_ID}" \
-            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+          ip=$(curl -fsS --max-time 30 https://api.ipify.org)
+          node infra/postgres-firewall.mjs open deploy "$ip"
 
       - name: Apply migrations and provision database access
         env:
@@ -169,7 +168,7 @@ jobs:
           echo "::add-mask::$DATABASE_URL"
           export DATABASE_ADMIN_URL DATABASE_URL
           # A new firewall rule can take a moment to apply; migrations are idempotent.
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 16); do
             if pnpm db:migrate; then exit 0; fi
             echo "Migration attempt $attempt failed; retrying in 20 s"
             sleep 20
@@ -177,13 +176,10 @@ jobs:
           exit 1
 
       - name: Close the database firewall
-        if: always() && steps.firewall.outcome != 'skipped'
+        if: always() && steps.firewall.outcome && steps.firewall.outcome != 'skipped'
         env:
           PG_SERVER: ${{ steps.platform.outputs.pg_server }}
-        run: |
-          az postgres flexible-server firewall-rule delete \
-            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-            --name "runner-${GITHUB_RUN_ID}" --yes
+        run: node infra/postgres-firewall.mjs close deploy
 
       - name: Deploy web app
         id: web
@@ -205,45 +201,60 @@ jobs:
             --query properties.outputs.url.value --output tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke test
+      - name: Reconcile PostgreSQL access for the deployed apps
+        env:
+          PG_SERVER: ${{ steps.platform.outputs.pg_server }}
+        run: node infra/postgres-firewall.mjs sync
+
+      - name: Smoke test web and PostgreSQL
         env:
           URL: ${{ steps.web.outputs.url }}
         run: |
           # The app may be scaled to zero; the first request starts a replica.
           for attempt in $(seq 1 30); do
             body=$(curl -fsS --max-time 30 "$URL/api/health" || true)
-            if [ "$body" = '{"status":"ok"}' ]; then
-              echo "Healthy after $attempt attempt(s)"
-              {
-                echo "### Test environment deployed"
-                echo
-                echo "- URL: $URL"
-                echo "- Commit: \`$COMMIT_SHA\`"
-              } >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
+            if [ "$body" = '{"status":"ok"}' ]; then break; fi
             echo "Attempt $attempt: not healthy yet"
             sleep 10
           done
-          echo "::error::$URL/api/health did not answer ok"
-          exit 1
+          if [ "$body" != '{"status":"ok"}' ]; then
+            echo "::error::$URL/api/health did not answer ok"
+            exit 1
+          fi
+
+          # A sign-in for a nonexistent account has to query PostgreSQL.
+          # The reserved domain and random address avoid using any real account.
+          email="$(node -e 'process.stdout.write(crypto.randomUUID())')@example.test"
+          payload=$(jq -nc --arg email "$email" '{email: $email, password: "firewall-smoke-test"}')
+          response_file="$RUNNER_TEMP/web-db-smoke.json"
+          status=$(curl -sS --max-time 30 --output "$response_file" --write-out '%{http_code}' \
+            --header "Origin: $URL" --header 'Content-Type: application/json' \
+            --data "$payload" "$URL/api/auth/sign-in/email")
+          if [ "$status" != "401" ] || ! jq -e '.code == "INVALID_EMAIL_OR_PASSWORD"' "$response_file" >/dev/null; then
+            echo "::error::The web PostgreSQL smoke test returned an unexpected response (HTTP $status)"
+            exit 1
+          fi
+          {
+            echo "### Test environment deployed"
+            echo
+            echo "- URL: $URL"
+            echo "- Commit: \`$COMMIT_SHA\`"
+            echo "- Web reached PostgreSQL after firewall synchronization."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   worker:
     name: worker
     needs: [image, deploy]
-    # Off until the worker has an environment that supports Container Apps
-    # Jobs: the current one is "express", which does not (#11). Turn it on
-    # with the repository variable DEPLOY_WORKER=true.
+    # Turn on deployment in the separate Jobs environment with DEPLOY_WORKER=true.
     if: vars.DEPLOY_WORKER == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     environment: pruebas
     permissions:
       id-token: write
       contents: read
     env:
       RESOURCE_GROUP: ea-pruebas
-      PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
       PG_SERVER: ${{ needs.deploy.outputs.pg_server }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -260,6 +271,7 @@ jobs:
         id: job
         env:
           IMAGE_REF: ${{ needs.image.outputs.worker_image }}
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           name=$(az deployment group create \
@@ -280,20 +292,21 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      - name: Reconcile PostgreSQL access after deploying the worker
+        run: node infra/postgres-firewall.mjs sync --require-worker
+
       - name: Open the database firewall for this runner
         id: firewall
         run: |
-          ip=$(curl -fsS https://api.ipify.org)
-          az postgres flexible-server firewall-rule create \
-            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-            --name "worker-${GITHUB_RUN_ID}" \
-            --start-ip-address "$ip" --end-ip-address "$ip" --output none
+          ip=$(curl -fsS --max-time 30 https://api.ipify.org)
+          node infra/postgres-firewall.mjs open worker "$ip"
 
       # I1-01 and I1-02: system test jobs queued from a command run in the
       # cloud worker (system.ping; system.files_check stores and reads a file).
       - name: Smoke test (system jobs through the worker job)
         env:
           JOB: ${{ steps.job.outputs.name }}
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
           PG_FQDN: ${{ needs.deploy.outputs.pg_fqdn }}
           DATABASE: ${{ needs.deploy.outputs.database }}
         run: |
@@ -306,7 +319,7 @@ jobs:
 
           # A new firewall rule can take a moment to apply.
           queued=""
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 16); do
             queued=$(pnpm --silent jobs:smoke | grep '^{' | jq -c 'select(.message == "smoke job queued" and .jobId != null) | {job, jobId}' || true)
             if [ "$(grep -c . <<<"$queued")" -ge 2 ]; then break; fi
             echo "Enqueue attempt $attempt failed; retrying in 20 s"
@@ -361,8 +374,5 @@ jobs:
           echo "- Files container private (anonymous listing: HTTP $code)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Close the database firewall
-        if: always() && steps.firewall.outcome != 'skipped'
-        run: |
-          az postgres flexible-server firewall-rule delete \
-            --resource-group "$RESOURCE_GROUP" --server-name "$PG_SERVER" \
-            --name "worker-${GITHUB_RUN_ID}" --yes
+        if: always() && steps.firewall.outcome && steps.firewall.outcome != 'skipped'
+        run: node infra/postgres-firewall.mjs close worker
