@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "generate": "drizzle-kit generate --config drizzle.config.ts",
-    "migrate": "tsx --env-file-if-exists=../../../.env src/cli.ts"
+    "migrate": "tsx --env-file-if-exists=../../../.env.admin src/cli.ts",
+    "grant-runtime": "tsx --env-file-if-exists=../../../.env --env-file-if-exists=../../../.env.admin src/grant-runtime.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

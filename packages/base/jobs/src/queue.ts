@@ -103,6 +103,10 @@ async function getBoss(): Promise<PgBoss> {
       migrate: false,
       createSchema: false,
       schedule: false,
+      reindex: false,
+      persistQueueStats: false,
+      persistWarnings: false,
+      registerInstance: false,
       max: 4,
     });
     // Errors from background maintenance must not crash the process; they
@@ -120,15 +124,16 @@ async function getBoss(): Promise<PgBoss> {
 }
 
 /** Creates or upgrades the jobs schema. Run by `pnpm db:migrate`. */
-export async function installJobsSchema(): Promise<void> {
+export async function installJobsSchema(adminUrl: string): Promise<void> {
   const installer = new PgBoss({
-    connectionString: connectionString(),
+    connectionString: adminUrl,
     schema: JOBS_SCHEMA,
     application_name: "ea-jobs-migrate",
     migrate: true,
     createSchema: true,
     schedule: false,
     supervise: false,
+    registerInstance: false,
     max: 1,
   });
   installer.on("error", () => {});
@@ -156,6 +161,7 @@ async function ensureQueue(
     try {
       await instance.createQueue(job.name, {
         policy: "exclusive",
+        partition: false,
         retryLimit: job.retry.retryLimit,
         retryDelay: job.retry.retryDelaySeconds,
         retryBackoff: true,
