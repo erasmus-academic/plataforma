@@ -30,11 +30,11 @@ END
 $$;
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC, ea_app;
-REVOKE ALL ON SCHEMA identity, audit, jobs, institutions, drizzle FROM PUBLIC, ea_app;
-GRANT USAGE ON SCHEMA identity, audit, jobs, institutions TO ea_app;
-REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, institutions, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, institutions, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, institutions, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
+GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions TO ea_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
 
 -- Defaults belong to the migration role. PUBLIC's built-in routine EXECUTE
 -- is global, and any defaults added per schema must be revoked separately.
@@ -42,28 +42,19 @@ ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, institutions, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, institutions, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, institutions, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
 
--- Better Auth: registration, verification, session, 2FA and rate limiting.
-GRANT SELECT, INSERT, UPDATE ON identity."user" TO ea_app;
-GRANT SELECT, INSERT ON identity.account TO ea_app;
+-- Better Auth: registration, verification, session, 2FA, account deletion (S-07) and rate limiting.
+-- identity.membership stays without direct DELETE: deleting a user removes memberships only via ON DELETE CASCADE.
+GRANT SELECT, INSERT, UPDATE, DELETE ON identity."user" TO ea_app;
+GRANT SELECT, INSERT, DELETE ON identity.account TO ea_app;
 GRANT UPDATE (password, updated_at) ON identity.account TO ea_app;
 -- Better Auth prunes expired rate limit rows with deleteMany.
 GRANT SELECT, INSERT, UPDATE, DELETE ON identity.session, identity.verification, identity.two_factor, identity.rate_limit TO ea_app;
 GRANT SELECT, INSERT ON identity.membership TO ea_app;
 GRANT INSERT ON audit.event TO ea_app;
-
--- Institution curation. Plan revisions are insert-only, and parent identifiers
--- and primary keys remain fixed. A cohort can select a plan of its own degree.
-GRANT SELECT, INSERT ON institutions.institution, institutions.centre, institutions.degree,
-  institutions.study_plan, institutions.plan_cohort, institutions.vocabulary_term TO ea_app;
-GRANT UPDATE (code, name, country, website, erasmus_code, source_url, source_quote) ON institutions.institution TO ea_app;
-GRANT UPDATE (name, source_url, source_quote) ON institutions.centre TO ea_app;
-GRANT UPDATE (centre_id, name, level, source_url, source_quote) ON institutions.degree TO ea_app;
-GRANT UPDATE (study_plan_id, academic_year, source_url, source_quote) ON institutions.plan_cohort TO ea_app;
-GRANT UPDATE (key, label, scope, valid_from, valid_until, source_url, source_quote) ON institutions.vocabulary_term TO ea_app;
 
 -- The web inserts the initial student membership. Team grants and revocations
 -- use the owner, which bypasses RLS.
@@ -98,3 +89,19 @@ GRANT UPDATE (id) ON jobs.instance TO ea_app;
 ALTER TABLE jobs.instance ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS app_instance_prune ON jobs.instance;
 CREATE POLICY app_instance_prune ON jobs.instance TO ea_app USING (true) WITH CHECK (false);
+
+-- Sources (I1-05): source metadata can be updated (status, robots cache, TDM),
+-- while capture, capture_review and fetch_attempt are strictly append-only.
+-- No DELETE is granted on any sources table.
+GRANT SELECT, INSERT, UPDATE ON sources.source TO ea_app;
+GRANT SELECT, INSERT ON sources.capture, sources.capture_review, sources.fetch_attempt TO ea_app;
+
+-- Institution curation. Plan revisions are insert-only, and parent identifiers
+-- and primary keys remain fixed. A cohort can select a plan of its own degree.
+GRANT SELECT, INSERT ON institutions.institution, institutions.centre, institutions.degree,
+  institutions.study_plan, institutions.plan_cohort, institutions.vocabulary_term TO ea_app;
+GRANT UPDATE (code, name, country, website, erasmus_code, source_url, source_quote) ON institutions.institution TO ea_app;
+GRANT UPDATE (name, source_url, source_quote) ON institutions.centre TO ea_app;
+GRANT UPDATE (centre_id, name, level, source_url, source_quote) ON institutions.degree TO ea_app;
+GRANT UPDATE (study_plan_id, academic_year, source_url, source_quote) ON institutions.plan_cohort TO ea_app;
+GRANT UPDATE (key, label, scope, valid_from, valid_until, source_url, source_quote) ON institutions.vocabulary_term TO ea_app;

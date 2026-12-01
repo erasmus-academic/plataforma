@@ -1,5 +1,5 @@
 {
-  "id": "0c6edcc0-ffee-431f-acab-75353ff9e445",
+  "id": "4f4f2c9b-4a7d-4855-a8f5-6f7b39c48870",
   "prevId": "9c252d1f-6b91-4417-9b88-1c3dd670daf2",
   "version": "7",
   "dialect": "postgresql",
@@ -157,21 +157,21 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "account_user_id_user_id_fk": {
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -262,31 +262,31 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "membership_user_id_user_id_fk": {
           "name": "membership_user_id_user_id_fk",
           "tableFrom": "membership",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "membership_granted_by_user_id_fk": {
           "name": "membership_granted_by_user_id_fk",
           "tableFrom": "membership",
+          "columnsFrom": ["granted_by"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["granted_by"],
           "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -339,8 +339,8 @@
       "uniqueConstraints": {
         "rate_limit_key_unique": {
           "name": "rate_limit_key_unique",
-          "nullsNotDistinct": false,
-          "columns": ["key"]
+          "columns": ["key"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -413,29 +413,29 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "session_user_id_user_id_fk": {
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "session_token_unique": {
           "name": "session_token_unique",
-          "nullsNotDistinct": false,
-          "columns": ["token"]
+          "columns": ["token"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -503,9 +503,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "two_factor_user_id_idx": {
           "name": "two_factor_user_id_idx",
@@ -518,21 +518,21 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "two_factor_user_id_user_id_fk": {
           "name": "two_factor_user_id_user_id_fk",
           "tableFrom": "two_factor",
+          "columnsFrom": ["user_id"],
           "tableTo": "user",
           "schemaTo": "identity",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -604,8 +604,8 @@
       "uniqueConstraints": {
         "user_email_unique": {
           "name": "user_email_unique",
-          "nullsNotDistinct": false,
-          "columns": ["email"]
+          "columns": ["email"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -667,9 +667,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -677,505 +677,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "institutions.centre": {
-      "name": "centre",
-      "schema": "institutions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_quote": {
-          "name": "source_quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "institution_id": {
-          "name": "institution_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "centre_institution_id_institution_id_fk": {
-          "name": "centre_institution_id_institution_id_fk",
-          "tableFrom": "centre",
-          "tableTo": "institution",
-          "schemaTo": "institutions",
-          "columnsFrom": ["institution_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "centre_institution_id_id_unique": {
-          "name": "centre_institution_id_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["institution_id", "id"]
-        },
-        "centre_institution_id_name_unique": {
-          "name": "centre_institution_id_name_unique",
-          "nullsNotDistinct": false,
-          "columns": ["institution_id", "name"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "source_required": {
-          "name": "source_required",
-          "value": "\"institutions\".\"centre\".\"source_url\" ~* '^https?://[^[:space:]]+$'\n      AND \"institutions\".\"centre\".\"source_quote\" ~ '[^[:space:]]'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "institutions.degree": {
-      "name": "degree",
-      "schema": "institutions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_quote": {
-          "name": "source_quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "institution_id": {
-          "name": "institution_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "centre_id": {
-          "name": "centre_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "level": {
-          "name": "level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "degree_institution_id_institution_id_fk": {
-          "name": "degree_institution_id_institution_id_fk",
-          "tableFrom": "degree",
-          "tableTo": "institution",
-          "schemaTo": "institutions",
-          "columnsFrom": ["institution_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "degree_institution_id_centre_id_centre_institution_id_id_fk": {
-          "name": "degree_institution_id_centre_id_centre_institution_id_id_fk",
-          "tableFrom": "degree",
-          "tableTo": "centre",
-          "schemaTo": "institutions",
-          "columnsFrom": ["institution_id", "centre_id"],
-          "columnsTo": ["institution_id", "id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "source_required": {
-          "name": "source_required",
-          "value": "\"institutions\".\"degree\".\"source_url\" ~* '^https?://[^[:space:]]+$'\n      AND \"institutions\".\"degree\".\"source_quote\" ~ '[^[:space:]]'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "institutions.institution": {
-      "name": "institution",
-      "schema": "institutions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_quote": {
-          "name": "source_quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "country": {
-          "name": "country",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "website": {
-          "name": "website",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "erasmus_code": {
-          "name": "erasmus_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "institution_code_unique": {
-          "name": "institution_code_unique",
-          "nullsNotDistinct": false,
-          "columns": ["code"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "source_required": {
-          "name": "source_required",
-          "value": "\"institutions\".\"institution\".\"source_url\" ~* '^https?://[^[:space:]]+$'\n      AND \"institutions\".\"institution\".\"source_quote\" ~ '[^[:space:]]'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "institutions.plan_cohort": {
-      "name": "plan_cohort",
-      "schema": "institutions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_quote": {
-          "name": "source_quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "degree_id": {
-          "name": "degree_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "study_plan_id": {
-          "name": "study_plan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "academic_year": {
-          "name": "academic_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "plan_cohort_degree_id_study_plan_id_study_plan_degree_id_id_fk": {
-          "name": "plan_cohort_degree_id_study_plan_id_study_plan_degree_id_id_fk",
-          "tableFrom": "plan_cohort",
-          "tableTo": "study_plan",
-          "schemaTo": "institutions",
-          "columnsFrom": ["degree_id", "study_plan_id"],
-          "columnsTo": ["degree_id", "id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "plan_cohort_degree_id_academic_year_unique": {
-          "name": "plan_cohort_degree_id_academic_year_unique",
-          "nullsNotDistinct": false,
-          "columns": ["degree_id", "academic_year"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "source_required": {
-          "name": "source_required",
-          "value": "\"institutions\".\"plan_cohort\".\"source_url\" ~* '^https?://[^[:space:]]+$'\n      AND \"institutions\".\"plan_cohort\".\"source_quote\" ~ '[^[:space:]]'"
-        },
-        "academic_year_format": {
-          "name": "academic_year_format",
-          "value": "CASE\n    WHEN \"institutions\".\"plan_cohort\".\"academic_year\" ~ '^[1-9][0-9]{3}-[0-9]{2}$'\n    THEN (left(\"institutions\".\"plan_cohort\".\"academic_year\", 4)::integer + 1) % 100 = right(\"institutions\".\"plan_cohort\".\"academic_year\", 2)::integer\n    ELSE false END"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "institutions.study_plan": {
-      "name": "study_plan",
-      "schema": "institutions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_quote": {
-          "name": "source_quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "valid_from": {
-          "name": "valid_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "valid_until": {
-          "name": "valid_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "degree_id": {
-          "name": "degree_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "previous_id": {
-          "name": "previous_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "study_plan_degree_id_degree_id_fk": {
-          "name": "study_plan_degree_id_degree_id_fk",
-          "tableFrom": "study_plan",
-          "tableTo": "degree",
-          "schemaTo": "institutions",
-          "columnsFrom": ["degree_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "study_plan_degree_id_previous_id_study_plan_degree_id_id_fk": {
-          "name": "study_plan_degree_id_previous_id_study_plan_degree_id_id_fk",
-          "tableFrom": "study_plan",
-          "tableTo": "study_plan",
-          "schemaTo": "institutions",
-          "columnsFrom": ["degree_id", "previous_id"],
-          "columnsTo": ["degree_id", "id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "study_plan_previous_id_unique": {
-          "name": "study_plan_previous_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["previous_id"]
-        },
-        "study_plan_degree_id_id_unique": {
-          "name": "study_plan_degree_id_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["degree_id", "id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "source_required": {
-          "name": "source_required",
-          "value": "\"institutions\".\"study_plan\".\"source_url\" ~* '^https?://[^[:space:]]+$'\n      AND \"institutions\".\"study_plan\".\"source_quote\" ~ '[^[:space:]]'"
-        },
-        "validity_order": {
-          "name": "validity_order",
-          "value": "\"institutions\".\"study_plan\".\"valid_until\" >= \"institutions\".\"study_plan\".\"valid_from\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "institutions.vocabulary_term": {
-      "name": "vocabulary_term",
-      "schema": "institutions",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_quote": {
-          "name": "source_quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "valid_from": {
-          "name": "valid_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "valid_until": {
-          "name": "valid_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "institution_id": {
-          "name": "institution_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "vocabulary_term_institution_id_institution_id_fk": {
-          "name": "vocabulary_term_institution_id_institution_id_fk",
-          "tableFrom": "vocabulary_term",
-          "tableTo": "institution",
-          "schemaTo": "institutions",
-          "columnsFrom": ["institution_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "vocabulary_term_institution_id_key_scope_valid_from_unique": {
-          "name": "vocabulary_term_institution_id_key_scope_valid_from_unique",
-          "nullsNotDistinct": false,
-          "columns": ["institution_id", "key", "scope", "valid_from"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "source_required": {
-          "name": "source_required",
-          "value": "\"institutions\".\"vocabulary_term\".\"source_url\" ~* '^https?://[^[:space:]]+$'\n      AND \"institutions\".\"vocabulary_term\".\"source_quote\" ~ '[^[:space:]]'"
-        },
-        "validity_order": {
-          "name": "validity_order",
-          "value": "\"institutions\".\"vocabulary_term\".\"valid_until\" >= \"institutions\".\"vocabulary_term\".\"valid_from\""
-        }
-      },
       "isRLSEnabled": false
     }
   },
@@ -1193,13 +694,12 @@
   },
   "schemas": {
     "audit": "audit",
-    "identity": "identity",
-    "institutions": "institutions"
+    "identity": "identity"
   },
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},
