@@ -5,12 +5,12 @@ import {
   RAW_BYTES_NORMALIZER_VERSION,
 } from "./normalizer.ts";
 import { DEFAULT_MIN_INTERVAL_MS, HostRateLimiter } from "./rate-limiter.ts";
-import { assertHttpUrl, InvalidSourceUrlError } from "./repository.ts";
 import {
   DEFAULT_BOT_NAME,
   DEFAULT_USER_AGENT,
   evaluateRobots,
   isSoft404RobotsResponse,
+  MAX_CRAWL_DELAY_SECONDS,
   parseRobotsTxt,
   RobotsCache,
 } from "./robots.ts";
@@ -19,6 +19,13 @@ import {
   hasTdmReservationHeader,
   hasTdmReservationMeta,
 } from "./tdm.ts";
+import {
+  assertHttpUrl,
+  assertSafeFetchTarget,
+  InvalidSourceUrlError,
+  isPrivateOrReservedIp,
+  UnsafeFetchTargetError,
+} from "./url-safety.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -52,6 +59,14 @@ describe("robots.txt parsing and evaluation", () => {
     });
   });
 
+  it("caps excessive Crawl-delay values so a hostile robots.txt cannot stall workers", () => {
+    const parsed = parseRobotsTxt("User-agent: *\nCrawl-delay: 99999\n");
+    expect(evaluateRobots(parsed, "/guide")).toEqual({
+      allowed: true,
+      crawlDelaySeconds: MAX_CRAWL_DELAY_SECONDS,
+    });
+  });
+
   it("prefers a specific user-agent group over *", () => {
     const parsed = parseRobotsTxt(`
       User-agent: *
@@ -72,7 +87,7 @@ describe("robots.txt parsing and evaluation", () => {
     });
   });
 
-  it("treats empty Disallow as allow-all and supports * and $ wildcards", () => {
+  it("treats empty Disallow as allow-all and supports * and $ wildcards linearly without ReDoS", () => {
     const allowAll = parseRobotsTxt("User-agent: *\nDisallow:\n");
     expect(evaluateRobots(allowAll, "/anything")).toEqual({
       allowed: true,
@@ -87,6 +102,16 @@ describe("robots.txt parsing and evaluation", () => {
       true,
     );
     expect(evaluateRobots(wildcards, "/search?q=cs").allowed).toBe(false);
+
+    // Pathological backtracking input that would hang naive RegExp engines.
+    const adversarial = parseRobotsTxt(
+      "User-agent: *\nDisallow: /*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b$\n",
+    );
+    const start = Date.now();
+    expect(evaluateRobots(adversarial, `/${"a".repeat(60)}c`).allowed).toBe(
+      true,
+    );
+    expect(Date.now() - start).toBeLessThan(100);
   });
 
   it("detects soft-404 HTML responses on /robots.txt (DOMINIO §5.2)", () => {
@@ -122,9 +147,9 @@ describe("robots.txt parsing and evaluation", () => {
     let nowMs = 1_000;
     const cache = new RobotsCache({ ttlMs: 5_000, now: () => nowMs });
     cache.set("https://example.test", {
-      status: "missing",
-      parsed: null,
-      rawRules: null,
+      status: "parsed",
+      parsed: parseRobotsTxt("User-agent: *\nAllow: /\n"),
+      rawRules: "User-agent: *\nAllow: /\n",
       checkedAt: new Date(nowMs),
     });
 
@@ -244,14 +269,57 @@ describe("HostRateLimiter", () => {
   });
 });
 
-describe("URL validation", () => {
-  it("accepts http/https and rejects non-HTTP schemes", () => {
+describe("URL validation and SSRF protection", () => {
+  it("accepts public http/https URLs and rejects credentials, non-HTTP schemes and private/metadata hosts by default", () => {
     expect(assertHttpUrl("https://example.test/guide").host).toBe(
       "example.test",
     );
-    expect(() => assertHttpUrl("file:///etc/passwd")).toThrow(
-      InvalidSourceUrlError,
+    for (const bad of [
+      "file:///etc/passwd",
+      "not a url",
+      "https://user:pass@example.test/guide",
+      "http://localhost/admin",
+      "http://127.0.0.1:8080/guide",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://10.0.0.1/internal",
+      "http://172.16.0.1/internal",
+      "http://192.168.1.1/internal",
+      "http://[::1]/internal",
+      "http://[::ffff:127.0.0.1]/internal",
+      "http://[fe80::1]/internal",
+      "http://metadata.google.internal/computeMetadata/v1/",
+    ]) {
+      expect(() => assertHttpUrl(bad), bad).toThrow(InvalidSourceUrlError);
+    }
+
+    // Explicit opt-in for local simulated-server tests.
+    expect(
+      assertHttpUrl("http://127.0.0.1:3456/guide", {
+        allowPrivateAddresses: true,
+      }).host,
+    ).toBe("127.0.0.1:3456");
+  });
+
+  it("classifies private and public IPs accurately and checks DNS resolution", async () => {
+    expect(isPrivateOrReservedIp("127.0.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("169.254.169.254")).toBe(true);
+    expect(isPrivateOrReservedIp("::ffff:169.254.169.254")).toBe(true);
+    expect(isPrivateOrReservedIp("fd00::1")).toBe(true);
+    expect(isPrivateOrReservedIp("93.184.216.34")).toBe(false);
+    expect(isPrivateOrReservedIp("2606:2800:220:1:248:1893:25c8:1946")).toBe(
+      false,
     );
-    expect(() => assertHttpUrl("not a url")).toThrow(InvalidSourceUrlError);
+
+    await expect(
+      assertSafeFetchTarget(new URL("https://evil.example.test/guide"), {
+        lookupAddresses: async () => ["169.254.169.254"],
+      }),
+    ).rejects.toThrow(UnsafeFetchTargetError);
+
+    await expect(
+      assertSafeFetchTarget(new URL("https://public.example.test/guide"), {
+        lookupAddresses: async () => ["93.184.216.34"],
+      }),
+    ).resolves.toBeUndefined();
   });
 });
