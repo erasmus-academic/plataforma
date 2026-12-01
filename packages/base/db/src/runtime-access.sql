@@ -110,6 +110,13 @@ GRANT UPDATE (study_plan_id, academic_year, source_url, source_quote) ON institu
 GRANT UPDATE (key, label, scope, valid_from, valid_until, source_url, source_quote) ON institutions.vocabulary_term TO ea_app;
 -- Rule publication and revisions are inserts, including when publishing a draft.
 GRANT SELECT, INSERT ON institutions.rule TO ea_app;
+-- Mobility offer model (I3-01): programmes, calls, agreements and offers.
+-- Parent/scope foreign keys and primary keys stay fixed on update; no DELETE.
+GRANT SELECT, INSERT ON institutions.programme, institutions.call, institutions.agreement, institutions.offer TO ea_app;
+GRANT UPDATE (code, name, description, source_url, source_quote) ON institutions.programme TO ea_app;
+GRANT UPDATE (title, application_opens_at, application_closes_at, deadlines, source_url, source_quote) ON institutions.call TO ea_app;
+GRANT UPDATE (origin_centre_id, destination_centre_id, code, isced_code, valid_from, valid_until, source_url, source_quote) ON institutions.agreement TO ea_app;
+GRANT UPDATE (places, months, level, languages, language_requirement, notes, source_url, source_quote) ON institutions.offer TO ea_app;
 
 -- Catalog (I1-08): draft publication is the only allowed update. The trigger
 -- also enforces immutability for the owner and validates the predecessor.

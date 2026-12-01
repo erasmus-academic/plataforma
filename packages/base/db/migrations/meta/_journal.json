@@ -64,6 +64,13 @@
       "when": 1796158127847,
       "tag": "0008_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796164751299,
+      "tag": "0009_institutions_offers",
+      "breakpoints": true
     }
   ]
 }
