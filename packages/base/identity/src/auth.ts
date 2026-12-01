@@ -3,12 +3,55 @@ import { getDb } from "@ea/db";
 import { createEmailSender } from "@ea/notifications";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
 import { readIdentityEnv } from "./env.ts";
-import { grantMembership } from "./memberships.ts";
+import { ensureInitialStudentMembership } from "./memberships.ts";
 import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
+
+// Azure Container Apps terminates TLS at an Envoy ingress proxy that sets
+// x-envoy-external-address to the single external client IP (overwriting any
+// client-supplied value). Falling back to x-forwarded-for only trusts a
+// single-value header: Better Auth ignores multi-IP chains without trustedProxies.
+export const CLIENT_IP_HEADERS = [
+  "x-envoy-external-address",
+  "x-forwarded-for",
+] as const;
+
+/**
+ * Only authenticator-app TOTP and backup codes are supported for 2FA (S-04).
+ * Rejects every email/SMS OTP 2FA request regardless of upstream defaults.
+ */
+export function isDisabledTwoFactorOtpRequest(
+  path: string,
+  body: unknown,
+): boolean {
+  if (path === "/two-factor/send-otp" || path === "/two-factor/verify-otp") {
+    return true;
+  }
+  return (
+    path === "/two-factor/enable" &&
+    typeof body === "object" &&
+    body !== null &&
+    (body as { method?: unknown }).method === "otp"
+  );
+}
+
+/**
+ * Checks whether the Better Auth response from `/two-factor/generate-backup-codes`
+ * succeeded before writing the audit event (S-06).
+ */
+export function isSuccessfulBackupCodesResponse(returned: unknown): boolean {
+  return (
+    typeof returned === "object" &&
+    returned !== null &&
+    !(returned instanceof Error) &&
+    (returned as { status?: unknown }).status === true &&
+    Array.isArray((returned as { backupCodes?: unknown }).backupCodes)
+  );
+}
 
 function createAuth() {
   const env = readIdentityEnv();
@@ -60,23 +103,60 @@ function createAuth() {
     // No social providers: only email and password.
     // Rate limits are stored in the database so several replicas share them.
     rateLimit: { enabled: true, storage: "database" },
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: [...CLIENT_IP_HEADERS],
+      },
+    },
+    // Only TOTP (authenticator app) and backup codes are enabled (S-04).
     plugins: [twoFactor({ issuer: env.APP_NAME })],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (isDisabledTwoFactorOtpRequest(ctx.path, ctx.body)) {
+          throw new APIError("BAD_REQUEST", {
+            code: "OTP_NOT_CONFIGURED",
+            message: "Two-factor OTP is disabled",
+          });
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const userId = ctx.context.session?.user?.id;
+        if (
+          ctx.path === "/two-factor/generate-backup-codes" &&
+          userId &&
+          isSuccessfulBackupCodesResponse(ctx.context.returned)
+        ) {
+          await recordAuditEvent({
+            actorUserId: userId,
+            action: "mfa.backup_codes_regenerated",
+            subjectType: "user",
+            subjectId: userId,
+          });
+        }
+      }),
+    },
     databaseHooks: {
       user: {
         create: {
           // We collect no name and no image.
           before: async () => ({ data: { name: "", image: null } }),
           after: async (user) => {
-            await recordAuditEvent({
-              actorUserId: user.id,
-              action: "user.signed_up",
-              subjectType: "user",
-              subjectId: user.id,
-            });
-            await grantMembership({
-              userId: user.id,
-              role: "student",
-              scopeType: "global",
+            // Keep the sign-up audit event and initial student membership atomic (S-08).
+            await getDb().transaction(async (tx) => {
+              await recordAuditEvent(
+                {
+                  actorUserId: user.id,
+                  action: "user.signed_up",
+                  subjectType: "user",
+                  subjectId: user.id,
+                },
+                tx,
+              );
+              await ensureInitialStudentMembership(
+                user.id,
+                { repaired: false },
+                tx,
+              );
             });
           },
         },
@@ -92,8 +172,7 @@ function createAuth() {
                 subjectId: user.id,
               });
             } else if (
-              (path === "/two-factor/verify-totp" ||
-                path === "/two-factor/verify-otp") &&
+              path === "/two-factor/verify-totp" &&
               user.twoFactorEnabled === true
             ) {
               await recordAuditEvent({
@@ -111,11 +190,23 @@ function createAuth() {
           // Minimal personal data: do not keep the IP address or user agent.
           before: async () => ({ data: { ipAddress: null, userAgent: null } }),
           after: async (session) => {
-            await recordAuditEvent({
-              actorUserId: session.userId,
-              action: "session.created",
-              subjectType: "user",
-              subjectId: session.userId,
+            // Repair accounts left without any membership after an interrupted
+            // sign-up (S-08). Users with revoked or expired rows are untouched.
+            await getDb().transaction(async (tx) => {
+              await ensureInitialStudentMembership(
+                session.userId,
+                { repaired: true },
+                tx,
+              );
+              await recordAuditEvent(
+                {
+                  actorUserId: session.userId,
+                  action: "session.created",
+                  subjectType: "user",
+                  subjectId: session.userId,
+                },
+                tx,
+              );
             });
           },
         },
