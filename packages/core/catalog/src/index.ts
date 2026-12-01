@@ -1,2 +1,28 @@
-/** Single model for origin and destination courses: identity by issuer code, editions per academic year, exact credits plus their system, term and languages, contents and learning outcomes. */
 export const moduleInfo = { name: "catalog", layer: "core" } as const;
+
+export {
+  type CreateCourseDraftInput,
+  createCourseDraft,
+  type PublishCourseEditionResult,
+  publishCourseEdition,
+} from "./editions.ts";
+export {
+  type EditionFilter,
+  type EditionRecord,
+  listCurrentEditions,
+  listEditionHistory,
+  listPlanCourses,
+} from "./queries.ts";
+export {
+  type AssociatePlanCourseInput,
+  associatePlanCourse,
+  type CourseRecord,
+  type PlanCourseRecord,
+  type ResolveCourseInput,
+  resolveCourse,
+} from "./registry.ts";
+export {
+  CatalogError,
+  type FieldFragmentRefs,
+  type Period,
+} from "./validation.ts";

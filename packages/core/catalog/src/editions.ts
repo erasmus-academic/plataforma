@@ -1,0 +1,232 @@
+import { isDeepStrictEqual } from "node:util";
+import { recordAuditEvent } from "@ea/audit";
+import { type DbTransaction, getDb } from "@ea/db";
+import {
+  type ExtractedFields,
+  getExtractionOrigin,
+  listFragmentsForExtraction,
+} from "@ea/sources";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { currentEdition, type EditionRecord } from "./queries.ts";
+import { type CourseRecord, loadCourse } from "./registry.ts";
+import { courseEdition } from "./schema.ts";
+import {
+  academicYear,
+  CatalogError,
+  canonicalCredit,
+  creditValue,
+  fragmentRefs,
+  id,
+  nonBlank,
+  period,
+} from "./validation.ts";
+
+const draftInput = z.object({
+  courseId: id,
+  academicYear,
+  extractionId: id,
+  fieldFragmentRefs: fragmentRefs,
+  periodNormalized: period.default("desconocido"),
+});
+export type CreateCourseDraftInput = z.input<typeof draftInput>;
+
+async function validatedOrigin(
+  input: z.output<typeof draftInput>,
+  identity: CourseRecord,
+  tx: DbTransaction,
+  checkReview = false,
+) {
+  const origin = await getExtractionOrigin(input.extractionId, tx, {
+    checkReview,
+  });
+  if (!origin || origin.institutionId !== identity.institutionId) {
+    throw new CatalogError("extraction_invalid");
+  }
+  if (checkReview && !origin.reviewed)
+    throw new CatalogError("extraction_unreviewed");
+
+  const fields = origin.extraction.extractedFields;
+  if (
+    fields.code !== identity.code ||
+    !fields.title?.trim() ||
+    !fields.credits
+  ) {
+    throw new CatalogError("extraction_invalid");
+  }
+  const fragments = new Map(
+    (await listFragmentsForExtraction(input.extractionId, tx))
+      .filter((record) => record.captureId === origin.captureId)
+      .map((record) => [record.id, record.field]),
+  );
+  const refs = input.fieldFragmentRefs;
+  for (const [field, ids] of Object.entries(refs)) {
+    if (ids.some((fragmentId) => fragments.get(fragmentId) !== field)) {
+      throw new CatalogError("fragment_invalid");
+    }
+  }
+  for (const field of Object.keys(fields) as (keyof ExtractedFields)[]) {
+    const value = fields[field];
+    if (
+      (Array.isArray(value) ? value.length > 0 : Boolean(value)) &&
+      !refs[field]
+    ) {
+      throw new CatalogError("fragment_invalid");
+    }
+  }
+  if (!fields.period && input.periodNormalized !== "desconocido") {
+    throw new CatalogError("fragment_invalid");
+  }
+  return {
+    origin,
+    editionFields: {
+      creditsValue: creditValue.parse(fields.credits.value),
+      creditsSystem: nonBlank.parse(fields.credits.system),
+      periodRaw: fields.period,
+      periodNormalized: input.periodNormalized,
+      languages: fields.languages,
+      contents: fields.contents,
+      learningOutcomes: fields.learningOutcomes,
+    },
+  };
+}
+
+export async function createCourseDraft(
+  input: CreateCourseDraftInput,
+  actorUserId: string | null,
+): Promise<EditionRecord> {
+  const values = draftInput.parse(input);
+  return getDb().transaction(async (tx) => {
+    const identity = await loadCourse(values.courseId, tx);
+    const { editionFields } = await validatedOrigin(values, identity, tx);
+    const [draft] = await tx
+      .insert(courseEdition)
+      .values({ ...values, ...editionFields })
+      .returning();
+    if (!draft) throw new Error("Course edition insert returned no row");
+    await recordAuditEvent(
+      {
+        actorUserId,
+        action: "catalog.edition_drafted",
+        subjectType: "course_edition",
+        subjectId: draft.id,
+        metadata: {
+          courseId: draft.courseId,
+          extractionId: draft.extractionId,
+        },
+      },
+      tx,
+    );
+    return draft;
+  });
+}
+
+function academicContent(
+  edition: Pick<
+    EditionRecord,
+    | "creditsValue"
+    | "creditsSystem"
+    | "periodRaw"
+    | "periodNormalized"
+    | "languages"
+    | "contents"
+    | "learningOutcomes"
+  >,
+) {
+  return [
+    canonicalCredit(edition.creditsValue),
+    edition.creditsSystem,
+    edition.periodRaw,
+    edition.periodNormalized,
+    edition.languages,
+    edition.contents,
+    edition.learningOutcomes,
+  ];
+}
+
+export type PublishCourseEditionResult = {
+  edition: EditionRecord;
+  changed: boolean;
+};
+
+/** Callers authorize publication at their entry point and supply the audit actor. */
+export async function publishCourseEdition(
+  draftId: string,
+  actorUserId: string,
+): Promise<PublishCourseEditionResult> {
+  return getDb().transaction(async (tx) => {
+    const [draft] = await tx
+      .select()
+      .from(courseEdition)
+      .where(eq(courseEdition.id, id.parse(draftId)))
+      .for("update");
+    if (!draft) throw new CatalogError("edition_missing");
+    if (draft.status === "published")
+      throw new CatalogError("edition_published");
+
+    // Read the current leaf after obtaining the transaction lock.
+    const key = `catalog.course_edition:${draft.courseId}:${draft.academicYear}`;
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+    );
+    const identity = await loadCourse(draft.courseId, tx);
+    const { origin, editionFields } = await validatedOrigin(
+      draftInput.parse(draft),
+      identity,
+      tx,
+      true,
+    );
+    if (
+      !isDeepStrictEqual(academicContent(draft), academicContent(editionFields))
+    ) {
+      throw new CatalogError("extraction_invalid");
+    }
+
+    const current = await currentEdition(
+      draft.courseId,
+      draft.academicYear,
+      tx,
+    );
+    if (current) {
+      const previous = await getExtractionOrigin(current.extractionId, tx);
+      if (!previous) throw new CatalogError("extraction_invalid");
+      if (
+        isDeepStrictEqual(academicContent(current), academicContent(draft)) &&
+        previous.extraction.extractedFields.title ===
+          origin.extraction.extractedFields.title
+      ) {
+        return { edition: current, changed: false };
+      }
+      if (origin.capturedAt <= previous.capturedAt) {
+        throw new CatalogError("capture_not_newer");
+      }
+    }
+
+    const [edition] = await tx
+      .update(courseEdition)
+      .set({
+        status: "published",
+        supersedesEditionId: current?.id ?? null,
+        publishedAt: sql`clock_timestamp()`,
+        publishedBy: actorUserId,
+      })
+      .where(eq(courseEdition.id, draft.id))
+      .returning();
+    if (!edition) throw new Error("Course edition update returned no row");
+    await recordAuditEvent(
+      {
+        actorUserId,
+        action: "catalog.edition_published",
+        subjectType: "course_edition",
+        subjectId: edition.id,
+        metadata: {
+          courseId: edition.courseId,
+          extractionId: edition.extractionId,
+          supersedesEditionId: edition.supersedesEditionId,
+        },
+      },
+      tx,
+    );
+    return { edition, changed: true };
+  });
+}
