@@ -9,13 +9,16 @@ import {
   systemPing,
   UnsafeJobPayloadError,
 } from "@ea/jobs";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { getBoss } from "../../packages/base/jobs/src/queue.ts";
+import { closeSql, sql } from "./helpers.ts";
 
 const byId = z.object({ id: z.string() });
 
 afterAll(async () => {
   await closeJobs();
+  await closeSql();
 });
 
 /** Waits until a job that is waiting for a retry is due again. */
@@ -25,6 +28,45 @@ async function waitUntilDue(startAfter: Date): Promise<void> {
 }
 
 describe("jobs queue", () => {
+  it("supervises and removes retained jobs as ea_app without errors", async () => {
+    const job = defineJob("test.maintenance", byId);
+    const queued = await enqueue(job, { id: "expired" });
+    if (!queued.enqueued) throw new Error("not queued");
+    await sql().query(
+      "UPDATE jobs.job SET keep_until = now() - interval '1 day' WHERE id = $1 AND name = $2",
+      [queued.jobId, job.name],
+    );
+
+    const boss = await getBoss();
+    const { rows } = await boss.getDb().executeSql("SELECT current_user");
+    expect(rows).toEqual([{ current_user: "ea_app" }]);
+
+    const logError = vi.spyOn(console, "error");
+    try {
+      await boss.supervise(job.name);
+      expect(logError).not.toHaveBeenCalled();
+      expect(await getJobInfo(job, queued.jobId)).toBeNull();
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
+  it("logs a queue error code without logging the message", async () => {
+    const boss = await getBoss();
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      boss.emit(
+        "error",
+        Object.assign(new Error("student@example.test"), { code: "42501" }),
+      );
+      expect(logError.mock.calls).toEqual([
+        ["pg-boss error", { code: "42501", type: "Error" }],
+      ]);
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
   it("runs a queued system.ping and records it as done", async () => {
     const seen: string[] = [];
     const queued = await enqueue(systemPing, { token: "ping-1" });

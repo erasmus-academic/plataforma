@@ -1,25 +1,9 @@
 import { join } from "node:path";
 import { defineConfig } from "vitest/config";
-
-// Integration tests need PostgreSQL. They never touch the development
-// database: the database name is always replaced by "ea_test".
-try {
-  process.loadEnvFile(".env");
-} catch {
-  // No .env (e.g. CI): variables come from the environment.
-}
-
-const baseUrl = process.env.DATABASE_URL;
-if (!baseUrl) {
-  throw new Error(
-    "DATABASE_URL is required for integration tests (see .env.example)",
-  );
-}
-const testUrl = new URL(baseUrl);
-testUrl.pathname = "/ea_test";
+import { testDatabaseEnv } from "./tests/test-database.ts";
 
 const testEnv = {
-  DATABASE_URL: testUrl.toString(),
+  ...testDatabaseEnv("ea_test"),
   BETTER_AUTH_SECRET:
     process.env.BETTER_AUTH_SECRET ??
     "integration-test-secret-0123456789abcdef",

@@ -3,8 +3,9 @@ services:
   db:
     image: pgvector/pgvector:pg17
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     environment:
+      # Keep the existing owner for migrations, including on existing volumes.
       POSTGRES_USER: ea
       POSTGRES_PASSWORD: ea_dev_password
       POSTGRES_DB: ea

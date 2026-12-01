@@ -61,11 +61,15 @@ module.exports = {
     {
       name: "web-has-no-data-access",
       comment:
-        "Gates have no data access: no database drivers, ORMs or job queues in apps/web.",
+        "The web uses domain APIs. Direct database access, including administrative APIs, is forbidden.",
       severity: "error",
       from: { path: "^apps/web/" },
       to: {
-        path: "(?:^|node_modules/)(?:drizzle-orm|pg|postgres|pg-boss)(?:/|$)",
+        path: [
+          "^packages/base/db/",
+          "^@ea/db(?:/|$)",
+          "(?:^|node_modules/)(?:drizzle-orm|pg|postgres|pg-boss)(?:/|$)",
+        ],
       },
     },
   ],
