@@ -19,8 +19,9 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-06 | Extracción determinista de PDF y HTML, limpieza de datos personales, fragmentos inmutables e informe de calidad (#16) | Juan | Hecho |
 | I1-07 | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente (#17) | Fernán | Hecho (pendiente dar de alta los dos pilotos en `/equipo/instituciones` con fuentes públicas verificadas) |
 | I1-08 | Catálogo académico con créditos exactos, citas por campo, ediciones inmutables y asociación a planes (#18) | Fernán | Hecho (PR #119) |
+| I1-09 | Conectores de origen: URJC (`urjc-guias-pdf`, FU-01) y UAM (`uam-sigma-html`, FU-02), registro de conectores y manejadores `sources.fetch` y `sources.extract` en `apps/worker` (#19) | Fernán | En revisión D09 (fuentes nuevas, eliminación de datos personales y manejadores del worker). Tras integrar, queda ejecutar la captura real en `pruebas` cuando se den de alta los pilotos |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
-| I1-12 | Back-office de fuentes, revisión y publicación de capturas, y cobertura por plan e institución (#22) | Fernán | En revisión D09 (permisos, acceso a originales y publicación al catálogo) |
+| I1-12 | Back-office de fuentes, revisión y publicación de capturas, y cobertura por plan e institución (#22) | Fernán | Hecho (PR #121) |
 | I1-13 | Catálogo público de instituciones, titulaciones y ediciones vigentes con fecha y enlace a la captura de origen (#23) | Fernán | Hecho (PR #120) |
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
 | I1-16 | Retención de las guías originales (D18, #107). Depende de I1-05 y precede a I1-09 e I1-11 | Fernán | Hecho |
@@ -57,7 +58,8 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
-- 01/12/2026 · I1-12 (#22) incorpora el back-office de fuentes, revisión y cobertura, con publicación auditada y descarga autenticada de originales sujetos a retención. Revisión D09 pendiente.
+- 01/12/2026 · I1-09 (#19): conectores de origen URJC (`urjc-guias-pdf`, FU-01, 10 s, normalizador AR-13 sin pie de firma y sin `IX.-Profesorado`) y UAM (`uam-sigma-html`, FU-02, 5 s, listado ISO-8859-1 sin docentes, solo pestaña en español y sin `1.11. Coordinador/a`), registro tipado y manejadores `sources.fetch`/`sources.extract` en `apps/worker` con pruebas contra servidor local. Revisión D09 pendiente; captura real en `pruebas` pendiente del alta de pilotos.
+- 01/12/2026 · I1-12 (#22, PR #121) incorpora el back-office de fuentes, revisión y cobertura, con publicación auditada y descarga autenticada de originales sujetos a retención.
 - 01/12/2026 · I1-13 (#23, PR #120) añade `/catalogo`, el permiso de lectura para visitantes y la proyección de ediciones vigentes con enlace al original.
 - 01/12/2026 · I1-08 (#18, PR #119) incorpora el esquema `catalog`, la migración `0008`, la publicación auditada desde capturas revisadas y las consultas de ediciones y planes.
 - 01/12/2026 · I2-04 (#28) incorpora normas con fuente obligatoria, versiones auditadas, evaluación exacta y curación de equipo con verificación en dos pasos. Revisión D09 pendiente.
@@ -66,4 +68,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · I1-16 (#107): purga diaria de originales compartidos con bloqueo por clave, marcas y auditoría de solo inserción, recuperación bajo demanda y regla de ciclo de vida de Azure para capturas.
 - 01/12/2026 · S-03 (#45, PR #113): sincronización de IP de salida `/32` de la web y del worker en `pruebas`, retirada de la regla para todo Azure y limpieza de aperturas de runners. Pendiente verificar el primer despliegue en Azure.
 - 01/12/2026 · M0 (#57): organizada la fase de marca con Figma Education como espacio de trabajo, `brand/` en Git como única fuente de verdad (`brand/README.md`), decisión `MA-01` registrada y `Q-04` cerrada.
-- 01/12/2026 · I1-07 (#17): curación de seis tipos de registro en `/equipo/instituciones` con URL, cita literal y auditoría en la misma transacción; acceso del equipo global con verificación en dos pasos y permisos limitados de `ea_app`. Editar un plan crea una versión nueva y conserva la asignación de las cohortes.
