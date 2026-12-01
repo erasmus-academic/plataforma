@@ -31,7 +31,7 @@ Base de datos y cuentas:
 
 - Cola de trabajos: `pnpm jobs:smoke` encola los trabajos de prueba (`system.ping` y `system.files_check`, que guarda y relee un archivo) y `pnpm jobs:status -- --job <nombre> --id <id>` dice si ya se hizo. Fuera de `pnpm dev`, el worker se ejecuta con `node apps/worker/dist/main.js` (tras `pnpm build`): hace lo pendiente y termina.
 - `pnpm db:up` / `pnpm db:down`: arranca y para PostgreSQL (Docker). `pnpm db:migrate` aplica las migraciones y `pnpm db:generate` las genera a partir de los `schema.ts` de cada módulo.
-- El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`. Para reparar cuentas que quedaran sin membresía tras un alta interrumpida (S-08): `pnpm admin:repair-memberships`.
+- El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`. Para reparar cuentas que quedaran sin membresía tras un alta interrumpida (S-08): `pnpm admin:repair-memberships`. Para limpiar a mano sesiones, tokens de verificación y cubetas de límite de intentos caducados (S-07): `pnpm admin:prune-identity`.
 
 Primer miembro del equipo:
 
@@ -67,3 +67,26 @@ Configuración del entorno de GitHub `pruebas` (solo nombres):
 Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `main`.
 
 Dar o quitar el rol de equipo en la nube: la persona se registra antes en la web y confirma su correo. Un propietario guarda su correo en el secreto `ADMIN_TARGET_EMAIL` del entorno `pruebas` (`gh secret set ADMIN_TARGET_EMAIL --env pruebas`) y lanza el flujo `admin-team-role` (Actions → «Run workflow», operación `grant` o `revoke`). El correo nunca aparece en el registro, que es público, y el flujo abre y cierra una regla temporal del cortafuegos para llegar a la base de datos.
+
+## Retención y borrado (S-07)
+
+- **Borrado de cuenta a petición:** desde `/cuenta/seguridad`, exigiendo contraseña actual y confirmación explícita. Elimina `identity.user` (y en cascada `session`, `account`, `two_factor` y `membership`) además de los tokens pendientes en `identity.verification`.
+- **Limpieza periódica:** cada ejecución diaria del worker encola y drena `identity.prune_expired` (también ejecutable a mano con `pnpm admin:prune-identity`), borrando filas caducadas de `identity.session` y `identity.verification` y cubetas de `identity.rate_limit` con más de 24 h.
+- **Auditoría (`audit.event`):** no se toca al borrar una cuenta porque solo guarda identificadores opacos (sin correos, nombres ni secretos), de modo que al eliminar `identity.user` se rompe el vínculo con la persona. El **plazo de conservación de la auditoría** queda pendiente de la consulta legal (`Q-06`).
+- **Vía privilegiada por obligación legal:** nunca existe borrado de auditoría desde la web ni con cuentas sin privilegios (`ea_app`). Si una obligación legal exige suprimir filas de `audit.event` de un `user_id` concreto:
+  1. Verificar que la cuenta ya ha sido eliminada de `identity.user` y anotar la referencia del requerimiento legal (sin datos personales).
+  2. Conectarse con la cuenta propietaria de PostgreSQL (`eaadmin`, abriendo y cerrando una regla temporal del cortafuegos si es en Azure).
+  3. Ejecutar en una única transacción (cuando esté activo el disparador de `S-15`, desactivarlo únicamente dentro de esta transacción y volver a activarlo antes del `COMMIT`):
+     ```sql
+     BEGIN;
+     -- Si el disparador de S-15 está instalado:
+     -- ALTER TABLE audit.event DISABLE TRIGGER USER;
+     DELETE FROM audit.event
+      WHERE actor_user_id = '<user_id>'
+         OR subject_id = '<user_id>'
+         OR metadata->>'userId' = '<user_id>';
+     INSERT INTO audit.event (actor_user_id, action, subject_type, subject_id, metadata)
+     VALUES (NULL, 'audit.legal_erasure', 'legal_order', '<referencia-sin-pii>', '{}'::jsonb);
+     -- ALTER TABLE audit.event ENABLE TRIGGER USER;
+     COMMIT;
+     ```

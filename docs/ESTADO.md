@@ -22,6 +22,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
 | S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
+| S-07 | Retención y borrado: borrado de cuenta a petición en `/cuenta/seguridad` (con contraseña y confirmación, en cascada), limpieza periódica de `session`, `verification` y `rate_limit` (`identity.prune_expired` y `pnpm admin:prune-identity`), auditoría verificada sin datos personales (plazo pendiente de `Q-06`) y vía privilegiada documentada en el README (#49) | Juan | Hecho |
 | S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
 | S-09 | Presupuesto mensual de Azure (`ea-presupuesto-mensual`, 20 €/mes con alertas al 50 %, 80 % y 100 % real y 100 % previsto para Fernán y Juan) y panel de coste (`ea-panel-coste`) (#51) | Fernán | Hecho |
 | S-11 | Sentry para errores del servidor web y del worker con sanitización común y validación del DSN opcional (#53) | Fernán | Hecho |
@@ -46,6 +47,7 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
+- 01/12/2026 · S-07 (#49): borrado de cuenta a petición desde `/cuenta/seguridad` (exigiendo contraseña y confirmación, eliminando en cascada `user`, `session`, `account`, `two_factor`, `membership` y verificaciones pendientes), trabajo diario `identity.prune_expired` + `pnpm admin:prune-identity` para `session`, `verification` y `rate_limit`, prueba de auditoría sin PII y vía privilegiada + plazo pendiente de `Q-06` documentados en `README.md`.
 - 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
 - 01/12/2026 · Fuentes piloto de destino (`FU-03`–`FU-10`, DECISIONES): aprobadas las 8 fuentes evaluadas en DOMINIO 5.2 para `pruebas` con sus condiciones; Brno FIT (`GPTBot`/`ClaudeBot`) y TU Dresden (Impressum) quedan bloqueadas para producción hasta la consulta legal `Q-06`.
 - 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
@@ -55,4 +57,3 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 - 01/12/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
 - 01/12/2026 · Preparación para la universidad sin reescribir (#65): paquetes I1-15, I2-13 y S-15, aclaración de I2-10 y decisiones AR-08 a AR-10 y D17.
 - 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
-- 30/11/2026 · S-08 (#50): alta atómica en `@ea/identity` (auditoría `user.signed_up` y membresía inicial `student` en una transacción), autorreparación idempotente y segura frente a concurrencia al abrir sesión (solo si no existe ninguna fila en `identity.membership`, nunca resucita revocadas ni caducadas) y comando `pnpm admin:repair-memberships`.

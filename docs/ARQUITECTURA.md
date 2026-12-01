@@ -294,11 +294,11 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Paquete | Estado a 01/12/2026 | Incremento en que se llena |
 | --- | --- | --- |
 | `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y `getDb()` | 0 |
-| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team` y `repair-memberships`) | 0 |
+| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, borrado de cuenta a petición con contraseña obligatoria en `/cuenta/seguridad` y auditoría `user.deleted` sin datos personales, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), limpieza idempotente de `session`, `verification` y `rate_limit` caducados (S-07), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team`, `repair-memberships` y `prune-identity`) | 0 |
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
-| `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
+| `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajos `system.ping`, `system.files_check` e `identity.prune_expired` (S-07) | 1 |
 | `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura. `put(bytes)` devuelve el SHA-256 y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
 | `institutions`, `catalog`, `sources` | Vacíos | 1 |
@@ -324,7 +324,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **Sin claves foráneas entre esquemas** (ADR-014).
 - **Créditos:** `numeric` exacto más su sistema. Nunca `float` (DOMINIO, lección 2).
 - **Lo versionado** (capturas, extracciones, ediciones publicadas, análisis y versiones de propuesta) **no se actualiza**: se inserta una fila nueva.
-- **Datos personales:** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA.
+- **Datos personales y retención (S-07):** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA. El usuario puede borrar su cuenta desde `/cuenta/seguridad` (con contraseña) eliminando en cascada sesiones, credenciales, 2FA, membresías y verificaciones pendientes; el worker limpia a diario `session`, `verification` y `rate_limit` caducados (`identity.prune_expired`). La auditoría no se borra al eliminar una cuenta porque solo contiene identificadores opacos; su plazo de conservación queda pendiente de `Q-06` y la vía privilegiada excepcional por obligación legal está documentada en el `README.md`.
 
 ### 12.5 Permisos
 
