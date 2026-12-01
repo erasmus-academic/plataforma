@@ -156,5 +156,61 @@
     "manualKey": "Clave para introducir a mano en la aplicación",
     "confirmFormLabel": "Confirmar el código",
     "confirm": "Confirmar y activar"
+  },
+  "Institutions": {
+    "navigation": "Secciones de instituciones",
+    "backToTeam": "Volver al equipo",
+    "create": "Crear registro",
+    "edit": "Editar",
+    "editNamed": "Editar {name}",
+    "save": "Guardar",
+    "saving": "Guardando…",
+    "saved": "Registro guardado.",
+    "cancel": "Cancelar",
+    "empty": "Todavía no hay registros.",
+    "choose": "Selecciona un registro",
+    "noSelection": "Sin selección",
+    "quoteHelp": "Copia solo el fragmento público que acredita los datos. Omite los datos personales.",
+    "yearHelp": "Formato AAAA-AA, como 2026-27.",
+    "planEditHelp": "Guardar crea una nueva versión. Cada cohorte conserva el plan que tenía asignado.",
+    "previousVersion": "Versión anterior",
+    "latestVersion": "Última versión",
+    "openSource": "Consultar la fuente",
+    "relatedLabel": "{name} · {parent}",
+    "planOption": "{code} · {degree} · {date} · {status}"
+  },
+  "InstitutionSections": {
+    "institution": "Instituciones",
+    "centre": "Centros",
+    "degree": "Titulaciones",
+    "studyPlan": "Planes de estudio",
+    "planCohort": "Cohortes de ingreso",
+    "vocabularyTerm": "Vocabulario"
+  },
+  "InstitutionFields": {
+    "code": "Código",
+    "name": "Nombre",
+    "country": "País",
+    "website": "Sitio web",
+    "erasmusCode": "Código Erasmus (opcional)",
+    "institutionId": "Institución",
+    "centreId": "Centro (opcional)",
+    "level": "Nivel académico",
+    "degreeId": "Titulación",
+    "validFrom": "Vigente desde",
+    "validUntil": "Vigente hasta (opcional)",
+    "studyPlanId": "Plan de estudio",
+    "academicYear": "Curso de ingreso",
+    "key": "Clave",
+    "label": "Término",
+    "scope": "Ámbito de uso",
+    "sourceUrl": "URL de la fuente",
+    "sourceQuote": "Cita literal"
+  },
+  "InstitutionErrors": {
+    "invalid": "Revisa los campos obligatorios, la URL de la fuente y el formato de las fechas.",
+    "reference": "Comprueba que los registros seleccionados siguen disponibles y pertenecen a la institución o titulación correspondiente.",
+    "conflict": "Ya existe un registro con esos datos o alguien guardó una versión más reciente. Vuelve al listado y comprueba los cambios.",
+    "missing": "El registro ya no está disponible."
   }
 }
