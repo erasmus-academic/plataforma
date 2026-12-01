@@ -89,14 +89,20 @@ jobs:
     outputs:
       pg_server: ${{ steps.platform.outputs.pg_server }}
       pg_fqdn: ${{ steps.platform.outputs.pg_fqdn }}
-      pg_login: ${{ steps.platform.outputs.pg_login }}
       database: ${{ steps.platform.outputs.database }}
       storage_account: ${{ steps.platform.outputs.storage_account }}
     env:
       RESOURCE_GROUP: ea-pruebas
-      PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
-      BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
     steps:
+      - name: Require the application database secret before changing Azure
+        env:
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
+        run: |
+          if [ -z "$PG_APP_PASSWORD" ]; then
+            echo "::error::Set PG_APP_PASSWORD in the pruebas environment, then rerun deploy on main. Azure was not changed."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.COMMIT_SHA }}
@@ -109,6 +115,8 @@ jobs:
 
       - name: Deploy platform (logs, environment, database, e-mail)
         id: platform
+        env:
+          PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
         run: |
           outputs=$(az deployment group create \
             --resource-group "$RESOURCE_GROUP" \
@@ -143,17 +151,23 @@ jobs:
             --name "runner-${GITHUB_RUN_ID}" \
             --start-ip-address "$ip" --end-ip-address "$ip" --output none
 
-      - name: Apply migrations
+      - name: Apply migrations and provision database access
         env:
           PG_FQDN: ${{ steps.platform.outputs.pg_fqdn }}
           PG_LOGIN: ${{ steps.platform.outputs.pg_login }}
           DATABASE: ${{ steps.platform.outputs.database }}
+          PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
         run: |
-          encoded=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
-          DATABASE_URL="postgresql://${PG_LOGIN}:${encoded}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
-          echo "::add-mask::$encoded"
+          admin_password=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
+          app_password=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_APP_PASSWORD))')
+          echo "::add-mask::$admin_password"
+          echo "::add-mask::$app_password"
+          DATABASE_ADMIN_URL="postgresql://${PG_LOGIN}:${admin_password}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          DATABASE_URL="postgresql://ea_app:${app_password}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          echo "::add-mask::$DATABASE_ADMIN_URL"
           echo "::add-mask::$DATABASE_URL"
-          export DATABASE_URL
+          export DATABASE_ADMIN_URL DATABASE_URL
           # A new firewall rule can take a moment to apply; migrations are idempotent.
           for attempt in 1 2 3 4 5 6; do
             if pnpm db:migrate; then exit 0; fi
@@ -175,6 +189,8 @@ jobs:
         id: web
         env:
           IMAGE_REF: ${{ needs.image.outputs.image }}
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
         run: |
           url=$(az deployment group create \
             --resource-group "$RESOURCE_GROUP" \
@@ -182,7 +198,7 @@ jobs:
             --template-file infra/web.bicep \
             --parameters infra/web.parameters.json \
             --parameters image="$IMAGE_REF" \
-              pgAdminPassword="$PG_ADMIN_PASSWORD" \
+              pgAppPassword="$PG_APP_PASSWORD" \
               betterAuthSecret="$BETTER_AUTH_SECRET" \
             --query properties.outputs.url.value --output tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -225,7 +241,7 @@ jobs:
       contents: read
     env:
       RESOURCE_GROUP: ea-pruebas
-      PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+      PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
       PG_SERVER: ${{ needs.deploy.outputs.pg_server }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,7 +265,7 @@ jobs:
             --template-file infra/worker.bicep \
             --parameters infra/worker.parameters.json \
             --parameters image="$IMAGE_REF" \
-              pgAdminPassword="$PG_ADMIN_PASSWORD" \
+              pgAppPassword="$PG_APP_PASSWORD" \
             --query properties.outputs.jobName.value --output tsv)
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
@@ -275,12 +291,11 @@ jobs:
         env:
           JOB: ${{ steps.job.outputs.name }}
           PG_FQDN: ${{ needs.deploy.outputs.pg_fqdn }}
-          PG_LOGIN: ${{ needs.deploy.outputs.pg_login }}
           DATABASE: ${{ needs.deploy.outputs.database }}
         run: |
-          encoded=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
-          DATABASE_URL="postgresql://${PG_LOGIN}:${encoded}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          encoded=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_APP_PASSWORD))')
           echo "::add-mask::$encoded"
+          DATABASE_URL="postgresql://ea_app:${encoded}@${PG_FQDN}:5432/${DATABASE}?sslmode=verify-full"
           echo "::add-mask::$DATABASE_URL"
           export DATABASE_URL
           az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
