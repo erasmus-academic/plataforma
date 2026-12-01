@@ -295,7 +295,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | --- | --- | --- |
 | `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y conexiones separadas con `getDb()` y `getAdminDb()` (S-02) | 0 |
 | `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, recuperación de contraseña por correo con envío en segundo plano mediante `after()` en `apps/web`, revocación de sesiones y auditoría, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team` y `repair-memberships`) | 0 |
-| `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
+| `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales, protegidos en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE` (S-15 / ADR-019) | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
@@ -383,7 +383,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`identity` (hecho):** `user`, `session`, `account`, `verification`, `two_factor`, `rate_limit` y `membership` (rol, ámbito `global` o `institution`, `valid_from`, `valid_until`, `revoked_at`, `granted_by`).
 
-**`audit` (hecho):** `event` (de solo inserción). Con S-15, la base también impide modificarlo o borrarlo (ADR-019).
+**`audit` (hecho):** `event` (de solo inserción, protegido en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE`, S-15 / ADR-019). Mientras la aplicación se conecte como administrador (`eaadmin`), protege frente a errores; la protección frente a la propia aplicación se completa con el usuario sin privilegios de S-02.
 
 **`institutions` (incremento 1 mínimo; incremento 3):**
 - `institution`: código interno, nombre, país, web y código Erasmus si existe.
