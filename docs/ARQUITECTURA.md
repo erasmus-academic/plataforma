@@ -283,7 +283,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files`, `jobs` y `error-reporting` | Base |
-| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar) | — |
+| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar). `postgres-firewall.mjs` sincroniza el acceso al PostgreSQL de pruebas y gestiona las aperturas de los runners (S-03) | — |
 | `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
 | `docs/` | Los documentos vivos | — |
