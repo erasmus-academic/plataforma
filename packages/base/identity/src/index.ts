@@ -26,3 +26,9 @@ export {
   type ResourceFor,
   type UserResource,
 } from "./authorization.ts";
+export {
+  DEFAULT_RATE_LIMIT_MAX_AGE_MS,
+  type PruneIdentityOptions,
+  type PruneIdentityResult,
+  pruneExpiredIdentityData,
+} from "./retention.ts";

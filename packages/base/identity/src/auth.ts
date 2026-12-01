@@ -7,6 +7,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
 import { readIdentityEnv } from "./env.ts";
 import { ensureInitialStudentMembership } from "./memberships.ts";
+import { deletePendingVerificationsForUser } from "./retention.ts";
 import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
@@ -37,6 +38,22 @@ export function isDisabledTwoFactorOtpRequest(
     body !== null &&
     (body as { method?: unknown }).method === "otp"
   );
+}
+
+/**
+ * Self-service account deletion always requires the current password, even on
+ * a fresh session, so a stolen session cookie alone cannot delete a user (S-07).
+ */
+export function isPasswordlessDeleteUserRequest(
+  path: string,
+  body: unknown,
+): boolean {
+  if (path !== "/delete-user") return false;
+  const password =
+    typeof body === "object" && body !== null
+      ? (body as { password?: unknown }).password
+      : undefined;
+  return typeof password !== "string" || password.length === 0;
 }
 
 /**
@@ -79,6 +96,24 @@ function createAuth() {
       minPasswordLength: MIN_PASSWORD_LENGTH,
       requireEmailVerification: true,
     },
+    user: {
+      deleteUser: {
+        enabled: true,
+        async beforeDelete(user) {
+          await deletePendingVerificationsForUser(user.id, user.email);
+        },
+        async afterDelete(user) {
+          // Audit with opaque user id only: once identity.user is deleted,
+          // the link to the person's email is permanently broken (S-07).
+          await recordAuditEvent({
+            actorUserId: user.id,
+            action: "user.deleted",
+            subjectType: "user",
+            subjectId: user.id,
+          });
+        },
+      },
+    },
     emailVerification: {
       sendOnSignUp: true,
       sendOnSignIn: true,
@@ -116,6 +151,12 @@ function createAuth() {
           throw new APIError("BAD_REQUEST", {
             code: "OTP_NOT_CONFIGURED",
             message: "Two-factor OTP is disabled",
+          });
+        }
+        if (isPasswordlessDeleteUserRequest(ctx.path, ctx.body)) {
+          throw new APIError("BAD_REQUEST", {
+            code: "PASSWORD_REQUIRED",
+            message: "Password is required to delete account",
           });
         }
       }),
