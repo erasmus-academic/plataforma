@@ -15,14 +15,17 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure. En `pruebas`, `system.files_check` guarda y relee un archivo y el contenedor rechaza el acceso anónimo (HTTP 409) | Juan | Hecho |
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
-| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | UAM decidida: Bergen, Brno (FIT), Pázmány (ITK) y AGH (Juan y Fernán). URJC pendiente: Fernán dirá 3–5 nombres |
-| I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`) | Juan | Hecho |
+| I1-05 | Fuentes: modelo y descarga respetuosa, con huella del texto (AR-13) (#15) | Libre | Listo |
+| I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
+| I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
+| I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
 | S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
 | S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
 | S-09 | Presupuesto de Azure con alertas | Libre | Listo |
 | S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
+| S-15 | Auditoría protegida en la base de datos (#105); antes de cerrar I1 | Libre | Listo |
 | S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
@@ -34,7 +37,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 ## Pendiente de decidir
 
-Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las primeras son **Q-02** (destinos piloto) y **Q-04** (herramienta de diseño). Q-01 se decidió el 30/11 (FU-01 y FU-02).
+Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primera es **Q-04** (herramienta de diseño). Q-01 (FU-01 y FU-02) y Q-02 (destinos piloto) se decidieron el 30/11.
 
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
@@ -42,13 +45,13 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
-- 01/12/2026 · I1-15: `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
+- 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
+- 01/12/2026 · I1-10 hecho: destinos de la URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), indicados por Fernán. Brno se comparte con la UAM; las fuentes de los 8 destinos piloto quedan evaluadas en DOMINIO (apdo. 5.2).
+- 01/12/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
+- 01/12/2026 · Preparación para la universidad sin reescribir (#65): paquetes I1-15, I2-13 y S-15, aclaración de I2-10 y decisiones AR-08 a AR-10 y D17.
 - 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
 - 30/11/2026 · S-08 (#50): alta atómica en `@ea/identity` (auditoría `user.signed_up` y membresía inicial `student` en una transacción), autorreparación idempotente y segura frente a concurrencia al abrir sesión (solo si no existe ninguna fila en `identity.membership`, nunca resucita revocadas ni caducadas) y comando `pnpm admin:repair-memberships`.
 - 30/11/2026 · S-04 (#46): bloqueado explícitamente el método `otp` en la verificación en dos pasos (`/two-factor/enable` con `otp`, `/two-factor/send-otp` y `/two-factor/verify-otp`), dejando solo TOTP y códigos de respaldo, con pruebas unitarias y de integración.
 - 30/11/2026 · S-01 (#43): configurado `advanced.ipAddress.ipAddressHeaders` (`x-envoy-external-address`, respaldo `x-forwarded-for`) en Better Auth para el límite de intentos tras el proxy Envoy de Azure Container Apps, con prueba de integración (sin guardar IP en sesión).
 - 30/11/2026 · S-12 (#54): todas las acciones de `.github/workflows/` fijadas por SHA completo (con prueba automática `tests/workflows.test.ts`) y Dependabot semanal configurado en `.github/dependabot.yml` para GitHub Actions, npm y Docker.
 - 30/11/2026 · Evaluación detallada de los otros cuatro destinos piloto (AGH Kraków, TU Dresden, Politecnico di Milano y Lodz, DOMINIO apdo. 5.2): los cuatro se pueden conectar con condiciones y sin navegador automatizado, y todos los destinos de I1-11 quedan evaluados; pendientes de aprobación.
-- 30/11/2026 · Evaluación detallada de las cuatro primeras fuentes de destino (Brno FIT, Jönköping JTH, Bergen y Pázmány ITK, DOMINIO apdo. 5.2): los cuatro se pueden conectar con condiciones y sin navegador automatizado, y se confirma `1 hp = 1 ECTS` en Jönköping; pendientes de aprobación para I1-11.
-- 30/11/2026 · S-16 al plan (#72, aprobada por Fernán y Juan): aviso diario si el worker no se ejecuta o su entorno deja de admitir Jobs (R-09).
-- 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
