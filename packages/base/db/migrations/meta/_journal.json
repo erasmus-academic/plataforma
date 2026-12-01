@@ -15,6 +15,13 @@
       "when": 1795984192522,
       "tag": "0001_steady_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796144025670,
+      "tag": "0002_institutions",
+      "breakpoints": true
     }
   ]
 }

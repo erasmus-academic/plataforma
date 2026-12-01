@@ -32,6 +32,7 @@
     "@biomejs/biome": "^2.6.9",
     "@ea/db": "workspace:*",
     "@ea/identity": "workspace:*",
+    "@ea/institutions": "workspace:*",
     "@ea/jobs": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@swc/core": "^1.16.22",
