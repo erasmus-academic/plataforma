@@ -1,0 +1,273 @@
+import { parse } from "node-html-parser";
+import { decodeHtmlBytes } from "../../extraction/html-parser.ts";
+import { scrubPiiText } from "../../extraction/pii.ts";
+import { normalizeLine } from "../../extraction/text.ts";
+import type { ConnectorExtractionProfile } from "../../extraction/types.ts";
+import {
+  type PoliteHttpOptions,
+  politeHttpRequest,
+} from "../../http-polite.ts";
+import { createConfigurableConnector } from "../configurable.ts";
+import type { SourceConnector } from "../types.ts";
+
+export const BRNO_FIT_CONNECTOR_ID = "brno-fit-html" as const;
+/** FU-03: 1 request every 5 seconds (well below FIT's `Request-rate: 5/1s`). */
+export const BRNO_FIT_MIN_INTERVAL_SECONDS = 5;
+export const BRNO_FIT_DEFAULT_BASE_URL = "https://www.fit.vut.cz/study";
+export const BRNO_FIT_LEGAL_NOTICE_URL = "https://www.fit.vut.cz/fit/gdpr/.en";
+export const BRNO_FIT_NORMALIZER_VERSION = "brno-fit-html-norm@1.0.0";
+
+/**
+ * Deterministic extraction and PII removal profile for Brno University of
+ * Technology (FIT) course cards (`FU-03`, `DOMINIO.md` §5.2).
+ *
+ * - Discards `Course Guarantor`, `Course Coordinator`, `Lecturer`, `Instructor`,
+ *   personal `/person/<id>/.en` directory links and the entire `Schedule` table
+ *   (whose `Info` column contains teacher surnames).
+ * - Preserves exact credits (`5` ECTS), semester (`Winter`/`Summer`),
+ *   `Language of instruction`, `Learning objectives` and `Syllabus`.
+ */
+export const brnoFitExtractionProfile: ConnectorExtractionProfile = {
+  profileId: BRNO_FIT_CONNECTOR_ID,
+  version: "1.0.0",
+  format: "html",
+  defaultEncoding: "utf-8",
+  excludeSelectors: ["nav", "header", "footer", ".breadcrumb", ".breadcrumbs"],
+  pii: {
+    sectionSelectors: [
+      "#schedule",
+      ".schedule",
+      "table.schedule",
+      "[data-section='schedule']",
+      "[data-section='staff']",
+      ".course-staff",
+      ".course-teachers",
+    ],
+    sectionHeadingPatterns: [
+      /^schedule\b/i,
+      /^(?:course\s+)?guarantor(?:s)?\b/i,
+      /^(?:course\s+)?coordinator(?:s)?\b/i,
+      /^lecturer(?:s)?\b/i,
+      /^instructor(?:s)?\b/i,
+      /^teaching\s+staff\b/i,
+    ],
+    tableColumnPatterns: [
+      /^(?:course\s+)?guarantor(?:s)?$/i,
+      /^(?:course\s+)?coordinator(?:s)?$/i,
+      /^lecturer(?:s)?$/i,
+      /^instructor(?:s)?$/i,
+      /^teacher(?:s)?$/i,
+    ],
+    inlineLabelPatterns: [
+      /^(?:course\s+)?guarantor(?:s)?$/i,
+      /^(?:course\s+)?coordinator(?:s)?$/i,
+      /^lecturer(?:s)?$/i,
+      /^instructor(?:s)?$/i,
+    ],
+    personalUrlPatterns: [
+      /https?:\/\/www\.fit\.vut\.cz\/person\/[^\s"'<>)]*/i,
+      /\/person\/\d+[^\s"'<>)]*/i,
+    ],
+  },
+  fields: {
+    code: [
+      {
+        labelPattern:
+          /^(?:abbreviation|course\s+code|code|short\s+name|abbr\.?)$/i,
+      },
+      { selector: "[data-field='code'], .course-abbr, .course-code" },
+    ],
+    title: [
+      { labelPattern: /^(?:course\s+)?(?:title|name)$/i },
+      { selector: "main h1, article h1, h1" },
+    ],
+    credits: [
+      {
+        labelPattern: /^(?:ects\s+)?credits?$/i,
+        defaultCreditSystem: "ECTS",
+      },
+      {
+        selector: "[data-field='credits']",
+        defaultCreditSystem: "ECTS",
+      },
+    ],
+    period: [
+      { labelPattern: /^(?:semester|time\s+span|period)$/i },
+      { selector: "[data-field='semester']" },
+    ],
+    languages: [
+      {
+        labelPattern: /^(?:language\s+of\s+instruction|teaching\s+language)$/i,
+      },
+    ],
+    learningOutcomes: [
+      { sectionHeadingPattern: /^learning\s+(?:objectives|outcomes)\b/i },
+      { labelPattern: /^learning\s+(?:objectives|outcomes)$/i },
+    ],
+    contents: [
+      { sectionHeadingPattern: /^(?:syllabus|content|annotation|summary)\b/i },
+      { labelPattern: /^(?:syllabus|content|annotation|summary)$/i },
+    ],
+  },
+  criticalFields: ["code", "title", "credits", "contents"],
+};
+
+export const brnoFitConnector: SourceConnector<typeof BRNO_FIT_CONNECTOR_ID> =
+  createConfigurableConnector({
+    id: BRNO_FIT_CONNECTOR_ID,
+    format: "html",
+    defaultMinIntervalSeconds: BRNO_FIT_MIN_INTERVAL_SECONDS,
+    defaultBaseUrl: BRNO_FIT_DEFAULT_BASE_URL,
+    legalNoticeUrl: BRNO_FIT_LEGAL_NOTICE_URL,
+    normalizerVersion: BRNO_FIT_NORMALIZER_VERSION,
+    extractionProfile: brnoFitExtractionProfile,
+  });
+
+export type BrnoFitStudyType = "ALL" | "Bc" | "NMgr" | "Dr";
+
+export type BrnoFitDiscoveredGuide = {
+  code: string;
+  title: string;
+  semester: string | null;
+  credits: string | null;
+  guideUrl: string;
+};
+
+export type DiscoverBrnoFitGuidesInput = PoliteHttpOptions & {
+  baseUrl?: string;
+  /** Starting academic year, e.g. `"2026"` or `"2026-27"`. */
+  year: string;
+  type?: BrnoFitStudyType;
+  englishOnly?: boolean;
+};
+
+export type DiscoverBrnoFitGuidesResult =
+  | {
+      outcome: "ok";
+      listingUrl: string;
+      guides: BrnoFitDiscoveredGuide[];
+    }
+  | {
+      outcome: "robots_disallowed" | "reserved" | "failed";
+      listingUrl: string;
+      guides: [];
+      errorCode: string;
+    };
+
+function normalizeStartYear(raw: string): string {
+  const trimmed = raw.trim();
+  const match = /^(\d{4})(?:-\d{2})?$/.exec(trimmed);
+  return match?.[1] ?? trimmed;
+}
+
+/** Builds the public FIT course listing URL (`/study/courses/.en?year=...&type=...`). */
+export function buildBrnoFitListingUrl(input: {
+  baseUrl?: string;
+  year: string;
+  type?: BrnoFitStudyType;
+  englishOnly?: boolean;
+}): string {
+  const base = (input.baseUrl ?? BRNO_FIT_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const params = new URLSearchParams({
+    year: normalizeStartYear(input.year),
+    type: input.type ?? "ALL",
+  });
+  if (input.englishOnly) {
+    params.set("eng", "1");
+  }
+  return `${base}/courses/.en?${params.toString()}`;
+}
+
+/**
+ * Parses the FIT course listing HTML (`/study/courses/.en`), returning
+ * PII-free course links (`/study/course/<id>/.en`).
+ */
+export function parseBrnoFitListingHtml(
+  htmlText: string,
+  baseUrl: string = BRNO_FIT_DEFAULT_BASE_URL,
+): BrnoFitDiscoveredGuide[] {
+  const root = parse(htmlText, { comment: false });
+  const origin = new URL(baseUrl).origin;
+  const guides: BrnoFitDiscoveredGuide[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const row of root.querySelectorAll("table tr")) {
+    const link = row
+      .querySelectorAll("a[href]")
+      .find((anchor) =>
+        /\/study\/course\/\d+\/\.en\b/i.test(anchor.getAttribute("href") ?? ""),
+      );
+    if (!link) continue;
+
+    const href = link.getAttribute("href")?.trim();
+    if (!href) continue;
+    let resolvedUrl: string;
+    try {
+      resolvedUrl = new URL(href, `${origin}/`).href;
+    } catch {
+      continue;
+    }
+    if (seenUrls.has(resolvedUrl)) continue;
+    seenUrls.add(resolvedUrl);
+
+    const cells = row
+      .querySelectorAll("td")
+      .map((cell) => scrubPiiText(normalizeLine(cell.text)).text);
+    const title = scrubPiiText(normalizeLine(link.text)).text;
+    const code =
+      cells.find((c) => /^[A-Za-z][A-Za-z0-9_-]{1,15}$/.test(c)) ??
+      cells[0] ??
+      "";
+    const semester =
+      cells.find((c) => /^(?:winter|summer|both|ws|ss)$/i.test(c)) ?? null;
+    const credits =
+      cells.find((c) =>
+        /^\d+(?:[.,]\d+)?(?:\s*(?:credits?|ects))?$/i.test(c),
+      ) ?? null;
+
+    if (!code || !title) continue;
+    guides.push({ code, title, semester, credits, guideUrl: resolvedUrl });
+  }
+
+  return guides;
+}
+
+/** Discovers public Brno FIT guides via polite HTTP GET (no automated browser). */
+export async function discoverBrnoFitGuides(
+  input: DiscoverBrnoFitGuidesInput,
+): Promise<DiscoverBrnoFitGuidesResult> {
+  const baseUrl = (input.baseUrl ?? BRNO_FIT_DEFAULT_BASE_URL).replace(
+    /\/+$/,
+    "",
+  );
+  const listingUrl = buildBrnoFitListingUrl({
+    baseUrl,
+    year: input.year,
+    type: input.type,
+    englishOnly: input.englishOnly,
+  });
+  const minIntervalSeconds = Math.max(
+    BRNO_FIT_MIN_INTERVAL_SECONDS,
+    input.minIntervalSeconds ?? BRNO_FIT_MIN_INTERVAL_SECONDS,
+  );
+
+  const response = await politeHttpRequest({
+    ...input,
+    url: listingUrl,
+    method: "GET",
+    minIntervalSeconds,
+  });
+
+  if (response.outcome !== "ok") {
+    return {
+      outcome: response.outcome,
+      listingUrl,
+      guides: [],
+      errorCode: response.errorCode,
+    };
+  }
+
+  const html = decodeHtmlBytes(response.bytes, response.contentType, "utf-8");
+  const guides = parseBrnoFitListingHtml(html, baseUrl);
+  return { outcome: "ok", listingUrl, guides };
+}
