@@ -457,3 +457,62 @@ describe("resources and scope (I1-15)", () => {
     });
   });
 });
+
+describe("authorize: team.institutions.manage", () => {
+  const action = "team.institutions.manage";
+
+  it.each([
+    { actor: { kind: "visitor" } satisfies Actor, reason: "unauthenticated" },
+    { actor: user([membership("student")], true), reason: "forbidden" },
+    { actor: user([membership("team")]), reason: "mfa_required" },
+    {
+      actor: user(
+        [
+          membership("team", {
+            scopeType: "institution",
+            scopeId: "inst_other",
+          }),
+        ],
+        true,
+      ),
+      reason: "forbidden",
+    },
+    {
+      actor: user([membership("team", { validFrom: hours(1) })], true),
+      reason: "forbidden",
+    },
+    {
+      actor: user([membership("team", { validUntil: NOW })], true),
+      reason: "forbidden",
+    },
+    {
+      actor: user([membership("team", { revokedAt: hours(-1) })], true),
+      reason: "forbidden",
+    },
+  ] as const)("denies invalid actors ($reason)", ({ actor, reason }) => {
+    expect(authorize(actor, action, GLOBAL_RESOURCE, NOW)).toEqual(
+      denied(reason),
+    );
+  });
+
+  it("allows an active global team member with MFA and rejects non-global resources", () => {
+    const actor = user([membership("team")], true);
+    expect(authorize(actor, action, GLOBAL_RESOURCE, NOW)).toEqual(allowed);
+    expect(
+      authorize(
+        actor,
+        action,
+        { kind: "institution", institutionId: "inst_other" } as never,
+        NOW,
+      ),
+    ).toEqual(denied("forbidden"));
+    expect(
+      authorize(
+        actor,
+        action,
+        { kind: "user", ownerUserId: "other", institutionId: null } as never,
+        NOW,
+      ),
+    ).toEqual(denied("forbidden"));
+  });
+});

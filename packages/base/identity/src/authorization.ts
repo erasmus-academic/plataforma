@@ -58,6 +58,7 @@ export const GLOBAL_RESOURCE: GlobalResource = Object.freeze({
 export type ResourceFor = {
   "student.area.enter": GlobalResource;
   "team.backoffice.enter": GlobalResource;
+  "team.institutions.manage": GlobalResource;
   "account.security.manage": GlobalResource;
 };
 export type Action = keyof ResourceFor;
@@ -65,6 +66,7 @@ export type Action = keyof ResourceFor;
 const EXPECTED_KIND: { [A in Action]: ResourceFor[A]["kind"] } = {
   "student.area.enter": "global",
   "team.backoffice.enter": "global",
+  "team.institutions.manage": "global",
   "account.security.manage": "global",
 };
 
@@ -174,8 +176,7 @@ export function authorize<A extends Action>(
         ? ALLOW
         : FORBIDDEN;
     case "team.backoffice.enter":
-      // Being allowed to read something never implies being allowed to review
-      // it: the team role grants access to the back-office, nothing more.
+    case "team.institutions.manage":
       return authorizeTeamAction(actor, resource as GlobalResource, now);
     default:
       // Unknown action at runtime (e.g. a cast): deny.

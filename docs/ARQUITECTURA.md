@@ -301,8 +301,9 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajos `system.ping`, `system.files_check` e `identity.prune_expired` (S-07) | 1 |
 | `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura, con espacios separados (`captures/` y `exports/`). `put(bytes, { space })` devuelve la clave con prefijo opcional y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
+| `@ea/institutions` | Hecho (I1-07): curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente desde `/equipo/instituciones`; cada escritura queda auditada en la misma transacción | 1 |
 | `sources` | En marcha (I1-05 hecho): esquema `sources` (`source`, `capture` de solo inserción, `capture_review`, `fetch_attempt`, con `ON DELETE RESTRICT`), descargador respetuoso (robots.txt con caché, fallo cerrado y detección *soft-404*, redirecciones manuales re-evaluando robots y ritmo, protección SSRF, tiempos límite y tope de lectura en *streaming*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera acotada, reserva TDM sin leer ni guardar cuerpo), doble huella AR-13 con punto de extensión `ContentNormalizer` y contrato de trabajo `sources.fetch` (su manejador en `apps/worker` se conecta en I1-09) | 1 |
-| `institutions`, `catalog` | Vacíos | 1 |
+| `catalog` | Vacío | 1 |
 | `engine`, `memory`, `mobility` | Vacíos | 2 |
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 
@@ -339,16 +340,18 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   Cada acción declara en `ResourceFor` qué tipo de recurso admite, y TypeScript impide pasarle otro. Una llamada mal formada en tiempo de ejecución se deniega.
 - **Ámbito y propiedad** (helpers internos de `authorization.ts`, nunca exportados fuera de `@ea/identity`): una membresía global cuenta sobre todo lo que permita su rol. Una de institución, **solo sobre recursos de esa institución**: nunca sobre recursos globales, de otra institución o sin institución. **Tener un rol no da acceso a lo de otro usuario:** en un recurso `user`, la regla exige ser el dueño (`ownsResource`) o que el estudiante lo haya compartido; el ámbito solo acota, nunca concede.
 - **El recurso se construye con datos leídos de la base** (la fila del módulo dueño), **nunca con datos de la petición**: un identificador de institución que envía el cliente no decide nada.
-- **Acciones del equipo** (por ejemplo, `team.backoffice.enter` o `team.institutions.manage` en I1-07): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y comparten el helper interno `authorizeTeamAction` para que nunca se olvide la 2FA. El identificador que llega en la petición solo elige el registro sobre el que se opera, nunca decide el acceso.
+- **Acciones del equipo** (por ejemplo, `team.backoffice.enter` o `team.institutions.manage`): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y comparten el helper interno `authorizeTeamAction` para que nunca se olvide la 2FA. El identificador que llega en la petición solo elige el registro sobre el que se opera, nunca decide el acceso.
 - **Acciones actuales:**
   - `student.area.enter` (exige la membresía `student`);
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
+  - `team.institutions.manage` (curación de instituciones, equipo global con la verificación en dos pasos activa);
   - `account.security.manage` (cualquier usuario autenticado).
 
-  Las tres son globales (`GLOBAL_RESOURCE`).
+  Las cuatro son globales (`GLOBAL_RESOURCE`).
 - **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
+- **Curación institucional:** `ea_app` puede leer e insertar en las seis tablas de `institutions` y editar solo las columnas que usan los formularios. Los identificadores y las filiaciones principales se mantienen fijos. Cada edición de plan es una inserción y las cohortes conservan la versión que se les asignó hasta que el equipo cambie su asignación.
 - **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
 ### 12.6 Entornos
@@ -384,15 +387,15 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`identity` (hecho):** `user`, `session`, `account`, `verification`, `two_factor`, `rate_limit` y `membership` (rol, ámbito `global` o `institution`, `valid_from`, `valid_until`, `revoked_at`, `granted_by`).
 
-**`audit` (hecho):** `event` (de solo inserción, protegido en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE`, S-15 / ADR-019). Mientras la aplicación se conecte como administrador (`eaadmin`), protege frente a errores; la protección frente a la propia aplicación se completa con el usuario sin privilegios de S-02.
+**`audit` (hecho):** `event` (de solo inserción, protegido en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE`, S-15 / ADR-019). El rol de aplicación `ea_app` solo tiene permiso de inserción (S-02).
 
-**`institutions` (incremento 1 mínimo; incremento 3):**
+**`institutions` (mínimo hecho en I1-07):** Las seis tablas exigen URL pública y cita literal, y las claves foráneas del esquema restringen el borrado de los registros referenciados. Cada alta y edición audita el tipo y el identificador de registro, junto con el identificador de actor.
 - `institution`: código interno, nombre, país, web y código Erasmus si existe.
-- `centre`.
-- `degree`: titulación, con nivel e institución.
-- `study_plan`: plan con su código, vigencia y fuente.
-- `plan_cohort`: qué plan sigue cada año de ingreso, con su fuente.
-- `vocabulary_term`: término propio de una institución, con su clave, etiqueta, ámbito y fuente.
+- `centre`: nombre del centro y su institución.
+- `degree`: titulación, con nivel, institución y centro opcional de esa misma institución.
+- `study_plan`: versión inmutable de un plan de la titulación, con código, vigencia y referencia a la versión que sustituye cuando se edita.
+- `plan_cohort`: versión del plan asignada a un conjunto de estudiantes por titulación y curso de ingreso (`AAAA-AA`).
+- `vocabulary_term`: término propio de una institución, con su clave, etiqueta, ámbito, vigencia y fuente.
 - `rule`: la **norma**, con ámbito, vigencia, tipo, parámetros y fuente con fragmento. Es del incremento 2.
 - Incremento 3: `programme`, `call` (convocatoria = programa × institución × curso, con plazos y fuente), `agreement` (convenio) y `offer` (plazas por convenio, titulación y convocatoria, con meses, nivel e idioma).
 

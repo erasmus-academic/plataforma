@@ -66,11 +66,11 @@ D01–D10 salen de la sesión 1 de visión; el texto entre comillas es literal.
 
 ### Marca
 
-Fase M de [PLAN.md](PLAN.md), apartado 7.2. Todavía no hay decisiones de marca: «Erasmus Academic» sigue siendo un nombre temporal (PR-07) y la interfaz usa el estilo neutro de shadcn/ui.
+Fase M de [PLAN.md](PLAN.md), apartado 7.2. «Erasmus Academic» sigue siendo un nombre temporal (PR-07) y la interfaz usa el estilo neutro de shadcn/ui hasta que M4 y M6 entreguen e integren la identidad visual.
 
 | ID | Decisión | Quién y cuándo |
 | --- | --- | --- |
-| — | — | — |
+| MA-01 | **Organización de la fase de marca (#57, M0, Q-04):** **Figma Education** como herramienta compartida de diseño (asumiendo verificación anual por SheerID y uso estrictamente no comercial mientras seamos estudiantes, con salida limpia a plan de pago o Penpot si cambia el contexto), organizada en 3 proyectos (`00 · Base y tokens`, `01 · Identidad` y `02 · Flujos y pantallas`, archivos `M<n>-<tema>` con páginas `Exploración` y `Aprobado`). **`brand/` en Git** es la única fuente de verdad (índice en `brand/README.md`, futuros `brand/logo/` y `brand/tokens.json`). Las decisiones de marca las toman Fernán y Juan por consenso; los agentes no deciden marca ni inventan valores visuales. No se publican enlaces de invitación ni credenciales en el repositorio (PR-11) | Fernán y Juan, 01/12/2026 |
 
 ### Fuentes
 

@@ -16,6 +16,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
 | I1-05 | Fuentes: esquema `sources` (`source`, `capture`, `capture_review`, `fetch_attempt`), descargador respetuoso (robots.txt con caché y detección soft-404, bot, ritmo por servidor, ETag/304, reintentos, reserva TDM), doble huella AR-13 y espacio `captures/` en `@ea/files` (#15) | Juan | Hecho |
+| I1-07 | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente (#17) | Fernán | Hecho (pendiente dar de alta los dos pilotos en `/equipo/instituciones` con fuentes públicas verificadas) |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
 | I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
@@ -32,7 +33,8 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
 | S-15 | Auditoría protegida en la base de datos: disparador `audit_event_append_only` en PostgreSQL que rechaza `UPDATE`, `DELETE` y `TRUNCATE` sobre `audit.event` (ADR-019) (#105) | Juan | Hecho |
 | S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
-| M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
+| M0 | Organizar la fase de marca (#57): Figma Education, `MA-01` y `brand/README.md` | Fernán | Hecho |
+| M1 | Nombre definitivo (#58) | Fernán y Juan | Listo |
 
 **Incorporación de Juan:**
 1. Aceptar la invitación a `erasmus-academic` (propietario).
@@ -42,7 +44,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 ## Pendiente de decidir
 
-Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primera es **Q-04** (herramienta de diseño). Q-01 (FU-01 y FU-02) y Q-02 (destinos piloto) se decidieron el 30/11.
+Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q-05, Q-06, Q-07 y Q-08; Q-04 (herramienta de diseño, MA-01) se decidió el 01/12, y Q-01 (FU-01 y FU-02), Q-02 (destinos piloto) y Q-09 (D18) el 30/11.
 
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
@@ -50,7 +52,9 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
-- 01/12/2026 · S-03 (#45, PR #113): rama actualizada con `main`. Mantiene la sincronización de IP de salida de la web y del worker en `pruebas`, la retirada de la regla para todo Azure y la limpieza de aperturas de runners. Pendientes revisión D09 y verificación del primer despliegue.
+- 01/12/2026 · S-03 (#45, PR #113): sincronización de IP de salida `/32` de la web y del worker en `pruebas`, retirada de la regla para todo Azure y limpieza de aperturas de runners. Pendiente verificar el primer despliegue en Azure.
+- 01/12/2026 · M0 (#57): organizada la fase de marca con Figma Education como espacio de trabajo, `brand/` en Git como única fuente de verdad (`brand/README.md`), decisión `MA-01` registrada y `Q-04` cerrada.
+- 01/12/2026 · I1-07 (#17): curación de seis tipos de registro en `/equipo/instituciones` con URL, cita literal y auditoría en la misma transacción; acceso del equipo global con verificación en dos pasos y permisos limitados de `ea_app`. Editar un plan crea una versión nueva y conserva la asignación de las cohortes.
 - 01/12/2026 · I1-05 (#15): esquema `sources` con migración (`source`, `capture`, `capture_review`, `fetch_attempt`), espacio `captures/` en `@ea/files`, descargador respetuoso (robots.txt con caché y *soft-404*, bot, ritmo por host, ETag/304, reintentos, bloqueo de reserva TDM) y doble huella AR-13 con punto de extensión de normalización, probado contra servidor local simulado.
 - 01/12/2026 · S-07 (#49): borrado de cuenta a petición desde `/cuenta/seguridad` (exigiendo contraseña y confirmación, eliminando en cascada `user`, `session`, `account`, `two_factor`, `membership` y verificaciones pendientes), trabajo diario `identity.prune_expired` + `pnpm admin:prune-identity` para `session`, `verification` y `rate_limit`, prueba de auditoría sin PII y vía privilegiada + plazo pendiente de `Q-06` documentados en `README.md`.
 - 01/12/2026 · S-15 (#105): migración SQL con el disparador `audit_event_append_only` en `audit.event` que rechaza `UPDATE`, `DELETE` y `TRUNCATE` en PostgreSQL (ADR-019), con prueba de integración.
@@ -58,5 +62,3 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 - 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con verificador SCRAM, permisos por operación y pruebas negativas.
 - 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
 - 01/12/2026 · Fuentes piloto de destino (`FU-03`–`FU-10`, DECISIONES): aprobadas las 8 fuentes evaluadas en DOMINIO 5.2 para `pruebas` con sus condiciones; Brno FIT (`GPTBot`/`ClaudeBot`) y TU Dresden (Impressum) quedan bloqueadas para producción hasta la consulta legal `Q-06`.
-- 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
-- 01/12/2026 · S-09 (#51): creado el presupuesto mensual de Azure `ea-presupuesto-mensual` (20 €/mes, alertas al 50 %, 80 % y 100 % real y 100 % previsto a Fernán y Juan) y el panel de coste `ea-panel-coste` (con gasto real y presupuesto anclados); verificada activa la alerta de Service Health `ea-service-health-r09` (R-09).
