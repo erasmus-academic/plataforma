@@ -71,10 +71,26 @@ function sharedContract(name: string, make: () => FileStore) {
       ["a path", "../../etc/passwd"],
       ["uppercase hex", HELLO_KEY.toUpperCase()],
       ["a short key", "abc"],
+      ["an unknown space prefix", `other/${HELLO_KEY}`],
+      ["a nested traversal prefix", `../captures/${HELLO_KEY}`],
     ])("rejects %s as a key", async (_label, key) => {
       const store = make();
       await expect(store.get(key)).rejects.toThrow(InvalidFileKeyError);
       await expect(store.exists(key)).rejects.toThrow(InvalidFileKeyError);
+    });
+
+    it("separates captures/ and exports/ spaces while keeping content addressing", async () => {
+      const store = make();
+      const captureKey = await store.put(bytes("hello"), { space: "captures" });
+      const exportKey = await store.put(bytes("hello"), { space: "exports" });
+      expect(captureKey).toBe(`captures/${HELLO_KEY}`);
+      expect(exportKey).toBe(`exports/${HELLO_KEY}`);
+      expect(await store.exists(captureKey)).toBe(true);
+      expect(await store.exists(exportKey)).toBe(true);
+      expect(await store.exists(HELLO_KEY)).toBe(false);
+      expect(new TextDecoder().decode(await store.get(captureKey))).toBe(
+        "hello",
+      );
     });
 
     it("refuses files over the size limit", async () => {
