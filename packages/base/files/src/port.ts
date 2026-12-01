@@ -44,7 +44,12 @@ export class FileTooLargeError extends Error {
   override name = "FileTooLargeError";
 }
 
+const ALLOWED_SPACES = new Set<FileSpace>(["captures", "exports"]);
+
 export function fileKeyOf(bytes: Uint8Array, space?: FileSpace): FileKey {
+  if (space !== undefined && !ALLOWED_SPACES.has(space)) {
+    throw new InvalidFileKeyError("invalid file space");
+  }
   const hash = createHash("sha256").update(bytes).digest("hex");
   return space ? `${space}/${hash}` : hash;
 }

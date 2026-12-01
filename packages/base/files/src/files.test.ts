@@ -193,4 +193,10 @@ describe("createFileStore", () => {
       }),
     ).toThrow();
   });
+
+  it("rejects unknown storage spaces in fileKeyOf", () => {
+    expect(() => fileKeyOf(bytes("hello"), "../escape" as never)).toThrow(
+      InvalidFileKeyError,
+    );
+  });
 });
