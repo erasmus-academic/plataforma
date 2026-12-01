@@ -301,7 +301,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajos registrados en el worker: `system.ping`, `system.files_check`, `identity.prune_expired` (S-07) y `sources.purge_originals` (I1-16) | 1 |
 | `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura, con espacios separados (`captures/` y `exports/`). `put(bytes, { space })` guarda una única copia, `get(key)` verifica la huella y `exists(key)` comprueba la presencia. Solo `sources` obtiene `delete(key)` mediante `getCaptureFileStore()` para claves `captures/`. Devuelve si se borró o ya faltaba. Adaptadores de disco local y Azure Blob privado según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
-| `@ea/institutions` | Hecho (I1-07): curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente desde `/equipo/instituciones`; cada escritura queda auditada en la misma transacción | 1 |
+| `@ea/institutions` | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario desde `/equipo/instituciones` (I1-07). Curación de normas en `/equipo/normas` y evaluación determinista con cita (I2-04). Cada escritura queda auditada en la misma transacción | 1 y 2 |
 | `sources` | En marcha (I1-05 e I1-06): esquema `sources` (`source`, `capture` de solo inserción, `capture_review`, `fetch_attempt`, `capture_purge`, `extraction` y `fragment` inmutables, con `ON DELETE RESTRICT`), descargador respetuoso (robots.txt con caché, fallo cerrado y detección *soft-404*, redirecciones manuales re-evaluando robots y ritmo, protección SSRF, tiempos límite y tope de lectura en *streaming*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera acotada, reserva TDM sin leer ni guardar cuerpo), doble huella AR-13 con punto de extensión `ContentNormalizer`, extracción determinista por reglas de PDF (`unpdf`) y HTML (`node-html-parser`, UTF-8 e ISO-8859-1) con créditos exactos y límites de extracción (HTML 5 MiB y 128 niveles, PDF 25 MiB y 200 páginas), eliminación de datos personales en tres capas antes de guardar fragmentos, informe de calidad con paso automático a `in_review` y contratos de trabajo `sources.fetch` y `sources.extract` (sus manejadores en `apps/worker` se conectan en I1-09) | 1 |
 | `catalog` | Vacío | 1 |
 | `engine`, `memory`, `mobility` | Vacíos | 2 |
@@ -346,13 +346,15 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - `student.area.enter` (exige la membresía `student`);
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
   - `team.institutions.manage` (curación de instituciones, equipo global con la verificación en dos pasos activa);
+  - `team.rules.manage` (curación de normas, equipo global con la verificación en dos pasos activa);
   - `account.security.manage` (cualquier usuario autenticado).
 
-  Las cuatro son globales (`GLOBAL_RESOURCE`).
+  Todas son globales (`GLOBAL_RESOURCE`).
 - **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
 - **Curación institucional:** `ea_app` puede leer e insertar en las seis tablas de `institutions` y editar solo las columnas que usan los formularios. Los identificadores y las filiaciones principales se mantienen fijos. Cada edición de plan es una inserción y las cohortes conservan la versión que se les asignó hasta que el equipo cambie su asignación.
+- **Normas:** `ea_app` tiene solo `SELECT` e `INSERT` sobre `institutions.rule`. Un disparador protege también las filas frente a cambios, borrados y truncados con la cuenta propietaria.
 - **Retención de originales:** `ea_app` solo tiene `SELECT` e `INSERT` sobre `sources.capture_purge`.
 - **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
@@ -400,7 +402,8 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 - `study_plan`: versión inmutable de un plan de la titulación, con código, vigencia y referencia a la versión que sustituye cuando se edita.
 - `plan_cohort`: versión del plan asignada a un conjunto de estudiantes por titulación y curso de ingreso (`AAAA-AA`).
 - `vocabulary_term`: término propio de una institución, con su clave, etiqueta, ámbito, vigencia y fuente.
-- `rule`: la **norma**, con ámbito, vigencia, tipo, parámetros y fuente con fragmento. Es del incremento 2.
+- `rule` (I2-04). La institución es obligatoria. Centro, titulación y plan refinan el ámbito, con referencias compuestas y borrado restringido. Seleccionar un plan incorpora su titulación. Las fechas de vigencia son inclusivas. Tanto el borrador como la publicación requieren una URL HTTP(S) con dominio DNS o IPv4 y una cita literal. Los parámetros JSON se validan con Zod según el tipo.
+- Cada alta y cada nueva versión inserta una fila y su evento de auditoría en la misma transacción, con identificadores y sin el texto de la norma. Publicar un borrador crea una versión. Una versión conserva ámbito y tipo, tiene como máximo un sucesor y puede comenzar en la misma fecha o después. Una versión publicada solo puede sucederse con otra publicada.
 - Incremento 3: `programme`, `call` (convocatoria = programa × institución × curso, con plazos y fuente), `agreement` (convenio) y `offer` (plazas por convenio, titulación y convocatoria, con meses, nivel e idioma).
 
 **`sources` (incremento 1):**
@@ -475,6 +478,12 @@ La escritura del original, la revisión y la purga se serializan con el mismo bl
 **Una función pública de un módulo**
 1. Impleméntala dentro del módulo y expórtala en `src/index.ts`.
 2. Si otro módulo la necesita, añade `@ea/<módulo>` a sus dependencias (`workspace:*`). dependency-cruiser comprobará que no se crean ciclos ni se rompen capas.
+
+**Evaluar normas de movilidad**
+
+- Llama a `evaluateRules` de `@ea/institutions` con la fecha ISO, el ámbito completo y las versiones pertinentes, incluidos los sucesores ya iniciados que hayan vencido. También puedes pasar las versiones aplicables ya resueltas. Al comenzar una nueva versión publicada, esta sustituye a su predecesora. Si vence, la predecesora sigue sustituida.
+- Indica qué tipos quieres comprobar. Por defecto se consultan los cinco. Si varias normas independientes son aplicables, se devuelve el veredicto de cada una con su identificador y fuente. Si falta una norma vigente con fuente, el tipo devuelve `no_se_puede_comprobar` con su motivo.
+- Pasa créditos como cadenas decimales con su sistema. El cálculo usa enteros y fracciones exactas. Si los sistemas difieren, pasa una conversión directa respaldada por URL y cita. Para las condiciones pasa `true`, `false` o un valor ausente. Usa listas vacías para idiomas cuya ausencia está comprobada y omite las listas desconocidas.
 
 **Un trabajo en segundo plano** (desde I1-01)
 1. Define el trabajo en el módulo dueño con `defineJob("<módulo>.<verbo>", esquemaZod, reintentos)`. La carga útil lleva solo identificadores: `enqueue` rechaza correos y textos.

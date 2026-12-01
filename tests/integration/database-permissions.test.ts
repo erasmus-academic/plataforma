@@ -86,6 +86,63 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("can insert and read rule versions with only SELECT and INSERT as ea_app", async () => {
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [institution],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO institutions.institution (code, name, country, website, source_url, source_quote)
+        VALUES ('RULE-PERMISSION', 'Test', 'Test', 'https://example.test', 'https://example.test', 'Synthetic source.')
+        RETURNING id
+      `);
+      const insert = `
+        INSERT INTO institutions.rule (institution_id, previous_id, type, status, params, valid_from, source_url, source_quote)
+        VALUES ($1, $2, 'language', $3, '{"evidence":"accredited","match":"any"}', '2030-01-01',
+          'https://example.test/rules', 'Synthetic source.')
+        RETURNING id
+      `;
+      const {
+        rows: [original],
+      } = await app.query<{ id: string }>(insert, [
+        institution?.id,
+        null,
+        "draft",
+      ]);
+      await app.query(insert, [institution?.id, original?.id, "published"]);
+      const result = await app.query(
+        "SELECT status FROM institutions.rule WHERE institution_id = $1 ORDER BY status",
+        [institution?.id],
+      );
+      expect(result.rows).toEqual([
+        { status: "draft" },
+        { status: "published" },
+      ]);
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    for (const statement of [
+      "UPDATE institutions.rule SET source_quote = source_quote WHERE false",
+      "DELETE FROM institutions.rule WHERE false",
+      "TRUNCATE institutions.rule",
+      "ALTER TABLE institutions.rule ADD COLUMN unexpected integer",
+    ]) {
+      await expect(app.query(statement)).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+    const { rows } = await app.query(`
+      SELECT privilege_type FROM information_schema.role_table_grants
+      WHERE grantee = current_user AND table_schema = 'institutions' AND table_name = 'rule'
+      ORDER BY privilege_type
+    `);
+    expect(rows).toEqual([
+      { privilege_type: "INSERT" },
+      { privilege_type: "SELECT" },
+    ]);
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {

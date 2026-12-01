@@ -124,3 +124,19 @@ export async function totp(secret: string, windowsAhead = 0): Promise<string> {
 export async function expectPath(page: Page, pathname: string): Promise<void> {
   await expect(page).toHaveURL((url) => url.pathname === pathname);
 }
+
+export async function activateMfa(page: Page) {
+  const enableForm = page.getByRole("form", {
+    name: "Activar la verificación en dos pasos",
+  });
+  await enableForm.getByLabel("Contraseña").fill(PASSWORD);
+  await enableForm
+    .getByRole("button", { name: "Activar verificación en dos pasos" })
+    .click();
+  const secret = (
+    (await page.getByTestId("totp-secret").textContent()) ?? ""
+  ).trim();
+  await page.getByLabel("Código de 6 dígitos").fill(await totp(secret));
+  await page.getByRole("button", { name: "Confirmar y activar" }).click();
+  await page.getByRole("button", { name: "Ya los he guardado" }).click();
+}

@@ -2,33 +2,16 @@ import { grantTeamRole } from "@ea/identity";
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import {
+  activateMfa,
   expectPath,
   newEmail,
-  PASSWORD,
   signUpAndVerify,
   test,
-  totp,
 } from "./helpers.ts";
 
 const path = "/equipo/instituciones";
 const citation = "Guía académica ficticia de la institución.";
 const sourceUrl = "https://example.test/guia";
-
-async function activateMfa(page: Page) {
-  const enableForm = page.getByRole("form", {
-    name: "Activar la verificación en dos pasos",
-  });
-  await enableForm.getByLabel("Contraseña").fill(PASSWORD);
-  await enableForm
-    .getByRole("button", { name: "Activar verificación en dos pasos" })
-    .click();
-  const secret = (
-    (await page.getByTestId("totp-secret").textContent()) ?? ""
-  ).trim();
-  await page.getByLabel("Código de 6 dígitos").fill(await totp(secret));
-  await page.getByRole("button", { name: "Confirmar y activar" }).click();
-  await page.getByRole("button", { name: "Ya los he guardado" }).click();
-}
 
 async function create(
   page: Page,

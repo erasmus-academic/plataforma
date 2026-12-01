@@ -108,3 +108,5 @@ GRANT UPDATE (name, source_url, source_quote) ON institutions.centre TO ea_app;
 GRANT UPDATE (centre_id, name, level, source_url, source_quote) ON institutions.degree TO ea_app;
 GRANT UPDATE (study_plan_id, academic_year, source_url, source_quote) ON institutions.plan_cohort TO ea_app;
 GRANT UPDATE (key, label, scope, valid_from, valid_until, source_url, source_quote) ON institutions.vocabulary_term TO ea_app;
+-- Rule publication and revisions are inserts, including when publishing a draft.
+GRANT SELECT, INSERT ON institutions.rule TO ea_app;
