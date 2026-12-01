@@ -395,7 +395,7 @@ describe("resources and scope (I1-15)", () => {
     });
   });
 
-  it("builds the resource from stored data: a tampered institution id in the request grants nothing", () => {
+  it("demonstrates why resources must come from stored data: a tampered institution id in the request grants nothing", () => {
     // The actor is staff of institution B. The record really belongs to A,
     // but the request claims B. The resource comes from the stored record.
     const actor = user([membership("team", scopedTo(INST_B))], true);

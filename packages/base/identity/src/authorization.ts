@@ -136,6 +136,22 @@ export function ownsResource(actor: Actor, resource: Resource): boolean {
   );
 }
 
+/**
+ * Common rule for global team actions (back-office, institutions, etc.):
+ * requires an active global `team` membership and enabled MFA so no team
+ * action can forget the second-factor check.
+ */
+function authorizeTeamAction(
+  actor: Extract<Actor, { kind: "user" }>,
+  resource: GlobalResource,
+  now: Date,
+): Decision {
+  if (!hasActiveMembership(actor, "team", resource, now)) {
+    return FORBIDDEN;
+  }
+  return actor.mfaEnabled ? ALLOW : { allowed: false, reason: "mfa_required" };
+}
+
 export function authorize<A extends Action>(
   actor: Actor,
   action: A,
@@ -160,12 +176,7 @@ export function authorize<A extends Action>(
     case "team.backoffice.enter":
       // Being allowed to read something never implies being allowed to review
       // it: the team role grants access to the back-office, nothing more.
-      if (!hasActiveMembership(actor, "team", resource, now)) {
-        return FORBIDDEN;
-      }
-      return actor.mfaEnabled
-        ? ALLOW
-        : { allowed: false, reason: "mfa_required" };
+      return authorizeTeamAction(actor, resource as GlobalResource, now);
     default:
       // Unknown action at runtime (e.g. a cast): deny.
       return FORBIDDEN;

@@ -525,7 +525,7 @@ describe("two-factor audit", () => {
 
     const actor = await getActor(headers);
     expect(actor).toMatchObject({ kind: "user", userId, mfaEnabled: false });
-    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+    expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual({
       allowed: false,
       reason: "mfa_required",
     });
@@ -675,7 +675,9 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
     ]);
 
     const actor = await getActor(headers);
-    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+    expect(authorize(actor, "student.area.enter", GLOBAL_RESOURCE)).toEqual({
+      allowed: true,
+    });
 
     const events = await auditRowsAbout(userId);
     const repairedEvents = events.filter(
@@ -706,7 +708,9 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
 
     const headers = await signIn(email);
     const actor = await getActor(headers);
-    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+    expect(authorize(actor, "student.area.enter", GLOBAL_RESOURCE)).toEqual({
+      allowed: true,
+    });
 
     const { rows: memberships } = await sql().query(
       "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
@@ -784,7 +788,9 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
     for (const account of [revoked, expired, future]) {
       const headers = await signIn(account.email);
       const actor = await getActor(headers);
-      expect(authorize(actor, "student.area.enter")).toEqual(forbidden);
+      expect(authorize(actor, "student.area.enter", GLOBAL_RESOURCE)).toEqual(
+        forbidden,
+      );
 
       const { rows } = await sql().query(
         "SELECT id FROM identity.membership WHERE user_id = $1",
