@@ -13,7 +13,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
-    "check:boundaries": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "check:boundaries": "depcruise apps packages --config .dependency-cruiser.cjs && node scripts/check-capture-deletion.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm check:boundaries && pnpm test",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
