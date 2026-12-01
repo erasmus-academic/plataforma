@@ -10,6 +10,7 @@ export default defineConfig({
     "../../core/sources/src/schema.ts",
     "../../core/institutions/src/schema.ts",
     "../../core/catalog/src/schema.ts",
+    "../../core/mobility/src/schema.ts",
   ],
   out: "./migrations",
 });

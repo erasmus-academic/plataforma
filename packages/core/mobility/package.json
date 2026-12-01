@@ -8,5 +8,14 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ea/audit": "workspace:*",
+    "@ea/catalog": "workspace:*",
+    "@ea/db": "workspace:*",
+    "@ea/identity": "workspace:*",
+    "@ea/institutions": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
   }
 }

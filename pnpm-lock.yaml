@@ -257,6 +257,9 @@ importers:
       '@ea/institutions':
         specifier: workspace:*
         version: link:../../packages/core/institutions
+      '@ea/mobility':
+        specifier: workspace:*
+        version: link:../../packages/core/mobility
       '@ea/sources':
         specifier: workspace:*
         version: link:../../packages/core/sources
@@ -480,7 +483,29 @@ importers:
 
   packages/core/memory: {}
 
-  packages/core/mobility: {}
+  packages/core/mobility:
+    dependencies:
+      '@ea/audit':
+        specifier: workspace:*
+        version: link:../../base/audit
+      '@ea/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@ea/db':
+        specifier: workspace:*
+        version: link:../../base/db
+      '@ea/identity':
+        specifier: workspace:*
+        version: link:../../base/identity
+      '@ea/institutions':
+        specifier: workspace:*
+        version: link:../institutions
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.9)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/core/services: {}
 
