@@ -4,7 +4,6 @@
   "parameters": {
     "location": { "value": "spaincentral" },
     "prefix": { "value": "ea-pruebas" },
-    "pgAdminLogin": { "value": "eaadmin" },
     "databaseName": { "value": "erasmus" },
     "appDisplayName": { "value": "Erasmus Academic (pruebas)" }
   }

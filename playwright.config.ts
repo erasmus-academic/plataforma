@@ -1,21 +1,6 @@
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
-
-// End-to-end tests run a production build of the web app against a dedicated
-// database ("ea_e2e", recreated on every run). They never touch the
-// development database: the database name is always replaced.
-try {
-  process.loadEnvFile(".env");
-} catch {
-  // No .env (e.g. CI): variables come from the environment.
-}
-
-const baseUrl = process.env.DATABASE_URL;
-if (!baseUrl) {
-  throw new Error("DATABASE_URL is required for e2e tests (see .env.example)");
-}
-const e2eUrl = new URL(baseUrl);
-e2eUrl.pathname = "/ea_e2e";
+import { testDatabaseEnv } from "./tests/test-database.ts";
 
 const PORT = 3100;
 
@@ -23,7 +8,7 @@ const PORT = 3100;
 // same values. Emails go to a file the tests read; all addresses used in the
 // tests are fictitious (@example.test).
 Object.assign(process.env, {
-  DATABASE_URL: e2eUrl.toString(),
+  ...testDatabaseEnv("ea_e2e"),
   BETTER_AUTH_SECRET:
     process.env.BETTER_AUTH_SECRET ?? "e2e-test-secret-0123456789abcdef01234",
   BETTER_AUTH_URL: `http://localhost:${PORT}`,

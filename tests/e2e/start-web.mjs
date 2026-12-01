@@ -12,18 +12,20 @@ const next = createRequire(join(webDir, "package.json")).resolve(
   "next/dist/bin/next",
 );
 const port = process.env.PORT ?? "3100";
+const webEnv = { ...process.env };
+delete webEnv.DATABASE_ADMIN_URL;
 
 const build = spawnSync(process.execPath, [next, "build"], {
   cwd: webDir,
   stdio: "inherit",
-  env: { ...process.env, NODE_ENV: "production" },
+  env: { ...webEnv, NODE_ENV: "production" },
 });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 const server = spawn(process.execPath, [next, "start", "--port", port], {
   cwd: webDir,
   stdio: "inherit",
-  env: { ...process.env, NODE_ENV: "test" },
+  env: { ...webEnv, NODE_ENV: "test" },
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => server.kill(signal));

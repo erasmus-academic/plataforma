@@ -279,6 +279,25 @@ describe("sign-in", () => {
       }),
     ).rejects.toThrow();
   });
+
+  it("can change the password and revoke sessions using the application login", async () => {
+    const { email, userId } = await signUpVerified();
+    const headers = await signIn(email);
+    const newPassword = "another test-only password";
+    await getAuth().api.changePassword({
+      headers,
+      body: {
+        currentPassword: PASSWORD,
+        newPassword,
+        revokeOtherSessions: true,
+      },
+    });
+    expect(await getAuth().api.getSession({ headers })).toBeNull();
+    const { user } = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+    });
+    expect(user.id).toBe(userId);
+  });
 });
 
 describe("getActor", () => {

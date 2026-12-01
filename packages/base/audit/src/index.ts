@@ -1,6 +1,6 @@
 /** Append-only audit trail of relevant operations. No personal data. */
 import type { Db, DbTransaction } from "@ea/db";
-import { getDb } from "@ea/db";
+import { getAdminDb, getDb } from "@ea/db";
 import { desc, eq } from "drizzle-orm";
 import {
   type AuditMetadata,
@@ -57,12 +57,12 @@ export async function recordAuditEvent(
   });
 }
 
-/** Read access for tests and the team back-office, newest first. */
+/** Administrative read access, newest first. */
 export async function listAuditEvents(options: {
   subjectId?: string;
   limit: number;
 }): Promise<AuditEvent[]> {
-  const query = getDb().select().from(auditEvent);
+  const query = getAdminDb().select().from(auditEvent);
   const filtered = options.subjectId
     ? query.where(eq(auditEvent.subjectId, options.subjectId))
     : query;

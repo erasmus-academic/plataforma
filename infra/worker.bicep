@@ -21,12 +21,10 @@ param prefix string = 'ea-pruebas'
 @description('Full image reference, for example ghcr.io/erasmus-academic/plataforma-worker:<git sha>.')
 param image string
 
-@description('Administrator login of the PostgreSQL server.')
-param pgAdminLogin string = 'eaadmin'
-
-@description('Administrator password of the PostgreSQL server.')
+@description('Password of the PostgreSQL application login ea_app.')
 @secure()
-param pgAdminPassword string
+@minLength(1)
+param pgAppPassword string
 
 @description('Optional Sentry DSN for worker errors. Empty disables reporting.')
 @secure()
@@ -87,7 +85,7 @@ resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existin
 }
 
 // verify-full makes node-pg check the certificate chain and the host name.
-var databaseUrl = 'postgresql://${uriComponent(pgAdminLogin)}:${uriComponent(pgAdminPassword)}@${postgres.properties.fullyQualifiedDomainName}:5432/${databaseName}?sslmode=verify-full'
+var databaseUrl = 'postgresql://ea_app:${uriComponent(pgAppPassword)}@${postgres.properties.fullyQualifiedDomainName}:5432/${databaseName}?sslmode=verify-full'
 
 resource worker 'Microsoft.App/jobs@2026-07-01' = {
   name: jobName

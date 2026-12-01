@@ -19,7 +19,8 @@ jobs:
     timeout-minutes: 10
     env:
       # Throwaway database of the CI service container; not a secret.
-      DATABASE_URL: postgres://ea:ea_ci_password@localhost:5432/ea
+      DATABASE_URL: postgres://ea_app:ea_app_ci_password@localhost:5432/ea
+      DATABASE_ADMIN_URL: postgres://ea:ea_ci_password@localhost:5432/ea
       BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789
       BETTER_AUTH_URL: http://localhost:3000
       EMAIL_TRANSPORT: file
