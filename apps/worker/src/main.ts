@@ -8,6 +8,7 @@ import {
   identityPruneExpired,
   systemPing,
 } from "@ea/jobs";
+import { sourcePurgeOriginalsJob } from "@ea/sources";
 import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
 import { parseWorkerArgs } from "./options.ts";
@@ -84,6 +85,10 @@ async function run(): Promise<void> {
     const queued = await enqueue(identityPruneExpired, {});
     log("info", "identity.prune_expired queued", {
       jobId: queued.enqueued ? queued.jobId : null,
+    });
+    const purge = await enqueue(sourcePurgeOriginalsJob, {});
+    log("info", "sources.purge_originals queued", {
+      jobId: purge.enqueued ? purge.jobId : null,
     });
     await drainOnce();
     return;

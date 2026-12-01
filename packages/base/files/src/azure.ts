@@ -1,9 +1,10 @@
 import { BlobServiceClient, type ContainerClient } from "@azure/storage-blob";
 import {
+  assertCaptureKey,
   assertFileKey,
   assertSize,
+  type CaptureFileStore,
   FileNotFoundError,
-  type FileStore,
   fileKeyOf,
   verify,
 } from "./port.ts";
@@ -14,6 +15,7 @@ export type BlobContainer = {
   /** Null when the blob does not exist. */
   download(name: string): Promise<Uint8Array | null>;
   exists(name: string): Promise<boolean>;
+  deleteBlob(name: string): Promise<boolean>;
 };
 
 function statusOf(error: unknown): number | undefined {
@@ -58,6 +60,12 @@ export function azureContainer(
       }
     },
     exists: (name) => container.getBlockBlobClient(name).exists(),
+    async deleteBlob(name) {
+      const { succeeded } = await container
+        .getBlockBlobClient(name)
+        .deleteIfExists();
+      return succeeded;
+    },
   };
 }
 
@@ -65,7 +73,7 @@ export function azureContainer(
  * Production adapter: a private Azure Blob Storage container. Blob names are
  * the keys themselves.
  */
-export function azureFileStore(container: BlobContainer): FileStore {
+export function azureFileStore(container: BlobContainer): CaptureFileStore {
   return {
     async put(bytes, options) {
       assertSize(bytes);
@@ -82,6 +90,10 @@ export function azureFileStore(container: BlobContainer): FileStore {
     async exists(key) {
       assertFileKey(key);
       return container.exists(key);
+    },
+    async delete(key) {
+      assertCaptureKey(key);
+      return container.deleteBlob(key);
     },
   };
 }

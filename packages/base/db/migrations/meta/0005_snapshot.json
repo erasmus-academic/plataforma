@@ -1,5 +1,5 @@
 {
-  "id": "bf651886-a42e-4b26-b2bf-7f1c7b7de62c",
+  "id": "0f9e21ac-8fb4-4581-ac0d-f2068f53d75b",
   "prevId": "f662fbea-8eff-4eed-9a9e-0855f0eb8a1d",
   "version": "7",
   "dialect": "postgresql",
@@ -779,6 +779,21 @@
         }
       },
       "indexes": {
+        "capture_file_key_idx": {
+          "name": "capture_file_key_idx",
+          "columns": [
+            {
+              "expression": "file_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "capture_source_captured_at_idx": {
           "name": "capture_source_captured_at_idx",
           "columns": [
@@ -857,6 +872,49 @@
           "value": "\"sources\".\"capture\".\"file_size_bytes\" IS NULL OR \"sources\".\"capture\".\"file_size_bytes\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "sources.capture_purge": {
+      "name": "capture_purge",
+      "schema": "sources",
+      "columns": {
+        "capture_id": {
+          "name": "capture_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "capture_purge_capture_id_capture_id_fk": {
+          "name": "capture_purge_capture_id_capture_id_fk",
+          "tableFrom": "capture_purge",
+          "tableTo": "capture",
+          "schemaTo": "sources",
+          "columnsFrom": ["capture_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "sources.capture_review": {
@@ -942,113 +1000,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "sources.extraction": {
-      "name": "extraction",
-      "schema": "sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "capture_id": {
-          "name": "capture_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "extractor_version": {
-          "name": "extractor_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "profile_id": {
-          "name": "profile_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "extracted_fields": {
-          "name": "extracted_fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quality_report": {
-          "name": "quality_report",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pii_removed_count": {
-          "name": "pii_removed_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pii_breakdown": {
-          "name": "pii_breakdown",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "extracted_at": {
-          "name": "extracted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "extraction_capture_extracted_at_idx": {
-          "name": "extraction_capture_extracted_at_idx",
-          "columns": [
-            {
-              "expression": "capture_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "extracted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "extraction_capture_id_capture_id_fk": {
-          "name": "extraction_capture_id_capture_id_fk",
-          "tableFrom": "extraction",
-          "tableTo": "capture",
-          "schemaTo": "sources",
-          "columnsFrom": ["capture_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "extraction_pii_removed_non_negative": {
-          "name": "extraction_pii_removed_non_negative",
-          "value": "\"sources\".\"extraction\".\"pii_removed_count\" >= 0"
-        }
-      },
       "isRLSEnabled": false
     },
     "sources.fetch_attempt": {
@@ -1203,136 +1154,6 @@
         "fetch_attempt_duration_non_negative": {
           "name": "fetch_attempt_duration_non_negative",
           "value": "\"sources\".\"fetch_attempt\".\"duration_ms\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "sources.fragment": {
-      "name": "fragment",
-      "schema": "sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "extraction_id": {
-          "name": "extraction_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "capture_id": {
-          "name": "capture_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "field": {
-          "name": "field",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_index": {
-          "name": "order_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "locator": {
-          "name": "locator",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fragment_extraction_order_idx": {
-          "name": "fragment_extraction_order_idx",
-          "columns": [
-            {
-              "expression": "extraction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "order_index",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fragment_capture_idx": {
-          "name": "fragment_capture_idx",
-          "columns": [
-            {
-              "expression": "capture_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fragment_extraction_id_extraction_id_fk": {
-          "name": "fragment_extraction_id_extraction_id_fk",
-          "tableFrom": "fragment",
-          "tableTo": "extraction",
-          "schemaTo": "sources",
-          "columnsFrom": ["extraction_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "fragment_capture_id_capture_id_fk": {
-          "name": "fragment_capture_id_capture_id_fk",
-          "tableFrom": "fragment",
-          "tableTo": "capture",
-          "schemaTo": "sources",
-          "columnsFrom": ["capture_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fragment_order_index_non_negative": {
-          "name": "fragment_order_index_non_negative",
-          "value": "\"sources\".\"fragment\".\"order_index\" >= 0"
-        },
-        "fragment_text_non_empty": {
-          "name": "fragment_text_non_empty",
-          "value": "length(btrim(\"sources\".\"fragment\".\"text\")) > 0"
         }
       },
       "isRLSEnabled": false

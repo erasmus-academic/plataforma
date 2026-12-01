@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,9 +6,9 @@ import { azureFileStore, type BlobContainer } from "./azure.ts";
 import { createFileStore } from "./index.ts";
 import { localFileStore } from "./local.ts";
 import {
+  type CaptureFileStore,
   FileIntegrityError,
   FileNotFoundError,
-  type FileStore,
   FileTooLargeError,
   fileKeyOf,
   InvalidFileKeyError,
@@ -34,11 +34,14 @@ function fakeContainer(): BlobContainer & { blobs: Map<string, Uint8Array> } {
     async exists(name) {
       return blobs.has(name);
     },
+    async deleteBlob(name) {
+      return blobs.delete(name);
+    },
   };
 }
 
 /** Behaviour every adapter must share. */
-function sharedContract(name: string, make: () => FileStore) {
+function sharedContract(name: string, make: () => CaptureFileStore) {
   describe(`${name}: shared contract`, () => {
     it("returns the SHA-256 of the bytes as the key", async () => {
       expect(await make().put(bytes("hello"))).toBe(HELLO_KEY);
@@ -97,6 +100,25 @@ function sharedContract(name: string, make: () => FileStore) {
       const huge = new Uint8Array(MAX_FILE_BYTES + 1);
       await expect(make().put(huge)).rejects.toThrow(FileTooLargeError);
     });
+
+    it("deletes only capture keys and reports an already absent original", async () => {
+      const store = make();
+      const captureKey = await store.put(bytes("hello"), { space: "captures" });
+      const exportKey = await store.put(bytes("hello"), { space: "exports" });
+      await expect(store.delete(exportKey)).rejects.toThrow(
+        InvalidFileKeyError,
+      );
+      await expect(store.delete(HELLO_KEY)).rejects.toThrow(
+        InvalidFileKeyError,
+      );
+      await expect(store.delete(`captures/../${HELLO_KEY}`)).rejects.toThrow(
+        InvalidFileKeyError,
+      );
+      expect(await store.delete(captureKey)).toBe(true);
+      expect(await store.delete(captureKey)).toBe(false);
+      expect(await store.exists(captureKey)).toBe(false);
+      expect(await store.exists(exportKey)).toBe(true);
+    });
   });
 }
 
@@ -123,6 +145,21 @@ describe("localFileStore", () => {
     const key = await store.put(bytes("original"));
     await writeFile(join(dir, key.slice(0, 2), key.slice(2, 4), key), "edited");
     await expect(store.get(key)).rejects.toThrow(FileIntegrityError);
+  });
+
+  it("propagates a filesystem error when the capture path is a directory", async () => {
+    const key = `captures/${HELLO_KEY}`;
+    await mkdir(
+      join(
+        dir,
+        "captures",
+        HELLO_KEY.slice(0, 2),
+        HELLO_KEY.slice(2, 4),
+        HELLO_KEY,
+      ),
+      { recursive: true },
+    );
+    await expect(localFileStore(dir).delete(key)).rejects.toThrow();
   });
 
   it("never rewrites a stored file", async () => {
@@ -153,6 +190,17 @@ describe("azureFileStore", () => {
       FileIntegrityError,
     );
   });
+
+  it("propagates a blob storage failure", async () => {
+    const error = new Error("storage unavailable");
+    const store = azureFileStore({
+      ...fakeContainer(),
+      async deleteBlob() {
+        throw error;
+      },
+    });
+    await expect(store.delete(`captures/${HELLO_KEY}`)).rejects.toBe(error);
+  });
 });
 
 describe("createFileStore", () => {
@@ -160,6 +208,9 @@ describe("createFileStore", () => {
     expect(() =>
       createFileStore({ FILES_DRIVER: "local", FILES_LOCAL_DIR: ".tmp/x" }),
     ).not.toThrow();
+    expect(
+      createFileStore({ FILES_DRIVER: "local", FILES_LOCAL_DIR: ".tmp/x" }),
+    ).not.toHaveProperty("delete");
   });
 
   it("requires a directory for the local adapter", () => {

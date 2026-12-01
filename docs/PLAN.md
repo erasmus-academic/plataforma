@@ -84,7 +84,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 **Orden recomendado:**
 - I1-01, I1-02, I1-03 e I1-15 en paralelo, y S-15 en paralelo, hecho antes de cerrar el incremento 1;
 - I1-04 e I1-10 (decisiones) en paralelo;
-- después I1-05 → I1-06 → I1-16, I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
+- después I1-05 → I1-06 e I1-16. Con I1-07 e I1-08, seguir con I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
 - I1-15 tiene que estar hecho antes de I1-07, que trae las primeras acciones nuevas.
 - I1-16 tiene que estar hecho antes de I1-09 e I1-11, que son los primeros en guardar guías reales con datos del profesorado.
 
@@ -233,18 +233,18 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Hecho cuando:** pasa axe y hay una prueba de extremo a extremo de visitante.
 
 ### I1-16 · Retención de las guías originales
-- **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). Decisión D18 (#75).
+- **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). **Depende de** I1-05. Decisión D18 (#75).
 - **Por qué:** la guía original se guarda tal cual y trae datos del profesorado (DOMINIO 5.1). Los fragmentos ya se guardan limpios (I1-06), pero el original no caduca nunca.
 - **Qué:**
   - **se guardan siempre:** los metadatos de la captura (URL, fecha, estado HTTP, las dos huellas y la versión de la normalización) y la extracción y los fragmentos limpios;
   - **cubre todas las capturas con datos del profesorado:** las guías y también los **listados** (por ejemplo, el de la UAM, que trae la columna de docentes);
   - **la prueba de una cita, tras borrar el original,** es el fragmento limpio más la huella del texto de su captura: con eso se comprueba que la cita salió de esa versión de la guía;
-  - **caducan** solo los bytes del original. Se borran **30 días** después de que el equipo publique o rechace la captura, y como máximo a los **90 días** si nadie la revisa (Q-09);
+  - **caducan** solo los bytes del original. El vencimiento es la primera fecha entre **30 días** tras la decisión de publicar o rechazar y **90 días** desde la captura. Sin una decisión final, el plazo es de **90 días** (Q-09);
   - `@ea/files` separa las capturas del resto con un **espacio de nombres** (prefijo `captures/` en Blob y una carpeta propia en disco), porque en el mismo contenedor van las exportaciones (ADR-013) y las claves son solo la SHA-256;
   - `@ea/files` gana `delete(key)`, que solo usa el módulo `sources`. **Una prueba de límites en la CI** falla si se usa desde otro sitio;
-  - tabla `capture_purge` de solo inserción (captura, fecha y motivo): **la captura no se modifica** y pasa a mostrarse como «original eliminado por retención»;
+  - tabla `capture_purge` de solo inserción (captura, fecha y motivo). Su consulta permite mostrar «original eliminado por retención» conservando intacta la captura;
   - trabajo diario `sources.purge_originals` en el worker. Es idempotente, **tolera que el archivo ya no exista** y solo borra un archivo si ninguna captura vigente lo comparte. Cada borrado queda en la auditoría;
-  - **red de seguridad en Azure:** una regla de ciclo de vida **solo sobre el prefijo `captures/`** borra cualquier blob con más de **120 días**. No toca las exportaciones;
+  - **red de seguridad en Azure:** una regla de ciclo de vida borra los blobs con más de **120 días** desde su creación bajo el prefijo `files/captures/`, que incluye el nombre del contenedor;
   - documentar que el *soft delete* de 7 días retrasa una semana el borrado definitivo.
 - **Hecho cuando:**
   - pruebas de integración: borra al cumplir el plazo, respeta los archivos compartidos (también con **una captura simultánea** que comparte archivo), tolera un archivo ya borrado, no modifica la captura y registra la auditoría;
@@ -400,6 +400,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Fuera:** el panel para universidades (incremento 7) y abrir el módulo de seguimiento antes de tiempo (R-02).
 
 ### I2-12 · Cierre del incremento 2
+- **Requisito previo:** S-03 cerrada con la red privada de S-13 antes de incorporar datos de estudiantes reales.
 - **Qué:** 3–5 estudiantes reales (en la ventana de acuerdos) preparan y exportan su propuesta; se observa si sirve en el canal oficial (H-05).
 - **Hecho cuando:** se cumple el «Listo cuando» y se registran las conclusiones sobre las hipótesis H-02, H-04, H-05 y H-07.
 
@@ -442,7 +443,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | --- | --- | --- | --- |
 | S-01 | IP real del cliente tras el proxy de Container Apps para el límite de intentos (`advanced.ipAddress` de Better Auth), con prueba | Antes de estudiantes reales | Sí |
 | S-02 | Usuario de base de datos con permisos mínimos para la aplicación y otro para migrar | Antes de estudiantes reales | Sí |
-| S-03 | Restringir el firewall de PostgreSQL (red privada o reglas concretas) y valorar su coste | Antes de producción | Sí |
+| S-03 | `pruebas`: AR-14; red privada en S-13 | Cerrar antes de I2-12 y antes de que entren datos de estudiantes reales en cualquier entorno | Sí |
 | S-04 | Comprobar o desactivar el método `otp` de la verificación en dos pasos | Antes de estudiantes reales | Sí |
 | S-05 | Recuperación de contraseña por correo | Antes de estudiantes reales | Sí |
 | S-06 | Regenerar los códigos de respaldo | Antes de estudiantes reales | Sí |
@@ -452,7 +453,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | S-10 | Prueba de restauración de copias (RPO de 24 h) | Antes de producción | Sí |
 | S-11 | Sentry para errores de la web y del worker, sin datos personales | Antes de estudiantes reales | Sí |
 | S-12 | Fijar las acciones de GitHub por SHA y actualizar dependencias de forma automática (Dependabot) | Ya | No |
-| S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1) | Antes del lanzamiento público | Sí |
+| S-13 | Entorno de producción separado de `pruebas` y dominio propio (tras M1). PostgreSQL privado y entornos en red privada desde su creación | Red privada antes de I2-12 y de cualquier dato de estudiantes reales. Producción y dominio antes del lanzamiento público | Sí |
 | S-14 | Textos legales: privacidad, aviso legal y cookies, tras la consulta profesional (D13, I-06) | Antes del lanzamiento público | Sí |
 | S-15 | Auditoría protegida en la base (AR-10): un disparador rechaza modificar o borrar filas de `audit.event`, con una prueba de integración que lo intenta. **Mientras la aplicación se conecte como administrador (`eaadmin`), solo protege frente a errores**, porque el administrador puede desactivar el disparador. La protección frente a la propia aplicación llega con el usuario sin privilegios de S-02 | En paralelo; hecho antes de cerrar el incremento 1 | Sí |
 | S-16 | Aviso diario del worker (#72): un flujo de GitHub, después de la ejecución de las 03:00 UTC, comprueba con la identidad de Azure que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución de `ea-pruebas-worker` es de las últimas 26 h y terminó bien. Si no, abre o actualiza una issue de aviso. Sin coste | Ya | Sí |
@@ -507,7 +508,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
 | Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |
 | Q-08 | Tercera persona | — | — | Equipo |
-| Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras revisar, máximo 90 sin revisar y red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
+| Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras publicar o rechazar, con un máximo de 90 desde la captura y una red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
 
 ## 10. Fuera de alcance (hasta que una decisión diga lo contrario)
 

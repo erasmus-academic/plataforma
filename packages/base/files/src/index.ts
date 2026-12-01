@@ -1,17 +1,20 @@
 /** File storage: content-addressed and write-once (ADR-013). */
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { azureContainer, azureFileStore } from "./azure.ts";
-import { localFileStore } from "./local.ts";
-import type { FileStore } from "./port.ts";
+import {
+  azureFileStore as azureAdapter,
+  azureContainer,
+  type BlobContainer,
+} from "./azure.ts";
+import { localFileStore as localAdapter } from "./local.ts";
+import type { CaptureFileStore, FileStore } from "./port.ts";
 
 export const moduleInfo = { name: "files", layer: "base" } as const;
 
 export type { BlobContainer } from "./azure.ts";
-export { azureFileStore } from "./azure.ts";
-export { localFileStore } from "./local.ts";
 export {
   assertFileKey,
+  type CaptureFileStore,
   FileIntegrityError,
   type FileKey,
   FileNotFoundError,
@@ -24,6 +27,18 @@ export {
   type PutFileOptions,
   parseFileKey,
 } from "./port.ts";
+
+function withoutDeletion({ put, get, exists }: FileStore): FileStore {
+  return { put, get, exists };
+}
+
+export function azureFileStore(container: BlobContainer): FileStore {
+  return withoutDeletion(azureAdapter(container));
+}
+
+export function localFileStore(root: string): FileStore {
+  return withoutDeletion(localAdapter(root));
+}
 
 const envSchema = z
   .object({
@@ -69,9 +84,15 @@ const envSchema = z
 export function createFileStore(
   env: Record<string, string | undefined> = process.env,
 ): FileStore {
+  return withoutDeletion(createAdapter(env));
+}
+
+function createAdapter(
+  env: Record<string, string | undefined>,
+): CaptureFileStore {
   const config = envSchema.parse(env);
   if (config.FILES_DRIVER === "azure") {
-    return azureFileStore(
+    return azureAdapter(
       azureContainer(
         config.AZURE_STORAGE_CONNECTION_STRING as string,
         config.FILES_CONTAINER,
@@ -79,13 +100,23 @@ export function createFileStore(
     );
   }
   const dir = config.FILES_LOCAL_DIR as string;
-  return localFileStore(isAbsolute(dir) ? dir : resolve(dir));
+  return localAdapter(isAbsolute(dir) ? dir : resolve(dir));
 }
 
 let store: FileStore | undefined;
+let captureStore: CaptureFileStore | undefined;
 
 /** Lazy singleton for the running process. */
 export function getFileStore(): FileStore {
-  store ??= createFileStore();
+  store ??= withoutDeletion(getCaptureFileStore());
   return store;
+}
+
+/** Provides deletion to sources. CI restricts imports of this capability. */
+export function getCaptureFileStore(
+  env?: Record<string, string | undefined>,
+): CaptureFileStore {
+  if (env) return createAdapter(env);
+  captureStore ??= createAdapter(process.env);
+  return captureStore;
 }

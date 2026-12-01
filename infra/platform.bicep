@@ -103,7 +103,7 @@ resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-0
   }
 }
 
-// The deployment reconciles firewall rules from the apps' outbound IPs.
+// Require TLS before applying the Azure-wide firewall rule (AR-14).
 resource requireSecureTransport 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = {
   parent: postgres
   name: 'require_secure_transport'
@@ -113,6 +113,19 @@ resource requireSecureTransport 'Microsoft.DBforPostgreSQL/flexibleServers/confi
   }
   dependsOn: [
     database
+  ]
+}
+
+// AR-14: Azure-wide access is temporary and limited to the test environment.
+resource allowAzureServices 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
+  parent: postgres
+  name: 'AllowAllAzureServicesAndResourcesWithinAzureIps'
+  properties: {
+    startIpAddress: '0.0.0.0'
+    endIpAddress: '0.0.0.0'
+  }
+  dependsOn: [
+    requireSecureTransport
   ]
 }
 
@@ -182,6 +195,40 @@ resource filesContainer 'Microsoft.Storage/storageAccounts/blobServices/containe
   name: 'files'
   properties: {
     publicAccess: 'None'
+  }
+}
+
+// Backstop for original captures. The account's seven-day soft delete still applies.
+resource originalRetention 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: storage
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-capture-originals'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: [
+                'blockBlob'
+              ]
+              prefixMatch: [
+                'files/captures/'
+              ]
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterCreationGreaterThan: 120
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
   }
 }
 
