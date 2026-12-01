@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const authorize = vi.fn();
 const getActor = vi.fn();
-vi.mock("@ea/identity", () => ({ authorize, getActor }));
+vi.mock("@ea/identity", () => ({
+  authorize,
+  getActor,
+  GLOBAL_RESOURCE: { kind: "global" },
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -34,7 +38,9 @@ describe("requireAccess", () => {
     await expect(
       requireAccess("student.area.enter", "/estudiante"),
     ).resolves.toBe(user);
-    expect(authorize).toHaveBeenCalledWith(user, "student.area.enter");
+    expect(authorize).toHaveBeenCalledWith(user, "student.area.enter", {
+      kind: "global",
+    });
   });
 
   it("sends a visitor to sign-in, remembering the page", async () => {
