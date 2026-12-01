@@ -283,7 +283,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files`, `jobs` y `error-reporting` | Base |
-| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar) | — |
+| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar). `postgres-firewall.mjs` sincroniza el acceso al PostgreSQL de pruebas y gestiona las aperturas de los runners (S-03) | — |
 | `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
 | `docs/` | Los documentos vivos | — |
@@ -327,7 +327,6 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **Créditos:** `numeric` exacto más su sistema. Nunca `float` (DOMINIO, lección 2).
 - **Lo versionado** (capturas, extracciones, ediciones publicadas, análisis y versiones de propuesta) **no se actualiza**: se inserta una fila nueva.
 - **Datos personales y retención (S-07):** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA. El usuario puede borrar su cuenta desde `/cuenta/seguridad` (con contraseña) eliminando en cascada sesiones, credenciales, 2FA, membresías y verificaciones pendientes; el worker limpia a diario `session`, `verification` y `rate_limit` caducados (`identity.prune_expired`). La auditoría no se borra al eliminar una cuenta porque solo contiene identificadores opacos; su plazo de conservación queda pendiente de `Q-06` y la vía privilegiada excepcional por obligación legal está documentada en el `README.md`.
-- **Datos personales:** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA.
 - **Cuentas de PostgreSQL (S-02):** `DATABASE_ADMIN_URL` conecta al propietario (`ea` en local, `eaadmin` en `pruebas`) para migraciones y administración. `DATABASE_URL` conecta la web y el worker como `ea_app`, con permisos por tabla y operación. `pnpm db:migrate` aplica `packages/base/db/src/runtime-access.sql` después de Drizzle y pg-boss y verifica la conexión de `ea_app`. Los objetos nuevos quedan sin concesiones para ese rol hasta que el paquete que los añade justifique las operaciones que necesita.
 
 ### 12.5 Permisos

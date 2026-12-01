@@ -22,6 +22,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Hecho |
+| S-03 | Cortafuegos de PostgreSQL en `pruebas`: sincronizar reglas `/32` de la web y el worker en cada despliegue (0 €/mes extra de red) y retirar la regla para todo Azure (#45) | Fernán | Fase 1 en revisión D09 (PR #113). Tras integrar, comprobar el cortafuegos y los smoke tests en Azure. Decidir PostgreSQL privado y Jobs en VNet para producción en S-13 tras medir el coste con S-09 |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
 | S-05 | Recuperación de contraseña por correo (`/recuperar-contrasena` y `/restablecer-contrasena`, sin enumeración de cuentas, revocación de sesiones y auditoría `password.reset`) (#47) | Juan | Hecho |
 | S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
@@ -51,6 +52,7 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
+- 01/12/2026 · S-03 (#45, PR #113): sincronización de IP de salida `/32` de la web y del worker en `pruebas`, retirada de la regla para todo Azure y limpieza de aperturas de runners. Pendiente verificar el primer despliegue en Azure.
 - 01/12/2026 · M0 (#57): organizada la fase de marca con Figma Education como espacio de trabajo, `brand/` en Git como única fuente de verdad (`brand/README.md`), decisión `MA-01` registrada y `Q-04` cerrada.
 - 01/12/2026 · I1-07 (#17): curación de seis tipos de registro en `/equipo/instituciones` con URL, cita literal y auditoría en la misma transacción; acceso del equipo global con verificación en dos pasos y permisos limitados de `ea_app`. Editar un plan crea una versión nueva y conserva la asignación de las cohortes.
 - 01/12/2026 · I1-05 (#15): esquema `sources` con migración (`source`, `capture`, `capture_review`, `fetch_attempt`), espacio `captures/` en `@ea/files`, descargador respetuoso (robots.txt con caché y *soft-404*, bot, ritmo por host, ETag/304, reintentos, bloqueo de reserva TDM) y doble huella AR-13 con punto de extensión de normalización, probado contra servidor local simulado.
@@ -60,4 +62,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con verificador SCRAM, permisos por operación y pruebas negativas.
 - 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
 - 01/12/2026 · Fuentes piloto de destino (`FU-03`–`FU-10`, DECISIONES): aprobadas las 8 fuentes evaluadas en DOMINIO 5.2 para `pruebas` con sus condiciones; Brno FIT (`GPTBot`/`ClaudeBot`) y TU Dresden (Impressum) quedan bloqueadas para producción hasta la consulta legal `Q-06`.
-- 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
