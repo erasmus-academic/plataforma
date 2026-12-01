@@ -1,0 +1,371 @@
+import { parse } from "node-html-parser";
+import { decodeHtmlBytes } from "../../extraction/html-parser.ts";
+import { parsePdfDocument } from "../../extraction/pdf-parser.ts";
+import { sanitizeDocumentPii, scrubPiiText } from "../../extraction/pii.ts";
+import { normalizeLine } from "../../extraction/text.ts";
+import type { ConnectorExtractionProfile } from "../../extraction/types.ts";
+import {
+  type PoliteHttpOptions,
+  politeHttpRequest,
+} from "../../http-polite.ts";
+import { createConfigurableConnector } from "../configurable.ts";
+import type { SourceConnector } from "../types.ts";
+
+export const TU_DRESDEN_CONNECTOR_ID = "tu-dresden-pdf" as const;
+/** FU-08: 1 request every 5 seconds. */
+export const TU_DRESDEN_MIN_INTERVAL_SECONDS = 5;
+export const TU_DRESDEN_DEFAULT_BASE_URL =
+  "https://tu-dresden.de/ing/informatik";
+export const TU_DRESDEN_LEGAL_NOTICE_URL = "https://tu-dresden.de/impressum";
+export const TU_DRESDEN_NORMALIZER_VERSION = "tu-dresden-pdf-norm@1.0.0";
+
+const TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN =
+  /language\s+of\s+instruction[^.\n]*?\b((?:English|German|GER|ENG)(?:\s*(?:\/|and|or|,)\s*(?:English|German|GER|ENG))*)\b/i;
+
+/**
+ * Deterministic extraction and PII removal profile for Technische Universität
+ * Dresden (Fakultät Informatik) module PDFs (`FU-08`, `DOMINIO.md` §5.2).
+ *
+ * - Drops PDF `/Author` metadata automatically (`parsePdfDocument`) and strips
+ *   `Responsible lecturer` / `Responsible` (including `@tu-dresden.de` emails
+ *   and phones) before saving any fragment.
+ * - Preserves `GER`, `ENG` and `GER / ENG` (as well as `German` / `English` in
+ *   `Teaching and learning methods`) as structured data (AR-12) without
+ *   filtering out German-taught modules.
+ * - Preserves the legal notice stating that only the German version of the
+ *   module description is legally binding (via `includeSectionFragments: true`).
+ * - Stores exact credits (`6 credit points` -> `6` CP; `6 ECTS` -> `6` ECTS).
+ */
+export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
+  profileId: TU_DRESDEN_CONNECTOR_ID,
+  version: "1.0.0",
+  format: "pdf",
+  sectionHeadingPatterns: [
+    /^Qualification\s+objectives\s*:?$/i,
+    /^Content\s*:?$/i,
+    /^Teaching\s+and\s+learning\s+methods\s*:?$/i,
+    /^Prerequisites\s+for\s+participation\s*:?$/i,
+    /^Applicability\s*:?$/i,
+    /^Requirements\s+for\s+earning\s+credit\s+points\s*:?$/i,
+    /^Credit\s+points\s+and\s+grades\s*:?$/i,
+    /^Module\s+frequency\s*:?$/i,
+    /^Workload\s*:?$/i,
+    /^Module\s+duration\s*:?$/i,
+    /^Responsible\s+lecturer\s*:?$/i,
+  ],
+  pii: {
+    sectionHeadingPatterns: [/^Responsible\s+lecturer\b/i],
+    inlineLabelPatterns: [
+      /^Responsible(?:\s+lecturer)?$/i,
+      /^Lecturer(?:s)?$/i,
+      /^Module\s+responsible$/i,
+    ],
+    personalUrlPatterns: [
+      /https?:\/\/tu-dresden\.de\/[^\s"'<>)]*(?:mitarbeiter|staff|professur\/[^\s"'<>)]*\/team)[^\s"'<>)]*/i,
+    ],
+  },
+  fields: {
+    code: [
+      { labelPattern: /^Module\s+number$/i },
+      { labelPattern: /^Module\s+code$/i },
+    ],
+    title: [{ labelPattern: /^Module\s+name$/i }],
+    credits: [
+      {
+        labelPattern: /^Credit\s+points(?:\s+and\s+grades)?$/i,
+        defaultCreditSystem: "CP",
+      },
+      {
+        sectionHeadingPattern: /^Credit\s+points(?:\s+and\s+grades)?\b/i,
+        valuePattern: /^[^\n]+/,
+        defaultCreditSystem: "CP",
+      },
+      {
+        labelPattern: /^ECTS$/i,
+        defaultCreditSystem: "ECTS",
+      },
+    ],
+    period: [
+      { labelPattern: /^(?:Module\s+frequency|Semester|Frequency)$/i },
+      { sectionHeadingPattern: /^Module\s+frequency\b/i },
+    ],
+    languages: [
+      {
+        labelPattern:
+          /^(?:Language(?:\s+of\s+instruction)?|Teaching\s+language)$/i,
+      },
+      {
+        sectionHeadingPattern: /^Teaching\s+and\s+learning\s+methods\b/i,
+        valuePattern: TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN,
+      },
+      {
+        labelPattern: /^Teaching\s+and\s+learning\s+methods$/i,
+        valuePattern: TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN,
+      },
+    ],
+    learningOutcomes: [
+      { sectionHeadingPattern: /^Qualification\s+objectives\b/i },
+      { labelPattern: /^Qualification\s+objectives$/i },
+    ],
+    contents: [
+      { sectionHeadingPattern: /^Content\b/i },
+      { labelPattern: /^Content$/i },
+    ],
+  },
+  criticalFields: ["code", "title", "credits", "contents"],
+  includeSectionFragments: true,
+};
+
+export const tuDresdenConnector: SourceConnector<
+  typeof TU_DRESDEN_CONNECTOR_ID
+> = createConfigurableConnector({
+  id: TU_DRESDEN_CONNECTOR_ID,
+  format: "pdf",
+  defaultMinIntervalSeconds: TU_DRESDEN_MIN_INTERVAL_SECONDS,
+  defaultBaseUrl: TU_DRESDEN_DEFAULT_BASE_URL,
+  legalNoticeUrl: TU_DRESDEN_LEGAL_NOTICE_URL,
+  normalizerVersion: TU_DRESDEN_NORMALIZER_VERSION,
+  extractionProfile: tuDresdenExtractionProfile,
+});
+
+export type TuDresdenErasmusModuleEntry = {
+  code: string;
+  title: string;
+  credits: string | null;
+  level: string | null;
+  /** Exact language tokens from the Erasmus list (`["GER"]`, `["ENG"]`, `["GER", "ENG"]`). */
+  languages: string[];
+  guideUrl: string;
+};
+
+export type DiscoverTuDresdenGuidesInput = PoliteHttpOptions & {
+  baseUrl?: string;
+  incomingUrl?: string;
+  /** Directory URL containing module PDFs (`<code >.pdf`). */
+  modulePdfBaseUrl?: string;
+};
+
+export type DiscoverTuDresdenGuidesResult =
+  | {
+      outcome: "ok";
+      incomingUrl: string;
+      listPdfUrls: string[];
+      modules: TuDresdenErasmusModuleEntry[];
+      droppedMetadataCount: number;
+    }
+  | {
+      outcome: "robots_disallowed" | "reserved" | "failed";
+      incomingUrl: string;
+      listPdfUrls: string[];
+      modules: [];
+      droppedMetadataCount: 0;
+      errorCode: string;
+    };
+
+const TUD_MODULE_CODE_PATTERN = /\b(INF-\d{2}-[A-Za-z]+-[A-Za-z0-9-]+)\b/;
+const TUD_LANG_CODE_PATTERN = /\b(GER\s*\/\s*ENG|ENG\s*\/\s*GER|GER|ENG)\b/i;
+const TUD_LEVEL_PATTERN = /\b(Bachelor\s*,\s*Master|Bachelor|Master)\b/i;
+
+/** Builds the public module PDF URL for a TU Dresden module code. */
+export function buildTuDresdenModulePdfUrl(input: {
+  modulePdfBaseUrl?: string;
+  code: string;
+}): string {
+  const base = (
+    input.modulePdfBaseUrl ??
+    `${TU_DRESDEN_DEFAULT_BASE_URL}/ressourcen/dateien/studium/modulbeschreibungen/inf-25/en`
+  ).replace(/\/+$/, "");
+  return `${base}/${encodeURIComponent(input.code.trim())}.pdf`;
+}
+
+/** Parses `/internationales/incoming` HTML to find semester Erasmus module list PDFs. */
+export function parseTuDresdenIncomingHtml(
+  htmlText: string,
+  incomingUrl: string = `${TU_DRESDEN_DEFAULT_BASE_URL}/internationales/incoming`,
+): string[] {
+  const root = parse(htmlText, { comment: false });
+  const urls: string[] = [];
+  const seen = new Set<string>();
+
+  for (const anchor of root.querySelectorAll("a[href]")) {
+    const href = anchor.getAttribute("href")?.trim();
+    if (!href || !/\.pdf(?:[?#]|$)/i.test(href)) continue;
+    let resolved: string;
+    try {
+      resolved = new URL(href, incomingUrl).href;
+    } catch {
+      continue;
+    }
+    const text = normalizeLine(anchor.text);
+    const isErasmusList =
+      /erasmusmodule/i.test(resolved) ||
+      /erasmus\s+module/i.test(text) ||
+      /(?:bachelor|master).*(?:module|erasmus)/i.test(text);
+    if (!isErasmusList || seen.has(resolved)) continue;
+    seen.add(resolved);
+    urls.push(resolved);
+  }
+
+  return urls;
+}
+
+function parseLanguageTokens(raw: string): string[] {
+  return raw
+    .split("/")
+    .map((token) => token.trim().toUpperCase())
+    .filter((token) => token === "GER" || token === "ENG");
+}
+
+const tuDresdenListProfile: ConnectorExtractionProfile = {
+  profileId: "tu-dresden-erasmus-list-internal",
+  version: "1.0.0",
+  format: "pdf",
+  pii: {
+    inlineLabelPatterns: [/^Responsible\s+Lecturer$/i],
+  },
+  fields: {},
+};
+
+/**
+ * Parses a TU Dresden Erasmus module list PDF (`Bachelor` or `Master`),
+ * dropping PDF `/Author` metadata and the `Responsible Lecturer` column
+ * (`FU-08`, `DOMINIO.md` §5.2) so lecturer names never leave this function.
+ */
+export async function parseTuDresdenErasmusListPdf(
+  pdfBytes: Uint8Array,
+  options: { modulePdfBaseUrl?: string } = {},
+): Promise<{
+  modules: TuDresdenErasmusModuleEntry[];
+  droppedMetadataCount: number;
+}> {
+  const parsed = await parsePdfDocument(pdfBytes, tuDresdenListProfile);
+  const { document } = sanitizeDocumentPii(parsed, tuDresdenListProfile.pii);
+
+  const modules: TuDresdenErasmusModuleEntry[] = [];
+  const seenCodes = new Set<string>();
+
+  for (const page of document.pages) {
+    for (const rawLine of page.lines) {
+      const codeMatch = TUD_MODULE_CODE_PATTERN.exec(rawLine);
+      if (!codeMatch?.[1]) continue;
+      const code = codeMatch[1];
+      if (seenCodes.has(code)) continue;
+
+      // Strip the Responsible Lecturer column (everything after the language code
+      // or trailing "Prof. / Dr." column) before extracting title/credits/level.
+      const afterCode = rawLine.slice(codeMatch.index + code.length).trim();
+      const langMatch = TUD_LANG_CODE_PATTERN.exec(afterCode);
+      const languages = langMatch?.[1] ? parseLanguageTokens(langMatch[1]) : [];
+
+      const beforeLang = langMatch
+        ? afterCode.slice(0, langMatch.index).trim()
+        : afterCode;
+
+      const levelMatch = TUD_LEVEL_PATTERN.exec(beforeLang);
+      const level = levelMatch?.[1] ? normalizeLine(levelMatch[1]) : null;
+      const beforeLevel = levelMatch
+        ? beforeLang.slice(0, levelMatch.index).trim()
+        : beforeLang;
+
+      const creditsMatch = /\b(\d+(?:[.,]\d+)?)\s*(?:ECTS|CP)?\s*$/i.exec(
+        beforeLevel,
+      );
+      const credits = creditsMatch?.[1]?.replace(",", ".") ?? null;
+      const titleRaw = creditsMatch
+        ? beforeLevel.slice(0, creditsMatch.index).trim()
+        : beforeLevel;
+
+      // Also strip any pipe-delimited trailing column just in case a fixture uses `|`.
+      const titleClean = scrubPiiText(
+        normalizeLine(titleRaw.split("|")[0]?.replace(/[-–—|]+$/, "") ?? ""),
+        tuDresdenExtractionProfile.pii,
+      ).text;
+
+      seenCodes.add(code);
+      modules.push({
+        code,
+        title: titleClean || code,
+        credits,
+        level,
+        languages,
+        guideUrl: buildTuDresdenModulePdfUrl({
+          modulePdfBaseUrl: options.modulePdfBaseUrl,
+          code,
+        }),
+      });
+    }
+  }
+
+  return {
+    modules,
+    droppedMetadataCount: parsed.droppedMetadataCount,
+  };
+}
+
+/** Discovers TU Dresden Erasmus module PDFs via `/internationales/incoming` + list PDFs. */
+export async function discoverTuDresdenGuides(
+  input: DiscoverTuDresdenGuidesInput = {},
+): Promise<DiscoverTuDresdenGuidesResult> {
+  const base = (input.baseUrl ?? TU_DRESDEN_DEFAULT_BASE_URL).replace(
+    /\/+$/,
+    "",
+  );
+  const incomingUrl = input.incomingUrl ?? `${base}/internationales/incoming`;
+  const minIntervalSeconds = Math.max(
+    TU_DRESDEN_MIN_INTERVAL_SECONDS,
+    input.minIntervalSeconds ?? TU_DRESDEN_MIN_INTERVAL_SECONDS,
+  );
+  const shared: PoliteHttpOptions = { ...input, minIntervalSeconds };
+
+  const incomingRes = await politeHttpRequest({
+    ...shared,
+    url: incomingUrl,
+    method: "GET",
+  });
+  if (incomingRes.outcome !== "ok") {
+    return {
+      outcome: incomingRes.outcome,
+      incomingUrl,
+      listPdfUrls: [],
+      modules: [],
+      droppedMetadataCount: 0,
+      errorCode: incomingRes.errorCode,
+    };
+  }
+
+  const html = decodeHtmlBytes(
+    incomingRes.bytes,
+    incomingRes.contentType,
+    "utf-8",
+  );
+  const listPdfUrls = parseTuDresdenIncomingHtml(html, incomingRes.finalUrl);
+  const modules: TuDresdenErasmusModuleEntry[] = [];
+  const seenCodes = new Set<string>();
+  let droppedMetadataCount = 0;
+
+  for (const listUrl of listPdfUrls) {
+    const pdfRes = await politeHttpRequest({
+      ...shared,
+      url: listUrl,
+      method: "GET",
+    });
+    if (pdfRes.outcome !== "ok") continue;
+    const parsed = await parseTuDresdenErasmusListPdf(pdfRes.bytes, {
+      modulePdfBaseUrl: input.modulePdfBaseUrl,
+    });
+    droppedMetadataCount += parsed.droppedMetadataCount;
+    for (const mod of parsed.modules) {
+      if (seenCodes.has(mod.code)) continue;
+      seenCodes.add(mod.code);
+      modules.push(mod);
+    }
+  }
+
+  return {
+    outcome: "ok",
+    incomingUrl: incomingRes.finalUrl,
+    listPdfUrls,
+    modules,
+    droppedMetadataCount,
+  };
+}
