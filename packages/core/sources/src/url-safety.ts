@@ -15,12 +15,27 @@ export class UnsafeFetchTargetError extends Error {
   }
 }
 
+export class BlockedFetchHostError extends UnsafeFetchTargetError {
+  override name = "BlockedFetchHostError";
+  readonly host: string;
+
+  constructor(host: string) {
+    super(`fetch target host "${host}" is explicitly blocked`);
+    this.host = host;
+  }
+}
+
 export type UrlSafetyOptions = {
   /**
    * Explicitly allows loopback and private network targets (for local
    * simulated-server tests only; defaults to `false`).
    */
   allowPrivateAddresses?: boolean;
+  /**
+   * Optional list of hostnames that must never be contacted (fail-closed on
+   * both initial URLs and redirects, even when `allowPrivateAddresses` is set).
+   */
+  blockedHosts?: readonly string[];
 };
 
 export type DnsLookupFn = (hostname: string) => Promise<string[]>;
@@ -183,11 +198,43 @@ export function isPrivateOrReservedIp(address: string): boolean {
   return true;
 }
 
-function isBlockedHostname(hostname: string): boolean {
-  const lower = hostname
+/** Normalizes a hostname for case-insensitive, bracket/trailing-dot-safe comparisons. */
+export function normalizeHostname(hostname: string): string {
+  return hostname
+    .trim()
     .replace(/^\[|\]$/g, "")
     .replace(/\.$/, "")
     .toLowerCase();
+}
+
+/**
+ * Returns true when `hostnameOrUrl` matches any explicitly blocked host
+ * (exact match or subdomain, case-insensitive).
+ */
+export function isHostBlocked(
+  hostnameOrUrl: string,
+  blockedHosts?: readonly string[],
+): boolean {
+  if (!blockedHosts || blockedHosts.length === 0) return false;
+  let hostname = hostnameOrUrl.trim();
+  if (/^https?:\/\//i.test(hostname)) {
+    try {
+      hostname = new URL(hostname).hostname;
+    } catch {
+      return false;
+    }
+  }
+  const normalized = normalizeHostname(hostname);
+  if (!normalized) return false;
+  return blockedHosts.some((entry) => {
+    const blocked = normalizeHostname(entry);
+    if (!blocked) return false;
+    return normalized === blocked || normalized.endsWith(`.${blocked}`);
+  });
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const lower = normalizeHostname(hostname);
   if (!lower) return true;
   if (
     lower === "localhost" ||
@@ -250,6 +297,9 @@ export async function assertSafeFetchTarget(
     throw new UnsafeFetchTargetError(
       "fetch target must not contain credentials",
     );
+  }
+  if (isHostBlocked(url.hostname, options.blockedHosts)) {
+    throw new BlockedFetchHostError(normalizeHostname(url.hostname));
   }
   if (options.allowPrivateAddresses) return;
 

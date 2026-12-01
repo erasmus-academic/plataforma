@@ -13,6 +13,7 @@ import { hasTdmReservationHeader, hasTdmReservationMeta } from "./tdm.ts";
 import {
   assertHttpUrl,
   assertSafeFetchTarget,
+  BlockedFetchHostError,
   type DnsLookupFn,
   UnsafeFetchTargetError,
   type UrlSafetyOptions,
@@ -184,6 +185,7 @@ export async function resolveRobots(input: {
   maxRedirects: number;
   timeoutMs: number;
   allowPrivateAddresses: boolean;
+  blockedHosts?: readonly string[];
   lookupAddresses?: DnsLookupFn;
   now: () => number;
 }): Promise<CachedRobotsEntry> {
@@ -204,6 +206,7 @@ export async function resolveRobots(input: {
     try {
       await assertSafeFetchTarget(currentUrl, {
         allowPrivateAddresses: input.allowPrivateAddresses,
+        blockedHosts: input.blockedHosts,
         lookupAddresses: input.lookupAddresses,
       });
     } catch {
@@ -332,6 +335,7 @@ export async function evaluateRobotsForUrl(input: {
   maxRedirects: number;
   timeoutMs: number;
   allowPrivateAddresses: boolean;
+  blockedHosts?: readonly string[];
   lookupAddresses?: DnsLookupFn;
   now: () => number;
 }): Promise<EvaluatedRobotsCheck> {
@@ -345,6 +349,7 @@ export async function evaluateRobotsForUrl(input: {
     maxRedirects: input.maxRedirects,
     timeoutMs: input.timeoutMs,
     allowPrivateAddresses: input.allowPrivateAddresses,
+    blockedHosts: input.blockedHosts,
     lookupAddresses: input.lookupAddresses,
     now: input.now,
   });
@@ -460,6 +465,7 @@ export async function politeHttpRequest(
     input.maxRetryAfterMs ?? MAX_RETRY_AFTER_MS,
   );
   const allowPrivateAddresses = input.allowPrivateAddresses ?? false;
+  const blockedHosts = input.blockedHosts;
   const now = input.now ?? (() => Date.now());
   const sleep = input.sleep ?? defaultSleep;
   const method = input.method ?? "GET";
@@ -469,6 +475,7 @@ export async function politeHttpRequest(
   try {
     await assertSafeFetchTarget(parsedUrl, {
       allowPrivateAddresses,
+      blockedHosts,
       lookupAddresses: input.lookupAddresses,
     });
   } catch (err) {
@@ -476,9 +483,11 @@ export async function politeHttpRequest(
       outcome: "failed",
       httpStatus: null,
       errorCode:
-        err instanceof UnsafeFetchTargetError
-          ? "UNSAFE_TARGET"
-          : "INVALID_TARGET",
+        err instanceof BlockedFetchHostError
+          ? "BLOCKED_HOST"
+          : err instanceof UnsafeFetchTargetError
+            ? "UNSAFE_TARGET"
+            : "INVALID_TARGET",
     };
   }
 
@@ -498,6 +507,7 @@ export async function politeHttpRequest(
     maxRedirects,
     timeoutMs: robotsTimeoutMs,
     allowPrivateAddresses,
+    blockedHosts,
     lookupAddresses: input.lookupAddresses,
     now,
   });
@@ -536,13 +546,17 @@ export async function politeHttpRequest(
         try {
           await assertSafeFetchTarget(currentUrl, {
             allowPrivateAddresses,
+            blockedHosts,
             lookupAddresses: input.lookupAddresses,
           });
-        } catch {
+        } catch (err) {
           abortResult = {
             outcome: "failed",
             httpStatus: null,
-            errorCode: "UNSAFE_REDIRECT",
+            errorCode:
+              err instanceof BlockedFetchHostError
+                ? "BLOCKED_HOST"
+                : "UNSAFE_REDIRECT",
           };
           break;
         }
@@ -558,6 +572,7 @@ export async function politeHttpRequest(
           maxRedirects,
           timeoutMs: robotsTimeoutMs,
           allowPrivateAddresses,
+          blockedHosts,
           lookupAddresses: input.lookupAddresses,
           now,
         });
