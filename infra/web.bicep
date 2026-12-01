@@ -26,6 +26,10 @@ param databaseName string = 'erasmus'
 @secure()
 param betterAuthSecret string
 
+@description('Optional Sentry DSN for server errors. Empty disables reporting.')
+@secure()
+param sentryDsn string = ''
+
 @description('Application name shown to users (authenticator apps, e-mails).')
 param appDisplayName string = 'Erasmus Academic (pruebas)'
 
@@ -36,6 +40,7 @@ var pgServerName = '${prefix}-pg-${suffix}'
 var emailServiceName = '${prefix}-email-${suffix}'
 var communicationServiceName = '${prefix}-acs-${suffix}'
 var appName = '${prefix}-web'
+var sentryEnabled = !empty(trim(sentryDsn))
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
@@ -88,6 +93,8 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'acs-connection-string'
           value: communicationService.listKeys().primaryConnectionString
         }
+        // Keep a harmless value for old revisions that still reference the secret.
+        { name: 'sentry-dsn', value: sentryEnabled ? sentryDsn : 'disabled' }
       ]
     }
     template: {
@@ -109,6 +116,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'BETTER_AUTH_SECRET', secretRef: 'better-auth-secret' }
             { name: 'ACS_CONNECTION_STRING', secretRef: 'acs-connection-string' }
+            ...(sentryEnabled ? [{ name: 'SENTRY_DSN', secretRef: 'sentry-dsn' }] : [])
           ]
           probes: [
             {

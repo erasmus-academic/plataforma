@@ -127,7 +127,7 @@ flowchart TB
 1. El conector de la universidad lista las guías de un plan y curso.
 2. Antes de descargar, comprueba las condiciones de la fuente: robots.txt, reservas y aviso legal. Si hay reserva, no descarga: guarda solo el enlace y lo registra.
 3. Descarga a un ritmo moderado e identificándose como bot.
-4. Calcula la huella. Si no ha cambiado, termina.
+4. Calcula las huellas del archivo y del texto normalizado (AR-13). Si la del texto no ha cambiado, termina.
 5. Guarda la captura y extrae el texto, los campos y los fragmentos. **Elimina los datos personales**: nombres y correos del profesorado.
 6. Control de calidad. Si faltan campos críticos o son dudosos, la guía pasa a la cola de revisión del equipo.
 7. Publica la nueva edición. Los análisis que dependían de la versión anterior pasan a «a revisar».
@@ -191,6 +191,7 @@ flowchart TB
 
 **Reglas:**
 - Poder leer algo no da permiso para revisarlo.
+- La decisión mira **qué** se pide y **sobre qué**: `authorize(actor, action, resource)` (ADR-017). Una membresía con ámbito de institución solo cuenta sobre recursos de esa institución. Coordinación y universidad serán membresías con ámbito, no un sistema aparte.
 - La administración nunca revisa.
 - El equipo nunca revisa ni aprueba académicamente.
 - Todo pasa por la decisión de autorización central.
@@ -227,10 +228,13 @@ flowchart TB
 | 010 | Pruebas unitarias (Vitest), de integración contra PostgreSQL real y de extremo a extremo de los flujos críticos (Playwright). Matriz de permisos con casos negativos. La evaluación del motor es una suite aparte | Solo extremo a extremo; sin integración real | Las pruebas de permisos con sesiones reales fueron lo que más protegió en el proyecto anterior | **Aceptada (AR-02)** |
 | 011 | Componentes accesibles (Tailwind y shadcn/ui), sin identidad visual definitiva hasta el final de la primera iteración | Diseño propio desde cero | Funcional desde el primer día y acabado al final, como pidió el equipo | **Aceptada (AR-02)** |
 | 012 | El proceso en segundo plano se despliega como **Azure Container Apps Jobs**. Hay tres modos: programado (ingesta periódica), manual y por eventos (escala con la longitud de la cola de pg-boss). No hay una réplica siempre encendida | Réplica siempre encendida (unos 14 $ al mes); funciones serverless | Coste casi nulo sin trabajo, con la misma imagen y el mismo código | **Aceptada (AR-07)**. El worker va en su propio entorno estándar, porque el de la web es *express* y no admite Jobs (AR-11) |
-| 013 | **Archivos** (capturas de fuentes y exportaciones) en Azure Blob Storage, privado, LRS y en `spaincentral`, a través de `@ea/files`. En desarrollo y en pruebas, sistema de archivos local. La clave de cada archivo es su huella SHA-256 | Guardarlos en PostgreSQL (`bytea`); otro proveedor | Barato, privado, deduplicado por contenido y sin hinchar la base | **Aceptada (AR-07)** |
+| 013 | **Archivos** (capturas de fuentes y exportaciones) en Azure Blob Storage, privado, LRS y en `spaincentral`, a través de `@ea/files`. En desarrollo y en pruebas, sistema de archivos local. La clave de cada archivo es su huella SHA-256 | Guardarlos en PostgreSQL (`bytea`); otro proveedor | Barato, privado, deduplicado por contenido y sin hinchar la base | **Aceptada (AR-07)**. Con I1-16, las capturas van en su propio espacio (prefijo `captures/`), separadas de las exportaciones, para que la retención no toque estas (D18) |
 | 014 | **No hay claves foráneas entre esquemas de módulos distintos.** Un módulo guarda el identificador de otro y lo valida con su API pública. Dentro de un módulo, sí hay claves foráneas | Claves foráneas entre esquemas | Cada módulo es dueño de sus datos y de sus migraciones (regla 1 del apartado 3) | **Aceptada (AR-07)** |
 | 015 | **Navegador automatizado** (Playwright) solo en los conectores que lo necesiten, decidido en la evaluación de cada fuente. Si hace falta, va en una imagen de worker aparte | Navegador en todos los conectores | Imagen ligera y menos coste en el caso normal (HTML y PDF) | **Aceptada (AR-07)** |
 | 016 | **Textos de interfaz en catálogos de mensajes** (next-intl) desde el incremento 1: solo español al principio y el inglés en el acabado. Las rutas van en español | Textos fijos en los componentes | El requisito de idiomas (apartado 8) sin reescribir pantallas después | **Aceptada (AR-07)** |
+| 017 | **Autorización por recurso y ámbito:** `authorize(actor, action, resource)`, con el recurso como unión cerrada (global, de una institución o de un usuario). El recurso se construye con datos leídos de la base, nunca de la petición. Se hace en I1-15 | Mantener `authorize(actor, action)` hasta el incremento 5; un sistema de permisos aparte para universidades | Coordinación y universidad son membresías con ámbito; cambiar la firma ahora es barato | **Aceptada (AR-08)** |
+| 018 | **Catálogo global, datos privados por institución:** catálogo y fuentes públicas sin `tenant_id`. Los datos internos de cada universidad irán en tablas con ámbito de institución cuando existan | Multiinquilino completo desde ya | El catálogo público es uno solo; sin complejidad antes de tener datos privados | **Aceptada (AR-09)** |
+| 019 | **Auditoría protegida en la base:** un disparador impide modificar o borrar `audit.event`. Mientras la aplicación se conecte como administrador, solo protege frente a errores; la protección frente a la aplicación llega con el usuario sin privilegios de S-02. Solo guarda identificadores, así que borrar una cuenta (S-07) no obliga a tocarla. Se hace en S-15 | Protegerla solo en el código; hacerlo en S-07, antes de estudiantes reales | Un comprador institucional la pedirá; es más barato antes de tener datos | **Aceptada (AR-10)** |
 | 020 | **Motor en dos capas medidas por separado.** Capa base reproducible y sin llamadas externas: filtros solo con norma y dato conocido (periodo e idioma; los créditos, al bloque), similitud multilingüe y top-K. El LLM solo juzga esas K, con cita verificada. Con la IA apagada, todo queda `sin_evaluar` y el análisis es parcial. La misma métrica (recall@K y aciertos) para las dos capas | Solo el LLM sobre todo el catálogo; solapamiento de términos como filtro (no funciona entre español e inglés) | Funciona con la IA apagada, reduce el coste y permite decidir proveedor y gasto (I2-01) con números | **Aceptada (AR-12)** |
 
 ## 10. Guías docentes: cómo las obtenemos (D13)
@@ -245,6 +249,7 @@ flowchart TB
 5. **Sin datos personales.** Al extraer se eliminan los nombres y correos del profesorado.
 6. **Buen comportamiento técnico:** ritmo moderado, bot identificado y descarga solo si la guía cambió.
 7. **La ley de reutilización del sector público no ampara este uso.** Excluye los documentos de las universidades que no sean datos de investigación.
+8. **Retención (D18, I1-16).** El original guardado trae datos del profesorado, así que caduca: se borra 30 días después de revisarlo y como máximo a los 90. Lo que no tiene datos personales (metadatos, huellas y fragmentos limpios) se conserva. Las capturas, guías y también listados con docentes, van en su propio espacio de `@ea/files` (prefijo `captures/`), separado de las exportaciones. Borrado el original, **la prueba de una cita es el fragmento limpio más la huella del texto de su captura**.
 
 **Dificultad técnica.** Cada universidad publica de una forma distinta: PDF, HTML, formularios y varios idiomas. Por eso habrá conectores por tipo de fuente y se priorizará por demanda: primero las dos universidades piloto y los destinos de sus titulaciones.
 
@@ -277,7 +282,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `apps/web` | Next.js (App Router): las **puertas** (páginas por actor) y la API (`app/api`) | Puertas |
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
-| `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files` y `jobs` | Base |
+| `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files`, `jobs` y `error-reporting` | Base |
 | `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar) | — |
 | `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
@@ -292,6 +297,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team` y `repair-memberships`) | 0 |
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
+| `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
 | `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura. `put(bytes)` devuelve el SHA-256 y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
@@ -340,7 +346,9 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), Container Apps Job del worker en su propio entorno `ea-pruebas-jobs-env` (una ejecución diaria y arranques a mano; sin coste en reposo; su despliegue se activa con la variable `DEPLOY_WORKER`), PostgreSQL B1ms, Blob Storage privado (LRS, contenedor `files`) y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
 | Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
 
-Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `PG_APP_PASSWORD`, `BETTER_AUTH_SECRET` y `ADMIN_TARGET_EMAIL`. Solo se entrega la conexión de `ea_app` a la web y al worker. Si falta `PG_APP_PASSWORD`, el despliegue se detiene antes de modificar Azure. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
+Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `PG_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). Solo se entrega la conexión de `ea_app` a la web y al worker. Si falta `PG_APP_PASSWORD`, el despliegue se detiene antes de modificar Azure. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
+
+La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
 
 ### 12.7 Convenciones
 
@@ -363,7 +371,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`identity` (hecho):** `user`, `session`, `account`, `verification`, `two_factor`, `rate_limit` y `membership` (rol, ámbito `global` o `institution`, `valid_from`, `valid_until`, `revoked_at`, `granted_by`).
 
-**`audit` (hecho):** `event` (de solo inserción).
+**`audit` (hecho):** `event` (de solo inserción). Con S-15, la base también impide modificarlo o borrarlo (ADR-019).
 
 **`institutions` (incremento 1 mínimo; incremento 3):**
 - `institution`: código interno, nombre, país, web y código Erasmus si existe.
@@ -377,7 +385,8 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`sources` (incremento 1):**
 - `source`: URL, institución, tipo, conector, estado y **condiciones de uso**: resultado de robots.txt y su fecha, aviso legal y reserva de minería (`none`, `reserved` o `unknown`).
-- `capture`: inmutable. Fecha, estado HTTP, tipo, SHA-256, tamaño, clave del archivo y ETag o Last-Modified.
+- `capture`: inmutable. Fecha, estado HTTP, tipo, SHA-256 del archivo (su clave en `@ea/files`), **huella del texto normalizado** y **versión de la normalización** (AR-13), tamaño y ETag o Last-Modified.
+- `capture_purge`: solo inserción. Registra que se borró el original de una captura por retención (D18): fecha y motivo.
 - `capture_review`: estados y decisiones del equipo sobre una captura.
 - `extraction`: inmutable. Versión del extractor, campos extraídos, informe de calidad y número de datos personales eliminados.
 - `fragment`: inmutable. Texto citable **ya sin datos personales** y su localizador (página, sección y posiciones).
