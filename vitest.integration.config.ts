@@ -34,6 +34,7 @@ export default defineConfig({
         ["db", "audit", "notifications", "identity", "jobs", "files"] as const
       ).map((name) => alias("base", name)),
       alias("core", "sources"),
+      alias("core", "institutions"),
     ],
   },
   test: {

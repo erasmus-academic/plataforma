@@ -17,6 +17,11 @@ export default async function EquipoPage() {
       <h1 className="text-3xl font-bold">{t("Team.title")}</h1>
       <p>{t("Team.body")}</p>
       <p>
+        <Link href="/equipo/instituciones" className="underline">
+          {t("InstitutionSections.institution")}
+        </Link>
+      </p>
+      <p>
         <Link href="/cuenta/seguridad" className="underline">
           {t("Common.accountSecurityLink")}
         </Link>
