@@ -348,6 +348,9 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
   - `team.institutions.manage` (curación de instituciones, equipo global con la verificación en dos pasos activa);
   - `team.rules.manage` (curación de normas, equipo global con la verificación en dos pasos activa);
+  - `team.sources.read` (fuentes y cobertura, equipo global con la verificación en dos pasos activa);
+  - `team.catalog.review` (cola, extracción, notas, rechazo y descarga de originales, equipo global con la verificación en dos pasos activa);
+  - `team.catalog.publish` (publicación desde una captura revisada, equipo global con la verificación en dos pasos activa);
   - `account.security.manage` (cualquier usuario autenticado).
 
   Todas son globales (`GLOBAL_RESOURCE`).
@@ -358,6 +361,11 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **Normas:** `ea_app` tiene solo `SELECT` e `INSERT` sobre `institutions.rule`. Un disparador protege también las filas frente a cambios, borrados y truncados con la cuenta propietaria.
 - **Catálogo:** `ea_app` puede leer e insertar en las tres tablas. En `course_edition` puede actualizar únicamente el estado, el predecesor y los datos de publicación. Un disparador rechaza cambios y borrados de ediciones publicadas, y otro impide truncar la tabla, también con la cuenta propietaria. La puerta que llame al servicio de escritura aplica `authorize()` y aporta el identificador de actor.
 - **Retención de originales:** `ea_app` solo tiene `SELECT` e `INSERT` sobre `sources.capture_purge`.
+- **Back-office de revisión (I1-12):**
+  - `/equipo/fuentes` muestra el estado, las condiciones de uso y el último intento de cada fuente, junto al total de capturas.
+  - `/equipo/revision` incluye las capturas descargadas sin decisión o cuya última decisión es `in_review`. El detalle muestra la última extracción, sus fragmentos ordenados y el historial de decisiones. Las acciones comprueban bajo el bloqueo de la captura que la extracción vista sigue vigente y que no hay decisión final. Publicar usa la misma transacción para registrar la decisión, resolver la asignatura, publicar la edición, asociar el plan si se elige y auditar cada escritura.
+  - `GET /api/equipo/revision/[captureId]/original` autoriza `team.catalog.review` y entrega el original solo como adjunto privado sin caché. Devuelve 410 si existe una marca de purga y 404 si faltan los bytes. La revisión conserva la URL pública y los fragmentos limpios.
+  - `/equipo/cobertura` cuenta las fuentes activas por institución y las asignaturas de `catalog.plan_course` por versión de plan. Las capturas se relacionan con el plan por emisor y código de la última extracción. Las ediciones vigentes se cuentan por asignatura y curso académico.
 - **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
 ### 12.6 Entornos
