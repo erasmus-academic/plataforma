@@ -84,7 +84,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 **Orden recomendado:**
 - I1-01, I1-02, I1-03 e I1-15 en paralelo, y S-15 en paralelo, hecho antes de cerrar el incremento 1;
 - I1-04 e I1-10 (decisiones) en paralelo;
-- después I1-05 → I1-06 → I1-16, I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
+- después I1-05 → I1-06 e I1-16. Con I1-07 e I1-08, seguir con I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
 - I1-15 tiene que estar hecho antes de I1-07, que trae las primeras acciones nuevas.
 - I1-16 tiene que estar hecho antes de I1-09 e I1-11, que son los primeros en guardar guías reales con datos del profesorado.
 
@@ -233,18 +233,18 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Hecho cuando:** pasa axe y hay una prueba de extremo a extremo de visitante.
 
 ### I1-16 · Retención de las guías originales
-- **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). Decisión D18 (#75).
+- **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). **Depende de** I1-05. Decisión D18 (#75).
 - **Por qué:** la guía original se guarda tal cual y trae datos del profesorado (DOMINIO 5.1). Los fragmentos ya se guardan limpios (I1-06), pero el original no caduca nunca.
 - **Qué:**
   - **se guardan siempre:** los metadatos de la captura (URL, fecha, estado HTTP, las dos huellas y la versión de la normalización) y la extracción y los fragmentos limpios;
   - **cubre todas las capturas con datos del profesorado:** las guías y también los **listados** (por ejemplo, el de la UAM, que trae la columna de docentes);
   - **la prueba de una cita, tras borrar el original,** es el fragmento limpio más la huella del texto de su captura: con eso se comprueba que la cita salió de esa versión de la guía;
-  - **caducan** solo los bytes del original. Se borran **30 días** después de que el equipo publique o rechace la captura, y como máximo a los **90 días** si nadie la revisa (Q-09);
+  - **caducan** solo los bytes del original. El vencimiento es la primera fecha entre **30 días** tras la decisión de publicar o rechazar y **90 días** desde la captura. Sin una decisión final, el plazo es de **90 días** (Q-09);
   - `@ea/files` separa las capturas del resto con un **espacio de nombres** (prefijo `captures/` en Blob y una carpeta propia en disco), porque en el mismo contenedor van las exportaciones (ADR-013) y las claves son solo la SHA-256;
   - `@ea/files` gana `delete(key)`, que solo usa el módulo `sources`. **Una prueba de límites en la CI** falla si se usa desde otro sitio;
-  - tabla `capture_purge` de solo inserción (captura, fecha y motivo): **la captura no se modifica** y pasa a mostrarse como «original eliminado por retención»;
+  - tabla `capture_purge` de solo inserción (captura, fecha y motivo). Su consulta permite mostrar «original eliminado por retención» conservando intacta la captura;
   - trabajo diario `sources.purge_originals` en el worker. Es idempotente, **tolera que el archivo ya no exista** y solo borra un archivo si ninguna captura vigente lo comparte. Cada borrado queda en la auditoría;
-  - **red de seguridad en Azure:** una regla de ciclo de vida **solo sobre el prefijo `captures/`** borra cualquier blob con más de **120 días**. No toca las exportaciones;
+  - **red de seguridad en Azure:** una regla de ciclo de vida borra los blobs con más de **120 días** desde su creación bajo el prefijo `files/captures/`, que incluye el nombre del contenedor;
   - documentar que el *soft delete* de 7 días retrasa una semana el borrado definitivo.
 - **Hecho cuando:**
   - pruebas de integración: borra al cumplir el plazo, respeta los archivos compartidos (también con **una captura simultánea** que comparte archivo), tolera un archivo ya borrado, no modifica la captura y registra la auditoría;
@@ -507,7 +507,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
 | Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |
 | Q-08 | Tercera persona | — | — | Equipo |
-| Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras revisar, máximo 90 sin revisar y red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
+| Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras publicar o rechazar, con un máximo de 90 desde la captura y una red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
 
 ## 10. Fuera de alcance (hasta que una decisión diga lo contrario)
 
