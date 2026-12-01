@@ -26,6 +26,23 @@ export default async function EquipoPage() {
           {t("Rules.title")}
         </Link>
       </p>
+      <ul className="space-y-3">
+        <li>
+          <Link href="/equipo/fuentes" className="underline">
+            {t("ReviewSources.title")}
+          </Link>
+        </li>
+        <li>
+          <Link href="/equipo/revision" className="underline">
+            {t("ReviewQueue.title")}
+          </Link>
+        </li>
+        <li>
+          <Link href="/equipo/cobertura" className="underline">
+            {t("ReviewCoverage.title")}
+          </Link>
+        </li>
+      </ul>
       <p>
         <Link href="/cuenta/seguridad" className="underline">
           {t("Common.accountSecurityLink")}
