@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createErrorReporter } from "@ea/error-reporting";
-import { closeJobs, drain, enqueue, systemPing } from "@ea/jobs";
+import {
+  closeJobs,
+  drain,
+  enqueue,
+  identityPruneExpired,
+  systemPing,
+} from "@ea/jobs";
 import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
 import { parseWorkerArgs } from "./options.ts";
@@ -75,6 +81,10 @@ async function run(): Promise<void> {
     });
   }
   if (options.mode === "drain") {
+    const queued = await enqueue(identityPruneExpired, {});
+    log("info", "identity.prune_expired queued", {
+      jobId: queued.enqueued ? queued.jobId : null,
+    });
     await drainOnce();
     return;
   }
