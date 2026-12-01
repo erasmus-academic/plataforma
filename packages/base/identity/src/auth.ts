@@ -10,6 +10,7 @@ import { ensureInitialStudentMembership } from "./memberships.ts";
 import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
+const RESET_PASSWORD_TOKEN_EXPIRES_IN = 3600;
 
 // Azure Container Apps terminates TLS at an Envoy ingress proxy that sets
 // x-envoy-external-address to the single external client IP (overwriting any
@@ -78,6 +79,31 @@ function createAuth() {
       enabled: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       requireEmailVerification: true,
+      resetPasswordTokenExpiresIn: RESET_PASSWORD_TOKEN_EXPIRES_IN,
+      revokeSessionsOnPasswordReset: true,
+      async sendResetPassword({ user, url }) {
+        await email.send({
+          to: user.email,
+          subject: "Restablece tu contraseña",
+          text: [
+            "Hola,",
+            "",
+            `Hemos recibido una solicitud para restablecer la contraseña de tu cuenta en ${env.APP_NAME}. Abre este enlace para elegir una nueva:`,
+            "",
+            url,
+            "",
+            "El enlace caduca en una hora. Si no has pedido cambiar tu contraseña, ignora este mensaje.",
+          ].join("\n"),
+        });
+      },
+      async onPasswordReset({ user }) {
+        await recordAuditEvent({
+          actorUserId: user.id,
+          action: "password.reset",
+          subjectType: "user",
+          subjectId: user.id,
+        });
+      },
     },
     emailVerification: {
       sendOnSignUp: true,
