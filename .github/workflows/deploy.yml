@@ -175,6 +175,7 @@ jobs:
         id: web
         env:
           IMAGE_REF: ${{ needs.image.outputs.image }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           url=$(az deployment group create \
             --resource-group "$RESOURCE_GROUP" \
@@ -184,6 +185,7 @@ jobs:
             --parameters image="$IMAGE_REF" \
               pgAdminPassword="$PG_ADMIN_PASSWORD" \
               betterAuthSecret="$BETTER_AUTH_SECRET" \
+              sentryDsn="$SENTRY_DSN" \
             --query properties.outputs.url.value --output tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
@@ -242,6 +244,7 @@ jobs:
         id: job
         env:
           IMAGE_REF: ${{ needs.image.outputs.worker_image }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           name=$(az deployment group create \
             --resource-group "$RESOURCE_GROUP" \
@@ -250,6 +253,7 @@ jobs:
             --parameters infra/worker.parameters.json \
             --parameters image="$IMAGE_REF" \
               pgAdminPassword="$PG_ADMIN_PASSWORD" \
+              sentryDsn="$SENTRY_DSN" \
             --query properties.outputs.jobName.value --output tsv)
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
