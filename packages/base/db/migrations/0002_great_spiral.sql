@@ -1,7 +1,7 @@
 CREATE SCHEMA "sources";
 --> statement-breakpoint
-CREATE TYPE "sources"."capture_review_decision" AS ENUM('in_review', 'approved', 'rejected');--> statement-breakpoint
-CREATE TYPE "sources"."capture_status" AS ENUM('discovered', 'downloaded', 'extracted', 'in_review', 'published', 'unavailable', 'reserved');--> statement-breakpoint
+CREATE TYPE "sources"."capture_review_decision" AS ENUM('in_review', 'published', 'rejected');--> statement-breakpoint
+CREATE TYPE "sources"."capture_status" AS ENUM('discovered', 'downloaded', 'unavailable', 'reserved');--> statement-breakpoint
 CREATE TYPE "sources"."fetch_outcome" AS ENUM('downloaded', 'not_modified', 'unchanged', 'reserved', 'robots_disallowed', 'unavailable', 'retryable_error', 'failed');--> statement-breakpoint
 CREATE TYPE "sources"."robots_status" AS ENUM('allowed', 'disallowed', 'missing', 'error', 'unknown');--> statement-breakpoint
 CREATE TYPE "sources"."source_kind" AS ENUM('html', 'pdf', 'index', 'sitemap');--> statement-breakpoint
@@ -23,7 +23,7 @@ CREATE TABLE "sources"."capture" (
 	"etag" text,
 	"last_modified" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "capture_reserved_has_no_file" CHECK ("sources"."capture"."status" <> 'reserved' OR "sources"."capture"."file_key" IS NULL),
+	CONSTRAINT "capture_non_content_has_no_file" CHECK ("sources"."capture"."status" = 'downloaded' OR ("sources"."capture"."file_key" IS NULL AND "sources"."capture"."file_sha256" IS NULL AND "sources"."capture"."file_size_bytes" IS NULL)),
 	CONSTRAINT "capture_file_key_space_prefix" CHECK ("sources"."capture"."file_key" IS NULL OR "sources"."capture"."file_key" LIKE 'captures/%'),
 	CONSTRAINT "capture_file_size_non_negative" CHECK ("sources"."capture"."file_size_bytes" IS NULL OR "sources"."capture"."file_size_bytes" >= 0)
 );
@@ -73,10 +73,10 @@ CREATE TABLE "sources"."source" (
 	CONSTRAINT "source_min_interval_positive" CHECK ("sources"."source"."min_interval_seconds" > 0)
 );
 --> statement-breakpoint
-ALTER TABLE "sources"."capture" ADD CONSTRAINT "capture_source_id_source_id_fk" FOREIGN KEY ("source_id") REFERENCES "sources"."source"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "sources"."capture_review" ADD CONSTRAINT "capture_review_capture_id_capture_id_fk" FOREIGN KEY ("capture_id") REFERENCES "sources"."capture"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "sources"."fetch_attempt" ADD CONSTRAINT "fetch_attempt_source_id_source_id_fk" FOREIGN KEY ("source_id") REFERENCES "sources"."source"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "sources"."fetch_attempt" ADD CONSTRAINT "fetch_attempt_capture_id_capture_id_fk" FOREIGN KEY ("capture_id") REFERENCES "sources"."capture"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sources"."capture" ADD CONSTRAINT "capture_source_id_source_id_fk" FOREIGN KEY ("source_id") REFERENCES "sources"."source"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sources"."capture_review" ADD CONSTRAINT "capture_review_capture_id_capture_id_fk" FOREIGN KEY ("capture_id") REFERENCES "sources"."capture"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sources"."fetch_attempt" ADD CONSTRAINT "fetch_attempt_source_id_source_id_fk" FOREIGN KEY ("source_id") REFERENCES "sources"."source"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sources"."fetch_attempt" ADD CONSTRAINT "fetch_attempt_capture_id_capture_id_fk" FOREIGN KEY ("capture_id") REFERENCES "sources"."capture"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "capture_source_captured_at_idx" ON "sources"."capture" USING btree ("source_id","captured_at");--> statement-breakpoint
 CREATE INDEX "capture_source_url_text_hash_idx" ON "sources"."capture" USING btree ("source_id","source_url","normalized_text_sha256");--> statement-breakpoint
 CREATE INDEX "capture_review_capture_decided_at_idx" ON "sources"."capture_review" USING btree ("capture_id","decided_at");--> statement-breakpoint

@@ -42,22 +42,19 @@ export const tdmReservation = sourcesSchema.enum("tdm_reservation", [
   "unknown",
 ]);
 
-// Capture lifecycle states from docs/ARQUITECTURA.md §6:
-// descubierta -> descargada -> extraída -> en revisión -> publicada
-// | no disponible | reservada (no se descarga).
+// Capture rows are strictly append-only (ARQUITECTURA §12.4/§13):
+// `capture.status` records the immutable capture-time outcome, while review
+// states (`in_review`, `published`, `rejected`) live in `capture_review`.
 export const captureStatus = sourcesSchema.enum("capture_status", [
   "discovered",
   "downloaded",
-  "extracted",
-  "in_review",
-  "published",
   "unavailable",
   "reserved",
 ]);
 
 export const captureReviewDecision = sourcesSchema.enum(
   "capture_review_decision",
-  ["in_review", "approved", "rejected"],
+  ["in_review", "published", "rejected"],
 );
 
 export const fetchOutcome = sourcesSchema.enum("fetch_outcome", [
@@ -108,7 +105,7 @@ export const capture = sourcesSchema.table(
     id: uuid("id").primaryKey().defaultRandom(),
     sourceId: uuid("source_id")
       .notNull()
-      .references(() => source.id, { onDelete: "cascade" }),
+      .references(() => source.id, { onDelete: "restrict" }),
     sourceUrl: text("source_url").notNull(),
     status: captureStatus("status").notNull(),
     capturedAt: tz("captured_at").defaultNow().notNull(),
@@ -137,8 +134,8 @@ export const capture = sourcesSchema.table(
       table.normalizedTextSha256,
     ),
     check(
-      "capture_reserved_has_no_file",
-      sql`${table.status} <> 'reserved' OR ${table.fileKey} IS NULL`,
+      "capture_non_content_has_no_file",
+      sql`${table.status} = 'downloaded' OR (${table.fileKey} IS NULL AND ${table.fileSha256} IS NULL AND ${table.fileSizeBytes} IS NULL)`,
     ),
     check(
       "capture_file_key_space_prefix",
@@ -157,7 +154,7 @@ export const captureReview = sourcesSchema.table(
     id: uuid("id").primaryKey().defaultRandom(),
     captureId: uuid("capture_id")
       .notNull()
-      .references(() => capture.id, { onDelete: "cascade" }),
+      .references(() => capture.id, { onDelete: "restrict" }),
     decision: captureReviewDecision("decision").notNull(),
     // Better Auth user id (text, no cross-schema FK per ADR-014).
     decidedBy: text("decided_by"),
@@ -178,14 +175,14 @@ export const fetchAttempt = sourcesSchema.table(
     id: uuid("id").primaryKey().defaultRandom(),
     sourceId: uuid("source_id")
       .notNull()
-      .references(() => source.id, { onDelete: "cascade" }),
+      .references(() => source.id, { onDelete: "restrict" }),
     targetUrl: text("target_url").notNull(),
     host: text("host").notNull(),
     outcome: fetchOutcome("outcome").notNull(),
     httpStatus: integer("http_status"),
     attemptNumber: integer("attempt_number").default(1).notNull(),
     captureId: uuid("capture_id").references(() => capture.id, {
-      onDelete: "set null",
+      onDelete: "restrict",
     }),
     errorCode: text("error_code"),
     durationMs: integer("duration_ms").notNull(),

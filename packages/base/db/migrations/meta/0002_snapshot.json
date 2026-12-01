@@ -1,5 +1,5 @@
 {
-  "id": "aa084917-47b0-434a-a1d8-38f55a9aec73",
+  "id": "8c4f2991-1dda-4af7-b9e5-7955024a6537",
   "prevId": "9c252d1f-6b91-4417-9b88-1c3dd670daf2",
   "version": "7",
   "dialect": "postgresql",
@@ -836,7 +836,7 @@
           "schemaTo": "sources",
           "columnsFrom": ["source_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -844,9 +844,9 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "capture_reserved_has_no_file": {
-          "name": "capture_reserved_has_no_file",
-          "value": "\"sources\".\"capture\".\"status\" <> 'reserved' OR \"sources\".\"capture\".\"file_key\" IS NULL"
+        "capture_non_content_has_no_file": {
+          "name": "capture_non_content_has_no_file",
+          "value": "\"sources\".\"capture\".\"status\" = 'downloaded' OR (\"sources\".\"capture\".\"file_key\" IS NULL AND \"sources\".\"capture\".\"file_sha256\" IS NULL AND \"sources\".\"capture\".\"file_size_bytes\" IS NULL)"
         },
         "capture_file_key_space_prefix": {
           "name": "capture_file_key_space_prefix",
@@ -934,7 +934,7 @@
           "schemaTo": "sources",
           "columnsFrom": ["capture_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -1071,7 +1071,7 @@
           "schemaTo": "sources",
           "columnsFrom": ["source_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "fetch_attempt_capture_id_capture_id_fk": {
@@ -1081,7 +1081,7 @@
           "schemaTo": "sources",
           "columnsFrom": ["capture_id"],
           "columnsTo": ["id"],
-          "onDelete": "set null",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -1256,20 +1256,12 @@
     "sources.capture_review_decision": {
       "name": "capture_review_decision",
       "schema": "sources",
-      "values": ["in_review", "approved", "rejected"]
+      "values": ["in_review", "published", "rejected"]
     },
     "sources.capture_status": {
       "name": "capture_status",
       "schema": "sources",
-      "values": [
-        "discovered",
-        "downloaded",
-        "extracted",
-        "in_review",
-        "published",
-        "unavailable",
-        "reserved"
-      ]
+      "values": ["discovered", "downloaded", "unavailable", "reserved"]
     },
     "sources.fetch_outcome": {
       "name": "fetch_outcome",
