@@ -20,7 +20,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-15 · S-15 | Autorización por recurso y ámbito (#104, antes de I1-07); auditoría protegida en la base (#105, antes de cerrar I1) | Juan (#104) / Libre (#105) | En revisión (#88) / Listo |
 | I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
-| S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Revisar el endurecimiento en la PR #101 y configurar `PG_APP_PASSWORD` en `pruebas` antes de integrar (D09) |
+| S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Ajuste de `rate_limit` listo en la PR #101. Pendientes CI, revisión y configurar `PG_APP_PASSWORD` en `pruebas` antes de integrar (D09) |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
 | S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
 | S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
@@ -46,7 +46,7 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
-- 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con permisos por operación y pruebas negativas. Incluye verificador SCRAM calculado en Node, permisos por defecto restrictivos, mantenimiento de pg-boss comprobado con `ea_app` y acceso administrativo bloqueado en la web.
+- 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con verificador SCRAM, permisos por operación y pruebas negativas. Se comprobó el mantenimiento de pg-boss y el borrado de filas caducadas de `identity.rate_limit` como `ea_app`, y se bloqueó el acceso administrativo desde la web.
 - 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
 - 01/12/2026 · S-09 (#51): creado el presupuesto mensual de Azure `ea-presupuesto-mensual` (20 €/mes, alertas al 50 %, 80 % y 100 % real y 100 % previsto a Fernán y Juan) y el panel de coste `ea-panel-coste` (con gasto real y presupuesto anclados); verificada activa la alerta de Service Health `ea-service-health-r09` (R-09).
 - 01/12/2026 · I0-01 (#10, parte de Fernán): comprobación de punta a punta completada en `pruebas` (registro, verificación por correo, acceso a `/estudiante`, rol `team` vía `admin-team-role`, verificación en dos pasos y entrada en `/equipo`). Falta la parte de Juan para cerrar I0-01.

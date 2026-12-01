@@ -47,10 +47,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON 
 ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
 
 -- Better Auth: registration, verification, session, 2FA and rate limiting.
-GRANT SELECT, INSERT, UPDATE ON identity."user", identity.rate_limit TO ea_app;
+GRANT SELECT, INSERT, UPDATE ON identity."user" TO ea_app;
 GRANT SELECT, INSERT ON identity.account TO ea_app;
 GRANT UPDATE (password, updated_at) ON identity.account TO ea_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON identity.session, identity.verification, identity.two_factor TO ea_app;
+-- Better Auth prunes expired rate limit rows with deleteMany.
+GRANT SELECT, INSERT, UPDATE, DELETE ON identity.session, identity.verification, identity.two_factor, identity.rate_limit TO ea_app;
 GRANT SELECT, INSERT ON identity.membership TO ea_app;
 GRANT INSERT ON audit.event TO ea_app;
 

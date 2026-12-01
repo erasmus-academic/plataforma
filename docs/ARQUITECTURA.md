@@ -337,6 +337,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta)` (`apps/web/src/lib/access.ts`). Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
+- **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
 ### 12.6 Entornos
 

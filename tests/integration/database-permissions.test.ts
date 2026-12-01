@@ -68,6 +68,24 @@ describe("application database login (S-02)", () => {
     ]);
   });
 
+  it("can delete an expired rate limit row as ea_app", async () => {
+    const key = "rate-limit-permission-check";
+    await app.query("BEGIN");
+    try {
+      await app.query(
+        "INSERT INTO identity.rate_limit (id, key, count, last_request) VALUES ($1, $1, 1, 0)",
+        [key],
+      );
+      const { rowCount } = await app.query(
+        "DELETE FROM identity.rate_limit WHERE key = $1",
+        [key],
+      );
+      expect(rowCount).toBe(1);
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
   it("revokes existing grants and keeps new objects private by default", async () => {
     try {
       await sql().query(`
