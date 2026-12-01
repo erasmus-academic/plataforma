@@ -329,8 +329,9 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - `user`: pertenece a un usuario y, si la tiene, a su institución.
 
   Cada acción declara en `ResourceFor` qué tipo de recurso admite, y TypeScript impide pasarle otro. Una llamada mal formada en tiempo de ejecución se deniega.
-- **Ámbito** (`membershipCovers`): una membresía global cuenta sobre todo lo que permita su rol. Una de institución, **solo sobre recursos de esa institución**: nunca sobre recursos globales, de otra institución o sin institución. `ownsResource` dice si un recurso `user` es del propio actor.
+- **Ámbito y propiedad** (helpers internos de `authorization.ts`, nunca exportados fuera de `@ea/identity`): una membresía global cuenta sobre todo lo que permita su rol. Una de institución, **solo sobre recursos de esa institución**: nunca sobre recursos globales, de otra institución o sin institución. **Tener un rol no da acceso a lo de otro usuario:** en un recurso `user`, la regla exige ser el dueño (`ownsResource`) o que el estudiante lo haya compartido; el ámbito solo acota, nunca concede.
 - **El recurso se construye con datos leídos de la base** (la fila del módulo dueño), **nunca con datos de la petición**: un identificador de institución que envía el cliente no decide nada.
+- **Acciones del equipo** (por ejemplo, `team.backoffice.enter` o `team.institutions.manage` en I1-07): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y comparten el helper interno `authorizeTeamAction` para que nunca se olvide la 2FA. El identificador que llega en la petición solo elige el registro sobre el que se opera, nunca decide el acceso.
 - **Acciones actuales:**
   - `student.area.enter` (exige la membresía `student`);
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
@@ -418,9 +419,11 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 ## 14. Recetas: cómo añadir piezas sin inventar
 
 **Una acción de permiso nueva**
-1. Añádela a `ResourceFor` con el tipo de recurso sobre el que actúa (`GlobalResource`, `InstitutionResource` o `UserResource`), y a `EXPECTED_KIND`. Escribe su regla en el `switch` de `authorize`, usando `hasActiveMembership` (respeta el ámbito) y, si hace falta, `ownsResource`.
+1. Añádela a `ResourceFor` con el tipo de recurso sobre el que actúa (`GlobalResource`, `InstitutionResource` o `UserResource`), y a `EXPECTED_KIND`. Escribe su regla en el `switch` de `authorize` (los helpers `hasActiveMembership`, `membershipCovers` y `ownsResource` son internos de `authorization.ts` y nunca salen de `@ea/identity`).
+   - **Acciones del equipo** (por ejemplo, `team.institutions.manage` en I1-07): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y usan la función común `authorizeTeamAction` para no olvidar la 2FA. El identificador que llega en la petición solo elige el registro, nunca decide el acceso.
+   - **Recursos de usuario (`UserResource`):** tener un rol no da acceso a lo de otro usuario. La regla exige ser el dueño (`ownsResource`) o que el estudiante lo haya compartido; el ámbito solo acota, nunca concede (una regla con solo `hasActiveMembership` sobre un borrador se lo enseñaría a cualquier estudiante o a toda su institución).
 2. Construye el recurso **a partir de la fila leída de la base**, nunca de lo que llega en la petición.
-3. Añade casos positivos y **negativos para cada actor** en `authorization.test.ts`: visitante, estudiante, equipo sin verificación en dos pasos, equipo con ella, membresías caducadas, revocadas y futuras, **membresía de otra institución** y **recurso de otro usuario**.
+3. Añade casos positivos y **negativos para cada actor** en `authorization.test.ts`: visitante, estudiante, equipo sin verificación en dos pasos, equipo con ella, membresías caducadas, revocadas y futuras, **membresía de otra institución** y **recurso de otro usuario**. La **primera acción no global** debe llegar además con una prueba de integración a través de su página o *handler* real comprobando que un identificador manipulado en la petición no concede acceso.
 4. Úsala en la página o el *handler* con `requireAccess` o `authorize`.
 5. Es un cambio crítico (permisos).
 
