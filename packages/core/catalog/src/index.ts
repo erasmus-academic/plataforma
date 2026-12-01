@@ -1,5 +1,6 @@
 export const moduleInfo = { name: "catalog", layer: "core" } as const;
 
+export { listReviewCoverage } from "./coverage.ts";
 export {
   type CreateCourseDraftInput,
   createCourseDraft,
@@ -22,6 +23,7 @@ export {
   type ResolveCourseInput,
   resolveCourse,
 } from "./registry.ts";
+export { publishReviewedCapture } from "./review-publication.ts";
 export {
   CatalogError,
   type FieldFragmentRefs,

@@ -7,6 +7,22 @@ import { entryId } from "./validation.ts";
 const institutionFields = { id: institution.id, name: institution.name };
 const degreeFields = { id: degree.id, name: degree.name };
 
+/** Includes every version since plan-course membership is version-specific. */
+export function listStudyPlanLabels(institutionId?: string) {
+  return getDb()
+    .select({
+      id: studyPlan.id,
+      code: studyPlan.code,
+      validFrom: studyPlan.validFrom,
+      degreeName: degree.name,
+      institutionId: degree.institutionId,
+    })
+    .from(studyPlan)
+    .innerJoin(degree, eq(studyPlan.degreeId, degree.id))
+    .where(institutionId ? eq(degree.institutionId, institutionId) : undefined)
+    .orderBy(asc(degree.name), asc(studyPlan.code), asc(studyPlan.validFrom));
+}
+
 export async function listPublicInstitutions() {
   return getDb()
     .select(institutionFields)
