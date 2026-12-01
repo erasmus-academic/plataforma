@@ -59,6 +59,7 @@ export type ResourceFor = {
   "student.area.enter": GlobalResource;
   "team.backoffice.enter": GlobalResource;
   "team.institutions.manage": GlobalResource;
+  "team.rules.manage": GlobalResource;
   "account.security.manage": GlobalResource;
 };
 export type Action = keyof ResourceFor;
@@ -67,6 +68,7 @@ const EXPECTED_KIND: { [A in Action]: ResourceFor[A]["kind"] } = {
   "student.area.enter": "global",
   "team.backoffice.enter": "global",
   "team.institutions.manage": "global",
+  "team.rules.manage": "global",
   "account.security.manage": "global",
 };
 
@@ -177,6 +179,7 @@ export function authorize<A extends Action>(
         : FORBIDDEN;
     case "team.backoffice.enter":
     case "team.institutions.manage":
+    case "team.rules.manage":
       return authorizeTeamAction(actor, resource as GlobalResource, now);
     default:
       // Unknown action at runtime (e.g. a cast): deny.

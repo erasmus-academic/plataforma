@@ -22,6 +22,11 @@ export default async function EquipoPage() {
         </Link>
       </p>
       <p>
+        <Link href="/equipo/normas" className="underline">
+          {t("Rules.title")}
+        </Link>
+      </p>
+      <p>
         <Link href="/cuenta/seguridad" className="underline">
           {t("Common.accountSecurityLink")}
         </Link>

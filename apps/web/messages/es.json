@@ -228,6 +228,49 @@
     "sourceUrl": "URL de la fuente",
     "sourceQuote": "Cita literal"
   },
+  "Rules": {
+    "title": "Normas",
+    "create": "Crear norma",
+    "newVersion": "Crear nueva versión",
+    "newVersionNamed": "Crear nueva versión de {name}",
+    "versionHelp": "La nueva versión conserva el ámbito y el tipo. Para publicar un borrador, guarda la nueva versión con el estado Publicada.",
+    "saved": "Norma guardada.",
+    "empty": "No hay normas para los filtros seleccionados.",
+    "type": "Tipo de norma",
+    "scope": "Ámbito",
+    "status": "Estado",
+    "draft": "Borrador",
+    "published": "Publicada",
+    "validity": "Vigencia",
+    "boundedValidity": "Del {from} al {until}, ambos incluidos",
+    "openValidity": "Desde {from}, sin fecha de fin",
+    "allInstitutions": "Todas las instituciones",
+    "allScopes": "Todos los ámbitos",
+    "filter": "Filtrar",
+    "planLabel": "{code} · {degree} · {date}",
+    "parameters": "Parámetros (JSON)",
+    "invalid": "Revisa la fuente, las fechas y los parámetros del tipo seleccionado."
+  },
+  "RuleScopes": {
+    "institutionId": "Institución",
+    "centreId": "Centro",
+    "degreeId": "Titulación",
+    "studyPlanId": "Plan de estudio"
+  },
+  "RuleTypes": {
+    "block_credits": "Créditos del bloque",
+    "minimum_load": "Carga mínima de la propuesta",
+    "period": "Periodo de docencia",
+    "language": "Idioma de docencia",
+    "course_category": "Categoría de asignatura"
+  },
+  "RuleParametersHelp": {
+    "block_credits": "Indica system y tolerance como textos. La tolerancia usa punto decimal y vale cero si se exige igualdad. Si hay una excepción, añade un objeto exception con condition y su propia tolerance.",
+    "minimum_load": "Para un mínimo de créditos usa mode «credits», system y minimum. Para una fracción usa mode «fraction», numerator y denominator. Escribe todos los valores entre comillas y usa punto decimal.",
+    "period": "Añade un objeto compatible. Para cada periodo de movilidad (S1, S2 o anual), indica una lista de periodos de docencia permitidos.",
+    "language": "Indica evidence («accredited» o «declared_or_accredited») y match («any» si basta un idioma o «all» si se requieren todos).",
+    "course_category": "Indica una lista categories con los códigos de las categorías afectadas. Sin condition quedan excluidas. Si añades condition, indica el código de la condición exigida."
+  },
   "InstitutionErrors": {
     "invalid": "Revisa los campos obligatorios, la URL de la fuente y el formato de las fechas.",
     "reference": "Comprueba que los registros seleccionados siguen disponibles y pertenecen a la institución o titulación correspondiente.",
