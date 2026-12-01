@@ -34,6 +34,7 @@
     "@ea/db": "workspace:*",
     "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
+    "@ea/institutions": "workspace:*",
     "@ea/jobs": "workspace:*",
     "@ea/sources": "workspace:*",
     "@playwright/test": "^1.65.1",
