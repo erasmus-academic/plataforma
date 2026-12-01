@@ -1,5 +1,6 @@
+import { grantRuntimeAccess } from "@ea/db";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeSql, sql } from "./helpers.ts";
 
 const app = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -14,6 +15,40 @@ afterAll(async () => {
 });
 
 describe("application database login (S-02)", () => {
+  it("provisions and authenticates a password using only a SCRAM verifier in SQL", async () => {
+    const original = process.env.DATABASE_URL;
+    if (!original) throw new Error("DATABASE_URL is required");
+    const password = "synthetic-'\\-½-password";
+    const testUrl = new URL(original);
+    testUrl.password = encodeURIComponent(password);
+    process.env.DATABASE_URL = testUrl.toString();
+
+    const query = vi.spyOn(pg.Client.prototype, "query");
+    try {
+      // This also signs in as ea_app with the original, unnormalized password.
+      await grantRuntimeAccess();
+      const statements = query.mock.calls.map(([statement]) => statement);
+      const validVerifier = statements.some(
+        (statement) =>
+          typeof statement === "string" &&
+          /^ALTER ROLE ea_app PASSWORD 'SCRAM-SHA-256\$\d+:[\w+/=]+\$[\w+/=]+:[\w+/=]+'$/.test(
+            statement,
+          ),
+      );
+      expect(validVerifier).toBe(true);
+      expect(
+        statements.some(
+          (statement) =>
+            typeof statement === "string" && statement.includes("synthetic-"),
+        ),
+      ).toBe(false);
+    } finally {
+      query.mockRestore();
+      process.env.DATABASE_URL = original;
+      await grantRuntimeAccess();
+    }
+  });
+
   it("authenticates as a login without elevated role attributes or ownership", async () => {
     const { rows } = await app.query(`
       SELECT current_user AS login,
