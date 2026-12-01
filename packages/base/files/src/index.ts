@@ -15,11 +15,14 @@ export {
   FileIntegrityError,
   type FileKey,
   FileNotFoundError,
+  type FileSpace,
   type FileStore,
   FileTooLargeError,
   fileKeyOf,
   InvalidFileKeyError,
   MAX_FILE_BYTES,
+  type PutFileOptions,
+  parseFileKey,
 } from "./port.ts";
 
 const envSchema = z

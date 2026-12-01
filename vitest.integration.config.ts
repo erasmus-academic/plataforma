@@ -15,12 +15,12 @@ const testEnv = {
 // Set here so globalSetup and the test workers see the same values.
 Object.assign(process.env, testEnv);
 
-const alias = (name: string) => ({
+const alias = (layer: "base" | "core", name: string) => ({
   find: `@ea/${name}`,
   replacement: join(
     import.meta.dirname,
     "packages",
-    "base",
+    layer,
     name,
     "src",
     "index.ts",
@@ -29,7 +29,12 @@ const alias = (name: string) => ({
 
 export default defineConfig({
   resolve: {
-    alias: ["db", "audit", "notifications", "identity", "jobs"].map(alias),
+    alias: [
+      ...(
+        ["db", "audit", "notifications", "identity", "jobs", "files"] as const
+      ).map((name) => alias("base", name)),
+      alias("core", "sources"),
+    ],
   },
   test: {
     name: "integration",

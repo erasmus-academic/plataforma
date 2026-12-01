@@ -67,9 +67,9 @@ export function azureContainer(
  */
 export function azureFileStore(container: BlobContainer): FileStore {
   return {
-    async put(bytes) {
+    async put(bytes, options) {
       assertSize(bytes);
-      const key = fileKeyOf(bytes);
+      const key = fileKeyOf(bytes, options?.space);
       await container.uploadIfAbsent(key, bytes);
       return key;
     },

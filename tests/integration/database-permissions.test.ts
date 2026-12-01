@@ -86,6 +86,23 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("can delete a user and account on self-deletion while direct membership deletion stays blocked (S-07)", async () => {
+    await app.query("BEGIN");
+    try {
+      await expect(
+        app.query('DELETE FROM identity."user" WHERE false'),
+      ).resolves.toMatchObject({ command: "DELETE" });
+      await expect(
+        app.query("DELETE FROM identity.account WHERE false"),
+      ).resolves.toMatchObject({ command: "DELETE" });
+      await expect(
+        app.query("DELETE FROM identity.membership WHERE false"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
   it("revokes existing grants and keeps new objects private by default", async () => {
     try {
       await sql().query(`
@@ -166,13 +183,30 @@ describe("application database login (S-02)", () => {
     ],
     ["delete audit events", "DELETE FROM audit.event WHERE false"],
     ["truncate audit events", "TRUNCATE audit.event"],
-    ["delete users", 'DELETE FROM identity."user" WHERE false'],
-    ["delete accounts", "DELETE FROM identity.account WHERE false"],
     [
       "update team permissions",
       "UPDATE identity.membership SET revoked_at = now() WHERE false",
     ],
     ["delete memberships", "DELETE FROM identity.membership WHERE false"],
+    [
+      "create a table in sources",
+      "CREATE TABLE sources.forbidden (id integer)",
+    ],
+    ["delete sources", "DELETE FROM sources.source WHERE false"],
+    [
+      "update captures",
+      "UPDATE sources.capture SET status = 'reserved' WHERE false",
+    ],
+    ["delete captures", "DELETE FROM sources.capture WHERE false"],
+    [
+      "update capture reviews",
+      "UPDATE sources.capture_review SET decision = 'rejected' WHERE false",
+    ],
+    [
+      "delete capture reviews",
+      "DELETE FROM sources.capture_review WHERE false",
+    ],
+    ["delete fetch attempts", "DELETE FROM sources.fetch_attempt WHERE false"],
   ])("cannot %s", async (_label, statement) => {
     await app.query("BEGIN");
     try {
