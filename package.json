@@ -21,6 +21,7 @@
     "db:generate": "pnpm --filter @ea/db run generate",
     "admin:grant-team": "pnpm --filter @ea/worker run admin:grant-team",
     "admin:revoke-team": "pnpm --filter @ea/worker run admin:revoke-team",
+    "admin:repair-memberships": "pnpm --filter @ea/worker run admin:repair-memberships",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "jobs:smoke": "pnpm --filter @ea/worker run jobs:smoke",

@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-**Actualizado:** 30/11/2026
+**Actualizado:** 01/12/2026
 **Fase:** incremento 0 desplegado en `pruebas`; falta su comprobación de punta a punta (I0-01). El incremento 1, «Datos», está especificado y listo para empezar.
 **Web de pruebas:** https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io
 
@@ -15,10 +15,15 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-02 | Archivos: almacenamiento por contenido, disco local y Blob privado en Azure. En `pruebas`, `system.files_check` guarda y relee un archivo y el contenedor rechaza el acceso anónimo (HTTP 409) | Juan | Hecho |
 | I1-03 | Textos de la web en `messages/es.json` (next-intl), con claves comprobadas al compilar y una prueba que impide texto fijo | Juan | Hecho |
 | I1-04 | Evaluación de las fuentes de URJC y UAM: las dos se pueden conectar (Q-01 decidida, FU-01 y FU-02, #67) | Juan | Hecho |
-| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | UAM decidida: Bergen, Brno (FIT), Pázmány (ITK) y AGH (Juan y Fernán). URJC pendiente: Fernán dirá 3–5 nombres |
 | I1-05 | Fuentes: modelo y descarga respetuosa, con huella del texto (AR-13) | Libre | Listo |
+| I1-10 | Elegir 3–5 destinos piloto por titulación (decisión Q-02) | Fernán y Juan | UAM decidida: Bergen, Brno (FIT), Pázmány (ITK) y AGH (Juan y Fernán). URJC pendiente: Fernán dirá 3–5 nombres |
 | I1-16 | Retención de las guías originales (D18); antes de I1-09 | Libre | Listo tras I1-06 |
-| S-09 · S-12 | Presupuesto de Azure con alertas; acciones fijadas y Dependabot | Libre | Listos |
+| S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
+| S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
+| S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
+| S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
+| S-09 | Presupuesto de Azure con alertas | Libre | Listo |
+| S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
 | S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
@@ -38,13 +43,13 @@ Las que bloquean paquetes (Q-02 a Q-08) están en PLAN.md, apartado 9. Las prime
 
 ## Últimos cambios
 
-- 30/11/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
+- 01/12/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
+- 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
+- 30/11/2026 · S-08 (#50): alta atómica en `@ea/identity` (auditoría `user.signed_up` y membresía inicial `student` en una transacción), autorreparación idempotente y segura frente a concurrencia al abrir sesión (solo si no existe ninguna fila en `identity.membership`, nunca resucita revocadas ni caducadas) y comando `pnpm admin:repair-memberships`.
+- 30/11/2026 · S-04 (#46): bloqueado explícitamente el método `otp` en la verificación en dos pasos (`/two-factor/enable` con `otp`, `/two-factor/send-otp` y `/two-factor/verify-otp`), dejando solo TOTP y códigos de respaldo, con pruebas unitarias y de integración.
+- 30/11/2026 · S-01 (#43): configurado `advanced.ipAddress.ipAddressHeaders` (`x-envoy-external-address`, respaldo `x-forwarded-for`) en Better Auth para el límite de intentos tras el proxy Envoy de Azure Container Apps, con prueba de integración (sin guardar IP en sesión).
+- 30/11/2026 · S-12 (#54): todas las acciones de `.github/workflows/` fijadas por SHA completo (con prueba automática `tests/workflows.test.ts`) y Dependabot semanal configurado en `.github/dependabot.yml` para GitHub Actions, npm y Docker.
+- 30/11/2026 · Evaluación detallada de los otros cuatro destinos piloto (AGH Kraków, TU Dresden, Politecnico di Milano y Lodz, DOMINIO apdo. 5.2): los cuatro se pueden conectar con condiciones y sin navegador automatizado, y todos los destinos de I1-11 quedan evaluados; pendientes de aprobación.
+- 30/11/2026 · Evaluación detallada de las cuatro primeras fuentes de destino (Brno FIT, Jönköping JTH, Bergen y Pázmány ITK, DOMINIO apdo. 5.2): los cuatro se pueden conectar con condiciones y sin navegador automatizado, y se confirma `1 hp = 1 ECTS` en Jönköping; pendientes de aprobación para I1-11.
 - 30/11/2026 · S-16 al plan (#72, aprobada por Fernán y Juan): aviso diario si el worker no se ejecuta o su entorno deja de admitir Jobs (R-09).
 - 30/11/2026 · AR-12 / ADR-020 (#77): motor en dos capas medidas por separado. Capa base reproducible (filtros solo con norma, similitud multilingüe, top-K) y el LLM solo para el juicio con cita. Afecta a I2-01, I2-03, I2-05, I2-06, I2-07 e I2-11.
-- 30/11/2026 · I1-02 hecho en Azure: tras registrar Fernán el proveedor `Microsoft.Storage`, el despliegue creó el Blob Storage privado, `system.files_check` pasó y el contenedor rechaza el acceso anónimo.
-- 30/11/2026 · I1-10 (Q-02, parte UAM): Juan y Fernán eligen Bergen, Brno (FIT), Pázmány (ITK) y AGH, a partir del Excel de la EPS 2026/27 y de sus catálogos. La URJC no publica sus destinos; los indicará Fernán.
-- 30/11/2026 · I1-03: los textos de la web pasan a `apps/web/messages/es.json` con next-intl (solo español). Las claves se comprueban al compilar y una prueba impide escribir texto visible en los componentes.
-- 30/11/2026 · I1-02: `@ea/files` (clave SHA-256, una sola escritura, comprobación al leer), adaptadores de disco local y Azure Blob privado, cuenta de almacenamiento en Bicep y prueba `system.files_check` en el despliegue.
-- 30/11/2026 · I1-01 hecho: el worker corre en Azure en su entorno estándar `ea-pruebas-jobs-env` y el `system.ping` del despliegue consta como hecho. Vigilar R-09 (migración automática a *express*); aviso diario propuesto en #72.
-- 30/11/2026 · AR-11: el worker tendrá su propio entorno de Container Apps estándar (*workload profiles*, solo Consumption, sin coste fijo), porque el de la web es *express* y no admite Jobs.
-- 30/11/2026 · El despliegue del worker falló: Azure creó el entorno de Container Apps como *express*, que no admite Jobs. Se desactiva ese paso (variable `DEPLOY_WORKER`) hasta tener un entorno estándar aparte para el worker; la web sigue desplegándose.

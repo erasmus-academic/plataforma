@@ -23,8 +23,14 @@ type Enrollment = { secret: string; totpUri: string; backupCodes: string[] };
 type Phase =
   | { name: "off" }
   | { name: "scan"; enrollment: Enrollment }
-  | { name: "backup"; backupCodes: string[] }
+  | {
+      name: "backup";
+      backupCodes: string[];
+      source: "enabled" | "regenerated";
+    }
   | { name: "on" };
+
+type PendingAction = "enable" | "verify" | "regenerate" | "disable" | null;
 
 function secretFromUri(uri: string): string {
   try {
@@ -51,7 +57,12 @@ export function TwoFactorSetup({
     mfaEnabled ? { name: "on" } : { name: "off" },
   );
   const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [pending, setPending] = useState(false);
+  const [regenerateErrors, setRegenerateErrors] = useState<FormErrors | null>(
+    null,
+  );
+  const [disableErrors, setDisableErrors] = useState<FormErrors | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const pending = pendingAction !== null;
 
   async function onEnable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,13 +76,13 @@ export function TwoFactorSetup({
       });
       return;
     }
-    setPending(true);
+    setPendingAction("enable");
     setErrors(null);
     const { data, error } = await authClient.twoFactor.enable({
       password,
       method: "totp",
     });
-    setPending(false);
+    setPendingAction(null);
     if (error || !data || data.method !== "totp") {
       setErrors(
         error?.status === 429
@@ -102,10 +113,10 @@ export function TwoFactorSetup({
       });
       return;
     }
-    setPending(true);
+    setPendingAction("verify");
     setErrors(null);
     const { error } = await authClient.twoFactor.verifyTotp({ code });
-    setPending(false);
+    setPendingAction(null);
     if (error) {
       setErrors({
         summary: t("TwoFactorSetup.activationFailed"),
@@ -113,33 +124,68 @@ export function TwoFactorSetup({
       });
       return;
     }
-    setPhase({ name: "backup", backupCodes: backup });
+    setPhase({ name: "backup", backupCodes: backup, source: "enabled" });
   }
 
-  async function onDisable(event: FormEvent<HTMLFormElement>) {
+  async function onRegenerateBackupCodes(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const password = String(
-      new FormData(event.currentTarget).get("password") ?? "",
-    );
+    const form = event.currentTarget;
+    const password = String(new FormData(form).get("password") ?? "");
+    setDisableErrors(null);
     if (!password) {
-      setErrors({
+      setRegenerateErrors({
         summary: t("Common.checkFields"),
         fields: { password: t("Common.enterYourPassword") },
       });
       return;
     }
-    setPending(true);
-    setErrors(null);
+    setPendingAction("regenerate");
+    setRegenerateErrors(null);
+    const { data, error } = await authClient.twoFactor.generateBackupCodes({
+      password,
+    });
+    setPendingAction(null);
+    if (error || !data?.backupCodes?.length) {
+      setRegenerateErrors(
+        error?.status === 429
+          ? { summary: t("Common.tooManyAttemptsShort") }
+          : wrongPassword,
+      );
+      return;
+    }
+    form.reset();
+    setPhase({
+      name: "backup",
+      backupCodes: data.backupCodes,
+      source: "regenerated",
+    });
+  }
+
+  async function onDisable(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const password = String(new FormData(form).get("password") ?? "");
+    setRegenerateErrors(null);
+    if (!password) {
+      setDisableErrors({
+        summary: t("Common.checkFields"),
+        fields: { password: t("Common.enterYourPassword") },
+      });
+      return;
+    }
+    setPendingAction("disable");
+    setDisableErrors(null);
     const { error } = await authClient.twoFactor.disable({ password });
-    setPending(false);
+    setPendingAction(null);
     if (error) {
-      setErrors(
+      setDisableErrors(
         error.status === 429
           ? { summary: t("Common.tooManyAttemptsShort") }
           : wrongPassword,
       );
       return;
     }
+    form.reset();
     setPhase({ name: "off" });
   }
 
@@ -172,9 +218,9 @@ export function TwoFactorSetup({
               aria-label={t("TwoFactorSetup.enableFormLabel")}
             >
               <FormErrorSummary errors={errors} id="activar-errores" />
-              <PasswordField errors={errors} />
+              <PasswordField id="enable-password" errors={errors} />
               <Button type="submit" disabled={pending}>
-                {pending
+                {pendingAction === "enable"
                   ? t("TwoFactorSetup.enabling")
                   : t("TwoFactorSetup.enable")}
               </Button>
@@ -195,7 +241,11 @@ export function TwoFactorSetup({
       {phase.name === "backup" && (
         <Card>
           <CardHeader>
-            <CardTitle as="h1">{t("TwoFactorSetup.enabledTitle")}</CardTitle>
+            <CardTitle as="h1">
+              {phase.source === "regenerated"
+                ? t("TwoFactorSetup.regeneratedTitle")
+                : t("TwoFactorSetup.enabledTitle")}
+            </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Alert variant="destructive">
@@ -203,7 +253,9 @@ export function TwoFactorSetup({
                 {t("TwoFactorSetup.saveCodesTitle")}
               </AlertTitle>
               <AlertDescription>
-                {t("TwoFactorSetup.saveCodesBody")}
+                {phase.source === "regenerated"
+                  ? t("TwoFactorSetup.regeneratedCodesBody")
+                  : t("TwoFactorSetup.saveCodesBody")}
               </AlertDescription>
             </Alert>
             <ul
@@ -224,60 +276,124 @@ export function TwoFactorSetup({
       )}
 
       {phase.name === "on" && (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h1">{t("TwoFactorSetup.title")}</CardTitle>
-            <CardDescription>
-              {t("TwoFactorSetup.onDescription")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-5">
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle as="h1">{t("TwoFactorSetup.title")}</CardTitle>
+              <CardDescription>
+                {t("TwoFactorSetup.onDescription")}
+              </CardDescription>
+            </CardHeader>
             {teamReason && (
-              <p>
-                <Link href="/equipo" className="underline">
-                  {t("TwoFactorSetup.teamLink")}
-                </Link>
-              </p>
+              <CardContent>
+                <p>
+                  <Link href="/equipo" className="underline">
+                    {t("TwoFactorSetup.teamLink")}
+                  </Link>
+                </p>
+              </CardContent>
             )}
-            <form
-              onSubmit={onDisable}
-              noValidate
-              className="flex flex-col gap-5"
-              aria-label={t("TwoFactorSetup.disableFormLabel")}
-            >
-              <FormErrorSummary errors={errors} id="desactivar-errores" />
-              <PasswordField errors={errors} />
-              <div>
-                <Button type="submit" variant="destructive" disabled={pending}>
-                  {pending
-                    ? t("TwoFactorSetup.disabling")
-                    : t("TwoFactorSetup.disable")}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">
+                {t("TwoFactorSetup.backupCodesSectionTitle")}
+              </CardTitle>
+              <CardDescription>
+                {t("TwoFactorSetup.backupCodesSectionDescription")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={onRegenerateBackupCodes}
+                noValidate
+                className="flex flex-col gap-5"
+                aria-label={t("TwoFactorSetup.regenerateFormLabel")}
+              >
+                <FormErrorSummary
+                  errors={regenerateErrors}
+                  id="regenerar-errores"
+                />
+                <PasswordField
+                  id="regenerate-password"
+                  errors={regenerateErrors}
+                />
+                <div>
+                  <Button type="submit" variant="outline" disabled={pending}>
+                    {pendingAction === "regenerate"
+                      ? t("TwoFactorSetup.regenerating")
+                      : t("TwoFactorSetup.regenerate")}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">
+                {t("TwoFactorSetup.disableSectionTitle")}
+              </CardTitle>
+              <CardDescription>
+                {t("TwoFactorSetup.disableSectionDescription")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={onDisable}
+                noValidate
+                className="flex flex-col gap-5"
+                aria-label={t("TwoFactorSetup.disableFormLabel")}
+              >
+                <FormErrorSummary
+                  errors={disableErrors}
+                  id="desactivar-errores"
+                />
+                <PasswordField id="disable-password" errors={disableErrors} />
+                <div>
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={pending}
+                  >
+                    {pendingAction === "disable"
+                      ? t("TwoFactorSetup.disabling")
+                      : t("TwoFactorSetup.disable")}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </>
       )}
     </div>
   );
 }
 
-function PasswordField({ errors }: { errors: FormErrors | null }) {
+function PasswordField({
+  id,
+  errors,
+}: {
+  id: string;
+  errors: FormErrors | null;
+}) {
   const t = useTranslations("Common");
   const message = errors?.fields?.password;
+  const errorId = `${id}-error`;
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor="password">{t("passwordLabel")}</Label>
+      <Label htmlFor={id}>{t("passwordLabel")}</Label>
       <Input
-        id="password"
+        id={id}
         name="password"
         type="password"
         autoComplete="current-password"
         required
         aria-invalid={message ? true : undefined}
-        aria-describedby={message ? "password-error" : undefined}
+        aria-describedby={message ? errorId : undefined}
       />
-      <FieldError id="password-error" message={message} />
+      <FieldError id={errorId} message={message} />
     </div>
   );
 }

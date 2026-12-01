@@ -280,7 +280,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files` y `jobs` | Base |
 | `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar) | — |
-| `.github/workflows/` | `ci` (cada PR), `deploy` (tras la CI en `main`) y `admin-team-role` (manual) | — |
+| `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
 | `docs/` | Los documentos vivos | — |
 | `brand/` | Entregables finales de marca. Se crea en la fase M (PLAN.md) | — |
@@ -290,7 +290,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Paquete | Estado a 30/11/2026 | Incremento en que se llena |
 | --- | --- | --- |
 | `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y `getDb()` | 0 |
-| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, TOTP), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de rol de equipo | 0 |
+| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team` y `repair-memberships`) | 0 |
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajo de prueba `system.ping` | 1 |
@@ -309,7 +309,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - solo se importa `@ea/x`, nunca sus rutas internas;
   - `apps/web` no importa `pg`, `drizzle-orm`, `postgres` ni `pg-boss`.
 - **Superficie pública:** cada paquete expone solo su `src/index.ts`. Los `schema.ts` (tablas) **nunca** se exportan.
-- **Calidad:** TypeScript estricto y Biome (lint y formato).
+- **Calidad:** TypeScript estricto y Biome (lint y formato). Las acciones de GitHub están fijadas por SHA y verificadas por `tests/workflows.test.ts` (S-12).
 - **Pruebas:** Vitest (unitarias), integración contra PostgreSQL real y Playwright (de extremo a extremo y accesibilidad con axe). La CI ejecuta todo en menos de 2 minutos.
 - **`main` protegida:** solo se integra por PR con la CI `ci` en verde; sin *force push* y sin *squash* (PR-13).
 
