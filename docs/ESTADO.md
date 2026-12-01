@@ -18,8 +18,9 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-05 | Fuentes: esquema `sources` (`source`, `capture`, `capture_review`, `fetch_attempt`), descargador respetuoso (robots.txt con caché y detección soft-404, bot, ritmo por servidor, ETag/304, reintentos, reserva TDM), doble huella AR-13 y espacio `captures/` en `@ea/files` (#15) | Juan | Hecho |
 | I1-06 | Extracción determinista de PDF y HTML, limpieza de datos personales, fragmentos inmutables e informe de calidad (#16) | Juan | Hecho |
 | I1-07 | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente (#17) | Fernán | Hecho (pendiente dar de alta los dos pilotos en `/equipo/instituciones` con fuentes públicas verificadas) |
-| I1-08 | Catálogo académico con créditos exactos, citas por campo, ediciones inmutables y asociación a planes (#18) | Fernán | En revisión D09. Tras integrar, seguir con los conectores I1-09 e I1-11 |
+| I1-08 | Catálogo académico con créditos exactos, citas por campo, ediciones inmutables y asociación a planes (#18) | Fernán | Hecho (PR #119) |
 | I1-10 | Destinos piloto (Q-02): UAM (Bergen, Brno, Pázmány y AGH) y URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), con sus fuentes evaluadas en DOMINIO (apdo. 5.2) | Fernán y Juan | Hecho |
+| I1-13 | Catálogo público de instituciones, titulaciones y ediciones vigentes con fecha y enlace a la captura de origen (#23) | Fernán | En revisión D09 (permiso de visitante y no republicación de guías) |
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
 | I1-16 | Retención de las guías originales (D18, #107). Depende de I1-05 y precede a I1-09 e I1-11 | Fernán | Hecho |
 | I2-04 | Curación y evaluación de normas con vigencia, versiones y cita literal (#28) | Fernán | Hecho. Falta verificar las fuentes vigentes y curar las normas piloto en `/equipo/normas` |
@@ -55,7 +56,8 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
-- 01/12/2026 · I1-08 (#18) incorpora el esquema `catalog`, la migración `0008`, la publicación auditada desde capturas revisadas y las consultas de ediciones y planes. Revisión D09 pendiente.
+- 01/12/2026 · I1-13 (#23) añade `/catalogo`, el permiso de lectura para visitantes y la proyección de ediciones vigentes con enlace al original. Revisión D09 pendiente.
+- 01/12/2026 · I1-08 (#18, PR #119) incorpora el esquema `catalog`, la migración `0008`, la publicación auditada desde capturas revisadas y las consultas de ediciones y planes.
 - 01/12/2026 · I2-04 (#28) incorpora normas con fuente obligatoria, versiones auditadas, evaluación exacta y curación de equipo con verificación en dos pasos. Revisión D09 pendiente.
 - 01/12/2026 · I1-06 (#16, PR #115): extracción determinista, limpieza previa a los selectores y fragmentos, límites de procesamiento de HTML y PDF, pruebas con guías ficticias y migración `0006` tras la de retención de originales.
 - 01/12/2026 · S-03 (#45, AR-14): la regla para todo Azure y TLS obligatorio quedan en Bicep. El despliegue comprueba el cortafuegos y retira las reglas `ea-outbound-*`. Revisión D09 pendiente.
@@ -64,4 +66,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · M0 (#57): organizada la fase de marca con Figma Education como espacio de trabajo, `brand/` en Git como única fuente de verdad (`brand/README.md`), decisión `MA-01` registrada y `Q-04` cerrada.
 - 01/12/2026 · I1-07 (#17): curación de seis tipos de registro en `/equipo/instituciones` con URL, cita literal y auditoría en la misma transacción; acceso del equipo global con verificación en dos pasos y permisos limitados de `ea_app`. Editar un plan crea una versión nueva y conserva la asignación de las cohortes.
 - 01/12/2026 · I1-05 (#15): esquema `sources` con migración (`source`, `capture`, `capture_review`, `fetch_attempt`), espacio `captures/` en `@ea/files`, descargador respetuoso (robots.txt con caché y *soft-404*, bot, ritmo por host, ETag/304, reintentos, bloqueo de reserva TDM) y doble huella AR-13 con punto de extensión de normalización, probado contra servidor local simulado.
-- 01/12/2026 · S-07 (#49): borrado de cuenta a petición desde `/cuenta/seguridad` (exigiendo contraseña y confirmación, eliminando en cascada `user`, `session`, `account`, `two_factor`, `membership` y verificaciones pendientes), trabajo diario `identity.prune_expired` + `pnpm admin:prune-identity` para `session`, `verification` y `rate_limit`, prueba de auditoría sin PII y vía privilegiada + plazo pendiente de `Q-06` documentados en `README.md`.
