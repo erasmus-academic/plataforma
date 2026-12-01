@@ -2,6 +2,7 @@ import { recordAuditEvent } from "@ea/audit";
 import { type Db, getDb } from "@ea/db";
 import { type FileStore, getFileStore, MAX_FILE_BYTES } from "@ea/files";
 import { eq } from "drizzle-orm";
+import { lockCaptureOriginal } from "./capture-lock.ts";
 import {
   type ContentNormalizer,
   computeFingerprints,
@@ -9,6 +10,7 @@ import {
 } from "./normalizer.ts";
 import { DEFAULT_MIN_INTERVAL_MS, HostRateLimiter } from "./rate-limiter.ts";
 import {
+  CaptureNotFoundError,
   type CaptureRecord,
   type FetchOutcome,
   getLatestContentCapture,
@@ -470,6 +472,39 @@ async function recordNonContentCapture(
 export async function fetchSource(
   input: FetchSourceInput,
 ): Promise<FetchSourceResult> {
+  return fetchRegisteredSource(input, "incremental");
+}
+
+/** Re-fetches the public source of a capture, keeping the previous row intact. */
+export async function recoverCaptureOriginal(
+  captureId: string,
+  options: Omit<FetchSourceInput, "sourceId" | "targetUrl"> = {},
+): Promise<FetchSourceResult> {
+  const db = options.db ?? getDb();
+  const [previous] = await db
+    .select({
+      sourceId: capture.sourceId,
+      sourceUrl: capture.sourceUrl,
+    })
+    .from(capture)
+    .where(eq(capture.id, captureId));
+  if (!previous) throw new CaptureNotFoundError();
+
+  return fetchRegisteredSource(
+    {
+      ...options,
+      db,
+      sourceId: previous.sourceId,
+      targetUrl: previous.sourceUrl,
+    },
+    "recovery",
+  );
+}
+
+async function fetchRegisteredSource(
+  input: FetchSourceInput,
+  mode: "incremental" | "recovery",
+): Promise<FetchSourceResult> {
   const db = input.db ?? getDb();
   const files = input.files ?? getFileStore();
   const fetchFn = input.fetchFn ?? fetch;
@@ -632,7 +667,10 @@ export async function fetchSource(
   }
 
   // 4. Prepare conditional headers from the latest downloaded capture.
-  const latest = await getLatestContentCapture(src.id, targetUrl, db);
+  const latest =
+    mode === "incremental"
+      ? await getLatestContentCapture(src.id, targetUrl, db)
+      : null;
   const initialIntervalMs = Math.max(
     baseIntervalMs,
     (initialRobots.crawlDelaySeconds ?? 0) * 1000,
@@ -817,18 +855,19 @@ export async function fetchSource(
 
     if (response.status === 304) {
       await cancelBodyQuietly(response);
+      const outcome = mode === "recovery" ? "failed" : "not_modified";
       await insertAttempt(db, {
         sourceId: src.id,
         targetUrl: currentUrl.href,
         host: finalHost,
-        outcome: "not_modified",
+        outcome,
         httpStatus: 304,
         attemptNumber: attempt,
         captureId: latest?.id ?? null,
         durationMs: now() - attemptStart,
       });
       return {
-        outcome: "not_modified",
+        outcome,
         captureId: latest?.id ?? null,
         storedNewCapture: false,
         httpStatus: 304,
@@ -1048,11 +1087,16 @@ export async function fetchSource(
     }
 
     // 9. Store bytes in the dedicated captures/ space and insert append-only capture.
-    const fileKey = await files.put(bytes, { space: "captures" });
+    const fileKey = `captures/${fingerprints.fileSha256}`;
     const etag = response.headers.get("etag");
     const lastModified = response.headers.get("last-modified");
 
     const created = await db.transaction(async (tx) => {
+      await lockCaptureOriginal(tx, fileKey);
+      const storedKey = await files.put(bytes, { space: "captures" });
+      if (storedKey !== fileKey)
+        throw new Error("stored original key mismatch");
+
       const [row] = await tx
         .insert(capture)
         .values({

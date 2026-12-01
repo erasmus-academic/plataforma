@@ -124,6 +124,7 @@ export const capture = sourcesSchema.table(
     createdAt: tz("created_at").defaultNow().notNull(),
   },
   (table) => [
+    index("capture_file_key_idx").on(table.fileKey),
     index("capture_source_captured_at_idx").on(
       table.sourceId,
       table.capturedAt,
@@ -147,6 +148,14 @@ export const capture = sourcesSchema.table(
     ),
   ],
 );
+
+export const capturePurge = sourcesSchema.table("capture_purge", {
+  captureId: uuid("capture_id")
+    .primaryKey()
+    .references(() => capture.id, { onDelete: "restrict" }),
+  purgedAt: tz("purged_at").defaultNow().notNull(),
+  reason: text("reason").notNull(),
+});
 
 export const captureReview = sourcesSchema.table(
   "capture_review",

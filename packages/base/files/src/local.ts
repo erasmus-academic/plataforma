@@ -1,12 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import {
+  assertCaptureKey,
   assertFileKey,
   assertSize,
+  type CaptureFileStore,
   type FileKey,
   FileNotFoundError,
-  type FileStore,
   fileKeyOf,
   parseFileKey,
   verify,
@@ -34,7 +43,7 @@ async function fileExists(path: string): Promise<boolean> {
  * temporary name and are renamed into place, so a reader never sees half a
  * file, and an existing file is never rewritten.
  */
-export function localFileStore(root: string): FileStore {
+export function localFileStore(root: string): CaptureFileStore {
   return {
     async put(bytes, options) {
       assertSize(bytes);
@@ -65,6 +74,16 @@ export function localFileStore(root: string): FileStore {
     async exists(key) {
       assertFileKey(key);
       return fileExists(pathFor(root, key));
+    },
+    async delete(key) {
+      assertCaptureKey(key);
+      try {
+        await unlink(pathFor(root, key));
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+      }
     },
   };
 }

@@ -1,0 +1,409 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { closeDb } from "@ea/db";
+import { type CaptureFileStore, getCaptureFileStore } from "@ea/files";
+import {
+  type CaptureReviewDecision,
+  type FetchSourceInput,
+  fetchSource,
+  getCapturePurge,
+  HostRateLimiter,
+  purgeOriginals,
+  RobotsCache,
+  recoverCaptureOriginal,
+  registerSource,
+} from "@ea/sources";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { closeSql, sql } from "./helpers.ts";
+
+const DAY = 86_400_000;
+const now = new Date();
+const atAge = (days: number, newerByMs = 0) =>
+  new Date(now.getTime() - days * DAY + newerByMs);
+const originalBytes = (text: string) => new TextEncoder().encode(text);
+let directory: string;
+let files: CaptureFileStore;
+
+beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), "ea-retention-"));
+  files = getCaptureFileStore({
+    FILES_DRIVER: "local",
+    FILES_LOCAL_DIR: directory,
+  });
+});
+
+afterAll(async () => {
+  await closeDb();
+  await closeSql();
+  await rm(directory, { recursive: true, force: true });
+});
+
+function sourceFixture() {
+  return registerSource({
+    institutionId: randomUUID(),
+    url: `https://example.test/${randomUUID()}`,
+    kind: "html",
+    connector: "retention-test",
+  });
+}
+
+async function seedOriginal(text: string, capturedAt: Date) {
+  const src = await sourceFixture();
+  const key = await files.put(originalBytes(text), { space: "captures" });
+  const id = randomUUID();
+  await sql().query(
+    `INSERT INTO sources.capture (id, source_id, source_url, status, captured_at, file_key)
+     VALUES ($1, $2, $3, 'downloaded', $4, $5)`,
+    [id, src.id, src.url, capturedAt, key],
+  );
+  return { id, key };
+}
+
+async function addReview(
+  id: string,
+  decision: CaptureReviewDecision,
+  at: Date,
+) {
+  await sql().query(
+    "INSERT INTO sources.capture_review (capture_id, decision, decided_at) VALUES ($1, $2, $3)",
+    [id, decision, at],
+  );
+}
+
+function captureRows(ids: string[]) {
+  return sql()
+    .query("SELECT * FROM sources.capture WHERE id = ANY($1) ORDER BY id", [
+      ids,
+    ])
+    .then(({ rows }) => rows);
+}
+
+function purgeAudit(ids: string[]) {
+  return sql()
+    .query(
+      `SELECT actor_user_id, subject_id, subject_type, metadata FROM audit.event
+     WHERE action = 'source.capture_original_purged' AND subject_id = ANY($1) ORDER BY subject_id`,
+      [ids],
+    )
+    .then(({ rows }) => rows);
+}
+
+function fetchOptions(
+  text: string,
+  store = files,
+): Omit<FetchSourceInput, "sourceId"> {
+  return {
+    files: store,
+    lookupAddresses: async () => ["93.184.216.34"],
+    robotsCache: new RobotsCache(),
+    rateLimiter: new HostRateLimiter({ sleep: async () => {} }),
+    fetchFn: async (target) =>
+      new URL(String(target)).pathname === "/robots.txt"
+        ? new Response("User-agent: *\nAllow: /\n", {
+            headers: { "content-type": "text/plain" },
+          })
+        : new Response(text, {
+            headers: {
+              "content-type": "text/html",
+              etag: '"original"',
+              "last-modified": "Mon, 01 Jan 2024 00:00:00 GMT",
+            },
+          }),
+  };
+}
+
+// Hold the first transaction at storage I/O and verify that the second
+// PostgreSQL connection is actually waiting on its advisory lock.
+async function whileLockHeld<First, Second>(
+  first: (pause: () => Promise<void>) => Promise<First>,
+  second: () => Promise<Second>,
+  whileWaiting: () => void = () => {},
+): Promise<[First, Second]> {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const holding = first(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  let waiting: Promise<Second> | undefined;
+  try {
+    await Promise.race([
+      entered.promise,
+      holding.then(() => {
+        throw new Error("first operation skipped the barrier");
+      }),
+    ]);
+    waiting = second();
+    await Promise.race([
+      waiting.then(() => {
+        throw new Error("second operation skipped the lock");
+      }),
+      expect
+        .poll(
+          async () => {
+            const { rows } = await sql().query<{ blockers: number[] }>(`
+          SELECT pg_blocking_pids(pid) AS blockers
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock' AND wait_event = 'advisory'
+            AND query LIKE 'select pg_advisory_xact_lock(hashtextextended(%'
+        `);
+            return rows.map(({ blockers }) => blockers.length);
+          },
+          { timeout: 5000 },
+        )
+        .toEqual([1]),
+    ]);
+    whileWaiting();
+    release.resolve();
+    return await Promise.all([holding, waiting]);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([holding, waiting]);
+  }
+}
+
+it.each([
+  ["published", 60, 30, true],
+  ["published", 60, 30, false],
+  ["rejected", 60, 30, true],
+  ["rejected", 60, 30, false],
+  ["in_review", 90, 40, true],
+  ["in_review", 90, 40, false],
+  [null, 90, null, true],
+  [null, 90, null, false],
+  ["published", 90, 1, true],
+] as const)(
+  "applies retention for %s at capture age %s and review age %s (expired: %s)",
+  async (decision, captureAge, reviewAge, expired) => {
+    const ref = await seedOriginal(
+      `${decision}-${captureAge}-${reviewAge}-${expired}`,
+      atAge(captureAge, expired ? 0 : 1),
+    );
+    if (decision && reviewAge !== null) {
+      await addReview(ref.id, decision, atAge(reviewAge, expired ? 0 : 1));
+    }
+    await purgeOriginals({ files, now });
+    expect(await files.exists(ref.key)).toBe(!expired);
+    expect(Boolean(await getCapturePurge(ref.id))).toBe(expired);
+    if (!expired) await purgeOriginals({ files, now: atAge(0, 1) });
+  },
+);
+
+it("keeps a shared original until all references expire, then marks each without changing captures", async () => {
+  const older = await seedOriginal("shared reference", atAge(95));
+  const newer = await seedOriginal("shared reference", atAge(80));
+  const ids = [older.id, newer.id];
+  const before = await captureRows(ids);
+  const remove = vi.fn(files.delete);
+
+  await purgeOriginals({ files: { delete: remove }, now });
+  expect(await files.exists(older.key)).toBe(true);
+  expect(remove).not.toHaveBeenCalled();
+  expect(await getCapturePurge(older.id)).toBeNull();
+
+  await purgeOriginals({ files: { delete: remove }, now: atAge(-10) });
+  expect(remove).toHaveBeenCalledExactlyOnceWith(older.key);
+  expect(await files.exists(older.key)).toBe(false);
+  expect(await getCapturePurge(older.id)).toMatchObject({
+    reason: "retention_expired",
+  });
+  expect(await getCapturePurge(newer.id)).toMatchObject({
+    reason: "retention_expired",
+  });
+  expect(await captureRows(ids)).toEqual(before);
+});
+
+it("re-reads the latest review after waiting for the key lock", async () => {
+  const ref = await seedOriginal("review reopened while purging", atAge(60));
+  await addReview(ref.id, "published", atAge(31));
+  const client = await sql().connect();
+  const remove = vi.fn(files.delete);
+  try {
+    await whileLockHeld(
+      async (pause) => {
+        await client.query("BEGIN");
+        try {
+          await client.query(
+            "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+            [ref.key],
+          );
+          await client.query(
+            "INSERT INTO sources.capture_review (capture_id, decision, decided_at) VALUES ($1, 'in_review', $2)",
+            [ref.id, atAge(1)],
+          );
+          await pause();
+          await client.query("COMMIT");
+        } finally {
+          await client.query("ROLLBACK");
+        }
+      },
+      () => purgeOriginals({ files: { delete: remove }, now }),
+    );
+  } finally {
+    client.release();
+  }
+  expect(remove).not.toHaveBeenCalled();
+  expect(await files.exists(ref.key)).toBe(true);
+  expect(await getCapturePurge(ref.id)).toBeNull();
+});
+
+it("re-reads references after a concurrent downloader commits", async () => {
+  const text = "downloader wins";
+  const older = await seedOriginal(text, atAge(91));
+  await files.delete(older.key);
+  const src = await sourceFixture();
+  const remove = vi.fn(files.delete);
+  const [download] = await whileLockHeld(
+    (pause) =>
+      fetchSource({
+        sourceId: src.id,
+        ...fetchOptions(text, {
+          ...files,
+          async put(bytes, options) {
+            const key = await files.put(bytes, options);
+            await pause();
+            return key;
+          },
+        }),
+      }),
+    () => purgeOriginals({ files: { delete: remove }, now }),
+  );
+  expect(download).toMatchObject({ outcome: "downloaded", fileKey: older.key });
+  expect(remove).not.toHaveBeenCalled();
+  expect(await getCapturePurge(older.id)).toBeNull();
+  expect(await files.get(older.key)).toEqual(originalBytes(text));
+});
+
+it("a downloader waiting for purging to commit restores the original for its new capture", async () => {
+  const text = "purger wins";
+  const older = await seedOriginal(text, atAge(91));
+  const src = await sourceFixture();
+  const put = vi.fn(files.put);
+  const [, download] = await whileLockHeld(
+    (pause) =>
+      purgeOriginals({
+        now,
+        files: {
+          async delete(key) {
+            if (key === older.key) await pause();
+            return files.delete(key);
+          },
+        },
+      }),
+    () =>
+      fetchSource({
+        sourceId: src.id,
+        ...fetchOptions(text, { ...files, put }),
+      }),
+    () => expect(put).not.toHaveBeenCalled(),
+  );
+  expect(await getCapturePurge(older.id)).not.toBeNull();
+  expect(download).toMatchObject({ outcome: "downloaded", fileKey: older.key });
+  expect(await getCapturePurge(download.captureId as string)).toBeNull();
+  expect(await files.get(older.key)).toEqual(originalBytes(text));
+});
+
+it("records an absent original and converges after interruption with simultaneous purges", async () => {
+  const absent = await seedOriginal("already absent", atAge(91));
+  const interrupted = await seedOriginal("interrupted", atAge(91));
+  const ids = [absent.id, interrupted.id].sort();
+  const before = await captureRows(ids);
+  await files.delete(absent.key);
+  const failure = new Error("interrupted after delete");
+  await expect(
+    purgeOriginals({
+      now,
+      files: {
+        async delete(key) {
+          const deleted = await files.delete(key);
+          if (key === interrupted.key) throw failure;
+          return deleted;
+        },
+      },
+    }),
+  ).rejects.toBe(failure);
+  expect(await getCapturePurge(absent.id)).not.toBeNull();
+  expect(await getCapturePurge(interrupted.id)).toBeNull();
+  expect(await files.exists(interrupted.key)).toBe(false);
+  expect(await purgeAudit([interrupted.id])).toEqual([]);
+
+  const remove = vi.fn(files.delete);
+  const [first, second] = await whileLockHeld(
+    (pause) =>
+      purgeOriginals({
+        now,
+        files: {
+          async delete(key) {
+            const deleted = await remove(key);
+            await pause();
+            return deleted;
+          },
+        },
+      }),
+    () => purgeOriginals({ now, files: { delete: remove } }),
+  );
+  expect(first).toEqual({ purgedCaptures: 1 });
+  expect(second).toEqual({ purgedCaptures: 0 });
+  expect(remove).toHaveBeenCalledExactlyOnceWith(interrupted.key);
+  expect(await getCapturePurge(interrupted.id)).not.toBeNull();
+  expect(await captureRows(ids)).toEqual(before);
+  expect(await purgeAudit(ids)).toEqual(
+    ids.map((id) => ({
+      actor_user_id: null,
+      subject_id: id,
+      subject_type: "capture",
+      metadata: { reason: "retention_expired" },
+    })),
+  );
+});
+
+it("recovers a purged original with no validators and an independent capture, keeping normal deduplication", async () => {
+  const text = "unchanged original";
+  const src = await sourceFixture();
+  const options = fetchOptions(text);
+  const fetchFn = vi.fn(options.fetchFn);
+  const download = await fetchSource({ sourceId: src.id, ...options, fetchFn });
+  if (!download.captureId || !download.fileKey)
+    throw new Error("capture not stored");
+  const future = atAge(-91);
+  await purgeOriginals({ files, now: future });
+  const oldMark = await getCapturePurge(download.captureId);
+  expect(oldMark).not.toBeNull();
+  expect(await files.exists(download.fileKey)).toBe(false);
+
+  fetchFn.mockClear();
+  const incremental = await fetchSource({
+    sourceId: src.id,
+    ...options,
+    fetchFn,
+  });
+  expect(incremental).toMatchObject({
+    outcome: "unchanged",
+    captureId: download.captureId,
+  });
+  const conditional = new Headers(fetchFn.mock.lastCall?.[1]?.headers);
+  expect(conditional.get("if-none-match")).toBe('"original"');
+  expect(conditional.has("if-modified-since")).toBe(true);
+
+  fetchFn.mockClear();
+  const recovered = await recoverCaptureOriginal(download.captureId, {
+    ...options,
+    fetchFn,
+  });
+  const request = new Headers(fetchFn.mock.lastCall?.[1]?.headers);
+  expect(request.has("if-none-match")).toBe(false);
+  expect(request.has("if-modified-since")).toBe(false);
+  expect(recovered).toMatchObject({
+    outcome: "downloaded",
+    storedNewCapture: true,
+    fileKey: download.fileKey,
+    normalizedTextSha256: download.normalizedTextSha256,
+  });
+  expect(recovered.captureId).not.toBe(download.captureId);
+  expect(await getCapturePurge(download.captureId)).toEqual(oldMark);
+  expect(await getCapturePurge(recovered.captureId as string)).toBeNull();
+  expect(await files.get(download.fileKey)).toEqual(originalBytes(text));
+});

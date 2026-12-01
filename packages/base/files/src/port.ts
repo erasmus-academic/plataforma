@@ -26,6 +26,11 @@ export interface FileStore {
   exists(key: FileKey): Promise<boolean>;
 }
 
+export interface CaptureFileStore extends FileStore {
+  /** Deletes a captures/ key. Returns false if the original was already absent. */
+  delete(key: FileKey): Promise<boolean>;
+}
+
 /** Captured course guides are a few MB at most; this stops runaway input. */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
@@ -70,6 +75,12 @@ export function parseFileKey(key: string): {
     space: (match[1] as FileSpace | undefined) ?? null,
     sha256: match[2],
   };
+}
+
+export function assertCaptureKey(key: FileKey): void {
+  if (parseFileKey(key).space !== "captures") {
+    throw new InvalidFileKeyError("only captures can be deleted");
+  }
 }
 
 export function assertSize(bytes: Uint8Array): void {

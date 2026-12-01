@@ -249,7 +249,7 @@ flowchart TB
 5. **Sin datos personales.** Al extraer se eliminan los nombres y correos del profesorado.
 6. **Buen comportamiento técnico:** ritmo moderado, bot identificado y descarga solo si la guía cambió.
 7. **La ley de reutilización del sector público no ampara este uso.** Excluye los documentos de las universidades que no sean datos de investigación.
-8. **Retención (D18, I1-16).** El original guardado trae datos del profesorado, así que caduca: se borra 30 días después de revisarlo y como máximo a los 90. Lo que no tiene datos personales (metadatos, huellas y fragmentos limpios) se conserva. Las capturas, guías y también listados con docentes, van en su propio espacio de `@ea/files` (prefijo `captures/`), separado de las exportaciones. Borrado el original, **la prueba de una cita es el fragmento limpio más la huella del texto de su captura**.
+8. **Retención (D18, I1-16).** El original de una guía o un listado con datos del profesorado vence en la primera fecha entre 30 días tras publicar o rechazar y 90 días desde la captura. Sin una decisión final, vence a los 90 días. El worker borra los bytes bajo `captures/` cuando vencen todas las capturas que comparten la clave. Los metadatos, huellas y fragmentos limpios se conservan. Borrado el original, **la prueba de una cita es el fragmento limpio más la huella del texto de su captura**. Azure aplica una red de seguridad a `files/captures/` cuando el blob supera los 120 días desde su creación. El *soft delete* conserva durante siete días los blobs eliminados por el worker o por la política. [Ciclo de vida de Azure Blob Storage](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-policy-delete).
 
 **Dificultad técnica.** Cada universidad publica de una forma distinta: PDF, HTML, formularios y varios idiomas. Por eso habrá conectores por tipo de fuente y se priorizará por demanda: primero las dos universidades piloto y los destinos de sus titulaciones.
 
@@ -298,8 +298,8 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales, protegidos en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE` (S-15 / ADR-019) | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
-| `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajos `system.ping`, `system.files_check` e `identity.prune_expired` (S-07) | 1 |
-| `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura, con espacios separados (`captures/` y `exports/`). `put(bytes, { space })` devuelve la clave con prefijo opcional y guarda una única copia; `get(key)` comprueba que los bytes coinciden con su clave; `exists(key)`. Adaptadores de disco local (desarrollo y pruebas) y Azure Blob privado, según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
+| `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajos registrados en el worker: `system.ping`, `system.files_check`, `identity.prune_expired` (S-07) y `sources.purge_originals` (I1-16) | 1 |
+| `@ea/files` | Hecho: almacenamiento por contenido y de una sola escritura, con espacios separados (`captures/` y `exports/`). `put(bytes, { space })` guarda una única copia, `get(key)` verifica la huella y `exists(key)` comprueba la presencia. Solo `sources` obtiene `delete(key)` mediante `getCaptureFileStore()` para claves `captures/`. Devuelve si se borró o ya faltaba. Adaptadores de disco local y Azure Blob privado según `FILES_DRIVER` (en producción, solo `azure`). Tope de 50 MB por archivo | 1 |
 | `@ea/ai-port` | Vacío | 2 |
 | `@ea/institutions` | Hecho (I1-07): curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario con fuente desde `/equipo/instituciones`; cada escritura queda auditada en la misma transacción | 1 |
 | `sources` | En marcha (I1-05 hecho): esquema `sources` (`source`, `capture` de solo inserción, `capture_review`, `fetch_attempt`, con `ON DELETE RESTRICT`), descargador respetuoso (robots.txt con caché, fallo cerrado y detección *soft-404*, redirecciones manuales re-evaluando robots y ritmo, protección SSRF, tiempos límite y tope de lectura en *streaming*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera acotada, reserva TDM sin leer ni guardar cuerpo), doble huella AR-13 con punto de extensión `ContentNormalizer` y contrato de trabajo `sources.fetch` (su manejador en `apps/worker` se conecta en I1-09) | 1 |
@@ -315,6 +315,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - sin ciclos;
   - solo se importa `@ea/x`, nunca sus rutas internas;
   - `apps/web` accede a los datos mediante las APIs de los módulos. `check:boundaries` bloquea las importaciones directas de `@ea/db`, `pg`, `drizzle-orm`, `postgres` y `pg-boss`.
+  - el chequeo de importaciones de `@ea/files` reserva `getCaptureFileStore()` para `sources` y exige importaciones estáticas con nombre para los demás consumidores.
 - **Superficie pública:** cada paquete expone solo su `src/index.ts`. Los `schema.ts` (tablas) **nunca** se exportan.
 - **Calidad:** TypeScript estricto y Biome (lint y formato). Las acciones de GitHub están fijadas por SHA y verificadas por `tests/workflows.test.ts` (S-12).
 - **Pruebas:** Vitest (unitarias), integración contra PostgreSQL real y Playwright (de extremo a extremo y accesibilidad con axe). La CI ejecuta todo en menos de 2 minutos.
@@ -352,6 +353,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
 - **Curación institucional:** `ea_app` puede leer e insertar en las seis tablas de `institutions` y editar solo las columnas que usan los formularios. Los identificadores y las filiaciones principales se mantienen fijos. Cada edición de plan es una inserción y las cohortes conservan la versión que se les asignó hasta que el equipo cambie su asignación.
+- **Retención de originales:** `ea_app` solo tiene `SELECT` e `INSERT` sobre `sources.capture_purge`.
 - **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
 ### 12.6 Entornos
@@ -402,11 +404,13 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 **`sources` (incremento 1):**
 - `source`: URL, institución, tipo, conector, estado y **condiciones de uso**: resultado de robots.txt y su fecha, aviso legal y reserva de minería (`none`, `reserved` o `unknown`).
 - `capture`: inmutable. Fecha, estado HTTP, tipo, SHA-256 del archivo (su clave en `@ea/files`), **huella del texto normalizado** y **versión de la normalización** (AR-13), tamaño y ETag o Last-Modified.
-- `capture_purge`: solo inserción. Registra que se borró el original de una captura por retención (D18): fecha y motivo.
+- `capture_purge`: una marca de solo inserción por captura, con fecha, motivo y referencia con `ON DELETE RESTRICT`. `getCapturePurge(captureId)` devuelve la marca de «original eliminado por retención». `recoverCaptureOriginal(captureId)` solicita el original sin validadores de caché y crea una captura nueva incluso si coinciden las huellas. La marca sigue asociada a la captura anterior.
 - `capture_review`: estados y decisiones del equipo sobre una captura.
 - `extraction`: inmutable. Versión del extractor, campos extraídos, informe de calidad y número de datos personales eliminados.
 - `fragment`: inmutable. Texto citable **ya sin datos personales** y su localizador (página, sección y posiciones).
 - `fetch_attempt`: errores y reintentos, para respetar el ritmo de cada servidor.
+
+La escritura del original, la revisión y la purga se serializan con el mismo bloqueo transaccional de PostgreSQL por clave `captures/<sha256>`. Tras adquirirlo, la purga vuelve a consultar las referencias sin marca y su última decisión en una nueva lectura. Si todas han vencido, borra los bytes y confirma las marcas y la auditoría en una sola transacción. Si los bytes ya faltan, confirma las marcas pendientes igualmente.
 
 **`catalog` (incremento 1):**
 - `course`: identidad = institución emisora + código del emisor, y título original.

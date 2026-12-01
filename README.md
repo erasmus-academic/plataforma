@@ -79,7 +79,13 @@ Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `ma
 
 Dar o quitar el rol de equipo en la nube: la persona se registra antes en la web y confirma su correo. Un propietario guarda su correo en el secreto `ADMIN_TARGET_EMAIL` del entorno `pruebas` (`gh secret set ADMIN_TARGET_EMAIL --env pruebas`) y lanza el flujo `admin-team-role` (Actions → «Run workflow», operación `grant` o `revoke`). El correo nunca aparece en el registro, que es público, y el flujo abre y cierra una regla temporal del cortafuegos para llegar a la base de datos.
 
-## Retención y borrado (S-07)
+## Retención de originales de fuentes (I1-16)
+
+- Cada arranque diario del worker encola `sources.purge_originals`. La fecha de vencimiento es la primera entre 30 días tras publicar o rechazar y 90 días desde la captura. Una captura sin decisión final vence a los 90 días.
+- Los bytes compartidos se conservan mientras alguna captura vigente los referencie. Cuando se eliminan, el worker conserva las filas de captura y registra una marca por captura en `sources.capture_purge` y un evento de auditoría con el identificador de captura y el motivo.
+- Azure aplica una red de seguridad a los blobs bajo `files/captures/` con más de 120 días desde su creación. El *soft delete* retrasa siete días el borrado definitivo tras la eliminación en Azure, tanto si la inicia el worker como si la inicia la política. [Ciclo de vida de Azure Blob Storage](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-policy-delete).
+
+## Retención y borrado de cuentas (S-07)
 
 - **Borrado de cuenta a petición:** desde `/cuenta/seguridad`, exigiendo contraseña actual y confirmación explícita. Elimina `identity.user` (y en cascada `session`, `account`, `two_factor` y `membership`) además de los tokens pendientes en `identity.verification`.
 - **Limpieza periódica:** cada ejecución diaria del worker encola y drena `identity.prune_expired` (también ejecutable a mano con `pnpm admin:prune-identity`), borrando filas caducadas de `identity.session` y `identity.verification` y cubetas de `identity.rate_limit` con más de 24 h.

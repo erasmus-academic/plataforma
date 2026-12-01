@@ -14,3 +14,9 @@ export const sourceFetchJob = defineJob(
     retryDelayMaxSeconds: 600,
   },
 );
+
+export const sourcePurgeOriginalsJob = defineJob(
+  "sources.purge_originals",
+  z.object({}),
+  { retryLimit: 2, retryDelaySeconds: 10, retryDelayMaxSeconds: 120 },
+);
