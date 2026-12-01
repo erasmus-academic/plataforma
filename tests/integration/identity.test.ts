@@ -791,3 +791,123 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
     expect(repairedIds.has(future.userId)).toBe(false);
   });
 });
+
+describe("password recovery (S-05)", () => {
+  function resetTokenFor(email: string): string {
+    const messages = readOutbox().filter(
+      (m) => m.to === email && m.subject === "Restablece tu contraseña",
+    );
+    const last = messages.at(-1);
+    if (!last) throw new Error("no password reset email in the outbox");
+    const match = last.text.match(/\/reset-password\/([^?\s]+)/);
+    if (!match?.[1]) throw new Error("no reset token in the email");
+    return match[1];
+  }
+
+  it("responds identically for unknown emails without sending mail", async () => {
+    const unknown = newEmail();
+    const res = await getAuth().api.requestPasswordReset({
+      body: { email: unknown, redirectTo: "/restablecer-contrasena" },
+    });
+    expect(res.status).toBe(true);
+    expect(readOutbox().filter((m) => m.to === unknown)).toHaveLength(0);
+  });
+
+  it("resets the password, revokes existing sessions, rejects token reuse and audits without secrets", async () => {
+    const { email, userId } = await signUpVerified();
+    const oldSessionHeaders = await signIn(email);
+    expect(await getActor(oldSessionHeaders)).toMatchObject({
+      kind: "user",
+      userId,
+    });
+
+    const req = await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    expect(req.status).toBe(true);
+
+    const token = resetTokenFor(email);
+    const newPassword = "new horse battery staple";
+
+    // Negative cases: short password and unknown token.
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword: "short" },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token: "bogus-reset-token", newPassword },
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "password.reset",
+    );
+
+    // Positive case: reset succeeds with the valid token and new password.
+    const reset = await getAuth().api.resetPassword({
+      body: { token, newPassword },
+    });
+    expect(reset.status).toBe(true);
+
+    // Existing sessions must be revoked on password reset.
+    expect(await getActor(oldSessionHeaders)).toEqual({ kind: "visitor" });
+
+    // Old password no longer works; new password does.
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).rejects.toThrow();
+
+    const signedIn = await getAuth().api.signInEmail({
+      body: { email, password: newPassword },
+      returnHeaders: true,
+    });
+    expect(await getActor(cookieHeaders(signedIn.headers))).toMatchObject({
+      kind: "user",
+      userId,
+    });
+
+    // Token is single-use.
+    await expect(
+      getAuth().api.resetPassword({
+        body: { token, newPassword: "another valid password" },
+      }),
+    ).rejects.toThrow();
+
+    // Audit trail records password.reset with ids only (never emails, tokens or passwords).
+    const events = await auditRowsAbout(userId);
+    const resetEvents = events.filter((e) => e.action === "password.reset");
+    expect(resetEvents).toHaveLength(1);
+    expect(resetEvents[0]).toMatchObject({
+      actor_user_id: userId,
+      subject_type: "user",
+      subject_id: userId,
+    });
+    for (const e of events) {
+      const serialized = JSON.stringify(e);
+      expect(serialized).not.toContain("@");
+      expect(serialized).not.toContain(email);
+      expect(serialized).not.toContain(token);
+      expect(serialized).not.toContain(newPassword);
+    }
+  });
+
+  it("does not bypass email verification after an unverified account resets its password", async () => {
+    const { email } = await signUp();
+    await getAuth().api.requestPasswordReset({
+      body: { email, redirectTo: "/restablecer-contrasena" },
+    });
+    const token = resetTokenFor(email);
+    const newPassword = "unverified new password";
+
+    await getAuth().api.resetPassword({
+      body: { token, newPassword },
+    });
+
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: newPassword } }),
+    ).rejects.toMatchObject({ status: "FORBIDDEN" });
+  });
+});
