@@ -5,9 +5,9 @@ import pg from "pg";
 export const PASSWORD = "correct horse battery staple";
 
 let pool: pg.Pool | undefined;
-/** Raw SQL access for assertions and fixtures. */
+/** Administrative SQL for assertions and fixtures. App code uses DATABASE_URL. */
 export function sql(): pg.Pool {
-  pool ??= new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  pool ??= new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL });
   return pool;
 }
 

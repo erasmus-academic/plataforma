@@ -20,14 +20,16 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-15 | Autorización por recurso y ámbito (`authorize(actor, action, resource)`, #104) | Juan | Hecho |
 | I1-16 | Retención de las guías originales (D18, #107); antes de I1-09 | Libre | Listo tras I1-06 |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
+| S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Hecho |
 | S-04 | Método `otp` de la verificación en dos pasos desactivado explícitamente (solo TOTP y códigos de respaldo, con prueba) (#46) | Juan | Hecho |
+| S-05 | Recuperación de contraseña por correo (`/recuperar-contrasena` y `/restablecer-contrasena`, sin enumeración de cuentas, revocación de sesiones y auditoría `password.reset`) (#47) | Juan | Hecho |
 | S-06 | Regeneración de códigos de respaldo en `/cuenta/seguridad` (invalida los anteriores, exige contraseña y audita `mfa.backup_codes_regenerated` sin secretos) (#48) | Juan | Hecho |
 | S-07 | Retención y borrado: borrado de cuenta a petición en `/cuenta/seguridad` (con contraseña y confirmación, en cascada), limpieza periódica de `session`, `verification` y `rate_limit` (`identity.prune_expired` y `pnpm admin:prune-identity`), auditoría verificada sin datos personales (plazo pendiente de `Q-06`) y vía privilegiada documentada en el README (#49) | Juan | Hecho |
 | S-08 | Alta atómica y reparación de usuarios sin membresía: transacción en alta, autorreparación segura al crear sesión (sin resucitar membresías revocadas ni caducadas) y comando `pnpm admin:repair-memberships` (#50) | Juan | Hecho |
 | S-09 | Presupuesto mensual de Azure (`ea-presupuesto-mensual`, 20 €/mes con alertas al 50 %, 80 % y 100 % real y 100 % previsto para Fernán y Juan) y panel de coste (`ea-panel-coste`) (#51) | Fernán | Hecho |
 | S-11 | Sentry para errores del servidor web y del worker con sanitización común y validación del DSN opcional (#53) | Fernán | Hecho |
 | S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
-| S-15 | Auditoría protegida en la base de datos (#105); antes de cerrar I1 | Libre | Listo |
+| S-15 | Auditoría protegida en la base de datos: disparador `audit_event_append_only` en PostgreSQL que rechaza `UPDATE`, `DELETE` y `TRUNCATE` sobre `audit.event` (ADR-019) (#105) | Juan | Hecho |
 | S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
 | M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
 
@@ -48,12 +50,12 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 ## Últimos cambios
 
 - 01/12/2026 · S-07 (#49): borrado de cuenta a petición desde `/cuenta/seguridad` (exigiendo contraseña y confirmación, eliminando en cascada `user`, `session`, `account`, `two_factor`, `membership` y verificaciones pendientes), trabajo diario `identity.prune_expired` + `pnpm admin:prune-identity` para `session`, `verification` y `rate_limit`, prueba de auditoría sin PII y vía privilegiada + plazo pendiente de `Q-06` documentados en `README.md`.
+- 01/12/2026 · S-15 (#105): migración SQL con el disparador `audit_event_append_only` en `audit.event` que rechaza `UPDATE`, `DELETE` y `TRUNCATE` en PostgreSQL (ADR-019), con prueba de integración.
+- 01/12/2026 · S-05 (#47): recuperación de contraseña por correo en `/recuperar-contrasena` y `/restablecer-contrasena` (respuesta neutra sin enumeración ni fugas por latencia, enlace de un solo uso de 1 h, revocación de sesiones activas al cambiar contraseña, auditoría `password.reset` sin secretos y pruebas de integración y E2E).
+- 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con verificador SCRAM, permisos por operación y pruebas negativas.
 - 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
 - 01/12/2026 · Fuentes piloto de destino (`FU-03`–`FU-10`, DECISIONES): aprobadas las 8 fuentes evaluadas en DOMINIO 5.2 para `pruebas` con sus condiciones; Brno FIT (`GPTBot`/`ClaudeBot`) y TU Dresden (Impressum) quedan bloqueadas para producción hasta la consulta legal `Q-06`.
 - 01/12/2026 · S-11 (#53): captura de errores de Next.js y del worker con lista cerrada de campos técnicos (sin datos de solicitud ni de usuario), activación opcional mediante `SENTRY_DSN` validado y pruebas del contenido enviado.
 - 01/12/2026 · S-09 (#51): creado el presupuesto mensual de Azure `ea-presupuesto-mensual` (20 €/mes, alertas al 50 %, 80 % y 100 % real y 100 % previsto a Fernán y Juan) y el panel de coste `ea-panel-coste` (con gasto real y presupuesto anclados); verificada activa la alerta de Service Health `ea-service-health-r09` (R-09).
 - 01/12/2026 · I0-01 (#10, parte de Fernán): comprobación de punta a punta completada en `pruebas` (registro, verificación por correo, acceso a `/estudiante`, rol `team` vía `admin-team-role`, verificación en dos pasos y entrada en `/equipo`). Falta la parte de Juan para cerrar I0-01.
 - 01/12/2026 · I1-10 hecho: destinos de la URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), indicados por Fernán. Brno se comparte con la UAM; las fuentes de los 8 destinos piloto quedan evaluadas en DOMINIO (apdo. 5.2).
-- 01/12/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
-- 01/12/2026 · Preparación para la universidad sin reescribir (#65): paquetes I1-15, I2-13 y S-15, aclaración de I2-10 y decisiones AR-08 a AR-10 y D17.
-- 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.

@@ -1,14 +1,22 @@
-import { getAuth } from "@ea/identity";
+import { getAuth, setAuthBackgroundTaskHandler } from "@ea/identity";
 import { toNextJsHandler } from "better-auth/next-js";
+import { after } from "next/server";
 
 // Never prerendered, and nothing is read from the environment at import or
 // build time: the Better Auth instance is created on the first request.
 export const dynamic = "force-dynamic";
 
+function handler() {
+  // Schedule email sends and background cleanup after the HTTP response so
+  // /request-password-reset does not leak account existence via mail latency.
+  setAuthBackgroundTaskHandler(after);
+  return toNextJsHandler(getAuth());
+}
+
 export function GET(request: Request): Promise<Response> {
-  return toNextJsHandler(getAuth()).GET(request);
+  return handler().GET(request);
 }
 
 export function POST(request: Request): Promise<Response> {
-  return toNextJsHandler(getAuth()).POST(request);
+  return handler().POST(request);
 }

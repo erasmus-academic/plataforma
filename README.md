@@ -13,9 +13,10 @@ Requisitos: Node 24 (ver `.nvmrc`), Docker (para PostgreSQL en local) y pnpm (la
 
 ```bash
 pnpm install
-cp .env.example .env   # valores solo para desarrollo; nunca subas .env
+cp .env.example .env
+cp .env.admin.example .env.admin
 pnpm db:up             # PostgreSQL local en el puerto 5433
-pnpm db:migrate        # aplica las migraciones e instala el esquema de la cola (jobs)
+pnpm db:migrate        # aplica las migraciones y prepara los permisos de ea_app
 pnpm dev      # web en http://localhost:3000 y proceso en segundo plano (revisa la cola cada 5 s)
 ```
 
@@ -29,8 +30,10 @@ Scripts principales:
 
 Base de datos y cuentas:
 
+- `DATABASE_URL` (en `.env`) conecta la web, el worker y los comandos `jobs:*` como `ea_app`. `DATABASE_ADMIN_URL` (en `.env.admin`) conecta al propietario `ea` para migraciones y comandos `admin:*`. Ambos destinos señalan a la misma base y usan contraseñas distintas. Conserva los dos archivos fuera de Git.
+- Si ya tienes un volumen y un `.env` anterior, conserva la URL de propietario como `DATABASE_ADMIN_URL` en `.env.admin` y sustituye `DATABASE_URL` por la de `ea_app` de `.env.example`. Si personalizaste el destino local, aplica el mismo host, puerto y base en ambas URLs. Ejecuta `pnpm db:migrate` sobre el volumen existente antes de arrancar la aplicación.
 - Cola de trabajos: `pnpm jobs:smoke` encola los trabajos de prueba (`system.ping` y `system.files_check`, que guarda y relee un archivo) y `pnpm jobs:status -- --job <nombre> --id <id>` dice si ya se hizo. Fuera de `pnpm dev`, el worker se ejecuta con `node apps/worker/dist/main.js` (tras `pnpm build`): hace lo pendiente y termina.
-- `pnpm db:up` / `pnpm db:down`: arranca y para PostgreSQL (Docker). `pnpm db:migrate` aplica las migraciones y `pnpm db:generate` las genera a partir de los `schema.ts` de cada módulo.
+- `pnpm db:up` / `pnpm db:down`: arranca y para PostgreSQL (Docker). `pnpm db:migrate` aplica Drizzle y pg-boss, configura los permisos de `ea_app`, envía a PostgreSQL un verificador `SCRAM-SHA-256` calculado en Node y comprueba la conexión del rol. `pnpm db:generate` genera las migraciones a partir de los `schema.ts` de cada módulo.
 - El rol de equipo nunca se pide desde la web: `pnpm admin:grant-team -- --email <correo>` y `pnpm admin:revoke-team -- --email <correo>`. Para reparar cuentas que quedaran sin membresía tras un alta interrumpida (S-08): `pnpm admin:repair-memberships`. Para limpiar a mano sesiones, tokens de verificación y cubetas de límite de intentos caducados (S-07): `pnpm admin:prune-identity`.
 
 Primer miembro del equipo:
@@ -61,8 +64,10 @@ Comprobación diaria del worker (S-16): el flujo `worker-watch` corre cada día 
 Configuración del entorno de GitHub `pruebas` (solo nombres):
 
 - Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`). Variable del repositorio `DEPLOY_WORKER` (`true` para desplegar el worker).
-- Secretos: `PG_ADMIN_PASSWORD` (administrador de PostgreSQL) y `BETTER_AUTH_SECRET` (al menos 32 caracteres; `openssl rand -base64 32`).
+- Secretos: `PG_ADMIN_PASSWORD` (la contraseña existente de `eaadmin`, para infraestructura, migraciones y administración), `PG_APP_PASSWORD` (contraseña de `ea_app`, nueva e independiente de la anterior) y `BETTER_AUTH_SECRET` (al menos 32 caracteres, `openssl rand -base64 32`). `ADMIN_TARGET_EMAIL` se configura al usar `admin-team-role`.
 - Secreto opcional: `SENTRY_DSN`. Para activarlo, crea el proyecto de Sentry en una organización con residencia de datos **UE (Fráncfort)** y plan gratuito **Developer**. Activa «Prevent Storing of IP Addresses» en la configuración de privacidad del proyecto y guarda el DSN con `gh secret set SENTRY_DSN --env pruebas`. El siguiente despliegue lo pasa a la web y al worker como secreto de ejecución. Si está vacío, ausente o tiene un formato inválido, la captura queda desactivada sin enviar tráfico ni registrar el valor. [Residencia de datos de Sentry](https://sentry.io/changelog/data-storage-location-in-germany-is-generally-available/), [ajustes de privacidad del proyecto](https://docs.sentry.io/api/projects/update-a-project/).
+
+Antes de integrar S-02, guarda una contraseña aleatoria para `PG_APP_PASSWORD` en el entorno de GitHub `pruebas` con `gh secret set PG_APP_PASSWORD --env pruebas`. Si falta, el flujo `deploy` falla antes de modificar Azure y las revisiones en servicio siguen usando su configuración actual. Tras guardar el secreto, vuelve a lanzar `deploy` sobre `main`. El flujo construye `DATABASE_ADMIN_URL` para migrar y `DATABASE_URL` para aprovisionar y comprobar `ea_app`. Bicep configura solo `DATABASE_URL` en la web y el worker, y los smoke tests de la cola usan ese mismo rol. Para una rotación posterior de `PG_APP_PASSWORD`, actualiza el secreto y ejecuta el despliegue completo. La contraseña de PostgreSQL cambia al migrar, por lo que las revisiones previas pueden perder nuevas conexiones hasta que se actualicen.
 
 Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `main`.
 
@@ -76,17 +81,16 @@ Dar o quitar el rol de equipo en la nube: la persona se registra antes en la web
 - **Vía privilegiada por obligación legal:** nunca existe borrado de auditoría desde la web ni con cuentas sin privilegios (`ea_app`). Si una obligación legal exige suprimir filas de `audit.event` de un `user_id` concreto:
   1. Verificar que la cuenta ya ha sido eliminada de `identity.user` y anotar la referencia del requerimiento legal (sin datos personales).
   2. Conectarse con la cuenta propietaria de PostgreSQL (`eaadmin`, abriendo y cerrando una regla temporal del cortafuegos si es en Azure).
-  3. Ejecutar en una única transacción (cuando esté activo el disparador de `S-15`, desactivarlo únicamente dentro de esta transacción y volver a activarlo antes del `COMMIT`):
+  3. Ejecutar en una única transacción (desactivando el disparador `audit_event_append_only` de `S-15` únicamente dentro de esta transacción y volviendo a activarlo antes del `COMMIT`):
      ```sql
      BEGIN;
-     -- Si el disparador de S-15 está instalado:
-     -- ALTER TABLE audit.event DISABLE TRIGGER USER;
+     ALTER TABLE audit.event DISABLE TRIGGER audit_event_append_only;
      DELETE FROM audit.event
       WHERE actor_user_id = '<user_id>'
          OR subject_id = '<user_id>'
          OR metadata->>'userId' = '<user_id>';
      INSERT INTO audit.event (actor_user_id, action, subject_type, subject_id, metadata)
      VALUES (NULL, 'audit.legal_erasure', 'legal_order', '<referencia-sin-pii>', '{}'::jsonb);
-     -- ALTER TABLE audit.event ENABLE TRIGGER USER;
+     ALTER TABLE audit.event ENABLE TRIGGER audit_event_append_only;
      COMMIT;
      ```

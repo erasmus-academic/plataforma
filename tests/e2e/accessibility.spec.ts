@@ -13,7 +13,14 @@ async function seriousViolations(page: Page) {
     }));
 }
 
-for (const path of ["/", "/entrar", "/registro", "/cuenta/eliminada"]) {
+for (const path of [
+  "/",
+  "/entrar",
+  "/registro",
+  "/recuperar-contrasena",
+  "/restablecer-contrasena",
+  "/cuenta/eliminada",
+]) {
   test(`no serious accessibility violations on ${path}`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

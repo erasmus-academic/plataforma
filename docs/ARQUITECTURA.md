@@ -293,9 +293,9 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 
 | Paquete | Estado a 01/12/2026 | Incremento en que se llena |
 | --- | --- | --- |
-| `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y `getDb()` | 0 |
-| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, borrado de cuenta a petición con contraseña obligatoria en `/cuenta/seguridad` y auditoría `user.deleted` sin datos personales, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), limpieza idempotente de `session`, `verification` y `rate_limit` caducados (S-07), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team`, `repair-memberships` y `prune-identity`) | 0 |
-| `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales | 0 |
+| `@ea/db` | Hecho: cliente Drizzle (`pg`), migraciones y conexiones separadas con `getDb()` y `getAdminDb()` (S-02) | 0 |
+| `@ea/identity` | Hecho: Better Auth (correo y contraseña, verificación de correo, recuperación de contraseña por correo con envío en segundo plano mediante `after()` en `apps/web`, revocación de sesiones y auditoría, borrado de cuenta a petición con contraseña obligatoria en `/cuenta/seguridad` y auditoría `user.deleted` sin datos personales, solo TOTP y códigos de respaldo con regeneración auditada y `otp` desactivado, límite de intentos en base de datos con `x-envoy-external-address` tras el proxy de Container Apps), alta atómica con reparación segura de usuarios sin membresía (S-08), limpieza idempotente de `session`, `verification` y `rate_limit` caducados (S-07), membresías con ámbito y vigencia, **`authorize()`**, `getActor()` y comandos de administración (`grant-team`, `revoke-team`, `repair-memberships` y `prune-identity`) | 0 |
+| `@ea/audit` | Hecho: eventos de solo inserción, sin datos personales, protegidos en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE` (S-15 / ADR-019) | 0 |
 | `@ea/notifications` | Hecho: puerto de correo (`console`, `file` y `azure`) | 0 |
 | `@ea/error-reporting` | Hecho: cliente Sentry de Node con captura explícita en `onRequestError` de Next.js y en el worker (errores de trabajos y del proceso). Conserva una lista cerrada de campos técnicos, descarta breadcrumbs y adjuntos, y solo envía eventos que pasaron por el sanitizador. El worker espera hasta dos segundos al salir para entregar los eventos pendientes | S-11 |
 | `@ea/jobs` | Hecho: pg-boss en el esquema `jobs`. `defineJob`, `handleJob`, `enqueue` (cargas útiles solo con identificadores; la misma carga no se encola dos veces mientras está pendiente), `drain` (ejecuta lo que toca y vuelve), `getJobInfo` e `installJobsSchema`. Reintentos con espera creciente. Trabajos `system.ping`, `system.files_check` e `identity.prune_expired` (S-07) | 1 |
@@ -312,7 +312,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - el núcleo no importa de las apps;
   - sin ciclos;
   - solo se importa `@ea/x`, nunca sus rutas internas;
-  - `apps/web` no importa `pg`, `drizzle-orm`, `postgres` ni `pg-boss`.
+  - `apps/web` accede a los datos mediante las APIs de los módulos. `check:boundaries` bloquea las importaciones directas de `@ea/db`, `pg`, `drizzle-orm`, `postgres` y `pg-boss`.
 - **Superficie pública:** cada paquete expone solo su `src/index.ts`. Los `schema.ts` (tablas) **nunca** se exportan.
 - **Calidad:** TypeScript estricto y Biome (lint y formato). Las acciones de GitHub están fijadas por SHA y verificadas por `tests/workflows.test.ts` (S-12).
 - **Pruebas:** Vitest (unitarias), integración contra PostgreSQL real y Playwright (de extremo a extremo y accesibilidad con axe). La CI ejecuta todo en menos de 2 minutos.
@@ -324,7 +324,12 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **Sin claves foráneas entre esquemas** (ADR-014).
 - **Créditos:** `numeric` exacto más su sistema. Nunca `float` (DOMINIO, lección 2).
 - **Lo versionado** (capturas, extracciones, ediciones publicadas, análisis y versiones de propuesta) **no se actualiza**: se inserta una fila nueva.
+<<<<<<< HEAD
 - **Datos personales y retención (S-07):** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA. El usuario puede borrar su cuenta desde `/cuenta/seguridad` (con contraseña) eliminando en cascada sesiones, credenciales, 2FA, membresías y verificaciones pendientes; el worker limpia a diario `session`, `verification` y `rate_limit` caducados (`identity.prune_expired`). La auditoría no se borra al eliminar una cuenta porque solo contiene identificadores opacos; su plazo de conservación queda pendiente de `Q-06` y la vía privilegiada excepcional por obligación legal está documentada en el `README.md`.
+=======
+- **Datos personales:** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA.
+- **Cuentas de PostgreSQL (S-02):** `DATABASE_ADMIN_URL` conecta al propietario (`ea` en local, `eaadmin` en `pruebas`) para migraciones y administración. `DATABASE_URL` conecta la web y el worker como `ea_app`, con permisos por tabla y operación. `pnpm db:migrate` aplica `packages/base/db/src/runtime-access.sql` después de Drizzle y pg-boss y verifica la conexión de `ea_app`. Los objetos nuevos quedan sin concesiones para ese rol hasta que el paquete que los añade justifique las operaciones que necesita.
+>>>>>>> origin/main
 
 ### 12.5 Permisos
 
@@ -342,10 +347,12 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - `student.area.enter` (exige la membresía `student`);
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
   - `account.security.manage` (cualquier usuario autenticado).
-  
+
   Las tres son globales (`GLOBAL_RESOURCE`).
 - **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
+- **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
+- **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
 ### 12.6 Entornos
 
@@ -355,7 +362,9 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), Container Apps Job del worker en su propio entorno `ea-pruebas-jobs-env` (una ejecución diaria y arranques a mano; sin coste en reposo; su despliegue se activa con la variable `DEPLOY_WORKER`), PostgreSQL B1ms, Blob Storage privado (LRS, contenedor `files`) y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
 | Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
 
-Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`. La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
+Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `PG_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). Solo se entrega la conexión de `ea_app` a la web y al worker. Si falta `PG_APP_PASSWORD`, el despliegue se detiene antes de modificar Azure. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
+
+La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
 
 ### 12.7 Convenciones
 
@@ -378,7 +387,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`identity` (hecho):** `user`, `session`, `account`, `verification`, `two_factor`, `rate_limit` y `membership` (rol, ámbito `global` o `institution`, `valid_from`, `valid_until`, `revoked_at`, `granted_by`).
 
-**`audit` (hecho):** `event` (de solo inserción). Con S-15, la base también impide modificarlo o borrarlo (ADR-019).
+**`audit` (hecho):** `event` (de solo inserción, protegido en PostgreSQL por el disparador `audit_event_append_only` contra `UPDATE`, `DELETE` y `TRUNCATE`, S-15 / ADR-019). Mientras la aplicación se conecte como administrador (`eaadmin`), protege frente a errores; la protección frente a la propia aplicación se completa con el usuario sin privilegios de S-02.
 
 **`institutions` (incremento 1 mínimo; incremento 3):**
 - `institution`: código interno, nombre, país, web y código Erasmus si existe.
@@ -421,7 +430,7 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 **`ai-port` (incremento 2):** `ai_run`, con el proveedor, el modelo, los tokens, el coste, la duración y la huella de la entrada. **Nunca el texto de un usuario.**
 
-**`jobs` (hecho):** las tablas propias de pg-boss, en su propio esquema `jobs`. No las crea Drizzle: las instala `installJobsSchema()` dentro de `pnpm db:migrate`, y la aplicación en marcha nunca cambia el esquema. Una cola por trabajo, con la política `exclusive`.
+**`jobs` (hecho):** `installJobsSchema()` instala y actualiza las tablas de pg-boss con la cuenta de migración, dentro de `pnpm db:migrate`. La aplicación registra una cola por trabajo mediante DML, con la política `exclusive`, y guarda los trabajos en la partición común. El rol de aplicación gestiona la ejecución, expiración y retención de trabajos, con la reindexación automática y la persistencia de estadísticas particionadas desactivadas. El supervisor puede bloquear filas y purgar el registro de instancias. La política RLS impide cambiar los valores de sus filas. Los errores de pg-boss registran el tipo y el código SQLSTATE cuando está disponible.
 
 ## 14. Recetas: cómo añadir piezas sin inventar
 
@@ -448,8 +457,14 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 **Una tabla o columna**
 1. Edita el `schema.ts` del módulo dueño, en su `pgSchema`.
 2. Ejecuta `pnpm db:generate` y revisa el SQL generado.
-3. Haz una prueba de integración que la use.
+3. Si la web o el worker necesitan acceder a la tabla, aplica la receta de permisos del esquema y verifica las operaciones permitidas y denegadas con `ea_app`.
 4. Nunca edites una migración ya integrada. Es un cambio crítico (migraciones).
+
+**Un esquema nuevo en I1**
+1. Crea el esquema y sus objetos en la migración del módulo, con la cuenta de `DATABASE_ADMIN_URL` como propietaria.
+2. Añade el esquema a los `REVOKE` de esquema, tablas, secuencias y rutinas en `runtime-access.sql`. Inclúyelo también en los `ALTER DEFAULT PRIVILEGES IN SCHEMA`. La revocación global de `EXECUTE` a `PUBLIC` ya cubre las rutinas futuras de esa cuenta, incluso en esquemas nuevos.
+3. Si el módulo requiere acceso en ejecución, concede `USAGE` sobre el esquema a `ea_app`. Enumera las operaciones y los objetos en el mismo archivo. Por ejemplo, `GRANT SELECT ON catalog.course TO ea_app` permite leer esa tabla. Limita `UPDATE` a las columnas necesarias y añade `USAGE` sobre una secuencia concreta si la operación llama a `nextval`. Si hace falta ejecutar una rutina, concede `EXECUTE` por firma. Reserva los permisos por defecto para mantener los objetos nuevos cerrados.
+4. Ejecuta `pnpm db:migrate` y prueba con `DATABASE_URL` cada operación concedida y los accesos que deben fallar. Incluye una comprobación de objetos nuevos sin concesión explícita. Los cambios de permisos requieren revisión de Fernán o Juan (D09).
 
 **Una función pública de un módulo**
 1. Impleméntala dentro del módulo y expórtala en `src/index.ts`.

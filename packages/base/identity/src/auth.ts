@@ -11,6 +11,7 @@ import { deletePendingVerificationsForUser } from "./retention.ts";
 import * as schema from "./schema.ts";
 
 const MIN_PASSWORD_LENGTH = 10;
+const RESET_PASSWORD_TOKEN_EXPIRES_IN = 3600;
 
 // Azure Container Apps terminates TLS at an Envoy ingress proxy that sets
 // x-envoy-external-address to the single external client IP (overwriting any
@@ -70,6 +71,26 @@ export function isSuccessfulBackupCodesResponse(returned: unknown): boolean {
   );
 }
 
+export type BackgroundTaskHandler = (task: Promise<unknown>) => void;
+
+let backgroundTaskHandler: BackgroundTaskHandler | undefined;
+
+/**
+ * Registers the runtime scheduler (such as Next.js `after()`) used by Better
+ * Auth to run background tasks — including password-reset emails — after the
+ * HTTP response is sent, preventing latency-based account enumeration (S-05).
+ * When unset (for example in direct integration tests), tasks are awaited
+ * deterministically.
+ */
+export function setAuthBackgroundTaskHandler(
+  handler: BackgroundTaskHandler | undefined,
+): void {
+  if (backgroundTaskHandler !== handler) {
+    backgroundTaskHandler = handler;
+    auth = undefined;
+  }
+}
+
 function createAuth() {
   const env = readIdentityEnv();
   // Throws at startup if the transport is invalid (e.g. console in production).
@@ -95,6 +116,31 @@ function createAuth() {
       enabled: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       requireEmailVerification: true,
+      resetPasswordTokenExpiresIn: RESET_PASSWORD_TOKEN_EXPIRES_IN,
+      revokeSessionsOnPasswordReset: true,
+      async sendResetPassword({ user, url }) {
+        await email.send({
+          to: user.email,
+          subject: "Restablece tu contraseña",
+          text: [
+            "Hola,",
+            "",
+            `Hemos recibido una solicitud para restablecer la contraseña de tu cuenta en ${env.APP_NAME}. Abre este enlace para elegir una nueva:`,
+            "",
+            url,
+            "",
+            "El enlace caduca en una hora. Si no has pedido cambiar tu contraseña, ignora este mensaje.",
+          ].join("\n"),
+        });
+      },
+      async onPasswordReset({ user }) {
+        await recordAuditEvent({
+          actorUserId: user.id,
+          action: "password.reset",
+          subjectType: "user",
+          subjectId: user.id,
+        });
+      },
     },
     user: {
       deleteUser: {
@@ -142,6 +188,9 @@ function createAuth() {
       ipAddress: {
         ipAddressHeaders: [...CLIENT_IP_HEADERS],
       },
+      ...(backgroundTaskHandler
+        ? { backgroundTasks: { handler: backgroundTaskHandler } }
+        : {}),
     },
     // Only TOTP (authenticator app) and backup codes are enabled (S-04).
     plugins: [twoFactor({ issuer: env.APP_NAME })],
