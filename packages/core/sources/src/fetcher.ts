@@ -52,6 +52,7 @@ import { hasTdmReservationHeader, hasTdmReservationMeta } from "./tdm.ts";
 import {
   assertHttpUrl,
   assertSafeFetchTarget,
+  BlockedFetchHostError,
   type DnsLookupFn,
   UnsafeFetchTargetError,
   type UrlSafetyOptions,
@@ -270,6 +271,7 @@ async function fetchRegisteredSource(
     input.maxRetryAfterMs ?? MAX_RETRY_AFTER_MS,
   );
   const allowPrivateAddresses = input.allowPrivateAddresses ?? false;
+  const blockedHosts = input.blockedHosts;
   const now = input.now ?? (() => Date.now());
   const sleep = input.sleep ?? defaultSleep;
 
@@ -278,7 +280,7 @@ async function fetchRegisteredSource(
 
   const targetUrl = input.targetUrl ?? src.url;
   const requestUrl = input.requestUrl ?? targetUrl;
-  assertHttpUrl(targetUrl, { allowPrivateAddresses });
+  const parsedTargetUrl = assertHttpUrl(targetUrl, { allowPrivateAddresses });
   const parsedUrl = assertHttpUrl(requestUrl, { allowPrivateAddresses });
   const host = parsedUrl.host.toLowerCase();
   const startMs = now();
@@ -326,17 +328,27 @@ async function fetchRegisteredSource(
     };
   }
 
-  // 2. Verify initial target host safety before issuing any request.
+  // 2. Verify initial target and request host safety before issuing any request.
   try {
-    await assertSafeFetchTarget(parsedUrl, {
+    await assertSafeFetchTarget(parsedTargetUrl, {
       allowPrivateAddresses,
+      blockedHosts,
       lookupAddresses: input.lookupAddresses,
     });
+    if (parsedUrl.href !== parsedTargetUrl.href) {
+      await assertSafeFetchTarget(parsedUrl, {
+        allowPrivateAddresses,
+        blockedHosts,
+        lookupAddresses: input.lookupAddresses,
+      });
+    }
   } catch (err) {
     const code =
-      err instanceof UnsafeFetchTargetError
-        ? "UNSAFE_TARGET"
-        : "INVALID_TARGET";
+      err instanceof BlockedFetchHostError
+        ? "BLOCKED_HOST"
+        : err instanceof UnsafeFetchTargetError
+          ? "UNSAFE_TARGET"
+          : "INVALID_TARGET";
     await insertAttempt(db, {
       sourceId: src.id,
       targetUrl,
@@ -365,6 +377,7 @@ async function fetchRegisteredSource(
     maxRedirects,
     timeoutMs: robotsTimeoutMs,
     allowPrivateAddresses,
+    blockedHosts,
     lookupAddresses: input.lookupAddresses,
     now,
   });
@@ -441,12 +454,16 @@ async function fetchRegisteredSource(
         try {
           await assertSafeFetchTarget(currentUrl, {
             allowPrivateAddresses,
+            blockedHosts,
             lookupAddresses: input.lookupAddresses,
           });
-        } catch {
+        } catch (err) {
           redirectAbort = {
             outcome: "failed",
-            errorCode: "UNSAFE_REDIRECT",
+            errorCode:
+              err instanceof BlockedFetchHostError
+                ? "BLOCKED_HOST"
+                : "UNSAFE_REDIRECT",
             httpStatus: null,
             hopUrl: currentUrl,
           };
@@ -464,6 +481,7 @@ async function fetchRegisteredSource(
           maxRedirects,
           timeoutMs: robotsTimeoutMs,
           allowPrivateAddresses,
+          blockedHosts,
           lookupAddresses: input.lookupAddresses,
           now,
         });

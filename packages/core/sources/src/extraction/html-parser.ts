@@ -225,9 +225,10 @@ function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
     const label = cells[0];
     if (
       cells.length === 2 &&
-      label?.tagName === "TH" &&
       cells[1]?.tagName === "TD" &&
-      isInlinePiiLine(normalizePiiLabel(label.text), patterns)
+      ((label?.tagName === "TH" &&
+        isInlinePiiLine(normalizePiiLabel(label.text), patterns)) ||
+        (label?.tagName === "TD" && isBarePiiLabel(label.text, patterns)))
     ) {
       row.remove();
       dropped++;

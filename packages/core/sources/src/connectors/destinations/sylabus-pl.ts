@@ -1,0 +1,333 @@
+import { parse } from "node-html-parser";
+import { decodeHtmlBytes } from "../../extraction/html-parser.ts";
+import { scrubPiiText } from "../../extraction/pii.ts";
+import { normalizeLine } from "../../extraction/text.ts";
+import type { ConnectorExtractionProfile } from "../../extraction/types.ts";
+import {
+  type PoliteHttpOptions,
+  politeHttpRequest,
+} from "../../http-polite.ts";
+import { createConfigurableConnector } from "../configurable.ts";
+import type { SourceConnector } from "../types.ts";
+
+export const AGH_CONNECTOR_ID = "agh-sylabus-html" as const;
+/** FU-07: 1 request every 5 seconds. */
+export const AGH_MIN_INTERVAL_SECONDS = 5;
+export const AGH_DEFAULT_BASE_URL = "https://sylabusy.agh.edu.pl";
+export const AGH_LEGAL_NOTICE_URL = "https://sylabusy.agh.edu.pl/en";
+export const AGH_NORMALIZER_VERSION = "agh-sylabus-html-norm@1.0.0";
+
+export const LODZ_CONNECTOR_ID = "lodz-sylabus-html" as const;
+/** FU-10: 1 request every 5 seconds. */
+export const LODZ_MIN_INTERVAL_SECONDS = 5;
+export const LODZ_DEFAULT_BASE_URL = "https://sylabus.p.lodz.pl";
+export const LODZ_LEGAL_NOTICE_URL = "https://p.lodz.pl/en/node/595";
+export const LODZ_NORMALIZER_VERSION = "lodz-sylabus-html-norm@1.0.0";
+
+export type SylabusPlConnectorId =
+  | typeof AGH_CONNECTOR_ID
+  | typeof LODZ_CONNECTOR_ID;
+
+export type SylabusPlProfileOptions = {
+  profileId: SylabusPlConnectorId;
+  extraPiiLabels?: RegExp[];
+};
+
+/**
+ * Builds the shared deterministic extraction and PII profile for the Polish
+ * syllabus portal software used by both AGH Kraków (`FU-07`) and Lodz
+ * University of Technology (`FU-10`) (`/en/document/<uuid>.html`, `DOMINIO.md` §5.2).
+ *
+ * - Discards `Course coordinator`, `Lecturer` and `Course instructor(s)` across
+ *   headings, inline labels, table columns and CSS selectors.
+ * - Preserves exact ECTS credits, `Period`, `Lecture languages` /
+ *   `Language of instruction`, `Course's learning outcomes` / `Learning outcomes`
+ *   and `Program content` / `Course contents`.
+ */
+export function createSylabusPlExtractionProfile(
+  options: SylabusPlProfileOptions,
+): ConnectorExtractionProfile {
+  const staffLabels: RegExp[] = [
+    /^course\s+coordinator(?:s)?$/i,
+    /^lecturer(?:s)?$/i,
+    /^course\s+instructor(?:\(s\)|s)?$/i,
+    /^instructor(?:\(s\)|s)?$/i,
+    ...(options.extraPiiLabels ?? []),
+  ];
+
+  return {
+    profileId: options.profileId,
+    version: "1.0.0",
+    format: "html",
+    defaultEncoding: "utf-8",
+    excludeSelectors: [
+      "nav",
+      "header",
+      "footer",
+      ".breadcrumb",
+      ".breadcrumbs",
+    ],
+    pii: {
+      sectionSelectors: [
+        "[data-section='coordinator']",
+        "[data-section='lecturers']",
+        "[data-section='instructors']",
+        ".course-coordinator",
+        ".course-instructors",
+      ],
+      sectionHeadingPatterns: [
+        /^course\s+coordinator(?:s)?\b/i,
+        /^lecturer(?:s)?\b/i,
+        /^course\s+instructor(?:\(s\)|s)?\b/i,
+        /^teaching\s+staff\b/i,
+      ],
+      tableColumnPatterns: staffLabels,
+      inlineLabelPatterns: staffLabels,
+    },
+    fields: {
+      code: [
+        { labelPattern: /^course\s+code$/i },
+        { selector: "[data-field='code'], .course-code" },
+      ],
+      title: [
+        { labelPattern: /^(?:course\s+(?:name|title)|subject\s+name)$/i },
+        { selector: "main h1, article h1, h1" },
+      ],
+      credits: [
+        {
+          labelPattern:
+            /^(?:number\s+of\s+ects\s+credits|total\s+ects\s+points|ects\s+(?:points|credits))$/i,
+          defaultCreditSystem: "ECTS",
+        },
+        {
+          selector: "[data-field='ects'], .ects-credits",
+          defaultCreditSystem: "ECTS",
+        },
+      ],
+      period: [{ labelPattern: /^(?:period|semester)$/i }],
+      languages: [
+        {
+          labelPattern:
+            /^(?:lecture\s+languages?|language\s+of\s+instruction|teaching\s+language)$/i,
+        },
+      ],
+      learningOutcomes: [
+        {
+          sectionHeadingPattern: /^(?:course['’]?s\s+)?learning\s+outcomes?\b/i,
+        },
+        { labelPattern: /^(?:course['’]?s\s+)?learning\s+outcomes?$/i },
+      ],
+      contents: [
+        {
+          sectionHeadingPattern:
+            /^(?:program(?:me)?\s+contents?|course\s+contents?|goals)\b/i,
+        },
+        {
+          labelPattern: /^(?:program(?:me)?\s+contents?|course\s+contents?)$/i,
+        },
+      ],
+    },
+    criticalFields: ["code", "title", "credits", "contents"],
+  };
+}
+
+/**
+ * Shared configurable connector factory for Polish `/en/document/<uuid>.html`
+ * syllabus portals (AGH Kraków `FU-07` and Lodz `FU-10`).
+ */
+export function createSylabusPlConnector<
+  TId extends SylabusPlConnectorId,
+>(config: {
+  readonly id: TId;
+  readonly defaultBaseUrl: string;
+  readonly legalNoticeUrl: string;
+  readonly defaultMinIntervalSeconds: number;
+  readonly normalizerVersion: string;
+  readonly extractionProfile: ConnectorExtractionProfile;
+}): SourceConnector<TId> {
+  return createConfigurableConnector({
+    id: config.id,
+    format: "html",
+    defaultMinIntervalSeconds: config.defaultMinIntervalSeconds,
+    defaultBaseUrl: config.defaultBaseUrl,
+    legalNoticeUrl: config.legalNoticeUrl,
+    normalizerVersion: config.normalizerVersion,
+    extractionProfile: config.extractionProfile,
+  });
+}
+
+export const aghExtractionProfile: ConnectorExtractionProfile =
+  createSylabusPlExtractionProfile({
+    profileId: AGH_CONNECTOR_ID,
+  });
+
+export const lodzExtractionProfile: ConnectorExtractionProfile =
+  createSylabusPlExtractionProfile({
+    profileId: LODZ_CONNECTOR_ID,
+  });
+
+export const aghConnector: SourceConnector<typeof AGH_CONNECTOR_ID> =
+  createSylabusPlConnector({
+    id: AGH_CONNECTOR_ID,
+    defaultBaseUrl: AGH_DEFAULT_BASE_URL,
+    legalNoticeUrl: AGH_LEGAL_NOTICE_URL,
+    defaultMinIntervalSeconds: AGH_MIN_INTERVAL_SECONDS,
+    normalizerVersion: AGH_NORMALIZER_VERSION,
+    extractionProfile: aghExtractionProfile,
+  });
+
+export const lodzConnector: SourceConnector<typeof LODZ_CONNECTOR_ID> =
+  createSylabusPlConnector({
+    id: LODZ_CONNECTOR_ID,
+    defaultBaseUrl: LODZ_DEFAULT_BASE_URL,
+    legalNoticeUrl: LODZ_LEGAL_NOTICE_URL,
+    defaultMinIntervalSeconds: LODZ_MIN_INTERVAL_SECONDS,
+    normalizerVersion: LODZ_NORMALIZER_VERSION,
+    extractionProfile: lodzExtractionProfile,
+  });
+
+export type SylabusPlDiscoveredGuide = {
+  syllabusId: string;
+  code: string | null;
+  title: string;
+  credits: string | null;
+  guideUrl: string;
+};
+
+export type DiscoverSylabusPlGuidesInput = PoliteHttpOptions & {
+  /** Base portal origin (e.g. `https://sylabusy.agh.edu.pl` or `https://sylabus.p.lodz.pl`). */
+  baseUrl: string;
+  /** Plan path or full URL (e.g. `/en/1/2/18/1/4/16/104` or `/en/1/2/4/1/1/2/78`). */
+  planPathOrUrl: string;
+  /** Locale prefix used by the portal document endpoint (defaults to `"en"`). */
+  locale?: string;
+};
+
+export type DiscoverSylabusPlGuidesResult =
+  | {
+      outcome: "ok";
+      planUrl: string;
+      guides: SylabusPlDiscoveredGuide[];
+    }
+  | {
+      outcome: "robots_disallowed" | "reserved" | "failed";
+      planUrl: string;
+      guides: [];
+      errorCode: string;
+    };
+
+const SYLLABUS_DOC_UUID_PATTERN =
+  /\/(?:en|pl)\/document\/([0-9a-zA-Z_-]+)\.html\b/i;
+
+/**
+ * Parses a Polish syllabus study plan HTML page (AGH or Lodz), extracting
+ * every `data-syllabus-id="<uuid>"` entry (or direct `/en/document/<uuid>.html`
+ * link) without retaining personal data.
+ */
+export function parseSylabusPlPlanHtml(
+  htmlText: string,
+  options: { baseUrl: string; locale?: string },
+): SylabusPlDiscoveredGuide[] {
+  const base = options.baseUrl.replace(/\/+$/, "");
+  const locale = (options.locale ?? "en").replace(/^\/+|\/+$/g, "");
+  const root = parse(htmlText, { comment: false });
+  const guides: SylabusPlDiscoveredGuide[] = [];
+  const seenIds = new Set<string>();
+
+  for (const row of root.querySelectorAll("table tr")) {
+    const trigger = row.querySelector("[data-syllabus-id]");
+    let syllabusId = trigger?.getAttribute("data-syllabus-id")?.trim() ?? "";
+    let directHref: string | null = null;
+
+    if (!syllabusId) {
+      const link = row
+        .querySelectorAll("a[href]")
+        .find((a) =>
+          SYLLABUS_DOC_UUID_PATTERN.test(a.getAttribute("href") ?? ""),
+        );
+      if (link) {
+        const href = link.getAttribute("href")?.trim() ?? "";
+        const m = SYLLABUS_DOC_UUID_PATTERN.exec(href);
+        if (m?.[1]) {
+          syllabusId = m[1];
+          directHref = href;
+        }
+      }
+    }
+
+    if (!syllabusId || seenIds.has(syllabusId)) continue;
+    seenIds.add(syllabusId);
+
+    const cells = row
+      .querySelectorAll("td")
+      .map((cell) => scrubPiiText(normalizeLine(cell.text)).text)
+      .filter((text) => text.length > 0);
+
+    const code =
+      cells.find((c) => /^(?=.*\d)[A-Za-z0-9][A-Za-z0-9._-]{3,32}$/.test(c)) ??
+      null;
+    const credits =
+      cells.find(
+        (c) => c !== code && /^\d{1,2}(?:[.,]\d+)?(?:\s*ects)?$/i.test(c),
+      ) ?? null;
+    const triggerText = trigger
+      ? scrubPiiText(normalizeLine(trigger.text)).text
+      : "";
+    const title =
+      (triggerText && !/^(?:syllabus|details|view|open)$/i.test(triggerText)
+        ? triggerText
+        : cells.find(
+            (c) =>
+              c !== code &&
+              c !== credits &&
+              !/^(?:syllabus|details|view|open|mandatory|elective|yes|no)$/i.test(
+                c,
+              ),
+          )) ?? syllabusId;
+
+    const guideUrl = directHref
+      ? new URL(directHref, `${base}/`).href
+      : `${base}/${locale}/document/${encodeURIComponent(syllabusId)}.html`;
+
+    guides.push({ syllabusId, code, title, credits, guideUrl });
+  }
+
+  return guides;
+}
+
+/** Discovers AGH or Lodz guides from a public study plan HTML page via polite GET. */
+export async function discoverSylabusPlGuides(
+  input: DiscoverSylabusPlGuidesInput,
+): Promise<DiscoverSylabusPlGuidesResult> {
+  const base = input.baseUrl.replace(/\/+$/, "");
+  const planUrl = /^https?:\/\//i.test(input.planPathOrUrl)
+    ? input.planPathOrUrl
+    : new URL(input.planPathOrUrl, `${base}/`).href;
+  const minIntervalSeconds = Math.max(
+    AGH_MIN_INTERVAL_SECONDS,
+    input.minIntervalSeconds ?? AGH_MIN_INTERVAL_SECONDS,
+  );
+
+  const response = await politeHttpRequest({
+    ...input,
+    url: planUrl,
+    method: "GET",
+    minIntervalSeconds,
+  });
+
+  if (response.outcome !== "ok") {
+    return {
+      outcome: response.outcome,
+      planUrl,
+      guides: [],
+      errorCode: response.errorCode,
+    };
+  }
+
+  const html = decodeHtmlBytes(response.bytes, response.contentType, "utf-8");
+  const guides = parseSylabusPlPlanHtml(html, {
+    baseUrl: base,
+    locale: input.locale,
+  });
+  return { outcome: "ok", planUrl, guides };
+}
