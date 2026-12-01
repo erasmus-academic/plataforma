@@ -3,11 +3,18 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgSchema,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type {
+  ExtractedFields,
+  FragmentLocator,
+  PiiRemovalBreakdown,
+  QualityReport,
+} from "./extraction/types.ts";
 
 // Private to this module: never export from index.ts.
 export const sourcesSchema = pgSchema("sources");
@@ -199,5 +206,63 @@ export const fetchAttempt = sourcesSchema.table(
     ),
     check("fetch_attempt_number_positive", sql`${table.attemptNumber} >= 1`),
     check("fetch_attempt_duration_non_negative", sql`${table.durationMs} >= 0`),
+  ],
+);
+
+// Immutable, append-only extraction records (ARQUITECTURA §12.4/§13, I1-06).
+export const extraction = sourcesSchema.table(
+  "extraction",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    captureId: uuid("capture_id")
+      .notNull()
+      .references(() => capture.id, { onDelete: "restrict" }),
+    extractorVersion: text("extractor_version").notNull(),
+    profileId: text("profile_id").notNull(),
+    extractedFields: jsonb("extracted_fields")
+      .$type<ExtractedFields>()
+      .notNull(),
+    qualityReport: jsonb("quality_report").$type<QualityReport>().notNull(),
+    piiRemovedCount: integer("pii_removed_count").notNull(),
+    piiBreakdown: jsonb("pii_breakdown").$type<PiiRemovalBreakdown>().notNull(),
+    extractedAt: tz("extracted_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("extraction_capture_extracted_at_idx").on(
+      table.captureId,
+      table.extractedAt,
+    ),
+    check(
+      "extraction_pii_removed_non_negative",
+      sql`${table.piiRemovedCount} >= 0`,
+    ),
+  ],
+);
+
+// Immutable, append-only citable fragments — strictly PII-free (I1-06).
+export const fragment = sourcesSchema.table(
+  "fragment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    extractionId: uuid("extraction_id")
+      .notNull()
+      .references(() => extraction.id, { onDelete: "restrict" }),
+    captureId: uuid("capture_id")
+      .notNull()
+      .references(() => capture.id, { onDelete: "restrict" }),
+    field: text("field").notNull(),
+    orderIndex: integer("order_index").notNull(),
+    text: text("text").notNull(),
+    locator: jsonb("locator").$type<FragmentLocator>().notNull(),
+    createdAt: tz("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("fragment_extraction_order_idx").on(
+      table.extractionId,
+      table.orderIndex,
+    ),
+    index("fragment_capture_idx").on(table.captureId),
+    check("fragment_order_index_non_negative", sql`${table.orderIndex} >= 0`),
+    check("fragment_text_non_empty", sql`length(btrim(${table.text})) > 0`),
   ],
 );

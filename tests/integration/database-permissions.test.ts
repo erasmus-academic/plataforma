@@ -207,6 +207,16 @@ describe("application database login (S-02)", () => {
       "DELETE FROM sources.capture_review WHERE false",
     ],
     ["delete fetch attempts", "DELETE FROM sources.fetch_attempt WHERE false"],
+    [
+      "update extractions",
+      "UPDATE sources.extraction SET pii_removed_count = 0 WHERE false",
+    ],
+    ["delete extractions", "DELETE FROM sources.extraction WHERE false"],
+    [
+      "update fragments",
+      "UPDATE sources.fragment SET text = 'changed' WHERE false",
+    ],
+    ["delete fragments", "DELETE FROM sources.fragment WHERE false"],
   ])("cannot %s", async (_label, statement) => {
     await app.query("BEGIN");
     try {

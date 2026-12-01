@@ -2,6 +2,64 @@
 export const moduleInfo = { name: "sources", layer: "core" } as const;
 
 export {
+  type CreditParseResult,
+  parseExactCredits,
+} from "./extraction/credits.ts";
+export {
+  createExtractionNormalizer,
+  DEFAULT_CRITICAL_FIELDS,
+  EXTRACTOR_ENGINE_VERSION,
+  extractDocument,
+} from "./extraction/extractor.ts";
+export {
+  decodeHtmlBytes,
+  type ParsedHtmlResult,
+  parseHtmlDocument,
+  type SelectorMatch,
+} from "./extraction/html-parser.ts";
+export { parsePdfDocument } from "./extraction/pdf-parser.ts";
+export {
+  emptyPiiBreakdown,
+  type SanitizedDocumentResult,
+  type ScrubTextResult,
+  sanitizeDocumentPii,
+  scrubPiiText,
+  sumPiiBreakdown,
+} from "./extraction/pii.ts";
+export {
+  CaptureNotExtractableError,
+  type ExtractCaptureInput,
+  type ExtractCaptureResult,
+  type ExtractionRecord,
+  extractCapture,
+  type FragmentRecord,
+  getLatestExtractionForCapture,
+  listExtractionsForCapture,
+  listFragmentsForExtraction,
+} from "./extraction/service.ts";
+export type {
+  ConnectorExtractionProfile,
+  DocumentFormat,
+  ExtractedCredits,
+  ExtractedFieldName,
+  ExtractedFields,
+  ExtractedFragment,
+  ExtractionInput,
+  ExtractionOutput,
+  FieldExtractionRule,
+  FragmentField,
+  FragmentLocator,
+  KeyValuePair,
+  PiiProfileRules,
+  PiiRemovalBreakdown,
+  PiiRemovalSummary,
+  QualityIssue,
+  QualityReport,
+  StructuredDocument,
+  StructuredPage,
+  StructuredSection,
+} from "./extraction/types.ts";
+export {
   DEFAULT_MAX_REDIRECTS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_ROBOTS_TIMEOUT_MS,
@@ -12,7 +70,7 @@ export {
   MAX_RETRY_AFTER_MS,
   MAX_ROBOTS_BYTES,
 } from "./fetcher.ts";
-export { sourceFetchJob } from "./jobs.ts";
+export { sourceExtractJob, sourceFetchJob } from "./jobs.ts";
 export {
   type CaptureFingerprints,
   type ContentNormalizer,

@@ -14,3 +14,17 @@ export const sourceFetchJob = defineJob(
     retryDelayMaxSeconds: 600,
   },
 );
+
+/**
+ * Background job for extracting structured fields and PII-free fragments from
+ * one downloaded capture (I1-06). Payload carries only identifiers.
+ */
+export const sourceExtractJob = defineJob(
+  "sources.extract",
+  z.object({ captureId: z.string().uuid() }),
+  {
+    retryLimit: 3,
+    retryDelaySeconds: 15,
+    retryDelayMaxSeconds: 300,
+  },
+);
