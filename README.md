@@ -52,6 +52,7 @@ Entorno de pruebas en Azure (suscripción Azure for Students a nombre de Fernán
 - **Base de datos:** PostgreSQL Flexible Server 17 (`Standard_B1ms`), base `erasmus`. Acceso público limitado por cortafuegos: solo servicios de Azure; el despliegue abre y cierra una regla temporal para aplicar las migraciones.
 - **Correo:** Azure Communication Services con dominio gestionado por Azure; la cadena de conexión no sale de Azure.
 - **Registros:** Log Analytics, 30 días y tope de 1 GB al día.
+- **Errores (S-11):** Sentry captura errores del servidor de Next.js y del worker. El evento lleva la clase de error permitida, el componente y las posiciones del código que se pueden conservar. Se descartan los mensajes libres, las peticiones, los datos de usuario, los breadcrumbs y los adjuntos. La captura funciona sin replay, trazas ni perfiles.
 
 El flujo se lanza solo cuando la CI termina en verde sobre `main`: construye y publica la imagen, despliega `infra/platform.bicep`, aplica las migraciones, despliega `infra/web.bicep` y comprueba `/api/health`. Después, en un trabajo aparte que no bloquea la web, despliega `infra/worker.bicep`, encola los trabajos de prueba (`system.ping` y `system.files_check`), lanza el worker, comprueba que se hicieron y que el contenedor de archivos no se puede listar sin credenciales. Ese trabajo solo corre si la variable del repositorio `DEPLOY_WORKER` vale `true`. La URL queda en el resumen de la ejecución.
 
@@ -61,6 +62,7 @@ Configuración del entorno de GitHub `pruebas` (solo nombres):
 
 - Variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (identidad gestionada federada, con Contributor solo sobre `ea-pruebas`). Variable del repositorio `DEPLOY_WORKER` (`true` para desplegar el worker).
 - Secretos: `PG_ADMIN_PASSWORD` (administrador de PostgreSQL) y `BETTER_AUTH_SECRET` (al menos 32 caracteres; `openssl rand -base64 32`).
+- Secreto opcional: `SENTRY_DSN`. Para activarlo, crea el proyecto de Sentry en una organización con residencia de datos **UE (Fráncfort)** y plan gratuito **Developer**. Activa «Prevent Storing of IP Addresses» en la configuración de privacidad del proyecto y guarda el DSN con `gh secret set SENTRY_DSN --env pruebas`. El siguiente despliegue lo pasa a la web y al worker como secreto de ejecución. Si está vacío o ausente, el SDK queda desactivado y no envía tráfico. [Residencia de datos de Sentry](https://sentry.io/changelog/data-storage-location-in-germany-is-generally-available/), [ajustes de privacidad del proyecto](https://docs.sentry.io/api/projects/update-a-project/).
 
 Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `main`.
 
