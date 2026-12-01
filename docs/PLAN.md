@@ -84,8 +84,9 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 **Orden recomendado:**
 - I1-01, I1-02, I1-03 e I1-15 en paralelo, y S-15 en paralelo, hecho antes de cerrar el incremento 1;
 - I1-04 e I1-10 (decisiones) en paralelo;
-- después I1-05 → I1-06 → I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
+- después I1-05 → I1-06 → I1-16, I1-07 e I1-08 → I1-09 e I1-11 → I1-12 e I1-13 → I1-14.
 - I1-15 tiene que estar hecho antes de I1-07, que trae las primeras acciones nuevas.
+- I1-16 tiene que estar hecho antes de I1-09 e I1-11, que son los primeros en guardar guías reales con datos del profesorado.
 
 ### I1-01 · Cola de trabajos y proceso en segundo plano desplegable
 - **Módulos:** `@ea/jobs`, `apps/worker`, `infra/`. **Crítico:** sí (despliegue).
@@ -143,10 +144,16 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
     - usa ETag y Last-Modified;
     - reintenta con espera creciente;
     - **no descarga si hay reserva**: entonces solo guarda el enlace;
-  - captura inmutable por SHA-256; si la huella no cambia, no crea captura nueva;
+  - captura inmutable con **dos huellas** (AR-13, #15):
+    - SHA-256 del archivo, que es la clave en `@ea/files`;
+    - **huella del texto normalizado**: I1-05 solo define el **punto de extensión** para que cada conector aporte su normalización, y lo prueba con un normalizador falso. La regla real de la URJC (quitar el pie «Fecha firma: … | Hash: …», que cambia en cada descarga) entra con su conector en I1-09;
+    - `capture` guarda también la **versión de la normalización**: si cambia, se sabe por qué cambian las huellas;
+    - se crea captura nueva **solo si cambia la huella del texto**. Si el texto no se puede obtener, se usa la del archivo;
+  - las capturas se guardan en `@ea/files` en un **espacio propio de capturas** (prefijo `captures/`), separado de las exportaciones (I1-16);
   - estados de captura del apartado 6 de ARQUITECTURA.
 - **Hecho cuando:**
   - pruebas con un servidor local simulado: robots que prohíbe, reserva, 304, 5xx con reintentos y cambio de contenido;
+  - una prueba con un **normalizador falso** y dos archivos ficticios que solo se diferencian en lo que este quita: dan una sola captura;
   - ninguna prueba sale a internet.
 - **Fuera:** conectores concretos (I1-09, I1-11) y extracción (I1-06).
 
@@ -190,7 +197,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Fuera:** búsqueda por significado (I2-05).
 
 ### I1-09 · Conectores de origen: URJC y UAM
-- **Módulos:** `sources`. **Crítico:** sí (fuentes nuevas). **Depende de** I1-04 aprobado, I1-05 e I1-06.
+- **Módulos:** `sources`. **Crítico:** sí (fuentes nuevas). **Depende de** I1-04 aprobado, I1-05, I1-06 e I1-16.
 - **Qué:** un conector por fuente aprobada que lista las guías del plan piloto y curso vigente, las captura y aplica su mapa de extracción.
 - **Hecho cuando:** en `pruebas` están capturadas y extraídas todas las asignaturas de los planes piloto, y el informe de calidad está revisado.
 - **Fuera:** otras titulaciones.
@@ -201,7 +208,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Hecho cuando:** la lista está en DOMINIO.md con la fuente de cada destino.
 
 ### I1-11 · Conectores de destino
-- **Módulos:** `sources`. **Crítico:** sí. **Depende de** I1-10 y de una evaluación por fuente, igual que I1-04.
+- **Módulos:** `sources`. **Crítico:** sí. **Depende de** I1-10, I1-16 y de una evaluación por fuente, igual que I1-04.
 - **Qué:** un conector genérico configurable (HTML o PDF con mapa de campos) y, solo si hace falta, conectores específicos.
 - **Hecho cuando:** las guías de los destinos elegidos están capturadas y extraídas en `pruebas`.
 
@@ -224,6 +231,27 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - **no se muestra la guía completa ni sus contenidos íntegros** (ARQUITECTURA, apartado 10);
   - acción `catalog.public.read`, permitida a todos.
 - **Hecho cuando:** pasa axe y hay una prueba de extremo a extremo de visitante.
+
+### I1-16 · Retención de las guías originales
+- **Módulos:** `sources`, `@ea/files`, `apps/worker` e `infra/`. **Crítico:** sí (datos personales y su retención, migración e infraestructura). Decisión D18 (#75).
+- **Por qué:** la guía original se guarda tal cual y trae datos del profesorado (DOMINIO 5.1). Los fragmentos ya se guardan limpios (I1-06), pero el original no caduca nunca.
+- **Qué:**
+  - **se guardan siempre:** los metadatos de la captura (URL, fecha, estado HTTP, las dos huellas y la versión de la normalización) y la extracción y los fragmentos limpios;
+  - **cubre todas las capturas con datos del profesorado:** las guías y también los **listados** (por ejemplo, el de la UAM, que trae la columna de docentes);
+  - **la prueba de una cita, tras borrar el original,** es el fragmento limpio más la huella del texto de su captura: con eso se comprueba que la cita salió de esa versión de la guía;
+  - **caducan** solo los bytes del original. Se borran **30 días** después de que el equipo publique o rechace la captura, y como máximo a los **90 días** si nadie la revisa (Q-09);
+  - `@ea/files` separa las capturas del resto con un **espacio de nombres** (prefijo `captures/` en Blob y una carpeta propia en disco), porque en el mismo contenedor van las exportaciones (ADR-013) y las claves son solo la SHA-256;
+  - `@ea/files` gana `delete(key)`, que solo usa el módulo `sources`. **Una prueba de límites en la CI** falla si se usa desde otro sitio;
+  - tabla `capture_purge` de solo inserción (captura, fecha y motivo): **la captura no se modifica** y pasa a mostrarse como «original eliminado por retención»;
+  - trabajo diario `sources.purge_originals` en el worker. Es idempotente, **tolera que el archivo ya no exista** y solo borra un archivo si ninguna captura vigente lo comparte. Cada borrado queda en la auditoría;
+  - **red de seguridad en Azure:** una regla de ciclo de vida **solo sobre el prefijo `captures/`** borra cualquier blob con más de **120 días**. No toca las exportaciones;
+  - documentar que el *soft delete* de 7 días retrasa una semana el borrado definitivo.
+- **Hecho cuando:**
+  - pruebas de integración: borra al cumplir el plazo, respeta los archivos compartidos (también con **una captura simultánea** que comparte archivo), tolera un archivo ya borrado, no modifica la captura y registra la auditoría;
+  - la prueba de límites de `delete(key)` está en la CI;
+  - la regla de ciclo de vida está en Bicep;
+  - si hace falta el original después, se vuelve a descargar de la fuente pública como captura nueva.
+- **Fuera:** el borrado de cuentas y datos de usuarios (S-07).
 
 ### I1-14 · Cierre del incremento 1
 - **Qué:**
@@ -479,6 +507,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
 | Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |
 | Q-08 | Tercera persona | — | — | Equipo |
+| Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras revisar, máximo 90 sin revisar y red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
 
 ## 10. Fuera de alcance (hasta que una decisión diga lo contrario)
 
