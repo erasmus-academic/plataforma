@@ -11,8 +11,9 @@ export {
   fetchSource,
   MAX_RETRY_AFTER_MS,
   MAX_ROBOTS_BYTES,
+  recoverCaptureOriginal,
 } from "./fetcher.ts";
-export { sourceFetchJob } from "./jobs.ts";
+export { sourceFetchJob, sourcePurgeOriginalsJob } from "./jobs.ts";
 export {
   type CaptureFingerprints,
   type ContentNormalizer,
@@ -22,6 +23,7 @@ export {
   RAW_BYTES_NORMALIZER_VERSION,
   sha256Hex,
 } from "./normalizer.ts";
+export { purgeOriginals } from "./purge-originals.ts";
 export { DEFAULT_MIN_INTERVAL_MS, HostRateLimiter } from "./rate-limiter.ts";
 export {
   CaptureNotFoundError,
@@ -32,6 +34,7 @@ export {
   type CaptureStatus,
   type FetchAttemptRecord,
   type FetchOutcome,
+  getCapturePurge,
   getLatestCaptureReview,
   getLatestContentCapture,
   getSourceById,

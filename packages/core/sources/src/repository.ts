@@ -1,7 +1,14 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { and, desc, eq } from "drizzle-orm";
-import { capture, captureReview, fetchAttempt, source } from "./schema.ts";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { lockCaptureOriginal } from "./capture-lock.ts";
+import {
+  capture,
+  capturePurge,
+  captureReview,
+  fetchAttempt,
+  source,
+} from "./schema.ts";
 import { assertHttpUrl, type UrlSafetyOptions } from "./url-safety.ts";
 
 type Executor = Db | DbTransaction;
@@ -155,6 +162,17 @@ export async function listCapturesForSource(
     .orderBy(desc(capture.capturedAt), desc(capture.createdAt));
 }
 
+export async function getCapturePurge(
+  captureId: string,
+  executor: Executor = getDb(),
+): Promise<typeof capturePurge.$inferSelect | null> {
+  const [row] = await executor
+    .select()
+    .from(capturePurge)
+    .where(eq(capturePurge.captureId, captureId));
+  return row ?? null;
+}
+
 export async function listCaptureReviews(
   captureId: string,
   executor: Executor = getDb(),
@@ -163,7 +181,7 @@ export async function listCaptureReviews(
     .select()
     .from(captureReview)
     .where(eq(captureReview.captureId, captureId))
-    .orderBy(desc(captureReview.decidedAt));
+    .orderBy(desc(captureReview.decidedAt), desc(captureReview.id));
 }
 
 export async function getLatestCaptureReview(
@@ -174,7 +192,7 @@ export async function getLatestCaptureReview(
     .select()
     .from(captureReview)
     .where(eq(captureReview.captureId, captureId))
-    .orderBy(desc(captureReview.decidedAt))
+    .orderBy(desc(captureReview.decidedAt), desc(captureReview.id))
     .limit(1);
   return row ?? null;
 }
@@ -210,6 +228,7 @@ export async function recordCaptureReview(
         id: capture.id,
         sourceId: capture.sourceId,
         status: capture.status,
+        fileKey: capture.fileKey,
       })
       .from(capture)
       .where(eq(capture.id, input.captureId))
@@ -218,6 +237,7 @@ export async function recordCaptureReview(
     if (existing.status !== "downloaded") {
       throw new CaptureNotReviewableError(existing.status);
     }
+    if (existing.fileKey) await lockCaptureOriginal(tx, existing.fileKey);
 
     const [review] = await tx
       .insert(captureReview)
@@ -226,6 +246,7 @@ export async function recordCaptureReview(
         decision: input.decision,
         decidedBy: input.decidedBy ?? null,
         notes: input.notes ?? null,
+        decidedAt: sql`clock_timestamp()`,
       })
       .returning();
     if (!review) throw new Error("capture_review insert returned no row");
