@@ -33,6 +33,18 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC, ea_app;
 REVOKE ALL ON SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
 GRANT USAGE ON SCHEMA identity, audit, jobs TO ea_app;
 REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, drizzle FROM PUBLIC, ea_app;
+
+-- Defaults belong to the migration role. PUBLIC's built-in routine EXECUTE
+-- is global, and any defaults added per schema must be revoked separately.
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
 
 -- Better Auth: registration, verification, session, 2FA and rate limiting.
 GRANT SELECT, INSERT, UPDATE ON identity."user", identity.rate_limit TO ea_app;
@@ -56,7 +68,6 @@ CREATE POLICY app_membership_insert_student ON identity.membership FOR INSERT TO
 
 -- pg-boss 12: common partition, runtime queue creation (DML only), job
 -- transitions and retention. Keep the migration metadata and DDL helpers private.
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA jobs FROM PUBLIC, ea_app;
 GRANT EXECUTE ON FUNCTION jobs.job_now(), jobs.create_queue(text, jsonb) TO ea_app;
 GRANT SELECT ON jobs.version TO ea_app;
 GRANT UPDATE (flow_on, monitor_backoff_on) ON jobs.version TO ea_app;

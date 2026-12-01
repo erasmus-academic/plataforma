@@ -68,6 +68,48 @@ describe("application database login (S-02)", () => {
     ]);
   });
 
+  it("revokes existing grants and keeps new objects private by default", async () => {
+    try {
+      await sql().query(`
+        CREATE SEQUENCE identity.permission_existing_seq;
+        CREATE FUNCTION identity.permission_existing() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+        CREATE FUNCTION audit.permission_existing() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+        GRANT USAGE ON SEQUENCE identity.permission_existing_seq TO PUBLIC, ea_app;
+        GRANT EXECUTE ON FUNCTION identity.permission_existing(), audit.permission_existing() TO PUBLIC, ea_app;
+        ALTER DEFAULT PRIVILEGES GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA audit GRANT EXECUTE ON ROUTINES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA audit GRANT SELECT ON TABLES TO PUBLIC;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE audit.permission_future_table (id integer);
+        CREATE SEQUENCE identity.permission_future_seq;
+        CREATE FUNCTION identity.permission_future() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+        CREATE FUNCTION audit.permission_future() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+
+      for (const statement of [
+        "SELECT nextval('identity.permission_existing_seq')",
+        "SELECT nextval('identity.permission_future_seq')",
+        "SELECT identity.permission_existing()",
+        "SELECT identity.permission_future()",
+        "SELECT audit.permission_existing()",
+        "SELECT audit.permission_future()",
+        "SELECT * FROM audit.permission_future_table",
+      ]) {
+        await expect(app.query(statement), statement).rejects.toMatchObject({
+          code: "42501",
+        });
+      }
+    } finally {
+      await sql().query(`
+        DROP TABLE IF EXISTS audit.permission_future_table;
+        DROP SEQUENCE IF EXISTS identity.permission_existing_seq, identity.permission_future_seq;
+        DROP FUNCTION IF EXISTS identity.permission_existing(), identity.permission_future(), audit.permission_existing(), audit.permission_future();
+      `);
+    }
+  });
+
   it.each([
     ["create a schema", "CREATE SCHEMA forbidden"],
     ["create a table in public", "CREATE TABLE public.forbidden (id integer)"],

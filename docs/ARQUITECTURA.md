@@ -429,8 +429,14 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 **Una tabla o columna**
 1. Edita el `schema.ts` del módulo dueño, en su `pgSchema`.
 2. Ejecuta `pnpm db:generate` y revisa el SQL generado.
-3. Si la web o el worker necesitan acceder a la tabla, concede en `runtime-access.sql` solo las operaciones que usan y verifica las permitidas y denegadas con `ea_app`.
+3. Si la web o el worker necesitan acceder a la tabla, aplica la receta de permisos del esquema y verifica las operaciones permitidas y denegadas con `ea_app`.
 4. Nunca edites una migración ya integrada. Es un cambio crítico (migraciones).
+
+**Un esquema nuevo en I1**
+1. Crea el esquema y sus objetos en la migración del módulo, con la cuenta de `DATABASE_ADMIN_URL` como propietaria.
+2. Añade el esquema a los `REVOKE` de esquema, tablas, secuencias y rutinas en `runtime-access.sql`. Inclúyelo también en los `ALTER DEFAULT PRIVILEGES IN SCHEMA`. La revocación global de `EXECUTE` a `PUBLIC` ya cubre las rutinas futuras de esa cuenta, incluso en esquemas nuevos.
+3. Si el módulo requiere acceso en ejecución, concede `USAGE` sobre el esquema a `ea_app`. Enumera las operaciones y los objetos en el mismo archivo. Por ejemplo, `GRANT SELECT ON catalog.course TO ea_app` permite leer esa tabla. Limita `UPDATE` a las columnas necesarias y añade `USAGE` sobre una secuencia concreta si la operación llama a `nextval`. Si hace falta ejecutar una rutina, concede `EXECUTE` por firma. Reserva los permisos por defecto para mantener los objetos nuevos cerrados.
+4. Ejecuta `pnpm db:migrate` y prueba con `DATABASE_URL` cada operación concedida y los accesos que deben fallar. Incluye una comprobación de objetos nuevos sin concesión explícita. Los cambios de permisos requieren revisión de Fernán o Juan (D09).
 
 **Una función pública de un módulo**
 1. Impleméntala dentro del módulo y expórtala en `src/index.ts`.
