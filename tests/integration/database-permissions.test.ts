@@ -147,6 +147,9 @@ describe("application database login (S-02)", () => {
       "UPDATE audit.event SET action = 'changed' WHERE false",
     ],
     ["delete audit events", "DELETE FROM audit.event WHERE false"],
+    ["truncate audit events", "TRUNCATE audit.event"],
+    ["delete users", 'DELETE FROM identity."user" WHERE false'],
+    ["delete accounts", "DELETE FROM identity.account WHERE false"],
     [
       "update team permissions",
       "UPDATE identity.membership SET revoked_at = now() WHERE false",
@@ -180,15 +183,116 @@ describe("application database login (S-02)", () => {
     expect((await tableAcl()).rows).toEqual(before.rows);
   });
 
-  it("cannot insert a team membership", async () => {
+  it("can update only password and updated_at on account", async () => {
+    const { rows } = await app.query<{ column_name: string }>(`
+      SELECT attname AS column_name FROM pg_attribute
+      WHERE attrelid = 'identity.account'::regclass AND attnum > 0 AND NOT attisdropped
+        AND attname NOT IN ('password', 'updated_at')
+    `);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const { column_name } of rows) {
+      const column = app.escapeIdentifier(column_name);
+      await expect(
+        app.query(
+          `UPDATE identity.account SET ${column} = DEFAULT WHERE false`,
+        ),
+        column_name,
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(
+      app.query(
+        "UPDATE identity.account SET password = NULL, updated_at = now() WHERE false",
+      ),
+    ).resolves.toMatchObject({ command: "UPDATE" });
+  });
+
+  it.each([
+    ["jobs.delete_queue(text)", "SELECT jobs.delete_queue('test.forbidden')"],
+    [
+      "jobs.job_table_run(text,text,text)",
+      "SELECT jobs.job_table_run('SELECT 1', 'job_common')",
+    ],
+    [
+      "jobs.job_table_run_async(text,integer,text,text,text)",
+      "SELECT jobs.job_table_run_async('test.forbidden', 1, 'SELECT 1', 'job_common')",
+    ],
+  ])(
+    "cannot execute the internal function %s",
+    async (signature, statement) => {
+      const { rows } = await app.query(
+        "SELECT has_function_privilege(current_user, $1, 'EXECUTE') AS allowed",
+        [signature],
+      );
+      expect(rows).toEqual([{ allowed: false }]);
+      await app.query("BEGIN");
+      try {
+        await expect(app.query(statement)).rejects.toMatchObject({
+          code: "42501",
+        });
+      } finally {
+        await app.query("ROLLBACK");
+      }
+    },
+  );
+
+  it("cannot modify an instance registry row even though it can lock it", async () => {
+    const {
+      rows: [instance],
+    } = await sql().query<{ id: string }>(`
+      INSERT INTO jobs.instance (
+        id, host, pid, version, node_version, heartbeat_seconds, supervise,
+        schedule, migrate, persist_queue_stats, persist_warnings
+      ) VALUES (gen_random_uuid(), 'test', 1, 'test', 'test', 60, false, false, false, false, false)
+      RETURNING id
+    `);
+    if (!instance) throw new Error("instance fixture was not inserted");
+
+    try {
+      await app.query("BEGIN");
+      try {
+        await expect(
+          app.query("SELECT id FROM jobs.instance WHERE id = $1 FOR UPDATE", [
+            instance.id,
+          ]),
+        ).resolves.toMatchObject({ rows: [instance] });
+        await expect(
+          app.query(
+            "UPDATE jobs.instance SET id = gen_random_uuid() WHERE id = $1",
+            [instance.id],
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+      } finally {
+        await app.query("ROLLBACK");
+      }
+    } finally {
+      await sql().query("DELETE FROM jobs.instance WHERE id = $1", [
+        instance.id,
+      ]);
+    }
+  });
+
+  it.each([
+    ["team role", "'team', 'global', NULL, NULL, NULL, NULL"],
+    ["institution scope", "'student', 'institution', 'test', NULL, NULL, NULL"],
+    ["a scope ID", "'student', 'global', 'test', NULL, NULL, NULL"],
+    [
+      "a granting user",
+      "'student', 'global', NULL, 'privilege-check', NULL, NULL",
+    ],
+    [
+      "an expiry",
+      "'student', 'global', NULL, NULL, now() + interval '1 day', NULL",
+    ],
+    ["a revocation", "'student', 'global', NULL, NULL, NULL, now()"],
+  ])("cannot insert a membership with %s", async (_label, fields) => {
     await app.query("BEGIN");
     try {
       await app.query(`INSERT INTO identity."user" (id, name, email)
                        VALUES ('privilege-check', '', 'privilege-check@example.test')`);
       await expect(
         app.query(`
-        INSERT INTO identity.membership (user_id, role, scope_type)
-        VALUES ('privilege-check', 'team', 'global')
+        INSERT INTO identity.membership (user_id, role, scope_type, scope_id, granted_by, valid_until, revoked_at)
+        VALUES ('privilege-check', ${fields})
       `),
       ).rejects.toMatchObject({ code: "42501" });
     } finally {
