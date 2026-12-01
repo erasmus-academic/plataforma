@@ -1,13 +1,20 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type FileStore, getFileStore } from "@ea/files";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
+import { lockCaptureOriginal } from "../capture-lock.ts";
 import {
   CaptureNotFoundError,
   type CaptureReviewRecord,
   type CaptureStatus,
 } from "../repository.ts";
-import { capture, captureReview, extraction, fragment } from "../schema.ts";
+import {
+  capture,
+  captureReview,
+  extraction,
+  fragment,
+  source,
+} from "../schema.ts";
 import { extractDocument } from "./extractor.ts";
 import type { ConnectorExtractionProfile, ExtractionOutput } from "./types.ts";
 
@@ -60,13 +67,16 @@ export async function extractCapture(
   }
 
   const files = input.files ?? getFileStore();
-  const bytes = await files.get(cap.fileKey);
+  const fileKey = cap.fileKey;
+  const bytes = await files.get(fileKey);
   const output = await extractDocument(
     { bytes, contentType: cap.contentType },
     input.profile,
   );
 
   return executor.transaction(async (tx) => {
+    // A review can only cover extractions committed before its decision.
+    await lockCaptureOriginal(tx, fileKey);
     const [extractionRow] = await tx
       .insert(extraction)
       .values({
@@ -77,6 +87,7 @@ export async function extractCapture(
         qualityReport: output.qualityReport,
         piiRemovedCount: output.pii.totalRemoved,
         piiBreakdown: output.pii.breakdown,
+        extractedAt: sql`clock_timestamp()`,
       })
       .returning();
 
@@ -110,6 +121,7 @@ export async function extractCapture(
           decision: "in_review",
           decidedBy: null,
           notes: `extraction_quality: ${output.qualityReport.reasons.join(", ")}`,
+          decidedAt: sql`clock_timestamp()`,
         })
         .returning();
       reviewRow = insertedReview ?? null;
@@ -140,6 +152,54 @@ export async function extractCapture(
       output,
     };
   });
+}
+
+/** Source-owned provenance. When required, checks the review under the same
+ * transaction lock as capture review writers. */
+export async function getExtractionOrigin(
+  extractionId: string,
+  tx: DbTransaction,
+  { checkReview = false } = {},
+) {
+  const [row] = await tx
+    .select({
+      extraction,
+      captureId: capture.id,
+      // Keep microseconds for ordering captures without relying on DateStyle.
+      capturedAt: sql<string>`to_char(${capture.capturedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')`,
+      captureStatus: capture.status,
+      fileKey: capture.fileKey,
+      institutionId: source.institutionId,
+    })
+    .from(extraction)
+    .innerJoin(capture, eq(extraction.captureId, capture.id))
+    .innerJoin(source, eq(capture.sourceId, source.id))
+    .where(eq(extraction.id, extractionId));
+  if (row?.captureStatus !== "downloaded" || !row.fileKey) return null;
+
+  if (checkReview) await lockCaptureOriginal(tx, row.fileKey);
+  const [review] = checkReview
+    ? await tx
+        .select({
+          valid: sql<boolean>`${captureReview.decision} = 'published'
+          AND ${captureReview.decidedAt} >= ${extraction.extractedAt}`,
+        })
+        .from(captureReview)
+        .innerJoin(
+          extraction,
+          eq(extraction.captureId, captureReview.captureId),
+        )
+        .where(eq(extraction.id, extractionId))
+        .orderBy(desc(captureReview.decidedAt), desc(captureReview.id))
+        .limit(1)
+    : [];
+  return {
+    extraction: row.extraction,
+    captureId: row.captureId,
+    capturedAt: row.capturedAt,
+    institutionId: row.institutionId,
+    reviewed: review?.valid ?? false,
+  };
 }
 
 export async function getLatestExtractionForCapture(

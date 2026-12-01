@@ -33,6 +33,7 @@ export {
   type ExtractionRecord,
   extractCapture,
   type FragmentRecord,
+  getExtractionOrigin,
   getLatestExtractionForCapture,
   listExtractionsForCapture,
   listFragmentsForExtraction,

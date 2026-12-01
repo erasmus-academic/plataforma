@@ -150,6 +150,29 @@ export async function listEntries(kind: EntryKind): Promise<EntryRecord[]> {
   return getDb().select().from(table).orderBy(asc(table.id));
 }
 
+export async function institutionExists(
+  id: string,
+  tx: DbTransaction,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: institution.id })
+    .from(institution)
+    .where(eq(institution.id, id));
+  return row !== undefined;
+}
+
+export async function getStudyPlanInstitutionId(
+  planId: string,
+  tx: DbTransaction,
+): Promise<string | null> {
+  const [row] = await tx
+    .select({ institutionId: degree.institutionId })
+    .from(studyPlan)
+    .innerJoin(degree, eq(studyPlan.degreeId, degree.id))
+    .where(eq(studyPlan.id, planId));
+  return row?.institutionId ?? null;
+}
+
 /** The caller must authorize the global team action before calling this API. */
 export async function saveEntry(
   kind: EntryKind,

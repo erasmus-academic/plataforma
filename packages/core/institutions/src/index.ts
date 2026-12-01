@@ -8,6 +8,8 @@ export {
 export {
   type EntryKind,
   type EntryRecord,
+  getStudyPlanInstitutionId,
+  institutionExists,
   listEntries,
   type SaveResult,
   saveEntry,
