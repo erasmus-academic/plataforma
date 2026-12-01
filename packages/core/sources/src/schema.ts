@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type {
   ExtractedFields,
+  FragmentField,
   FragmentLocator,
   PiiRemovalBreakdown,
   QualityReport,
@@ -260,7 +261,7 @@ export const fragment = sourcesSchema.table(
     captureId: uuid("capture_id")
       .notNull()
       .references(() => capture.id, { onDelete: "restrict" }),
-    field: text("field").notNull(),
+    field: text("field").$type<FragmentField>().notNull(),
     orderIndex: integer("order_index").notNull(),
     text: text("text").notNull(),
     locator: jsonb("locator").$type<FragmentLocator>().notNull(),

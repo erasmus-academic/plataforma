@@ -125,105 +125,99 @@ describe("authorize: student.area.enter", () => {
   });
 });
 
-describe.each(["team.backoffice.enter", "team.rules.manage"] as const)(
-  "authorize: %s",
-  (action) => {
-    it("allows team with MFA", () => {
-      expect(
-        authorize(
-          user([membership("team")], true),
-          action,
-          GLOBAL_RESOURCE,
-          NOW,
-        ),
-      ).toEqual(allowed);
-    });
+describe.each([
+  "team.backoffice.enter",
+  "team.rules.manage",
+  "team.sources.read",
+  "team.catalog.review",
+  "team.catalog.publish",
+] as const)("authorize: %s", (action) => {
+  it("allows team with MFA", () => {
+    expect(
+      authorize(user([membership("team")], true), action, GLOBAL_RESOURCE, NOW),
+    ).toEqual(allowed);
+  });
 
-    it("denies a visitor as unauthenticated", () => {
-      expect(
-        authorize({ kind: "visitor" }, action, GLOBAL_RESOURCE, NOW),
-      ).toEqual(denied("unauthenticated"));
-    });
+  it("denies a visitor as unauthenticated", () => {
+    expect(
+      authorize({ kind: "visitor" }, action, GLOBAL_RESOURCE, NOW),
+    ).toEqual(denied("unauthenticated"));
+  });
 
-    it("requires MFA for team", () => {
-      expect(
-        authorize(
-          user([membership("team")], false),
-          action,
-          GLOBAL_RESOURCE,
-          NOW,
-        ),
-      ).toEqual(denied("mfa_required"));
-    });
+  it("requires MFA for team", () => {
+    expect(
+      authorize(
+        user([membership("team")], false),
+        action,
+        GLOBAL_RESOURCE,
+        NOW,
+      ),
+    ).toEqual(denied("mfa_required"));
+  });
 
-    it("denies a student, with or without MFA", () => {
-      expect(
-        authorize(
-          user([membership("student")], true),
-          action,
-          GLOBAL_RESOURCE,
-          NOW,
-        ),
-      ).toEqual(denied("forbidden"));
-      expect(
-        authorize(
-          user([membership("student")], false),
-          action,
-          GLOBAL_RESOURCE,
-          NOW,
-        ),
-      ).toEqual(denied("forbidden"));
-    });
+  it("denies a student, with or without MFA", () => {
+    expect(
+      authorize(
+        user([membership("student")], true),
+        action,
+        GLOBAL_RESOURCE,
+        NOW,
+      ),
+    ).toEqual(denied("forbidden"));
+    expect(
+      authorize(
+        user([membership("student")], false),
+        action,
+        GLOBAL_RESOURCE,
+        NOW,
+      ),
+    ).toEqual(denied("forbidden"));
+  });
 
-    it("denies a user with no memberships, even with MFA", () => {
-      expect(authorize(user([], true), action, GLOBAL_RESOURCE, NOW)).toEqual(
-        denied("forbidden"),
-      );
-    });
-
-    it("does not reveal mfa_required to someone without a team membership", () => {
-      expect(authorize(user([], false), action, GLOBAL_RESOURCE, NOW)).toEqual(
-        denied("forbidden"),
-      );
-    });
-
-    it.each([
-      ["expired", { validUntil: hours(-1) }],
-      ["revoked", { revokedAt: hours(-1) }],
-      ["not yet valid", { validFrom: hours(1) }],
-    ])(
-      "denies a team membership that is %s, even with MFA",
-      (_l, overrides) => {
-        const m = membership("team", overrides);
-        expect(
-          authorize(user([m], true), action, GLOBAL_RESOURCE, NOW),
-        ).toEqual(denied("forbidden"));
-      },
+  it("denies a user with no memberships, even with MFA", () => {
+    expect(authorize(user([], true), action, GLOBAL_RESOURCE, NOW)).toEqual(
+      denied("forbidden"),
     );
+  });
 
-    it("denies an institution-scoped team membership", () => {
-      const m = membership("team", { scopeType: "institution", scopeId: "i" });
-      expect(authorize(user([m], true), action, GLOBAL_RESOURCE, NOW)).toEqual(
-        denied("forbidden"),
-      );
-    });
+  it("does not reveal mfa_required to someone without a team membership", () => {
+    expect(authorize(user([], false), action, GLOBAL_RESOURCE, NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
 
-    it("denies a user resource for a global action", () => {
-      expect(
-        authorize(
-          user([membership("team")], true),
-          action,
-          {
-            kind: "user",
-            ownerUserId: "another_user",
-            institutionId: "i",
-          } as unknown as typeof GLOBAL_RESOURCE,
-          NOW,
-        ),
-      ).toEqual(denied("forbidden"));
-    });
-  },
-);
+  it.each([
+    ["expired", { validUntil: hours(-1) }],
+    ["revoked", { revokedAt: hours(-1) }],
+    ["not yet valid", { validFrom: hours(1) }],
+  ])("denies a team membership that is %s, even with MFA", (_l, overrides) => {
+    const m = membership("team", overrides);
+    expect(authorize(user([m], true), action, GLOBAL_RESOURCE, NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
+
+  it("denies an institution-scoped team membership", () => {
+    const m = membership("team", { scopeType: "institution", scopeId: "i" });
+    expect(authorize(user([m], true), action, GLOBAL_RESOURCE, NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
+
+  it.each([
+    { kind: "institution", institutionId: "i" },
+    { kind: "user", ownerUserId: "another_user", institutionId: "i" },
+  ])("denies a $kind resource for a global action", (resource) => {
+    expect(
+      authorize(
+        user([membership("team")], true),
+        action,
+        resource as never,
+        NOW,
+      ),
+    ).toEqual(denied("forbidden"));
+  });
+});
 
 describe("authorize: account.security.manage", () => {
   const action = "account.security.manage";

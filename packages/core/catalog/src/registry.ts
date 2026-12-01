@@ -1,5 +1,5 @@
 import { recordAuditEvent } from "@ea/audit";
-import { type DbTransaction, getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { getStudyPlanInstitutionId, institutionExists } from "@ea/institutions";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -25,9 +25,10 @@ export type ResolveCourseInput = z.input<typeof courseInput>;
 export async function resolveCourse(
   input: ResolveCourseInput,
   actorUserId: string | null,
+  executor: Db | DbTransaction = getDb(),
 ): Promise<CourseRecord> {
   const values = courseInput.parse(input);
-  return getDb().transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     if (!(await institutionExists(values.institutionId, tx)))
       throw new CatalogError("institution_missing");
     const [inserted] = await tx
@@ -83,9 +84,10 @@ export type AssociatePlanCourseInput = z.input<typeof planCourseInput>;
 export async function associatePlanCourse(
   input: AssociatePlanCourseInput,
   actorUserId: string | null,
+  executor: Db | DbTransaction = getDb(),
 ): Promise<PlanCourseRecord> {
   const { credits, ...values } = planCourseInput.parse(input);
-  return getDb().transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     const identity = await loadCourse(values.courseId, tx);
     if (
       (await getStudyPlanInstitutionId(values.studyPlanId, tx)) !==

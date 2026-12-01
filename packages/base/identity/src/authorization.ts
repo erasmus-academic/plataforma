@@ -61,6 +61,9 @@ export type ResourceFor = {
   "team.backoffice.enter": GlobalResource;
   "team.institutions.manage": GlobalResource;
   "team.rules.manage": GlobalResource;
+  "team.sources.read": GlobalResource;
+  "team.catalog.review": GlobalResource;
+  "team.catalog.publish": GlobalResource;
   "account.security.manage": GlobalResource;
 };
 export type Action = keyof ResourceFor;
@@ -71,6 +74,9 @@ const EXPECTED_KIND: { [A in Action]: ResourceFor[A]["kind"] } = {
   "team.backoffice.enter": "global",
   "team.institutions.manage": "global",
   "team.rules.manage": "global",
+  "team.sources.read": "global",
+  "team.catalog.review": "global",
+  "team.catalog.publish": "global",
   "account.security.manage": "global",
 };
 
@@ -187,6 +193,9 @@ export function authorize<A extends Action>(
     case "team.backoffice.enter":
     case "team.institutions.manage":
     case "team.rules.manage":
+    case "team.sources.read":
+    case "team.catalog.review":
+    case "team.catalog.publish":
       return authorizeTeamAction(actor, resource as GlobalResource, now);
     default:
       // Unknown action at runtime (e.g. a cast): deny.

@@ -6,6 +6,7 @@ import {
   capture,
   capturePurge,
   captureReview,
+  extraction,
   fetchAttempt,
   source,
 } from "./schema.ts";
@@ -62,6 +63,20 @@ export class CaptureNotReviewableError extends Error {
   constructor(status: CaptureStatus) {
     super(`capture with status "${status}" cannot be reviewed`);
   }
+}
+
+export class CaptureReviewConflictError extends Error {
+  override name = "CaptureReviewConflictError";
+}
+
+export function latestCaptureReviewQuery(executor: Executor) {
+  return executor
+    .select({ decision: captureReview.decision })
+    .from(captureReview)
+    .where(eq(captureReview.captureId, capture.id))
+    .orderBy(desc(captureReview.decidedAt), desc(captureReview.id))
+    .limit(1)
+    .as("latest_review");
 }
 
 export type RegisterSourceInput = {
@@ -219,6 +234,8 @@ export async function recordCaptureReview(
     decision: CaptureReviewDecision;
     decidedBy?: string | null;
     notes?: string | null;
+    /** Interactive review only: reject terminal decisions and stale extraction views. */
+    expectedExtractionId?: string | null;
   },
   executor: Executor = getDb(),
 ): Promise<CaptureReviewRecord> {
@@ -238,6 +255,21 @@ export async function recordCaptureReview(
       throw new CaptureNotReviewableError(existing.status);
     }
     if (existing.fileKey) await lockCaptureOriginal(tx, existing.fileKey);
+    if (input.expectedExtractionId !== undefined) {
+      const latest = await getLatestCaptureReview(input.captureId, tx);
+      if (latest && latest.decision !== "in_review") {
+        throw new CaptureReviewConflictError();
+      }
+      const [current] = await tx
+        .select({ id: extraction.id })
+        .from(extraction)
+        .where(eq(extraction.captureId, input.captureId))
+        .orderBy(desc(extraction.extractedAt), desc(extraction.id))
+        .limit(1);
+      if ((current?.id ?? null) !== input.expectedExtractionId) {
+        throw new CaptureReviewConflictError();
+      }
+    }
 
     const [review] = await tx
       .insert(captureReview)

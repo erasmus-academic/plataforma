@@ -9,6 +9,7 @@ export {
   getPublicDegree,
   getPublicInstitution,
   listPublicInstitutions,
+  listStudyPlanLabels,
 } from "./public-catalog.ts";
 export {
   type EntryKind,

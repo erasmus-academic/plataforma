@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { recordAuditEvent } from "@ea/audit";
-import { type DbTransaction, getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import {
   type ExtractedFields,
   getExtractionOrigin,
@@ -94,9 +94,10 @@ async function validatedOrigin(
 export async function createCourseDraft(
   input: CreateCourseDraftInput,
   actorUserId: string | null,
+  executor: Db | DbTransaction = getDb(),
 ): Promise<EditionRecord> {
   const values = draftInput.parse(input);
-  return getDb().transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     const identity = await loadCourse(values.courseId, tx);
     const { editionFields } = await validatedOrigin(values, identity, tx);
     const [draft] = await tx
@@ -153,8 +154,9 @@ export type PublishCourseEditionResult = {
 export async function publishCourseEdition(
   draftId: string,
   actorUserId: string,
+  executor: Db | DbTransaction = getDb(),
 ): Promise<PublishCourseEditionResult> {
-  return getDb().transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     const [draft] = await tx
       .select()
       .from(courseEdition)
@@ -164,11 +166,6 @@ export async function publishCourseEdition(
     if (draft.status === "published")
       throw new CatalogError("edition_published");
 
-    // Read the current leaf after obtaining the transaction lock.
-    const key = `catalog.course_edition:${draft.courseId}:${draft.academicYear}`;
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
-    );
     const identity = await loadCourse(draft.courseId, tx);
     const { origin, editionFields } = await validatedOrigin(
       draftInput.parse(draft),
@@ -182,6 +179,12 @@ export async function publishCourseEdition(
       throw new CatalogError("extraction_invalid");
     }
 
+    // Take the source lock (above) before the edition lock in all callers.
+    // Read the current leaf after obtaining the edition lock.
+    const key = `catalog.course_edition:${draft.courseId}:${draft.academicYear}`;
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+    );
     const current = await currentEdition(
       draft.courseId,
       draft.academicYear,

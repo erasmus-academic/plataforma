@@ -11,12 +11,24 @@ export type EditionFilter = (
   | { studyPlanId: string }
 ) & { academicYear?: string };
 
+export function isCurrentEdition(db: Db | DbTransaction) {
+  const successor = alias(courseEdition, "successor");
+  return and(
+    eq(courseEdition.status, "published"),
+    notExists(
+      db
+        .select({ id: successor.id })
+        .from(successor)
+        .where(eq(successor.supersedesEditionId, courseEdition.id)),
+    ),
+  );
+}
+
 function editionConditions(
   db: Db | DbTransaction,
   filter: EditionFilter,
   current: boolean,
 ) {
-  const successor = alias(courseEdition, "successor");
   const scope =
     "courseId" in filter
       ? eq(courseEdition.courseId, filter.courseId)
@@ -35,17 +47,9 @@ function editionConditions(
           );
   return and(
     scope,
-    eq(courseEdition.status, "published"),
+    current ? isCurrentEdition(db) : eq(courseEdition.status, "published"),
     filter.academicYear
       ? eq(courseEdition.academicYear, filter.academicYear)
-      : undefined,
-    current
-      ? notExists(
-          db
-            .select({ id: successor.id })
-            .from(successor)
-            .where(eq(successor.supersedesEditionId, courseEdition.id)),
-        )
       : undefined,
   );
 }
