@@ -18,9 +18,27 @@ import {
   SourceNotFoundError,
 } from "../repository.ts";
 import { capture, source } from "../schema.ts";
+import {
+  AGH_CONNECTOR_ID,
+  aghConnector,
+  BERGEN_CONNECTOR_ID,
+  BRNO_FIT_CONNECTOR_ID,
+  bergenConnector,
+  brnoFitConnector,
+  JONKOPING_CONNECTOR_ID,
+  jonkopingConnector,
+  LODZ_CONNECTOR_ID,
+  lodzConnector,
+  PAZMANY_CONNECTOR_ID,
+  POLIMI_CONNECTOR_ID,
+  pazmanyConnector,
+  polimiConnector,
+  TU_DRESDEN_CONNECTOR_ID,
+  tuDresdenConnector,
+} from "./destinations/index.ts";
 import type {
   ConnectorFetchOptions,
-  OriginConnectorId,
+  ConnectorId,
   SourceConnector,
 } from "./types.ts";
 import { UAM_CONNECTOR_ID, uamConnector } from "./uam.ts";
@@ -37,20 +55,28 @@ export class UnknownConnectorError extends Error {
 }
 
 /**
- * Typed registry of approved source connectors, binding each connector id to
- * its AR-13 normalizer, deterministic extraction/PII profile and polite fetch
- * strategy.
+ * Typed registry of approved source connectors (origin FU-01..FU-02 and
+ * destination FU-03..FU-10), binding each connector id to its AR-13
+ * normalizer, deterministic extraction/PII profile, host restrictions and
+ * polite fetch strategy.
  */
-export const SOURCE_CONNECTORS: Readonly<
-  Record<OriginConnectorId, SourceConnector>
-> = Object.freeze({
-  [URJC_CONNECTOR_ID]: urjcConnector,
-  [UAM_CONNECTOR_ID]: uamConnector,
-});
+export const SOURCE_CONNECTORS: Readonly<Record<ConnectorId, SourceConnector>> =
+  Object.freeze({
+    [URJC_CONNECTOR_ID]: urjcConnector,
+    [UAM_CONNECTOR_ID]: uamConnector,
+    [BRNO_FIT_CONNECTOR_ID]: brnoFitConnector,
+    [JONKOPING_CONNECTOR_ID]: jonkopingConnector,
+    [BERGEN_CONNECTOR_ID]: bergenConnector,
+    [PAZMANY_CONNECTOR_ID]: pazmanyConnector,
+    [AGH_CONNECTOR_ID]: aghConnector,
+    [TU_DRESDEN_CONNECTOR_ID]: tuDresdenConnector,
+    [POLIMI_CONNECTOR_ID]: polimiConnector,
+    [LODZ_CONNECTOR_ID]: lodzConnector,
+  });
 
 export function isRegisteredConnectorId(
   connectorId: string,
-): connectorId is OriginConnectorId {
+): connectorId is ConnectorId {
   return Object.hasOwn(SOURCE_CONNECTORS, connectorId);
 }
 
@@ -97,7 +123,7 @@ export type ExtractCaptureWithConnectorResult = {
   fragments: FragmentRecord[];
   review: CaptureReviewRecord | null;
   reused: boolean;
-  connectorId: OriginConnectorId;
+  connectorId: ConnectorId;
 };
 
 /**
