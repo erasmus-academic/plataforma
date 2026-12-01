@@ -108,6 +108,11 @@ export function SignInForm({ next }: { next: string }) {
             {pending ? t("SignIn.submitting") : t("SignIn.submit")}
           </Button>
           <p className="text-sm">
+            <Link href="/recuperar-contrasena" className="underline">
+              {t("SignIn.forgotPasswordLink")}
+            </Link>
+          </p>
+          <p className="text-sm">
             {t("SignIn.noAccount")}{" "}
             <Link href="/registro" className="underline">
               {t("SignIn.signUpLink")}

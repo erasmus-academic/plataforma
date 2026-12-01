@@ -38,8 +38,36 @@
     "genericError": "No hemos podido iniciar sesión. Comprueba el correo y la contraseña, y que hayas confirmado tu correo electrónico.",
     "submit": "Entrar",
     "submitting": "Entrando…",
+    "forgotPasswordLink": "¿Has olvidado tu contraseña?",
     "noAccount": "¿No tienes cuenta?",
     "signUpLink": "Crear cuenta"
+  },
+  "ForgotPassword": {
+    "metaTitle": "Recuperar contraseña",
+    "title": "Recuperar contraseña",
+    "description": "Escribe tu correo electrónico y, si existe una cuenta asociada, te enviaremos un enlace para elegir una nueva contraseña.",
+    "submit": "Enviar enlace",
+    "submitting": "Enviando…",
+    "sentTitle": "Revisa tu correo",
+    "sentDescription": "Si existe una cuenta con ese correo electrónico, te hemos enviado un enlace para restablecer tu contraseña.",
+    "sentBody": "El enlace caduca en una hora. Si no lo encuentras, mira en la carpeta de correo no deseado.",
+    "backToSignIn": "Volver a entrar"
+  },
+  "ResetPassword": {
+    "metaTitle": "Restablecer contraseña",
+    "title": "Elegir nueva contraseña",
+    "description": "Escribe una nueva contraseña para tu cuenta. Por seguridad, se cerrarán las sesiones anteriores.",
+    "newPasswordLabel": "Nueva contraseña",
+    "submit": "Guardar nueva contraseña",
+    "submitting": "Guardando…",
+    "invalidTokenTitle": "Enlace no válido o caducado",
+    "invalidTokenBody": "Este enlace ya no sirve para cambiar la contraseña. Solicita uno nuevo.",
+    "requestNewLink": "Pedir un nuevo enlace",
+    "doneTitle": "Contraseña actualizada",
+    "doneDescription": "Ya puedes entrar con tu nueva contraseña.",
+    "doneBody": "Por seguridad, hemos cerrado las sesiones anteriores.",
+    "signInLink": "Ir a entrar",
+    "genericError": "No hemos podido actualizar la contraseña. Solicita un enlace nuevo e inténtalo otra vez."
   },
   "SignUp": {
     "metaTitle": "Crear cuenta",
