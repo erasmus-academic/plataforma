@@ -50,6 +50,13 @@
       "when": 1796156179212,
       "tag": "0006_extraction",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796157471661,
+      "tag": "0007_institutions_rules",
+      "breakpoints": true
     }
   ]
 }

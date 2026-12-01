@@ -4,11 +4,14 @@ import {
   check,
   date,
   foreignKey,
+  jsonb,
   pgSchema,
   text,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+import { type RuleParameters, ruleTypes } from "./rule-parameters.ts";
+import { ruleSourceUrlPattern } from "./rule-source.ts";
 
 export const institutions = pgSchema("institutions");
 
@@ -90,6 +93,8 @@ export const degree = institutions.table(
   },
   (table) => [
     requiredSource(table),
+    unique().on(table.institutionId, table.id),
+    unique().on(table.institutionId, table.id, table.centreId),
     foreignKey({
       columns: [table.institutionId, table.centreId],
       foreignColumns: [centre.institutionId, centre.id],
@@ -160,5 +165,68 @@ export const vocabularyTerm = institutions.table(
     requiredSource(table),
     orderedDates(table),
     unique().on(table.institutionId, table.key, table.scope, table.validFrom),
+  ],
+);
+
+export const rule = institutions.table(
+  "rule",
+  {
+    ...sourcedRecord(),
+    ...validity(),
+    institutionId: uuid("institution_id")
+      .notNull()
+      .references(() => institution.id, { onDelete: "restrict" }),
+    centreId: uuid("centre_id"),
+    degreeId: uuid("degree_id"),
+    studyPlanId: uuid("study_plan_id"),
+    previousId: uuid("previous_id")
+      .unique()
+      .references((): AnyPgColumn => rule.id, { onDelete: "restrict" }),
+    type: text("type", { enum: ruleTypes }).notNull(),
+    params: jsonb("params").$type<RuleParameters["params"]>().notNull(),
+    status: text("status", { enum: ["draft", "published"] }).notNull(),
+  },
+  (table) => [
+    requiredSource(table),
+    orderedDates(table),
+    check(
+      "rule_source_url",
+      sql`${table.sourceUrl} ~ ${sql.raw(`'${ruleSourceUrlPattern}'`)}
+        AND char_length(${table.sourceUrl}) <= 2048`,
+    ),
+    check(
+      "rule_source_quote",
+      sql`${table.sourceQuote} ~ '[^[:space:]   -   　﻿]'
+        AND char_length(${table.sourceQuote}) <= 4000`,
+    ),
+    check(
+      "rule_plan_requires_degree",
+      sql`${table.studyPlanId} IS NULL OR ${table.degreeId} IS NOT NULL`,
+    ),
+    check("rule_status", sql`${table.status} IN ('draft', 'published')`),
+    check(
+      "rule_type",
+      sql`${table.type} IN (${sql.join(
+        ruleTypes.map((type) => sql.raw(`'${type}'`)),
+        sql`, `,
+      )})`,
+    ),
+    check("rule_params_object", sql`jsonb_typeof(${table.params}) = 'object'`),
+    foreignKey({
+      columns: [table.institutionId, table.centreId],
+      foreignColumns: [centre.institutionId, centre.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.institutionId, table.degreeId],
+      foreignColumns: [degree.institutionId, degree.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.institutionId, table.degreeId, table.centreId],
+      foreignColumns: [degree.institutionId, degree.id, degree.centreId],
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.degreeId, table.studyPlanId],
+      foreignColumns: [studyPlan.degreeId, studyPlan.id],
+    }).onDelete("restrict"),
   ],
 );

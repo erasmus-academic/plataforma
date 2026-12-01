@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ruleParameters } from "./rule-parameters.ts";
+import { ruleSourceUrlPattern } from "./rule-source.ts";
 
 const title = z.string().trim().min(1).max(200);
 const code = z.string().trim().min(1).max(80);
@@ -10,8 +12,10 @@ const webUrl = z
   .regex(/^https?:\/\/[^\s]+$/i)
   .pipe(z.url({ protocol: /^https?$/ }))
   .refine((value) => {
-    const url = new URL(value);
-    return Boolean(url.hostname) && !url.username && !url.password;
+    const url = URL.parse(value);
+    return (
+      url !== null && Boolean(url.hostname) && !url.username && !url.password
+    );
   });
 
 function optional<T extends z.ZodType>(schema: T) {
@@ -47,6 +51,31 @@ const academicYear = z
   );
 
 export const entryId = uuid;
+
+export const ruleEvidence = z.object({
+  ...source,
+  sourceUrl: webUrl.refine((value) =>
+    new RegExp(ruleSourceUrlPattern).test(value),
+  ),
+});
+
+export const ruleScope = z.object({
+  institutionId: uuid,
+  centreId: optional(uuid),
+  degreeId: optional(uuid),
+  studyPlanId: optional(uuid),
+});
+
+export const ruleInput = z.intersection(
+  ruleParameters,
+  ruleEvidence
+    .extend({
+      ...validity,
+      status: z.enum(["draft", "published"]),
+    })
+    .refine(datesInOrder, { path: ["validUntil"] }),
+);
+
 export const entryInput = {
   institution: z.object({
     ...source,
