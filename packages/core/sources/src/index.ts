@@ -2,10 +2,15 @@
 export const moduleInfo = { name: "sources", layer: "core" } as const;
 
 export {
+  DEFAULT_MAX_REDIRECTS,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  DEFAULT_ROBOTS_TIMEOUT_MS,
   type FetchLike,
   type FetchSourceInput,
   type FetchSourceResult,
   fetchSource,
+  MAX_RETRY_AFTER_MS,
+  MAX_ROBOTS_BYTES,
 } from "./fetcher.ts";
 export { sourceFetchJob } from "./jobs.ts";
 export {
@@ -19,17 +24,18 @@ export {
 } from "./normalizer.ts";
 export { DEFAULT_MIN_INTERVAL_MS, HostRateLimiter } from "./rate-limiter.ts";
 export {
-  assertHttpUrl,
   CaptureNotFoundError,
+  CaptureNotReviewableError,
   type CaptureRecord,
   type CaptureReviewDecision,
   type CaptureReviewRecord,
   type CaptureStatus,
   type FetchAttemptRecord,
   type FetchOutcome,
+  getLatestCaptureReview,
   getLatestContentCapture,
   getSourceById,
-  InvalidSourceUrlError,
+  listCaptureReviews,
   listCapturesForSource,
   listFetchAttemptsForSource,
   type RegisterSourceInput,
@@ -41,6 +47,7 @@ export {
   type SourceRecord,
   type SourceStatus,
   type TdmReservation,
+  updateSourceStatus,
 } from "./repository.ts";
 export {
   type CachedRobotsEntry,
@@ -49,6 +56,7 @@ export {
   DEFAULT_USER_AGENT,
   evaluateRobots,
   isSoft404RobotsResponse,
+  MAX_CRAWL_DELAY_SECONDS,
   type ParsedRobots,
   parseRobotsTxt,
   RobotsCache,
@@ -61,3 +69,12 @@ export {
   hasTdmReservationHeader,
   hasTdmReservationMeta,
 } from "./tdm.ts";
+export {
+  assertHttpUrl,
+  assertSafeFetchTarget,
+  type DnsLookupFn,
+  InvalidSourceUrlError,
+  isPrivateOrReservedIp,
+  UnsafeFetchTargetError,
+  type UrlSafetyOptions,
+} from "./url-safety.ts";

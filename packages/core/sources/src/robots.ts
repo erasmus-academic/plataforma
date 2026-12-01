@@ -1,6 +1,8 @@
 export const DEFAULT_BOT_NAME = "ErasmusAcademicBot";
 export const DEFAULT_USER_AGENT =
   "ErasmusAcademicBot/1.0 (+https://github.com/erasmus-academic/plataforma)";
+/** Upper bound on Crawl-delay so a hostile robots.txt cannot stall a worker job. */
+export const MAX_CRAWL_DELAY_SECONDS = 60;
 
 export type RobotsRule = {
   allow: boolean;
@@ -25,7 +27,7 @@ export type RobotsEvaluation = {
 export type RobotsFetchStatus = "allowed" | "disallowed" | "missing" | "error";
 
 export type CachedRobotsEntry = {
-  status: Exclude<RobotsFetchStatus, "allowed">;
+  status: "parsed" | "disallowed" | "missing" | "error";
   parsed: ParsedRobots | null;
   rawRules: string | null;
   checkedAt: Date;
@@ -74,7 +76,10 @@ export function parseRobotsTxt(content: string): ParsedRobots {
     } else if (field === "crawl-delay" && value) {
       const parsed = Number.parseFloat(value);
       if (Number.isFinite(parsed) && parsed > 0) {
-        current.crawlDelaySeconds = Math.ceil(parsed);
+        current.crawlDelaySeconds = Math.min(
+          MAX_CRAWL_DELAY_SECONDS,
+          Math.ceil(parsed),
+        );
       }
     }
   }
@@ -82,16 +87,42 @@ export function parseRobotsTxt(content: string): ParsedRobots {
   return { groups };
 }
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * Linear-time wildcard matcher for RFC 9309 `*` wildcards (ReDoS-free).
+ */
+function matchWildcardFull(pattern: string, target: string): boolean {
+  let pi = 0;
+  let ti = 0;
+  let starPi = -1;
+  let starTi = 0;
+
+  while (ti < target.length) {
+    if (pi < pattern.length && pattern[pi] === "*") {
+      starPi = pi;
+      starTi = ti;
+      pi++;
+    } else if (pi < pattern.length && pattern[pi] === target[ti]) {
+      pi++;
+      ti++;
+    } else if (starPi !== -1) {
+      pi = starPi + 1;
+      starTi++;
+      ti = starTi;
+    } else {
+      return false;
+    }
+  }
+
+  while (pi < pattern.length && pattern[pi] === "*") {
+    pi++;
+  }
+  return pi === pattern.length;
 }
 
 function patternMatches(pattern: string, target: string): boolean {
   const anchoredEnd = pattern.endsWith("$");
-  const core = anchoredEnd ? pattern.slice(0, -1) : pattern;
-  const regexBody = core.split("*").map(escapeRegex).join(".*");
-  const regex = new RegExp(`^${regexBody}${anchoredEnd ? "$" : ""}`);
-  return regex.test(target);
+  const core = anchoredEnd ? pattern.slice(0, -1) : `${pattern}*`;
+  return matchWildcardFull(core, target);
 }
 
 /**

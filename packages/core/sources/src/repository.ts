@@ -1,7 +1,8 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { capture, captureReview, fetchAttempt, source } from "./schema.ts";
+import { assertHttpUrl, type UrlSafetyOptions } from "./url-safety.ts";
 
 type Executor = Db | DbTransaction;
 
@@ -17,12 +18,9 @@ export type TdmReservation = "none" | "reserved" | "unknown";
 export type CaptureStatus =
   | "discovered"
   | "downloaded"
-  | "extracted"
-  | "in_review"
-  | "published"
   | "unavailable"
   | "reserved";
-export type CaptureReviewDecision = "in_review" | "approved" | "rejected";
+export type CaptureReviewDecision = "in_review" | "published" | "rejected";
 export type FetchOutcome =
   | "downloaded"
   | "not_modified"
@@ -52,24 +50,11 @@ export class CaptureNotFoundError extends Error {
   }
 }
 
-export class InvalidSourceUrlError extends Error {
-  override name = "InvalidSourceUrlError";
-  constructor() {
-    super("source url must be a valid http or https URL");
+export class CaptureNotReviewableError extends Error {
+  override name = "CaptureNotReviewableError";
+  constructor(status: CaptureStatus) {
+    super(`capture with status "${status}" cannot be reviewed`);
   }
-}
-
-export function assertHttpUrl(rawUrl: string): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new InvalidSourceUrlError();
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new InvalidSourceUrlError();
-  }
-  return parsed;
 }
 
 export type RegisterSourceInput = {
@@ -77,19 +62,23 @@ export type RegisterSourceInput = {
   url: string;
   kind: SourceKind;
   connector: string;
+  status?: SourceStatus;
   minIntervalSeconds?: number;
   legalNoticeUrl?: string | null;
   legalNoticeSummary?: string | null;
   tdmReservation?: TdmReservation;
-};
+} & UrlSafetyOptions;
 
 /** Registers a new source in `sources.source`. */
 export async function registerSource(
   input: RegisterSourceInput,
   executor: Executor = getDb(),
 ): Promise<SourceRecord> {
-  assertHttpUrl(input.url);
-  if (input.legalNoticeUrl) assertHttpUrl(input.legalNoticeUrl);
+  const urlOptions: UrlSafetyOptions = {
+    allowPrivateAddresses: input.allowPrivateAddresses,
+  };
+  assertHttpUrl(input.url, urlOptions);
+  if (input.legalNoticeUrl) assertHttpUrl(input.legalNoticeUrl, urlOptions);
   const [row] = await executor
     .insert(source)
     .values({
@@ -97,6 +86,7 @@ export async function registerSource(
       url: input.url,
       kind: input.kind,
       connector: input.connector,
+      status: input.status ?? "active",
       minIntervalSeconds: input.minIntervalSeconds ?? 5,
       legalNoticeUrl: input.legalNoticeUrl ?? null,
       legalNoticeSummary: input.legalNoticeSummary ?? null,
@@ -104,6 +94,20 @@ export async function registerSource(
     })
     .returning();
   if (!row) throw new Error("source insert returned no row");
+  return row;
+}
+
+export async function updateSourceStatus(
+  sourceId: string,
+  status: SourceStatus,
+  executor: Executor = getDb(),
+): Promise<SourceRecord> {
+  const [row] = await executor
+    .update(source)
+    .set({ status })
+    .where(eq(source.id, sourceId))
+    .returning();
+  if (!row) throw new SourceNotFoundError();
   return row;
 }
 
@@ -119,14 +123,7 @@ export async function getSourceById(
   return row ?? null;
 }
 
-const CONTENT_CAPTURE_STATUSES: CaptureStatus[] = [
-  "downloaded",
-  "extracted",
-  "in_review",
-  "published",
-];
-
-/** Latest capture with content (for ETag, Last-Modified and text-hash comparison). */
+/** Latest capture with downloaded content (for ETag, Last-Modified and text-hash comparison). */
 export async function getLatestContentCapture(
   sourceId: string,
   sourceUrl: string,
@@ -139,7 +136,7 @@ export async function getLatestContentCapture(
       and(
         eq(capture.sourceId, sourceId),
         eq(capture.sourceUrl, sourceUrl),
-        inArray(capture.status, CONTENT_CAPTURE_STATUSES),
+        eq(capture.status, "downloaded"),
       ),
     )
     .orderBy(desc(capture.capturedAt), desc(capture.createdAt))
@@ -158,6 +155,30 @@ export async function listCapturesForSource(
     .orderBy(desc(capture.capturedAt), desc(capture.createdAt));
 }
 
+export async function listCaptureReviews(
+  captureId: string,
+  executor: Executor = getDb(),
+): Promise<CaptureReviewRecord[]> {
+  return executor
+    .select()
+    .from(captureReview)
+    .where(eq(captureReview.captureId, captureId))
+    .orderBy(desc(captureReview.decidedAt));
+}
+
+export async function getLatestCaptureReview(
+  captureId: string,
+  executor: Executor = getDb(),
+): Promise<CaptureReviewRecord | null> {
+  const [row] = await executor
+    .select()
+    .from(captureReview)
+    .where(eq(captureReview.captureId, captureId))
+    .orderBy(desc(captureReview.decidedAt))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function listFetchAttemptsForSource(
   sourceId: string,
   executor: Executor = getDb(),
@@ -169,7 +190,11 @@ export async function listFetchAttemptsForSource(
     .orderBy(desc(fetchAttempt.attemptedAt));
 }
 
-/** Records a review decision on a capture and advances its status when approved. */
+/**
+ * Records an append-only review decision on a downloaded capture.
+ * `sources.capture` is never mutated (ARQUITECTURA §12.4/§13); publication and
+ * rejection state are derived from the latest row in `sources.capture_review`.
+ */
 export async function recordCaptureReview(
   input: {
     captureId: string;
@@ -181,11 +206,18 @@ export async function recordCaptureReview(
 ): Promise<CaptureReviewRecord> {
   return executor.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: capture.id, sourceId: capture.sourceId })
+      .select({
+        id: capture.id,
+        sourceId: capture.sourceId,
+        status: capture.status,
+      })
       .from(capture)
       .where(eq(capture.id, input.captureId))
       .limit(1);
     if (!existing) throw new CaptureNotFoundError();
+    if (existing.status !== "downloaded") {
+      throw new CaptureNotReviewableError(existing.status);
+    }
 
     const [review] = await tx
       .insert(captureReview)
@@ -198,13 +230,6 @@ export async function recordCaptureReview(
       .returning();
     if (!review) throw new Error("capture_review insert returned no row");
 
-    const nextStatus: CaptureStatus =
-      input.decision === "approved" ? "published" : "in_review";
-    await tx
-      .update(capture)
-      .set({ status: nextStatus })
-      .where(eq(capture.id, input.captureId));
-
     await recordAuditEvent(
       {
         actorUserId: input.decidedBy ?? null,
@@ -214,7 +239,6 @@ export async function recordCaptureReview(
         metadata: {
           sourceId: existing.sourceId,
           decision: input.decision,
-          status: nextStatus,
         },
       },
       tx,
