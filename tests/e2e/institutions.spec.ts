@@ -33,6 +33,9 @@ async function create(
   values: Record<string, string>,
 ) {
   await page.getByRole("link", { name: heading, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: heading, level: 1 }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Crear registro" }).click();
   for (const [label, value] of Object.entries(values)) {
     const field = page.getByLabel(label, { exact: true });
