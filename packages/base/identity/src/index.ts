@@ -19,4 +19,10 @@ export {
   type Actor,
   authorize,
   type Decision,
+  GLOBAL_RESOURCE,
+  type GlobalResource,
+  type InstitutionResource,
+  type Resource,
+  type ResourceFor,
+  type UserResource,
 } from "./authorization.ts";
