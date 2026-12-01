@@ -339,7 +339,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), Container Apps Job del worker en su propio entorno `ea-pruebas-jobs-env` (una ejecución diaria y arranques a mano; sin coste en reposo; su despliegue se activa con la variable `DEPLOY_WORKER`), PostgreSQL B1ms, Blob Storage privado (LRS, contenedor `files`) y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
 | Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
 
-Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`. La captura de errores se activa en ejecución con `SENTRY_DSN`. La configuración de Sentry y su residencia en la UE se documentan en el README.
+Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`. La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
 
 ### 12.7 Convenciones
 
