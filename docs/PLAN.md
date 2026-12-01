@@ -463,7 +463,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 
 **Gestión centralizada:**
 - **Decisiones de marca:** en DECISIONES.md, sección «Marca», con IDs `MA-xx`.
-- **Archivos de trabajo:** en una herramienta de diseño compartida (decisión M0).
+- **Archivos de trabajo:** en Figma Education (equipo compartido, decisión MA-01).
 - **Entregables finales:** en `brand/` dentro del repositorio: logos en SVG, exportaciones, `tokens.json` y `brand/README.md` como guía de marca.
 - **La guía de marca es la única fuente de verdad visual.**
 
@@ -502,7 +502,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | **Decidida:** las dos se pueden conectar, con condiciones (FU-01 y FU-02 en DECISIONES) | Juan, 30/11/2026 |
 | Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
 | Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02 en adelante | Decidir con números (I2-01) | Fernán y Juan |
-| Q-04 | Herramienta de diseño | M1–M4 | Figma (gratis para estudiantes verificados) o Penpot (libre) | Fernán y Juan |
+| Q-04 | Herramienta de diseño | M1–M4 | **Decidida (MA-01):** Figma Education como espacio compartido de trabajo (con verificación SheerID y uso no comercial mientras seamos estudiantes) y `brand/` en Git como única fuente de verdad | Fernán y Juan, 01/12/2026 |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
 | Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |

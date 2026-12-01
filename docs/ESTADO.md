@@ -29,7 +29,8 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | S-12 | Acciones de GitHub fijadas por SHA (con prueba automática) y Dependabot semanal para Actions, npm y Docker (#54) | Juan | Hecho |
 | S-15 | Auditoría protegida en la base de datos (#105); antes de cerrar I1 | Libre | Listo |
 | S-16 | Aviso diario del worker (#72): flujo `worker-watch`, cada día a las 05:30 UTC | Juan | Hecho |
-| M0 · M1 | Organizar la fase de marca; nombre | Fernán y Juan | Listos |
+| M0 | Organizar la fase de marca (#57): Figma Education, `MA-01` y `brand/README.md` | Fernán | En revisión (PR) |
+| M1 | Nombre definitivo (#58) | Fernán y Juan | Listo tras M0 |
 
 **Incorporación de Juan:**
 1. Aceptar la invitación a `erasmus-academic` (propietario).
@@ -39,7 +40,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 ## Pendiente de decidir
 
-Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primera es **Q-04** (herramienta de diseño). Q-01 (FU-01 y FU-02) y Q-02 (destinos piloto) se decidieron el 30/11.
+Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q-05, Q-06, Q-07 y Q-08; Q-04 (herramienta de diseño, MA-01) se decidió el 01/12, y Q-01 (FU-01 y FU-02), Q-02 (destinos piloto) y Q-09 (D18) el 30/11.
 
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
@@ -47,6 +48,7 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 
 ## Últimos cambios
 
+- 01/12/2026 · M0 (#57): organizada la fase de marca con Figma Education como espacio de trabajo, `brand/` en Git como única fuente de verdad (`brand/README.md`), decisión `MA-01` registrada y `Q-04` cerrada.
 - 01/12/2026 · S-02 (#44, PR #101): `ea_app` para la web y el worker, separado de migraciones y administración, con verificador SCRAM, permisos por operación y pruebas negativas. Se comprobó el mantenimiento de pg-boss y el borrado de filas caducadas de `identity.rate_limit` como `ea_app`, y se bloqueó el acceso administrativo desde la web. Rama actualizada con I1-15 y FU-03–FU-10. La autorización por recurso funciona con los permisos concedidos a `ea_app`.
 - 01/12/2026 · I1-15 (#104): `authorize(actor, action, resource)` con tipo de recurso por acción (`ResourceFor`), ámbito de institución (`membershipCovers`), helper común con MFA para acciones del equipo (`authorizeTeamAction`) y recurso construido siempre con datos de la base.
 - 01/12/2026 · Fuentes piloto de destino (`FU-03`–`FU-10`, DECISIONES): aprobadas las 8 fuentes evaluadas en DOMINIO 5.2 para `pruebas` con sus condiciones; Brno FIT (`GPTBot`/`ClaudeBot`) y TU Dresden (Impressum) quedan bloqueadas para producción hasta la consulta legal `Q-06`.
@@ -56,4 +58,3 @@ Las que bloquean paquetes (Q-03 a Q-09) están en PLAN.md, apartado 9. La primer
 - 01/12/2026 · I1-10 hecho: destinos de la URJC (Brno, TU Dresden, Politecnico di Milano, Lodz y Jönköping), indicados por Fernán. Brno se comparte con la UAM; las fuentes de los 8 destinos piloto quedan evaluadas en DOMINIO (apdo. 5.2).
 - 01/12/2026 · #15 y #75 al plan (Fernán y Juan): I1-05 detecta cambios por la huella del texto (AR-13) e I1-16 borra las guías originales a los 30 días de revisarlas y como máximo a los 90 (D18, Q-09). I1-05 queda listo para empezar.
 - 01/12/2026 · Preparación para la universidad sin reescribir (#65): paquetes I1-15, I2-13 y S-15, aclaración de I2-10 y decisiones AR-08 a AR-10 y D17.
-- 30/11/2026 · S-06 (#48): regeneración de códigos de respaldo en `/cuenta/seguridad` exigiendo contraseña, con aviso de invalidación de los códigos anteriores, auditoría `mfa.backup_codes_regenerated` (solo identificadores, sin códigos) y pruebas unitarias, de integración y E2E.
