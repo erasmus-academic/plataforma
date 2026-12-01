@@ -18,7 +18,7 @@ const ERROR_TYPES = new Set([
   "URIError",
 ]);
 const WEB_BUILD_FILE =
-  /(?:^|\/)(\.next\/server\/(?:app|chunks)\/(?:[\w[\]-]+\/)*[\w.[\]-]+\.js)$/;
+  /(?:^|\/)(\.next\/server\/(?:app|chunks)\/(?:(?:[\w[\]-]+|\[\.\.\.[\w-]+\]|\[\[\.\.\.[\w-]+\]\])\/)*[\w.@[\]-]+\.js)$/;
 const WORKER_FILE = /(?:^|\/)(dist\/main\.js|src\/(?:main|handlers)\.ts)$/;
 
 function codeFrame(
@@ -26,7 +26,7 @@ function codeFrame(
   component: Component,
 ): StackFrame | undefined {
   const path = frame.filename?.replaceAll("\\", "/");
-  if (!path) return;
+  if (!path || (component === "web" && path.split("/").includes(".."))) return;
   const filename =
     component === "web"
       ? path.match(WEB_BUILD_FILE)?.[1]
