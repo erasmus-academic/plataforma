@@ -186,6 +186,91 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("can read and insert catalog records and transition a draft to published", async () => {
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [course],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO catalog.course (institution_id, code, title)
+        VALUES (gen_random_uuid(), 'PERMISSION-01', 'Synthetic catalog course') RETURNING id
+      `);
+      const {
+        rows: [draft],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO catalog.course_edition
+          (course_id, academic_year, credits_value, credits_system, period_normalized,
+           languages, extraction_id, field_fragment_refs)
+        VALUES ($1, '2026-27', 4.35, 'hp', 'desconocido', '{}', gen_random_uuid(), '{}')
+        RETURNING id
+      `,
+        [course?.id],
+      );
+      await app.query(
+        "INSERT INTO catalog.plan_course (study_plan_id, course_id) VALUES (gen_random_uuid(), $1)",
+        [course?.id],
+      );
+      const { rows } = await app.query(
+        `
+        UPDATE catalog.course_edition
+        SET status = 'published', published_at = now(), published_by = 'test'
+        WHERE id = $1 RETURNING status, credits_value
+      `,
+        [draft?.id],
+      );
+      expect(rows).toEqual([{ status: "published", credits_value: "4.35" }]);
+      await expect(
+        app.query("SELECT id FROM catalog.plan_course WHERE course_id = $1", [
+          course?.id,
+        ]),
+      ).resolves.toMatchObject({ rowCount: 1 });
+      await expect(
+        app.query(
+          "UPDATE catalog.course_edition SET published_at = now() WHERE id = $1",
+          [draft?.id],
+        ),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: "published course editions are immutable",
+      });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
+  it("keeps new catalog objects private even with previously granted schema defaults", async () => {
+    try {
+      await sql().query(`
+        ALTER DEFAULT PRIVILEGES IN SCHEMA catalog GRANT SELECT ON TABLES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA catalog GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA catalog GRANT EXECUTE ON ROUTINES TO ea_app;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE catalog.permission_future_table (id integer);
+        CREATE SEQUENCE catalog.permission_future_seq;
+        CREATE FUNCTION catalog.permission_future() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+      for (const statement of [
+        "SELECT * FROM catalog.permission_future_table",
+        "SELECT nextval('catalog.permission_future_seq')",
+        "SELECT catalog.permission_future()",
+        "SELECT catalog.guard_course_edition()",
+      ]) {
+        await expect(app.query(statement), statement).rejects.toMatchObject({
+          code: "42501",
+        });
+      }
+    } finally {
+      await sql().query(`
+        DROP TABLE IF EXISTS catalog.permission_future_table;
+        DROP SEQUENCE IF EXISTS catalog.permission_future_seq;
+        DROP FUNCTION IF EXISTS catalog.permission_future();
+      `);
+    }
+  });
+
   it("can delete a user and account on self-deletion while direct membership deletion stays blocked (S-07)", async () => {
     await app.query("BEGIN");
     try {
@@ -323,6 +408,23 @@ describe("application database login (S-02)", () => {
       "UPDATE sources.fragment SET text = 'changed' WHERE false",
     ],
     ["delete fragments", "DELETE FROM sources.fragment WHERE false"],
+    ["create catalog objects", "CREATE TABLE catalog.forbidden (id integer)"],
+    [
+      "change course identity",
+      "UPDATE catalog.course SET code = 'x' WHERE false",
+    ],
+    [
+      "change edition contents",
+      "UPDATE catalog.course_edition SET contents = 'x' WHERE false",
+    ],
+    [
+      "change plan associations",
+      "UPDATE catalog.plan_course SET year_of_study = 3 WHERE false",
+    ],
+    ...["course", "course_edition", "plan_course"].flatMap((table) => [
+      [`delete catalog.${table}`, `DELETE FROM catalog.${table} WHERE false`],
+      [`truncate catalog.${table}`, `TRUNCATE catalog.${table}`],
+    ]),
   ])("cannot %s", async (_label, statement) => {
     await app.query("BEGIN");
     try {

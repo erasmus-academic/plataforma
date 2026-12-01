@@ -303,7 +303,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/ai-port` | Vacío | 2 |
 | `@ea/institutions` | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario desde `/equipo/instituciones` (I1-07). Curación de normas en `/equipo/normas` y evaluación determinista con cita (I2-04). Cada escritura queda auditada en la misma transacción | 1 y 2 |
 | `sources` | En marcha (I1-05 e I1-06): esquema `sources` (`source`, `capture` de solo inserción, `capture_review`, `fetch_attempt`, `capture_purge`, `extraction` y `fragment` inmutables, con `ON DELETE RESTRICT`), descargador respetuoso (robots.txt con caché, fallo cerrado y detección *soft-404*, redirecciones manuales re-evaluando robots y ritmo, protección SSRF, tiempos límite y tope de lectura en *streaming*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera acotada, reserva TDM sin leer ni guardar cuerpo), doble huella AR-13 con punto de extensión `ContentNormalizer`, extracción determinista por reglas de PDF (`unpdf`) y HTML (`node-html-parser`, UTF-8 e ISO-8859-1) con créditos exactos y límites de extracción (HTML 5 MiB y 128 niveles, PDF 25 MiB y 200 páginas), eliminación de datos personales en tres capas antes de guardar fragmentos, informe de calidad con paso automático a `in_review` y contratos de trabajo `sources.fetch` y `sources.extract` (sus manejadores en `apps/worker` se conectan en I1-09) | 1 |
-| `catalog` | Vacío | 1 |
+| `@ea/catalog` | Implementado (I1-08, migración `0008`): identidad por emisor y código, borradores desde extracciones, publicación y sustitución auditadas, y consulta de ediciones vigentes e históricas por asignatura, institución o plan | 1 |
 | `engine`, `memory`, `mobility` | Vacíos | 2 |
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 
@@ -355,6 +355,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
 - **Curación institucional:** `ea_app` puede leer e insertar en las seis tablas de `institutions` y editar solo las columnas que usan los formularios. Los identificadores y las filiaciones principales se mantienen fijos. Cada edición de plan es una inserción y las cohortes conservan la versión que se les asignó hasta que el equipo cambie su asignación.
 - **Normas:** `ea_app` tiene solo `SELECT` e `INSERT` sobre `institutions.rule`. Un disparador protege también las filas frente a cambios, borrados y truncados con la cuenta propietaria.
+- **Catálogo:** `ea_app` puede leer e insertar en las tres tablas. En `course_edition` puede actualizar únicamente el estado, el predecesor y los datos de publicación. Un disparador rechaza cambios y borrados de ediciones publicadas, y otro impide truncar la tabla, también con la cuenta propietaria. La puerta que llame al servicio de escritura aplica `authorize()` y aporta el identificador de actor.
 - **Retención de originales:** `ea_app` solo tiene `SELECT` e `INSERT` sobre `sources.capture_purge`.
 - **Límite de intentos:** `ea_app` tiene permiso de borrado en `identity.rate_limit` para que Better Auth pueda eliminar las filas caducadas.
 
@@ -417,10 +418,12 @@ Es el modelo previsto. Cada incremento lo crea con su migración. Los nombres de
 
 La escritura del original, la revisión y la purga se serializan con el mismo bloqueo transaccional de PostgreSQL por clave `captures/<sha256>`. Tras adquirirlo, la purga vuelve a consultar las referencias sin marca y su última decisión en una nueva lectura. Si todas han vencido, borra los bytes y confirma las marcas y la auditoría en una sola transacción. Si los bytes ya faltan, confirma las marcas pendientes igualmente.
 
-**`catalog` (incremento 1):**
-- `course`: identidad = institución emisora + código del emisor, y título original.
-- `course_edition`: por curso académico. Créditos (valor `numeric` y sistema), periodo tal como lo nombra el emisor más su normalización (`S1`, `S2`, `anual` o `desconocido`), idiomas declarados, contenidos, resultados de aprendizaje, la `extraction_id` de origen y las referencias a fragmentos por campo. Pasa de borrador a publicada; **una edición publicada no cambia**, la sustituye otra.
-- `plan_course`: qué asignaturas forman un plan, con curso, carácter y créditos.
+**`catalog` (I1-08):**
+- `course`: modelo único para origen y destino, con identidad única por institución emisora y código. `resolveCourse` valida el emisor mediante `@ea/institutions` y conserva el título original del alta.
+- `course_edition`: curso académico `AAAA-AA` con años consecutivos, créditos positivos como `numeric` y su sistema, periodo original y normalizado (`S1`, `S2`, `anual` o `desconocido`), idiomas, contenidos y resultados de aprendizaje. `createCourseDraft` toma los valores de la extracción y exige referencias a fragmentos de esa misma extracción y campo para los datos presentes. La procedencia incluye también el título que figura en la guía de cada edición.
+- `publishCourseEdition` comprueba mediante `@ea/sources` que la última revisión de la captura descargada es «publicada» y que cubre la extracción. Una captura posterior con cambios publica otra edición. Si el contenido académico coincide, devuelve la vigente. La raíz única por asignatura y curso académico y la referencia única a una predecesora ya publicada del mismo grupo garantizan una sola edición vigente, la que carece de sucesora. El servicio serializa las publicaciones de cada grupo en PostgreSQL y conserva el historial completo.
+- `plan_course`: una asociación por versión de plan y asignatura, con curso positivo, carácter y par de créditos opcionales. `associatePlanCourse` comprueba el emisor del plan a través de `@ea/institutions`. Las claves foráneas se limitan a las tablas de `catalog` (ADR-014).
+- Los servicios reciben y devuelven los valores de créditos como cadenas decimales. Cada alta, borrador, publicación y asociación escribe su evento de auditoría con identificadores en la misma transacción.
 
 **`engine` (incremento 2):**
 - `analysis`: identificado por la **huella de sus entradas** (con las versiones del modelo de similitud y del LLM); estados del apartado 6; modelo y versión del prompt; marca de **parcial** si solo tiene la capa base.

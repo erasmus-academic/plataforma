@@ -9,6 +9,7 @@ export default defineConfig({
     "../identity/src/schema.ts",
     "../../core/sources/src/schema.ts",
     "../../core/institutions/src/schema.ts",
+    "../../core/catalog/src/schema.ts",
   ],
   out: "./migrations",
 });

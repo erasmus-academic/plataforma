@@ -30,11 +30,11 @@ END
 $$;
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC, ea_app;
-REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
-GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions TO ea_app;
-REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle FROM PUBLIC, ea_app;
+GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions, catalog TO ea_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle FROM PUBLIC, ea_app;
 
 -- Defaults belong to the migration role. PUBLIC's built-in routine EXECUTE
 -- is global, and any defaults added per schema must be revoked separately.
@@ -42,9 +42,9 @@ ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
 
 -- Better Auth: registration, verification, session, 2FA, account deletion (S-07) and rate limiting.
 -- identity.membership stays without direct DELETE: deleting a user removes memberships only via ON DELETE CASCADE.
@@ -110,3 +110,8 @@ GRANT UPDATE (study_plan_id, academic_year, source_url, source_quote) ON institu
 GRANT UPDATE (key, label, scope, valid_from, valid_until, source_url, source_quote) ON institutions.vocabulary_term TO ea_app;
 -- Rule publication and revisions are inserts, including when publishing a draft.
 GRANT SELECT, INSERT ON institutions.rule TO ea_app;
+
+-- Catalog (I1-08): draft publication is the only allowed update. The trigger
+-- also enforces immutability for the owner and validates the predecessor.
+GRANT SELECT, INSERT ON catalog.course, catalog.course_edition, catalog.plan_course TO ea_app;
+GRANT UPDATE (status, supersedes_edition_id, published_at, published_by) ON catalog.course_edition TO ea_app;

@@ -191,6 +191,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.6.9
         version: 2.6.9
+      '@ea/catalog':
+        specifier: workspace:*
+        version: link:packages/core/catalog
       '@ea/db':
         specifier: workspace:*
         version: link:packages/base/db
@@ -429,7 +432,26 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/core/catalog: {}
+  packages/core/catalog:
+    dependencies:
+      '@ea/audit':
+        specifier: workspace:*
+        version: link:../../base/audit
+      '@ea/db':
+        specifier: workspace:*
+        version: link:../../base/db
+      '@ea/institutions':
+        specifier: workspace:*
+        version: link:../institutions
+      '@ea/sources':
+        specifier: workspace:*
+        version: link:../sources
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.9)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/core/collaboration: {}
 
