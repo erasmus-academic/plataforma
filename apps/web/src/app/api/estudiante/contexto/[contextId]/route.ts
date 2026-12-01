@@ -1,0 +1,98 @@
+import { getActor } from "@ea/identity";
+import {
+  deleteStudentContext,
+  getStudentContext,
+  saveStudentContext,
+} from "@ea/mobility";
+
+const PRIVATE_HEADERS = {
+  "cache-control": "private, no-store",
+} as const;
+
+type RouteContext = {
+  params: Promise<{ contextId: string }>;
+};
+
+function jsonError(error: string, status: number): Response {
+  return Response.json({ error }, { status, headers: PRIVATE_HEADERS });
+}
+
+function statusForError(
+  error:
+    | "unauthenticated"
+    | "forbidden"
+    | "mfa_required"
+    | "invalid"
+    | "reference",
+): number {
+  switch (error) {
+    case "unauthenticated":
+      return 401;
+    case "forbidden":
+    case "mfa_required":
+      return 403;
+    case "invalid":
+    case "reference":
+      return 400;
+  }
+}
+
+export async function GET(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const { contextId } = await context.params;
+  const result = await getStudentContext(actor, { contextId });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  if (!result.context) {
+    return jsonError("not_found", 404);
+  }
+  return Response.json(
+    { context: result.context },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}
+
+export async function PUT(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const { contextId } = await context.params;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("invalid", 400);
+  }
+  const result = await saveStudentContext(actor, body, { contextId });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { context: result.context, created: result.created },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}
+
+export async function DELETE(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const { contextId } = await context.params;
+  const result = await deleteStudentContext(actor, { contextId });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  if (!result.deleted) {
+    return jsonError("not_found", 404);
+  }
+  return Response.json(
+    { deleted: result.deleted, id: result.id },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}

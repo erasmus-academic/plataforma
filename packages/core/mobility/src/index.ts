@@ -1,2 +1,19 @@
-/** Student context, destinations under study, application preparation, proposals (draft, version, export) and personal space. */
 export const moduleInfo = { name: "mobility", layer: "core" } as const;
+
+export {
+  type ContextAuthError,
+  type DeleteStudentContextResult,
+  deleteStudentContext,
+  type GetStudentContextResult,
+  getStudentContext,
+  type MobilityPeriod,
+  type SaveStudentContextResult,
+  type StudentContextRecord,
+  type StudentContextTarget,
+  saveStudentContext,
+} from "./student-context.ts";
+export {
+  type ParsedStudentContextInput,
+  type StudentContextInput,
+  studentContextInput,
+} from "./validation.ts";

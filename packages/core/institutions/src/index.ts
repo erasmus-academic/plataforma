@@ -31,11 +31,14 @@ export {
   listStudyPlanLabels,
 } from "./public-catalog.ts";
 export {
+  type AcademicSelectionInput,
   type EntryKind,
   type EntryRecord,
   getStudyPlanInstitutionId,
   institutionExists,
   listEntries,
+  type ResolvedAcademicSelection,
+  resolveAcademicSelection,
   type SaveResult,
   saveEntry,
 } from "./registry.ts";

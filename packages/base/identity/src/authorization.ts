@@ -58,6 +58,7 @@ export const GLOBAL_RESOURCE: GlobalResource = Object.freeze({
 export type ResourceFor = {
   "catalog.public.read": GlobalResource;
   "student.area.enter": GlobalResource;
+  "student.context.manage": UserResource;
   "team.backoffice.enter": GlobalResource;
   "team.institutions.manage": GlobalResource;
   "team.rules.manage": GlobalResource;
@@ -71,6 +72,7 @@ export type Action = keyof ResourceFor;
 const EXPECTED_KIND: { [A in Action]: ResourceFor[A]["kind"] } = {
   "catalog.public.read": "global",
   "student.area.enter": "global",
+  "student.context.manage": "user",
   "team.backoffice.enter": "global",
   "team.institutions.manage": "global",
   "team.rules.manage": "global",
@@ -188,6 +190,11 @@ export function authorize<A extends Action>(
       return ALLOW;
     case "student.area.enter":
       return hasActiveMembership(actor, "student", resource, now)
+        ? ALLOW
+        : FORBIDDEN;
+    case "student.context.manage":
+      return ownsResource(actor, resource) &&
+        hasActiveMembership(actor, "student", resource, now)
         ? ALLOW
         : FORBIDDEN;
     case "team.backoffice.enter":

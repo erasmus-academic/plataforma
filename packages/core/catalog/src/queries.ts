@@ -1,6 +1,6 @@
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { listPublicGuideOrigins } from "@ea/sources";
-import { and, asc, desc, eq, exists, notExists } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { course, courseEdition, planCourse } from "./schema.ts";
 
@@ -134,4 +134,27 @@ export async function listPlanCourses(studyPlanId: string) {
     .innerJoin(course, eq(planCourse.courseId, course.id))
     .where(eq(planCourse.studyPlanId, studyPlanId))
     .orderBy(asc(planCourse.yearOfStudy), asc(course.code));
+}
+
+/**
+ * Verifies that every unique course ID in `courseIds` exists in `catalog.course`
+ * and belongs to `institutionId`. Returns true immediately for an empty list.
+ */
+export async function verifyCoursesBelongToInstitution(
+  institutionId: string,
+  courseIds: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+): Promise<boolean> {
+  const uniqueIds = [...new Set(courseIds)];
+  if (uniqueIds.length === 0) return true;
+  const rows = await executor
+    .select({ id: course.id })
+    .from(course)
+    .where(
+      and(
+        eq(course.institutionId, institutionId),
+        inArray(course.id, uniqueIds),
+      ),
+    );
+  return rows.length === uniqueIds.length;
 }
