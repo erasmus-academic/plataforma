@@ -185,6 +185,40 @@ resource filesContainer 'Microsoft.Storage/storageAccounts/blobServices/containe
   }
 }
 
+// Backstop for original captures. The account's seven-day soft delete still applies.
+resource originalRetention 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: storage
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-capture-originals'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: [
+                'blockBlob'
+              ]
+              prefixMatch: [
+                'files/captures/'
+              ]
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterCreationGreaterThan: 120
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+
 // No secrets here: web.bicep and worker.bicep read the keys themselves.
 output environmentName string = environment.name
 output pgServerName string = postgres.name
