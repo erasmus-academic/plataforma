@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
-import { type DbTransaction, getDb } from "@ea/db";
-import { asc, eq, getTableName } from "drizzle-orm";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
+import { and, asc, eq, getTableName } from "drizzle-orm";
 import type {
   AnyPgColumn,
   PgInsertValue,
@@ -171,6 +171,86 @@ export async function getStudyPlanInstitutionId(
     .innerJoin(degree, eq(studyPlan.degreeId, degree.id))
     .where(eq(studyPlan.id, planId));
   return row?.institutionId ?? null;
+}
+
+export type AcademicSelectionInput = {
+  institutionId: string;
+  degreeId: string;
+  studyPlanId: string | null;
+  planCohortId: string | null;
+};
+
+export type ResolvedAcademicSelection =
+  | {
+      valid: true;
+      institutionId: string;
+      degreeId: string;
+      studyPlanId: string | null;
+      planCohortId: string | null;
+    }
+  | { valid: false };
+
+/**
+ * Verifies that a student's academic selection (institution -> degree ->
+ * optional study plan and/or plan cohort) is relationally coherent in
+ * `institutions`, resolving `studyPlanId` from `planCohortId` when omitted.
+ */
+export async function resolveAcademicSelection(
+  input: AcademicSelectionInput,
+  executor: Db | DbTransaction = getDb(),
+): Promise<ResolvedAcademicSelection> {
+  const [deg] = await executor
+    .select({ id: degree.id })
+    .from(degree)
+    .where(
+      and(
+        eq(degree.id, input.degreeId),
+        eq(degree.institutionId, input.institutionId),
+      ),
+    );
+  if (!deg) return { valid: false };
+
+  let studyPlanId = input.studyPlanId;
+  const planCohortId = input.planCohortId;
+
+  if (planCohortId !== null) {
+    const [cohort] = await executor
+      .select({
+        studyPlanId: planCohort.studyPlanId,
+        degreeId: planCohort.degreeId,
+      })
+      .from(planCohort)
+      .where(
+        and(
+          eq(planCohort.id, planCohortId),
+          eq(planCohort.degreeId, input.degreeId),
+        ),
+      );
+    if (!cohort) return { valid: false };
+    if (studyPlanId !== null && studyPlanId !== cohort.studyPlanId) {
+      return { valid: false };
+    }
+    studyPlanId = cohort.studyPlanId;
+  } else if (studyPlanId !== null) {
+    const [plan] = await executor
+      .select({ id: studyPlan.id })
+      .from(studyPlan)
+      .where(
+        and(
+          eq(studyPlan.id, studyPlanId),
+          eq(studyPlan.degreeId, input.degreeId),
+        ),
+      );
+    if (!plan) return { valid: false };
+  }
+
+  return {
+    valid: true,
+    institutionId: input.institutionId,
+    degreeId: input.degreeId,
+    studyPlanId,
+    planCohortId,
+  };
 }
 
 /** The caller must authorize the global team action before calling this API. */
