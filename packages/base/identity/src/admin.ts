@@ -1,7 +1,10 @@
 import { recordAuditEvent } from "@ea/audit";
 import { getDb } from "@ea/db";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
-import { grantMembership } from "./memberships.ts";
+import { and, asc, eq, gt, isNull, notExists, or } from "drizzle-orm";
+import {
+  ensureInitialStudentMembership,
+  grantMembership,
+} from "./memberships.ts";
 import { membership, user } from "./schema.ts";
 
 // Admin commands. The team role is never self-service: it is only granted and
@@ -123,4 +126,46 @@ export async function revokeTeamRole(input: {
     }
     return { userId: found.id, revoked: revoked.length };
   });
+}
+
+export type RepairedMembership = {
+  userId: string;
+  membershipId: string;
+};
+
+/**
+ * Grants the initial global student membership to every user that has no rows
+ * in identity.membership (e.g. after an interrupted sign-up, S-08). Users with
+ * an active, expired, future or revoked membership are untouched. Idempotent
+ * and safe to run concurrently. Never returns personal data.
+ */
+export async function repairUsersWithoutMembership(): Promise<
+  RepairedMembership[]
+> {
+  const db = getDb();
+  const orphans = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(
+      notExists(
+        db
+          .select({ id: membership.id })
+          .from(membership)
+          .where(eq(membership.userId, user.id)),
+      ),
+    )
+    .orderBy(asc(user.createdAt), asc(user.id));
+
+  const repaired: RepairedMembership[] = [];
+  for (const orphan of orphans) {
+    const membershipId = await ensureInitialStudentMembership(
+      orphan.id,
+      { repaired: true },
+      db,
+    );
+    if (membershipId) {
+      repaired.push({ userId: orphan.id, membershipId });
+    }
+  }
+  return repaired;
 }

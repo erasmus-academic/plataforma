@@ -8,6 +8,7 @@ import {
   getAuth,
   grantTeamRole,
   InvalidValidUntilError,
+  repairUsersWithoutMembership,
   revokeTeamRole,
   TeamRoleAlreadyGrantedError,
   UserNotFoundError,
@@ -152,11 +153,92 @@ describe("sign-up", () => {
     expect(messages[0]?.text).toContain("token=");
   });
 
-  it("uses database rate limiting", () => {
+  it("uses database rate limiting with proxy client IP headers", () => {
     expect(getAuth().options.rateLimit).toMatchObject({
       enabled: true,
       storage: "database",
     });
+    expect(getAuth().options.advanced?.ipAddress?.ipAddressHeaders).toEqual([
+      "x-envoy-external-address",
+      "x-forwarded-for",
+    ]);
+  });
+});
+
+describe("rate limiting behind Container Apps proxy (S-01)", () => {
+  const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+
+  async function postSignIn(
+    email: string,
+    password: string,
+    headers: Record<string, string>,
+  ) {
+    return getAuth().handler(
+      new Request(new URL("/api/auth/sign-in/email", baseUrl), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: baseUrl,
+          ...headers,
+        },
+        body: JSON.stringify({ email, password }),
+      }),
+    );
+  }
+
+  it("keys rate limits by x-envoy-external-address, resists X-Forwarded-For spoofing, isolates clients and keeps sessions IP-free", async () => {
+    await sql().query(
+      "DELETE FROM identity.rate_limit WHERE key LIKE '198.51.100.%'",
+    );
+    const { email, userId } = await signUpVerified();
+    const clientA = "198.51.100.10";
+    const clientB = "198.51.100.20";
+
+    // /sign-in/email allows 3 requests per 10 s per client IP. Rotating a
+    // spoofed x-forwarded-for must not evade the bucket for clientA.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await postSignIn(email, "wrong-password", {
+        "x-envoy-external-address": clientA,
+        "x-forwarded-for": `192.0.2.${attempt}, ${clientA}`,
+      });
+      expect(res.status).not.toBe(429);
+    }
+
+    const blocked = await postSignIn(email, "wrong-password", {
+      "x-envoy-external-address": clientA,
+      "x-forwarded-for": `192.0.2.99, ${clientA}`,
+    });
+    expect(blocked.status).toBe(429);
+
+    // Another client behind the same proxy still gets its own bucket and can
+    // sign in, while session rows continue to store no IP or user agent.
+    const otherClient = await postSignIn(email, PASSWORD, {
+      "x-envoy-external-address": clientB,
+      "x-forwarded-for": clientB,
+      "user-agent": "S01-Test-Agent",
+    });
+    expect(otherClient.status).toBe(200);
+
+    const { rows: rateRows } = await sql().query(
+      "SELECT key, count FROM identity.rate_limit WHERE key LIKE '198.51.100.%' ORDER BY key",
+    );
+    expect(rateRows).toEqual([
+      { key: `${clientA}|/sign-in/email`, count: 3 },
+      { key: `${clientB}|/sign-in/email`, count: 1 },
+    ]);
+
+    const { rows: sessionRows } = await sql().query(
+      "SELECT ip_address, user_agent FROM identity.session WHERE user_id = $1",
+      [userId],
+    );
+    expect(sessionRows.length).toBeGreaterThanOrEqual(2);
+    expect(
+      sessionRows.every((r) => r.ip_address === null && r.user_agent === null),
+    ).toBe(true);
+
+    await sql().query(
+      "DELETE FROM identity.rate_limit WHERE key LIKE '198.51.100.%'",
+    );
   });
 });
 
@@ -407,5 +489,314 @@ describe("two-factor audit", () => {
     expect(actions).toContain("mfa.enabled");
     expect(actions).toContain("mfa.disabled");
     for (const e of events) expect(JSON.stringify(e)).not.toContain("@");
+  });
+
+  it("rejects the two-factor OTP method and leaves MFA disabled (S-04)", async () => {
+    const { email, userId } = await signUpVerified();
+    await grantTeamRole({ email });
+    const headers = await signIn(email);
+
+    await expect(
+      getAuth().api.enableTwoFactor({
+        body: { password: PASSWORD, method: "otp" },
+        headers,
+      }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "OTP_NOT_CONFIGURED" },
+    });
+
+    await expect(
+      getAuth().api.sendTwoFactorOTP({ headers }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "OTP_NOT_CONFIGURED" },
+    });
+
+    await expect(
+      getAuth().api.verifyTwoFactorOTP({
+        body: { code: "000000" },
+        headers,
+      }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "OTP_NOT_CONFIGURED" },
+    });
+
+    const actor = await getActor(headers);
+    expect(actor).toMatchObject({ kind: "user", userId, mfaEnabled: false });
+    expect(authorize(actor, "team.backoffice.enter")).toEqual({
+      allowed: false,
+      reason: "mfa_required",
+    });
+
+    const events = await auditRowsAbout(userId);
+    expect(events.map((e) => e.action)).not.toContain("mfa.enabled");
+  });
+
+  it("regenerates backup codes, invalidates previous ones, rejects invalid requests and audits without secrets (S-06)", async () => {
+    const { email, userId } = await signUpVerified();
+    const firstHeaders = await signIn(email);
+
+    const enabled = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD, method: "totp" },
+      headers: firstHeaders,
+    });
+    if (!("totpURI" in enabled)) {
+      throw new Error("expected TOTP enrollment payload");
+    }
+    const initialBackupCodes = enabled.backupCodes;
+    expect(initialBackupCodes.length).toBeGreaterThan(0);
+
+    const secret = new URL(enabled.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: firstHeaders,
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+
+    // Negative cases: wrong password, unauthenticated and 2FA-disabled accounts.
+    await expect(
+      getAuth().api.generateBackupCodes({
+        body: { password: "wrong-password" },
+        headers,
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.generateBackupCodes({
+        body: { password: PASSWORD },
+        headers: new Headers(),
+      }),
+    ).rejects.toThrow();
+
+    const withoutMfa = await signUpVerified();
+    const withoutMfaHeaders = await signIn(withoutMfa.email);
+    await expect(
+      getAuth().api.generateBackupCodes({
+        body: { password: PASSWORD },
+        headers: withoutMfaHeaders,
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "mfa.backup_codes_regenerated",
+    );
+    expect(
+      (await auditRowsAbout(withoutMfa.userId)).map((e) => e.action),
+    ).not.toContain("mfa.backup_codes_regenerated");
+
+    // Positive case: regenerate backup codes with the valid password.
+    const regenerated = await getAuth().api.generateBackupCodes({
+      body: { password: PASSWORD },
+      headers,
+    });
+    expect(regenerated.status).toBe(true);
+    expect(regenerated.backupCodes.length).toBeGreaterThan(0);
+
+    const oldCode = initialBackupCodes[0];
+    const newCode = regenerated.backupCodes[0];
+    if (!oldCode || !newCode) {
+      throw new Error("expected non-empty backup codes");
+    }
+    expect(regenerated.backupCodes).not.toContain(oldCode);
+
+    // Start a fresh 2FA sign-in: old backup code must be rejected, new code accepted.
+    const pendingTwoFactor = await getAuth().api.signInEmail({
+      body: { email, password: PASSWORD },
+      returnHeaders: true,
+    });
+    const twoFactorHeaders = cookieHeaders(pendingTwoFactor.headers);
+
+    await expect(
+      getAuth().api.verifyBackupCode({
+        body: { code: oldCode },
+        headers: twoFactorHeaders,
+      }),
+    ).rejects.toThrow();
+
+    const backupVerified = await getAuth().api.verifyBackupCode({
+      body: { code: newCode },
+      headers: twoFactorHeaders,
+      returnHeaders: true,
+    });
+    const sessionAfterBackup = cookieHeaders(backupVerified.headers);
+    expect(await getActor(sessionAfterBackup)).toMatchObject({
+      kind: "user",
+      userId,
+      mfaEnabled: true,
+    });
+
+    // Audit trail records the regeneration with ids only (never emails or codes).
+    const events = await auditRowsAbout(userId);
+    const regenEvents = events.filter(
+      (e) => e.action === "mfa.backup_codes_regenerated",
+    );
+    expect(regenEvents).toHaveLength(1);
+    expect(regenEvents[0]).toMatchObject({
+      actor_user_id: userId,
+      subject_type: "user",
+      subject_id: userId,
+    });
+    for (const e of events) {
+      const serialized = JSON.stringify(e);
+      expect(serialized).not.toContain("@");
+      expect(serialized).not.toContain(email);
+      for (const code of [...initialBackupCodes, ...regenerated.backupCodes]) {
+        expect(serialized).not.toContain(code);
+      }
+    }
+  });
+});
+
+describe("atomic sign-up and missing-membership repair (S-08)", () => {
+  it("repairs an unverified user left without a membership on email verification auto sign-in", async () => {
+    const { email, userId } = await signUp();
+    // Simulate a crash after Better Auth created the user row and before the
+    // initial student membership was persisted.
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      userId,
+    ]);
+
+    const verified = await getAuth().api.verifyEmail({
+      query: { token: verificationTokenFor(email) },
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+
+    const { rows: memberships } = await sql().query(
+      "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(memberships).toEqual([
+      { role: "student", scope_type: "global", revoked_at: null },
+    ]);
+
+    const actor = await getActor(headers);
+    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+
+    const events = await auditRowsAbout(userId);
+    const repairedEvents = events.filter(
+      (e) =>
+        e.action === "membership.granted" &&
+        JSON.parse(e.metadata).repaired === true,
+    );
+    expect(repairedEvents).toHaveLength(1);
+    for (const e of events) {
+      expect(JSON.stringify(e)).not.toContain("@");
+      expect(JSON.stringify(e)).not.toContain(email);
+    }
+
+    // Signing in again must not create a duplicate student membership.
+    await signIn(email);
+    const { rows: afterSecondSignIn } = await sql().query(
+      "SELECT id FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(afterSecondSignIn).toHaveLength(1);
+  });
+
+  it("repairs a verified user left without a membership on sign-in", async () => {
+    const { email, userId } = await signUpVerified();
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      userId,
+    ]);
+
+    const headers = await signIn(email);
+    const actor = await getActor(headers);
+    expect(authorize(actor, "student.area.enter")).toEqual({ allowed: true });
+
+    const { rows: memberships } = await sql().query(
+      "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
+      [userId],
+    );
+    expect(memberships).toEqual([
+      { role: "student", scope_type: "global", revoked_at: null },
+    ]);
+  });
+
+  it("repairs orphaned users via repairUsersWithoutMembership idempotently and safely under concurrency", async () => {
+    const unverifiedOrphan = await signUp();
+    const verifiedOrphan = await signUpVerified();
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      unverifiedOrphan.userId,
+    ]);
+    await sql().query("DELETE FROM identity.membership WHERE user_id = $1", [
+      verifiedOrphan.userId,
+    ]);
+
+    const [runA, runB] = await Promise.all([
+      repairUsersWithoutMembership(),
+      repairUsersWithoutMembership(),
+    ]);
+    const combined = [...runA, ...runB].filter(
+      (item) =>
+        item.userId === unverifiedOrphan.userId ||
+        item.userId === verifiedOrphan.userId,
+    );
+    expect(combined.map((item) => item.userId).sort()).toEqual(
+      [unverifiedOrphan.userId, verifiedOrphan.userId].sort(),
+    );
+    expect(JSON.stringify(combined)).not.toContain("@");
+
+    for (const orphan of [unverifiedOrphan, verifiedOrphan]) {
+      const { rows } = await sql().query(
+        "SELECT role, scope_type, revoked_at FROM identity.membership WHERE user_id = $1",
+        [orphan.userId],
+      );
+      expect(rows).toEqual([
+        { role: "student", scope_type: "global", revoked_at: null },
+      ]);
+      const events = await auditRowsAbout(orphan.userId);
+      const repairedEvents = events.filter(
+        (e) =>
+          e.action === "membership.granted" &&
+          JSON.parse(e.metadata).repaired === true,
+      );
+      expect(repairedEvents).toHaveLength(1);
+    }
+
+    // Running again is a no-op.
+    expect(await repairUsersWithoutMembership()).toEqual([]);
+  });
+
+  it("never resurrects revoked, expired or future memberships on sign-in or batch repair", async () => {
+    const revoked = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET revoked_at = now() WHERE user_id = $1",
+      [revoked.userId],
+    );
+
+    const expired = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET valid_from = now() - interval '2 days', valid_until = now() - interval '1 day' WHERE user_id = $1",
+      [expired.userId],
+    );
+
+    const future = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET valid_from = now() + interval '1 day' WHERE user_id = $1",
+      [future.userId],
+    );
+
+    for (const account of [revoked, expired, future]) {
+      const headers = await signIn(account.email);
+      const actor = await getActor(headers);
+      expect(authorize(actor, "student.area.enter")).toEqual(forbidden);
+
+      const { rows } = await sql().query(
+        "SELECT id FROM identity.membership WHERE user_id = $1",
+        [account.userId],
+      );
+      expect(rows).toHaveLength(1);
+    }
+
+    const repaired = await repairUsersWithoutMembership();
+    const repairedIds = new Set(repaired.map((item) => item.userId));
+    expect(repairedIds.has(revoked.userId)).toBe(false);
+    expect(repairedIds.has(expired.userId)).toBe(false);
+    expect(repairedIds.has(future.userId)).toBe(false);
   });
 });

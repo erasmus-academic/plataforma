@@ -6,6 +6,8 @@ export {
   EmailNotVerifiedError,
   grantTeamRole,
   InvalidValidUntilError,
+  type RepairedMembership,
+  repairUsersWithoutMembership,
   revokeTeamRole,
   TeamRoleAlreadyGrantedError,
   UserNotFoundError,

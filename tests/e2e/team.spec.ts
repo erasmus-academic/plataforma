@@ -93,3 +93,88 @@ test("signing in again asks for the second factor", async ({ page }) => {
     page.getByRole("heading", { name: "No tienes acceso a esta página" }),
   ).toBeVisible();
 });
+
+test("regenerating backup codes invalidates the previous ones (S-06)", async ({
+  page,
+}) => {
+  const userEmail = newEmail();
+  await signUpAndVerify(page, userEmail);
+  await page.goto("/cuenta/seguridad");
+
+  await page.getByLabel("Contraseña").fill(PASSWORD);
+  await page
+    .getByRole("button", { name: "Activar verificación en dos pasos" })
+    .click();
+
+  const userSecret = (
+    (await page.getByTestId("totp-secret").textContent()) ?? ""
+  ).trim();
+  await page.getByLabel("Código de 6 dígitos").fill(await totp(userSecret));
+  await page.getByRole("button", { name: "Confirmar y activar" }).click();
+
+  const initialList = page.getByRole("list", { name: "Códigos de respaldo" });
+  await expect(initialList).toBeVisible();
+  await expect(initialList.getByRole("listitem")).not.toHaveCount(0);
+  const initialCodes = (
+    await initialList.getByRole("listitem").allTextContents()
+  ).map((code) => code.trim());
+  expect(initialCodes.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Ya los he guardado" }).click();
+
+  // Wrong password is rejected accessibly without replacing the codes.
+  const regenerateForm = page.getByRole("form", {
+    name: "Generar nuevos códigos de respaldo",
+  });
+  await regenerateForm.getByLabel("Contraseña").fill(`${PASSWORD} wrong`);
+  await regenerateForm
+    .getByRole("button", { name: "Generar nuevos códigos de respaldo" })
+    .click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+
+  // Correct password generates a new set and warns that previous ones stopped working.
+  await regenerateForm.getByLabel("Contraseña").fill(PASSWORD);
+  await regenerateForm
+    .getByRole("button", { name: "Generar nuevos códigos de respaldo" })
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Nuevos códigos de respaldo generados",
+      level: 1,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Los códigos anteriores han dejado de funcionar."),
+  ).toBeVisible();
+
+  const newList = page.getByRole("list", { name: "Códigos de respaldo" });
+  await expect(newList).toBeVisible();
+  await expect(newList.getByRole("listitem")).not.toHaveCount(0);
+  const newCodes = (await newList.getByRole("listitem").allTextContents()).map(
+    (code) => code.trim(),
+  );
+  expect(newCodes.length).toBeGreaterThan(0);
+  const oldCode = initialCodes[0];
+  const newCode = newCodes[0];
+  if (!oldCode || !newCode) throw new Error("expected backup codes");
+  expect(newCodes).not.toContain(oldCode);
+
+  await page.getByRole("button", { name: "Ya los he guardado" }).click();
+  await page.goto("/estudiante");
+  await signOut(page);
+
+  // Old backup code must be rejected; new backup code must sign in.
+  await signIn(page, userEmail);
+  await expectPath(page, "/entrar/verificacion");
+  await page
+    .getByRole("button", { name: "Usar un código de respaldo" })
+    .click();
+
+  await page.getByLabel("Código de respaldo").fill(oldCode);
+  await page.getByRole("button", { name: "Verificar" }).click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+  await expectPath(page, "/entrar/verificacion");
+
+  await page.getByLabel("Código de respaldo").fill(newCode);
+  await page.getByRole("button", { name: "Verificar" }).click();
+  await expectPath(page, "/estudiante");
+});
