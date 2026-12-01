@@ -201,10 +201,10 @@ jobs:
             --query properties.outputs.url.value --output tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Reconcile PostgreSQL access for the deployed apps
+      - name: Check PostgreSQL firewall before the web smoke test
         env:
           PG_SERVER: ${{ steps.platform.outputs.pg_server }}
-        run: node infra/postgres-firewall.mjs sync
+        run: node infra/postgres-firewall.mjs check
 
       - name: Smoke test web and PostgreSQL
         env:
@@ -239,7 +239,7 @@ jobs:
             echo
             echo "- URL: $URL"
             echo "- Commit: \`$COMMIT_SHA\`"
-            echo "- Web reached PostgreSQL after firewall synchronization."
+            echo "- Web reached PostgreSQL after the firewall check."
           } >> "$GITHUB_STEP_SUMMARY"
 
   worker:
@@ -292,8 +292,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      - name: Reconcile PostgreSQL access after deploying the worker
-        run: node infra/postgres-firewall.mjs sync --require-worker
+      - name: Check PostgreSQL firewall before the worker smoke test
+        run: node infra/postgres-firewall.mjs check
 
       - name: Open the database firewall for this runner
         id: firewall
