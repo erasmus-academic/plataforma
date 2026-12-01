@@ -283,7 +283,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files`, `jobs` y `error-reporting` | Base |
-| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar). `postgres-firewall.mjs` sincroniza el acceso al PostgreSQL de pruebas y gestiona las aperturas de los runners (S-03) | — |
+| `infra/` | Bicep: `platform.bicep` (registros, entorno de Container Apps, PostgreSQL con TLS obligatorio y la regla de AR-14, correo y Blob Storage para archivos), `web.bicep` (la web) y `worker.bicep` (el proceso en segundo plano, como Container Apps Job en su propio entorno estándar). `postgres-firewall.mjs check` comprueba las reglas de PostgreSQL en `pruebas` y retira las antiguas `ea-outbound-*`. Los comandos `open` y `close` gestionan las aperturas de los runners (S-03) | — |
 | `.github/` | Flujos (`ci`, `deploy`, `admin-team-role` y `worker-watch`, con acciones fijadas por SHA) y `dependabot.yml` (actualización semanal) | — |
 | `tests/` | Pruebas transversales: módulos, integración (`tests/integration`) y extremo a extremo (`tests/e2e`) | — |
 | `docs/` | Los documentos vivos | — |
@@ -362,9 +362,11 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | --- | --- | --- |
 | Desarrollo | El PC de cada uno: PostgreSQL en Docker (puerto 5433), correo `console` | `pnpm dev` |
 | Pruebas | Azure for Students, `spaincentral`, grupo `ea-pruebas`: Container Apps (web, de 0 a 2 réplicas), Container Apps Job del worker en su propio entorno `ea-pruebas-jobs-env` (una ejecución diaria y arranques a mano; sin coste en reposo; su despliegue se activa con la variable `DEPLOY_WORKER`), PostgreSQL B1ms, Blob Storage privado (LRS, contenedor `files`) y correo con Azure Communication Services. URL en ESTADO.md | Automático tras la CI en `main` (flujo `deploy`) |
-| Producción | No existe. Se crea cuando haya estudiantes reales (paquete S-13 de PLAN.md) | — |
+| Producción | Pendiente de S-13. Se crea con PostgreSQL privado y los entornos en red privada antes de incorporar datos de estudiantes reales | — |
 
 Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN_PASSWORD`, `PG_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ADMIN_TARGET_EMAIL` y `SENTRY_DSN` (opcional). Solo se entrega la conexión de `ea_app` a la web y al worker. Si falta `PG_APP_PASSWORD`, el despliegue se detiene antes de modificar Azure. GitHub entra en Azure con una identidad federada que solo puede tocar `ea-pruebas`.
+
+En `pruebas`, AR-14 permite temporalmente las conexiones desde todo Azure y exige TLS con `sslmode=verify-full` en los clientes. La web y el worker usan `ea_app`. Las migraciones usan la cuenta separada `eaadmin`, que cumple la función de `ea_migrator` en AR-14. Antes de las pruebas de humo de la web y del worker, `check` exige la regla `AllowAllAzureServicesAndResourcesWithinAzureIps` con sus dos extremos en `0.0.0.0`, borra las reglas antiguas `ea-outbound-*` y espera a que se propaguen esos borrados si los hubo. Cualquier otra regla que abra más de una IP hace fallar la comprobación. Los runners de migración, pruebas del worker y administración usan aperturas temporales `/32`. S-13 debe entregar la red privada antes de I2-12 y de incorporar datos de estudiantes reales en cualquier entorno.
 
 La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
 
