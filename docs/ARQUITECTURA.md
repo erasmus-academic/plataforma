@@ -245,7 +245,7 @@ flowchart TB
 1. **Minería de textos.** El artículo 67 de la Ley de Propiedad Intelectual (TRLPI), que traspone la Directiva europea 2019/790, permite reproducir y extraer obras de acceso lícito para analizarlas sin pedir permiso. La excepción no se aplica si el titular se lo ha reservado expresamente; en internet, la reserva debe ser legible por máquina. Las copias se pueden conservar el tiempo necesario para ese fin.
 2. **Solo acceso lícito:** páginas públicas. Nada que exija iniciar sesión ni que obligue a saltarse protecciones.
 3. **Respetar las reservas.** Se revisan robots.txt, los metadatos y las condiciones de cada web. Si hay reserva, solo se guarda el enlace.
-4. **No republicar.** Guardamos y analizamos; al estudiante se le muestran citas breves como evidencia y el enlace al original, no la guía completa.
+4. **No republicar.** El catálogo público muestra únicamente código, título, créditos, periodo, idiomas, fecha de captura y enlace al original. Los fragmentos quedan reservados para las funciones que necesiten citas breves como evidencia.
 5. **Sin datos personales.** Al extraer se eliminan los nombres y correos del profesorado.
 6. **Buen comportamiento técnico:** ritmo moderado, bot identificado y descarga solo si la guía cambió.
 7. **La ley de reutilización del sector público no ampara este uso.** Excluye los documentos de las universidades que no sean datos de investigación.
@@ -279,7 +279,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 
 | Ruta | Qué es | Capa |
 | --- | --- | --- |
-| `apps/web` | Next.js (App Router): las **puertas** (páginas por actor) y la API (`app/api`) | Puertas |
+| `apps/web` | Next.js (App Router): las **puertas** (páginas por actor), el catálogo público (`/catalogo`) y la API (`app/api`) | Puertas |
 | `apps/worker` | Proceso en segundo plano (trabajos) y comandos de administración (`src/commands`) | Puertas / proceso |
 | `packages/core/*` | Módulos del **núcleo**: `institutions`, `catalog`, `sources`, `engine`, `memory`, `mobility`, `collaboration`, `tracking` y `services` | Núcleo |
 | `packages/base/*` | **Base común**: `db`, `identity`, `audit`, `notifications`, `ai-port`, `files`, `jobs` y `error-reporting` | Base |
@@ -303,7 +303,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/ai-port` | Vacío | 2 |
 | `@ea/institutions` | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario desde `/equipo/instituciones` (I1-07). Curación de normas en `/equipo/normas` y evaluación determinista con cita (I2-04). Cada escritura queda auditada en la misma transacción | 1 y 2 |
 | `sources` | En marcha (I1-05 e I1-06): esquema `sources` (`source`, `capture` de solo inserción, `capture_review`, `fetch_attempt`, `capture_purge`, `extraction` y `fragment` inmutables, con `ON DELETE RESTRICT`), descargador respetuoso (robots.txt con caché, fallo cerrado y detección *soft-404*, redirecciones manuales re-evaluando robots y ritmo, protección SSRF, tiempos límite y tope de lectura en *streaming*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera acotada, reserva TDM sin leer ni guardar cuerpo), doble huella AR-13 con punto de extensión `ContentNormalizer`, extracción determinista por reglas de PDF (`unpdf`) y HTML (`node-html-parser`, UTF-8 e ISO-8859-1) con créditos exactos y límites de extracción (HTML 5 MiB y 128 niveles, PDF 25 MiB y 200 páginas), eliminación de datos personales en tres capas antes de guardar fragmentos, informe de calidad con paso automático a `in_review` y contratos de trabajo `sources.fetch` y `sources.extract` (sus manejadores en `apps/worker` se conectan en I1-09) | 1 |
-| `@ea/catalog` | Implementado (I1-08, migración `0008`): identidad por emisor y código, borradores desde extracciones, publicación y sustitución auditadas, y consulta de ediciones vigentes e históricas por asignatura, institución o plan | 1 |
+| `@ea/catalog` | Implementado (I1-08, migración `0008`): identidad por emisor y código, borradores desde extracciones, publicación y sustitución auditadas, y consulta de ediciones vigentes e históricas. I1-13 añade una proyección pública de las ediciones vigentes | 1 |
 | `engine`, `memory`, `mobility` | Vacíos | 2 |
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 
@@ -343,6 +343,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **El recurso se construye con datos leídos de la base** (la fila del módulo dueño), **nunca con datos de la petición**: un identificador de institución que envía el cliente no decide nada.
 - **Acciones del equipo** (por ejemplo, `team.backoffice.enter` o `team.institutions.manage`): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y comparten el helper interno `authorizeTeamAction` para que nunca se olvide la 2FA. El identificador que llega en la petición solo elige el registro sobre el que se opera, nunca decide el acceso.
 - **Acciones actuales:**
+  - `catalog.public.read` (cualquier actor, incluido el visitante, con independencia de sus membresías y de la verificación en dos pasos);
   - `student.area.enter` (exige la membresía `student`);
   - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
   - `team.institutions.manage` (curación de instituciones, equipo global con la verificación en dos pasos activa);
@@ -350,7 +351,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
   - `account.security.manage` (cualquier usuario autenticado).
 
   Todas son globales (`GLOBAL_RESOURCE`).
-- **En las páginas:** cada página protegida empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
+- **En las páginas:** cada página protegida y cada página de `/catalogo` que consulta datos empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
 - **Curación institucional:** `ea_app` puede leer e insertar en las seis tablas de `institutions` y editar solo las columnas que usan los formularios. Los identificadores y las filiaciones principales se mantienen fijos. Cada edición de plan es una inserción y las cohortes conservan la versión que se les asignó hasta que el equipo cambie su asignación.
@@ -424,6 +425,7 @@ La escritura del original, la revisión y la purga se serializan con el mismo bl
 - `publishCourseEdition` comprueba mediante `@ea/sources` que la última revisión de la captura descargada es «publicada» y que cubre la extracción. Una captura posterior con cambios publica otra edición. Si el contenido académico coincide, devuelve la vigente. La raíz única por asignatura y curso académico y la referencia única a una predecesora ya publicada del mismo grupo garantizan una sola edición vigente, la que carece de sucesora. El servicio serializa las publicaciones de cada grupo en PostgreSQL y conserva el historial completo.
 - `plan_course`: una asociación por versión de plan y asignatura, con curso positivo, carácter y par de créditos opcionales. `associatePlanCourse` comprueba el emisor del plan a través de `@ea/institutions`. Las claves foráneas se limitan a las tablas de `catalog` (ADR-014).
 - Los servicios reciben y devuelven los valores de créditos como cadenas decimales. Cada alta, borrador, publicación y asociación escribe su evento de auditoría con identificadores en la misma transacción.
+- `/catalogo` lista las instituciones registradas y sus titulaciones. La página de titulación agrupa las asignaturas por la última versión de cada plan. `listPublicEditions` usa la misma definición de vigencia que I1-08 (publicada sin sucesora para la asignatura y su curso académico). Selecciona solo los campos de la proyección pública y el identificador de extracción para resolver en lote el título, la fecha y la URL de la captura original mediante `@ea/sources`. Se omiten las ediciones sin procedencia válida. Las consultas usan los permisos de lectura existentes de `ea_app`.
 
 **`engine` (incremento 2):**
 - `analysis`: identificado por la **huella de sus entradas** (con las versiones del modelo de similitud y del LLM); estados del apartado 6; modelo y versión del prompt; marca de **parcial** si solo tiene la capa base.

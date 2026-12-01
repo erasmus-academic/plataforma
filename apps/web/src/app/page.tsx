@@ -9,12 +9,18 @@ export default async function HomePage() {
       <h1 className="text-4xl font-bold">{t("Common.appName")}</h1>
       <p className="text-lg">{t("Home.intro")}</p>
       <p className="text-muted-foreground">{t("Home.underConstruction")}</p>
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <Link href="/registro" className={buttonVariants()}>
           {t("Home.signUp")}
         </Link>
         <Link href="/entrar" className={buttonVariants({ variant: "outline" })}>
           {t("Home.signIn")}
+        </Link>
+        <Link
+          href="/catalogo"
+          className={buttonVariants({ variant: "outline" })}
+        >
+          {t("PublicCatalog.title")}
         </Link>
       </div>
     </div>

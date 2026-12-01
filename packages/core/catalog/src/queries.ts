@@ -1,4 +1,5 @@
 import { type Db, type DbTransaction, getDb } from "@ea/db";
+import { listPublicGuideOrigins } from "@ea/sources";
 import { and, asc, desc, eq, exists, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { course, courseEdition, planCourse } from "./schema.ts";
@@ -10,10 +11,10 @@ export type EditionFilter = (
   | { studyPlanId: string }
 ) & { academicYear?: string };
 
-function selectEditions(
+function editionConditions(
+  db: Db | DbTransaction,
   filter: EditionFilter,
   current: boolean,
-  db: Db | DbTransaction = getDb(),
 ) {
   const successor = alias(courseEdition, "successor");
   const scope =
@@ -32,27 +33,64 @@ function selectEditions(
                 ),
               ),
           );
+  return and(
+    scope,
+    eq(courseEdition.status, "published"),
+    filter.academicYear
+      ? eq(courseEdition.academicYear, filter.academicYear)
+      : undefined,
+    current
+      ? notExists(
+          db
+            .select({ id: successor.id })
+            .from(successor)
+            .where(eq(successor.supersedesEditionId, courseEdition.id)),
+        )
+      : undefined,
+  );
+}
+
+function selectEditions(
+  filter: EditionFilter,
+  current: boolean,
+  db: Db | DbTransaction = getDb(),
+) {
   return db
     .select({ edition: courseEdition })
     .from(courseEdition)
     .innerJoin(course, eq(courseEdition.courseId, course.id))
-    .where(
-      and(
-        scope,
-        eq(courseEdition.status, "published"),
-        filter.academicYear
-          ? eq(courseEdition.academicYear, filter.academicYear)
-          : undefined,
-        current
-          ? notExists(
-              db
-                .select({ id: successor.id })
-                .from(successor)
-                .where(eq(successor.supersedesEditionId, courseEdition.id)),
-            )
-          : undefined,
-      ),
+    .where(editionConditions(db, filter, current));
+}
+
+/** Public edition fields only. An edition needs a valid original link to appear. */
+export async function listPublicEditions(filter: EditionFilter) {
+  const db = getDb();
+  const rows = await db
+    .select({
+      code: course.code,
+      creditsValue: courseEdition.creditsValue,
+      creditsSystem: courseEdition.creditsSystem,
+      periodRaw: courseEdition.periodRaw,
+      periodNormalized: courseEdition.periodNormalized,
+      languages: courseEdition.languages,
+      extractionId: courseEdition.extractionId,
+    })
+    .from(courseEdition)
+    .innerJoin(course, eq(courseEdition.courseId, course.id))
+    .where(editionConditions(db, filter, true))
+    .orderBy(
+      asc(course.code),
+      asc(course.id),
+      desc(courseEdition.academicYear),
     );
+
+  const origins = await listPublicGuideOrigins([
+    ...new Set(rows.map(({ extractionId }) => extractionId)),
+  ]);
+  return rows.flatMap(({ extractionId, ...edition }) => {
+    const origin = origins.get(extractionId);
+    return origin ? [{ ...edition, ...origin }] : [];
+  });
 }
 
 export async function currentEdition(

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ea/catalog": "workspace:*",
     "@ea/error-reporting": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/institutions": "workspace:*",

@@ -6,6 +6,11 @@ export {
   type RuleVerdict,
 } from "./evaluate-rules.ts";
 export {
+  getPublicDegree,
+  getPublicInstitution,
+  listPublicInstitutions,
+} from "./public-catalog.ts";
+export {
   type EntryKind,
   type EntryRecord,
   getStudyPlanInstitutionId,

@@ -1,0 +1,65 @@
+import { getDb } from "@ea/db";
+import { and, asc, eq, notExists } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { degree, institution, studyPlan } from "./schema.ts";
+import { entryId } from "./validation.ts";
+
+const institutionFields = { id: institution.id, name: institution.name };
+const degreeFields = { id: degree.id, name: degree.name };
+
+export async function listPublicInstitutions() {
+  return getDb()
+    .select(institutionFields)
+    .from(institution)
+    .orderBy(asc(institution.name), asc(institution.id));
+}
+
+export async function getPublicInstitution(institutionId: string) {
+  if (!entryId.safeParse(institutionId).success) return null;
+  const db = getDb();
+  const [record] = await db
+    .select(institutionFields)
+    .from(institution)
+    .where(eq(institution.id, institutionId));
+  if (!record) return null;
+
+  const degrees = await db
+    .select(degreeFields)
+    .from(degree)
+    .where(eq(degree.institutionId, record.id))
+    .orderBy(asc(degree.name), asc(degree.id));
+  return { ...record, degrees };
+}
+
+export async function getPublicDegree(institutionId: string, degreeId: string) {
+  if (![institutionId, degreeId].every((id) => entryId.safeParse(id).success)) {
+    return null;
+  }
+  const db = getDb();
+  const [record] = await db
+    .select({ ...degreeFields, institution: institutionFields })
+    .from(degree)
+    .innerJoin(institution, eq(degree.institutionId, institution.id))
+    .where(
+      and(eq(degree.id, degreeId), eq(degree.institutionId, institutionId)),
+    );
+  if (!record) return null;
+
+  const successor = alias(studyPlan, "successor");
+  const plans = await db
+    .select({ id: studyPlan.id, code: studyPlan.code })
+    .from(studyPlan)
+    .where(
+      and(
+        eq(studyPlan.degreeId, record.id),
+        notExists(
+          db
+            .select({ id: successor.id })
+            .from(successor)
+            .where(eq(successor.previousId, studyPlan.id)),
+        ),
+      ),
+    )
+    .orderBy(asc(studyPlan.code), asc(studyPlan.id));
+  return { ...record, plans };
+}
