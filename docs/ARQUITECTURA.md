@@ -304,7 +304,8 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/institutions` | Curación de instituciones, centros, titulaciones, planes, cohortes y vocabulario desde `/equipo/instituciones` (I1-07). Curación de normas en `/equipo/normas` y evaluación determinista con cita (I2-04). Modelo de oferta (`programme`, `call`, `agreement`, `offer`) con plazos y fuente obligatoria (I3-01, migración `0009`). Cada escritura queda auditada en la misma transacción | 1, 2 y 3 |
 | `sources` | En marcha (I1-05, I1-06, I1-09, I1-11 e I1-16): esquema `sources` (`source`, `capture` de solo inserción, `capture_review`, `fetch_attempt`, `capture_purge`, `extraction` y `fragment` inmutables, con `ON DELETE RESTRICT`), descargador respetuoso `GET`/`POST` (robots.txt con caché, fallo cerrado y detección *soft-404*, redirecciones manuales re-evaluando robots y ritmo, protección SSRF y bloqueo explícito de hosts en origen y redirecciones, tiempos límite y tope de lectura en *streaming*, bot con URL de contacto, ritmo por servidor, ETag/Last-Modified, reintentos con espera acotada, reserva TDM sin leer ni guardar cuerpo), doble huella AR-13 con punto de extensión `ContentNormalizer`, extracción determinista por reglas de PDF (`unpdf`) y HTML (`node-html-parser`, UTF-8 e ISO-8859-1) con créditos exactos (`ECTS`, `hp`, `CFU`, `CP`) y límites de extracción (HTML 5 MiB y 128 niveles, PDF 25 MiB y 200 páginas), eliminación de datos personales en tres capas antes de guardar fragmentos, informe de calidad con paso automático a `in_review`, conector genérico configurable HTML/PDF (`createConfigurableConnector`), registro tipado de conectores de origen (`urjc-guias-pdf` FU-01 y `uam-sigma-html` FU-02) y de los 8 destinos piloto (`brno-fit-html` FU-03, `jonkoping-syllabus-html` FU-04, `bergen-uib-html` FU-05, `pazmany-itk-pdf` FU-06, `agh-sylabus-html` FU-07 y `lodz-sylabus-html` FU-10 sobre el conector compartido de sílabos, `tu-dresden-pdf` FU-08 y `polimi-scheda-html` FU-09 con bloqueo de `www4.ceda.polimi.it` y normalizador AR-13 sin fecha de pie) y trabajos `sources.fetch` y `sources.extract` conectados en `apps/worker` (con encadenamiento por identificadores e idempotencia) | 1 |
 | `@ea/catalog` | Implementado (I1-08, migración `0008`): identidad por emisor y código, borradores desde extracciones, publicación y sustitución auditadas, y consulta de ediciones vigentes e históricas. I1-13 añade una proyección pública de las ediciones vigentes | 1 |
-| `engine`, `memory`, `mobility` | Vacíos | 2 |
+| `@ea/mobility` | En marcha (I2-08, migración `0010`): esquema `mobility` con `student_context` (selecciones académicas privadas del estudiante, sin subidas ni expediente), autorización por `UserResource` (`student.context.manage`), rutas `/api/estudiante/contexto` y autoborrado auditado | 2 |
+| `engine`, `memory` | Vacíos | 2 |
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 
 ### 12.3 Reglas que comprueba la máquina
@@ -343,23 +344,23 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **El recurso se construye con datos leídos de la base** (la fila del módulo dueño), **nunca con datos de la petición**: un identificador de institución que envía el cliente no decide nada.
 - **Acciones del equipo** (por ejemplo, `team.backoffice.enter` o `team.institutions.manage`): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y comparten el helper interno `authorizeTeamAction` para que nunca se olvide la 2FA. El identificador que llega en la petición solo elige el registro sobre el que se opera, nunca decide el acceso.
 - **Acciones actuales:**
-  - `catalog.public.read` (cualquier actor, incluido el visitante, con independencia de sus membresías y de la verificación en dos pasos);
-  - `student.area.enter` (exige la membresía `student`);
-  - `team.backoffice.enter` (exige la membresía `team` y la verificación en dos pasos activa);
-  - `team.institutions.manage` (curación de instituciones, equipo global con la verificación en dos pasos activa);
-  - `team.rules.manage` (curación de normas, equipo global con la verificación en dos pasos activa);
-  - `team.sources.read` (fuentes y cobertura, equipo global con la verificación en dos pasos activa);
-  - `team.catalog.review` (cola, extracción, notas, rechazo y descarga de originales, equipo global con la verificación en dos pasos activa);
-  - `team.catalog.publish` (publicación desde una captura revisada, equipo global con la verificación en dos pasos activa);
-  - `account.security.manage` (cualquier usuario autenticado).
-
-  Todas son globales (`GLOBAL_RESOURCE`).
+  - `catalog.public.read` (global; cualquier actor, incluido el visitante, con independencia de sus membresías y de la verificación en dos pasos);
+  - `student.area.enter` (global; exige la membresía `student`);
+  - `student.context.manage` (`UserResource`; primera acción no global: exige ser el dueño del contexto `ownsResource` y tener membresía `student` activa que cubra su institución; el recurso se construye siempre desde la fila leída en base de datos);
+  - `team.backoffice.enter` (global; exige la membresía `team` y la verificación en dos pasos activa);
+  - `team.institutions.manage` (global; curación de instituciones, equipo global con la verificación en dos pasos activa);
+  - `team.rules.manage` (global; curación de normas, equipo global con la verificación en dos pasos activa);
+  - `team.sources.read` (global; fuentes y cobertura, equipo global con la verificación en dos pasos activa);
+  - `team.catalog.review` (global; cola, extracción, notas, rechazo y descarga de originales, equipo global con la verificación en dos pasos activa);
+  - `team.catalog.publish` (global; publicación desde una captura revisada, equipo global con la verificación en dos pasos activa);
+  - `account.security.manage` (global; cualquier usuario autenticado).
 - **En las páginas:** cada página protegida y cada página de `/catalogo` que consulta datos empieza con `requireAccess(action, ruta[, recurso])` (`apps/web/src/lib/access.ts`). El recurso solo se puede omitir en las acciones globales. Cada *route handler* y cada *server action* llama a `authorize` antes de hacer nada.
 - **El rol `team`** se da y se quita solo con comandos de administración, en local o con el flujo `admin-team-role` en la nube.
 - **En PostgreSQL**, `ea_app` puede leer membresías e insertar la inicial de estudiante global bajo una política de seguridad por fila. Solo puede insertar eventos en `audit.event`. Carece de propiedad de objetos, permisos DDL, opciones de concesión y acceso al historial de Drizzle. Esta cuenta de servicio es independiente de los roles que evalúa `authorize()`.
 - **Curación institucional:** `ea_app` puede leer e insertar en las seis tablas de `institutions` y editar solo las columnas que usan los formularios. Los identificadores y las filiaciones principales se mantienen fijos. Cada edición de plan es una inserción y las cohortes conservan la versión que se les asignó hasta que el equipo cambie su asignación.
 - **Normas:** `ea_app` tiene solo `SELECT` e `INSERT` sobre `institutions.rule`. Un disparador protege también las filas frente a cambios, borrados y truncados con la cuenta propietaria.
 - **Oferta (I3-01):** `ea_app` tiene `SELECT`, `INSERT` y `UPDATE` limitado por columna sobre `institutions.programme`, `call`, `agreement` y `offer` (sin `DELETE` ni cambio de claves primarias ni filiaciones).
+- **Contexto del estudiante (I2-08):** `ea_app` tiene `SELECT`, `INSERT`, `DELETE` (para autoborrado) y `UPDATE` limitado por columna sobre `mobility.student_context` (sin poder reasignar `user_id`, `id` ni `created_at`). Los objetos nuevos en `mobility` quedan privados por defecto.
 - **Catálogo:** `ea_app` puede leer e insertar en las tres tablas. En `course_edition` puede actualizar únicamente el estado, el predecesor y los datos de publicación. Un disparador rechaza cambios y borrados de ediciones publicadas, y otro impide truncar la tabla, también con la cuenta propietaria. La puerta que llame al servicio de escritura aplica `authorize()` y aporta el identificador de actor.
 - **Retención de originales:** `ea_app` solo tiene `SELECT` e `INSERT` sobre `sources.capture_purge`.
 - **Back-office de revisión (I1-12):**
@@ -444,8 +445,8 @@ La escritura del original, la revisión y la purga se serializan con el mismo bl
 
 **`memory` (incremento 2 mínimo; incremento 4):** qué análisis dependen de qué versiones, marcas «a revisar» y, más adelante, `precedent` (declarado o institucional, nunca una regla).
 
-**`mobility` (incremento 2):**
-- `student_context`: institución, titulación, plan, periodo, idiomas y asignaturas de origen elegidas. No incluye el expediente.
+**`mobility` (en marcha, I2-08 migración `0010`):**
+- `student_context` (hecho en I2-08): un registro único por `user_id` con institución, titulación, plan y/o cohorte, curso opcional `AAAA-AA`, periodo (`S1`, `S2`, `anual` o `desconocido`), idiomas y asignaturas de origen elegidas (validadas contra `@ea/institutions` y `@ea/catalog`, sin claves foráneas entre esquemas, ADR-014). No incluye expediente, notas ni ficheros; el esquema de entrada es estricto y rechaza campos extraños. Soporta autoborrado por el propio estudiante y audita alta, actualización y borrado con identificadores opacos.
 - `destination_interest`: destinos en estudio (incremento 3).
 - `proposal_draft`: privado y editable, con control de versión para detectar conflictos.
 - `proposal_version`: inmutable, con clave de idempotencia y referencias exactas a ediciones, normas y análisis.
