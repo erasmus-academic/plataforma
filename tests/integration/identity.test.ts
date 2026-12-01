@@ -8,6 +8,7 @@ import {
   getAuth,
   grantTeamRole,
   InvalidValidUntilError,
+  pruneExpiredIdentityData,
   repairUsersWithoutMembership,
   revokeTeamRole,
   TeamRoleAlreadyGrantedError,
@@ -804,5 +805,208 @@ describe("atomic sign-up and missing-membership repair (S-08)", () => {
     expect(repairedIds.has(revoked.userId)).toBe(false);
     expect(repairedIds.has(expired.userId)).toBe(false);
     expect(repairedIds.has(future.userId)).toBe(false);
+  });
+});
+
+describe("account deletion and retention cleanup (S-07)", () => {
+  it("deletes user, sessions, memberships, 2FA and pending verifications on request while leaving audit.event free of personal data", async () => {
+    const { email, userId } = await signUpVerified();
+    await grantTeamRole({ email });
+    const firstHeaders = await signIn(email);
+
+    const enabled = await getAuth().api.enableTwoFactor({
+      body: { password: PASSWORD, method: "totp" },
+      headers: firstHeaders,
+    });
+    if (!("totpURI" in enabled)) {
+      throw new Error("expected TOTP enrollment payload");
+    }
+    const secret = new URL(enabled.totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("no secret in the TOTP URI");
+    const verified = await getAuth().api.verifyTOTP({
+      body: { code: totp(secret) },
+      headers: firstHeaders,
+      returnHeaders: true,
+    });
+    const headers = cookieHeaders(verified.headers);
+
+    // Insert a pending verification token linked to this userId.
+    const pendingTokenId = `pending-${userId}`;
+    await sql().query(
+      `INSERT INTO identity.verification (id, identifier, value, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')`,
+      [pendingTokenId, `reset-password:${pendingTokenId}`, userId],
+    );
+
+    // Negative cases: unauthenticated, missing password (even on fresh session) and wrong password.
+    await expect(
+      getAuth().api.deleteUser({
+        body: { password: PASSWORD },
+        headers: new Headers(),
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      getAuth().api.deleteUser({
+        body: {},
+        headers,
+      }),
+    ).rejects.toMatchObject({
+      status: "BAD_REQUEST",
+      body: { code: "PASSWORD_REQUIRED" },
+    });
+
+    await expect(
+      getAuth().api.deleteUser({
+        body: { password: "wrong-password" },
+        headers,
+      }),
+    ).rejects.toThrow();
+
+    expect((await auditRowsAbout(userId)).map((e) => e.action)).not.toContain(
+      "user.deleted",
+    );
+
+    const beforeAuditCount = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+
+    // Positive case: delete account with valid password.
+    const deleted = await getAuth().api.deleteUser({
+      body: { password: PASSWORD },
+      headers,
+      returnHeaders: true,
+    });
+    expect(deleted.response.success).toBe(true);
+
+    // Every identity table referencing the user is completely cleaned up
+    // (including memberships, so S-08 repair can never recreate access).
+    for (const [table, column] of [
+      ["identity.user", "id"],
+      ["identity.session", "user_id"],
+      ["identity.account", "user_id"],
+      ["identity.two_factor", "user_id"],
+      ["identity.membership", "user_id"],
+      ["identity.verification", "value"],
+    ] as const) {
+      const { rows } = await sql().query(
+        `SELECT count(*)::int AS n FROM ${table} WHERE ${column} = $1`,
+        [userId],
+      );
+      expect(rows[0].n, `${table} should have 0 rows`).toBe(0);
+    }
+
+    // Old session cookie no longer authenticates; sign-in with old credentials fails.
+    expect(await getActor(headers)).toEqual({ kind: "visitor" });
+    await expect(
+      getAuth().api.signInEmail({ body: { email, password: PASSWORD } }),
+    ).rejects.toThrow();
+
+    // Audit trail is never deleted (it gained user.deleted), and after deleting
+    // the account nothing anywhere in audit.event identifies the person.
+    const afterAuditCount = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+    expect(afterAuditCount).toBeGreaterThanOrEqual(beforeAuditCount + 1);
+
+    const userEvents = await auditRowsAbout(userId);
+    expect(userEvents.map((e) => e.action)).toContain("user.deleted");
+
+    const { rows: allAuditRows } = await sql().query(
+      "SELECT t::text AS row FROM audit.event t",
+    );
+    for (const { row } of allAuditRows) {
+      expect(row).not.toContain("@");
+      expect(row).not.toContain(email);
+      expect(row).not.toContain(PASSWORD);
+      expect(row).not.toContain(secret);
+    }
+  });
+
+  it("prunes expired sessions, expired verifications and stale rate limits idempotently without touching active rows or audit.event", async () => {
+    const { userId } = await signUpVerified();
+    const tag = `s07-${userId}`;
+    const now = new Date();
+    const staleMs = now.getTime() - 48 * 60 * 60 * 1000;
+    const freshMs = now.getTime() - 60 * 1000;
+
+    await sql().query(
+      `INSERT INTO identity.session (id, token, user_id, expires_at)
+       VALUES ($1, $1, $3, now() - interval '2 hours'),
+              ($2, $2, $3, now() + interval '2 hours')`,
+      [`${tag}-exp-sess`, `${tag}-act-sess`, userId],
+    );
+    await sql().query(
+      `INSERT INTO identity.verification (id, identifier, value, expires_at)
+       VALUES ($1, $1, 'expired', now() - interval '2 hours'),
+              ($2, $2, 'active', now() + interval '2 hours')`,
+      [`${tag}-exp-ver`, `${tag}-act-ver`],
+    );
+    await sql().query(
+      `INSERT INTO identity.rate_limit (id, key, count, last_request)
+       VALUES ($1, $1, 3, $3),
+              ($2, $2, 1, $4)`,
+      [`${tag}-stale-rl`, `${tag}-fresh-rl`, staleMs, freshMs],
+    );
+
+    const auditBefore = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+
+    const first = await pruneExpiredIdentityData({ now });
+    expect(first.deletedSessions).toBeGreaterThanOrEqual(1);
+    expect(first.deletedVerifications).toBeGreaterThanOrEqual(1);
+    expect(first.deletedRateLimits).toBeGreaterThanOrEqual(1);
+
+    // Expired/stale rows are gone; active/fresh rows remain untouched.
+    const checkIds = async (table: string, ids: string[]) => {
+      const { rows } = await sql().query(
+        `SELECT id FROM ${table} WHERE id = ANY($1::text[])`,
+        [ids],
+      );
+      return rows.map((r: { id: string }) => r.id);
+    };
+
+    expect(
+      await checkIds("identity.session", [
+        `${tag}-exp-sess`,
+        `${tag}-act-sess`,
+      ]),
+    ).toEqual([`${tag}-act-sess`]);
+    expect(
+      await checkIds("identity.verification", [
+        `${tag}-exp-ver`,
+        `${tag}-act-ver`,
+      ]),
+    ).toEqual([`${tag}-act-ver`]);
+    expect(
+      await checkIds("identity.rate_limit", [
+        `${tag}-stale-rl`,
+        `${tag}-fresh-rl`,
+      ]),
+    ).toEqual([`${tag}-fresh-rl`]);
+
+    // Second run is idempotent and audit.event is untouched.
+    const second = await pruneExpiredIdentityData({ now });
+    expect(second).toEqual({
+      deletedSessions: 0,
+      deletedVerifications: 0,
+      deletedRateLimits: 0,
+    });
+    const auditAfter = (
+      await sql().query("SELECT count(*)::int AS n FROM audit.event")
+    ).rows[0].n;
+    expect(auditAfter).toBe(auditBefore);
+
+    // Clean up our synthetic active fixtures.
+    await sql().query("DELETE FROM identity.session WHERE id = $1", [
+      `${tag}-act-sess`,
+    ]);
+    await sql().query("DELETE FROM identity.verification WHERE id = $1", [
+      `${tag}-act-ver`,
+    ]);
+    await sql().query("DELETE FROM identity.rate_limit WHERE id = $1", [
+      `${tag}-fresh-rl`,
+    ]);
   });
 });

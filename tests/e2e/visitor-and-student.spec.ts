@@ -101,3 +101,49 @@ test("an external ?siguiente= is ignored after sign-in", async ({ page }) => {
   await signIn(page, email, "/entrar?siguiente=/cuenta/seguridad");
   await expectPath(page, "/cuenta/seguridad");
 });
+
+test("a user can delete their account on request from security settings (S-07)", async ({
+  page,
+}) => {
+  const email = newEmail();
+  await signUpAndVerify(page, email);
+  await page.goto("/cuenta/seguridad");
+
+  const deleteForm = page.getByRole("form", { name: "Eliminar cuenta" });
+
+  // Submitting without confirmation checkbox or password reports errors accessibly.
+  await deleteForm
+    .getByRole("button", { name: "Eliminar cuenta definitivamente" })
+    .click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+
+  // Wrong password is rejected accessibly without deleting the account.
+  await deleteForm
+    .getByLabel("Contraseña actual para confirmar el borrado")
+    .fill(`${PASSWORD} wrong`);
+  await deleteForm.getByRole("checkbox").check();
+  await deleteForm
+    .getByRole("button", { name: "Eliminar cuenta definitivamente" })
+    .click();
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+  await expectPath(page, "/cuenta/seguridad");
+
+  // Valid password + confirmation deletes the account and ends on /cuenta/eliminada.
+  await deleteForm
+    .getByLabel("Contraseña actual para confirmar el borrado")
+    .fill(PASSWORD);
+  await deleteForm
+    .getByRole("button", { name: "Eliminar cuenta definitivamente" })
+    .click();
+  await expectPath(page, "/cuenta/eliminada");
+  await expect(
+    page.getByRole("heading", { name: "Cuenta eliminada", level: 1 }),
+  ).toBeVisible();
+
+  // Protected areas redirect to sign-in, and the deleted credentials no longer work.
+  await page.goto("/estudiante");
+  await expect(page).toHaveURL(/\/entrar\?siguiente=%2Festudiante$/);
+  await signIn(page, email);
+  await expect(page.locator('[role="alert"][data-slot="alert"]')).toBeFocused();
+  await expectPath(page, "/entrar");
+});
