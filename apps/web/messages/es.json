@@ -128,5 +128,26 @@
     "manualKey": "Clave para introducir a mano en la aplicación",
     "confirmFormLabel": "Confirmar el código",
     "confirm": "Confirmar y activar"
+  },
+  "DeleteAccount": {
+    "title": "Eliminar cuenta",
+    "description": "Esta acción es irreversible. Se borrarán tu correo electrónico, tu contraseña, tus sesiones activas, tu verificación en dos pasos y tus membresías.",
+    "auditNote": "Los registros técnicos de auditoría no contienen datos personales y conservan solo identificadores internos; al borrar la cuenta se rompe definitivamente cualquier vínculo con tu identidad.",
+    "formLabel": "Eliminar cuenta",
+    "passwordLabel": "Contraseña actual para confirmar el borrado",
+    "confirmLabel": "Entiendo que esta acción es irreversible y quiero eliminar mi cuenta.",
+    "confirmRequired": "Marca la casilla para confirmar que quieres eliminar tu cuenta.",
+    "wrongPassword": "La contraseña no es correcta.",
+    "cannotDelete": "No hemos podido eliminar la cuenta.",
+    "genericError": "No hemos podido eliminar la cuenta. Vuelve a intentarlo.",
+    "submit": "Eliminar cuenta definitivamente",
+    "submitting": "Eliminando cuenta…"
+  },
+  "AccountDeleted": {
+    "metaTitle": "Cuenta eliminada",
+    "title": "Cuenta eliminada",
+    "description": "Tu cuenta y tus sesiones se han borrado de forma permanente.",
+    "body": "Ya no guardamos tu correo electrónico ni tus credenciales. Si quieres volver a usar la plataforma más adelante, podrás crear una cuenta nueva.",
+    "homeLink": "Volver al inicio"
   }
 }
