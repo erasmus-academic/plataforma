@@ -52,5 +52,15 @@ export const systemFilesCheck = defineJob(
   { retryLimit: 2, retryDelaySeconds: 5, retryDelayMaxSeconds: 60 },
 );
 
+/**
+ * Daily retention cleanup of expired sessions, expired verification tokens and
+ * stale rate-limit buckets (S-07). Empty payload: idempotent and deduplicated.
+ */
+export const identityPruneExpired = defineJob(
+  "identity.prune_expired",
+  z.object({}),
+  { retryLimit: 2, retryDelaySeconds: 10, retryDelayMaxSeconds: 120 },
+);
+
 /** The system test jobs, used by the smoke commands. */
 export const systemJobs = [systemPing, systemFilesCheck] as const;

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { DeleteAccountSection } from "../../../components/delete-account-section";
 import { TwoFactorSetup } from "../../../components/two-factor-setup";
 import { requireAccess } from "../../../lib/access";
 
@@ -19,9 +20,12 @@ export default async function SeguridadPage({
   );
   const { motivo } = await searchParams;
   return (
-    <TwoFactorSetup
-      mfaEnabled={actor.mfaEnabled}
-      teamReason={motivo === "equipo"}
-    />
+    <div className="flex flex-col gap-6">
+      <TwoFactorSetup
+        mfaEnabled={actor.mfaEnabled}
+        teamReason={motivo === "equipo"}
+      />
+      <DeleteAccountSection />
+    </div>
   );
 }

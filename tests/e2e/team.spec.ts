@@ -29,8 +29,11 @@ test("a team member must enable two-factor before entering the back-office", asy
   await expect(page).toHaveURL(/\?motivo=equipo$/);
   await expect(page.getByText("El back-office del equipo exige")).toBeVisible();
 
-  await page.getByLabel("Contraseña").fill(PASSWORD);
-  await page
+  const enableForm = page.getByRole("form", {
+    name: "Activar la verificación en dos pasos",
+  });
+  await enableForm.getByLabel("Contraseña").fill(PASSWORD);
+  await enableForm
     .getByRole("button", { name: "Activar verificación en dos pasos" })
     .click();
 
@@ -101,8 +104,11 @@ test("regenerating backup codes invalidates the previous ones (S-06)", async ({
   await signUpAndVerify(page, userEmail);
   await page.goto("/cuenta/seguridad");
 
-  await page.getByLabel("Contraseña").fill(PASSWORD);
-  await page
+  const enableForm = page.getByRole("form", {
+    name: "Activar la verificación en dos pasos",
+  });
+  await enableForm.getByLabel("Contraseña").fill(PASSWORD);
+  await enableForm
     .getByRole("button", { name: "Activar verificación en dos pasos" })
     .click();
 

@@ -8,12 +8,16 @@ import {
   FileNotFoundError,
   type FileStore,
   fileKeyOf,
+  parseFileKey,
   verify,
 } from "./port.ts";
 
-/** ab/cd/abcd…: keeps directories small. The key is validated first. */
+/** [space/]ab/cd/abcd…: keeps directories small. The key is validated first. */
 function pathFor(root: string, key: FileKey): string {
-  return join(root, key.slice(0, 2), key.slice(2, 4), key);
+  const { space, sha256 } = parseFileKey(key);
+  return space
+    ? join(root, space, sha256.slice(0, 2), sha256.slice(2, 4), sha256)
+    : join(root, sha256.slice(0, 2), sha256.slice(2, 4), sha256);
 }
 
 async function fileExists(path: string): Promise<boolean> {
@@ -32,9 +36,9 @@ async function fileExists(path: string): Promise<boolean> {
  */
 export function localFileStore(root: string): FileStore {
   return {
-    async put(bytes) {
+    async put(bytes, options) {
       assertSize(bytes);
-      const key = fileKeyOf(bytes);
+      const key = fileKeyOf(bytes, options?.space);
       const path = pathFor(root, key);
       if (await fileExists(path)) return key;
       await mkdir(join(path, ".."), { recursive: true });
