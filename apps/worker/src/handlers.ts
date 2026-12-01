@@ -7,6 +7,7 @@ import {
   systemFilesCheck,
   systemPing,
 } from "@ea/jobs";
+import { purgeOriginals, sourcePurgeOriginalsJob } from "@ea/sources";
 import { log } from "./log.ts";
 
 export class FilesCheckError extends Error {
@@ -44,6 +45,14 @@ export const handlers: readonly JobHandler[] = [
   handleJob(identityPruneExpired, async (_payload, context) => {
     const result = await pruneExpiredIdentityData();
     log("info", "identity.prune_expired done", {
+      jobId: context.jobId,
+      attempt: context.attempt,
+      ...result,
+    });
+  }),
+  handleJob(sourcePurgeOriginalsJob, async (_payload, context) => {
+    const result = await purgeOriginals();
+    log("info", "sources.purge_originals done", {
       jobId: context.jobId,
       attempt: context.attempt,
       ...result,

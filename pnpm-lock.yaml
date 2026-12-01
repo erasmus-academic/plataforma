@@ -324,6 +324,9 @@ importers:
       '@ea/jobs':
         specifier: workspace:*
         version: link:../../packages/base/jobs
+      '@ea/sources':
+        specifier: workspace:*
+        version: link:../../packages/core/sources
     devDependencies:
       tsup:
         specifier: ^9.0.0

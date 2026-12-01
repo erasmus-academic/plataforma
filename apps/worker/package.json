@@ -24,6 +24,7 @@
     "@ea/error-reporting": "workspace:*",
     "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
-    "@ea/jobs": "workspace:*"
+    "@ea/jobs": "workspace:*",
+    "@ea/sources": "workspace:*"
   }
 }
