@@ -28,6 +28,10 @@ param pgAdminLogin string = 'eaadmin'
 @secure()
 param pgAdminPassword string
 
+@description('Optional Sentry DSN for worker errors. Empty disables reporting.')
+@secure()
+param sentryDsn string = ''
+
 @description('Name of the application database.')
 param databaseName string = 'erasmus'
 
@@ -44,6 +48,7 @@ var jobsEnvironmentName = '${prefix}-jobs-env'
 var storageAccountName = '${replace(prefix, '-', '')}st${suffix}'
 var pgServerName = '${prefix}-pg-${suffix}'
 var jobName = '${prefix}-worker'
+var sentryEnabled = !empty(trim(sentryDsn))
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   name: storageAccountName
@@ -109,6 +114,7 @@ resource worker 'Microsoft.App/jobs@2026-07-01' = {
           name: 'files-connection-string'
           value: 'DefaultEndpointsProtocol=https;AccountName=${storage.name};AccountKey=${storage.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
         }
+        ...(sentryEnabled ? [{ name: 'sentry-dsn', value: sentryDsn }] : [])
       ]
     }
     template: {
@@ -126,6 +132,7 @@ resource worker 'Microsoft.App/jobs@2026-07-01' = {
             { name: 'FILES_DRIVER', value: 'azure' }
             { name: 'FILES_CONTAINER', value: 'files' }
             { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'files-connection-string' }
+            ...(sentryEnabled ? [{ name: 'SENTRY_DSN', secretRef: 'sentry-dsn' }] : [])
           ]
         }
       ]

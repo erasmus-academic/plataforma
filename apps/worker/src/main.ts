@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createErrorReporter } from "@ea/error-reporting";
 import { closeJobs, drain, enqueue, systemPing } from "@ea/jobs";
 import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
@@ -8,14 +9,35 @@ import { createShutdownHandler } from "./shutdown.ts";
 
 const WATCH_INTERVAL_MS = 5_000;
 
-const options = parseWorkerArgs(process.argv.slice(2));
+const reporter = await createErrorReporter(process.env.SENTRY_DSN, "worker");
 const stopping = new AbortController();
+
+const jobHandlers = reporter
+  ? handlers.map((handler) => ({
+      ...handler,
+      async handle(...args: Parameters<typeof handler.handle>) {
+        try {
+          await handler.handle(...args);
+        } catch (error) {
+          reporter.capture(error);
+          throw error;
+        }
+      },
+    }))
+  : handlers;
 
 const shutdown = createShutdownHandler({
   log,
   stop: async () => {
     stopping.abort();
-    await closeJobs();
+    try {
+      await closeJobs();
+    } catch (error) {
+      reporter?.capture(error);
+      throw error;
+    } finally {
+      await reporter?.flush();
+    }
   },
   exit: (code) => process.exit(code),
 });
@@ -25,7 +47,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 }
 
 async function drainOnce(): Promise<void> {
-  const result = await drain(handlers, {
+  const result = await drain(jobHandlers, {
     signal: stopping.signal,
     onJobDone: (event) =>
       log(event.outcome === "completed" ? "info" : "error", "job finished", {
@@ -40,6 +62,7 @@ async function drainOnce(): Promise<void> {
 }
 
 async function run(): Promise<void> {
+  const options = parseWorkerArgs(process.argv.slice(2));
   log("info", "worker started", {
     pid: process.pid,
     node: process.version,
@@ -70,10 +93,13 @@ try {
     log("info", "worker finished");
   }
 } catch (error) {
+  reporter?.capture(error);
   // Only the error class: messages could carry connection details.
   log("error", "worker failed", {
     error: error instanceof Error ? error.name : "unknown",
   });
   await closeJobs().catch(() => {});
   process.exitCode = 1;
+} finally {
+  if (!stopping.signal.aborted) await reporter?.flush();
 }
