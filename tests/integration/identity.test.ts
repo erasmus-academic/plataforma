@@ -931,9 +931,9 @@ describe("account deletion and retention cleanup (S-07)", () => {
     const freshMs = now.getTime() - 60 * 1000;
 
     await sql().query(
-      `INSERT INTO identity.session (id, token, user_id, expires_at)
-       VALUES ($1, $1, $3, now() - interval '2 hours'),
-              ($2, $2, $3, now() + interval '2 hours')`,
+      `INSERT INTO identity.session (id, token, user_id, expires_at, updated_at)
+       VALUES ($1, $1, $3, now() - interval '2 hours', now()),
+              ($2, $2, $3, now() + interval '2 hours', now())`,
       [`${tag}-exp-sess`, `${tag}-act-sess`, userId],
     );
     await sql().query(
