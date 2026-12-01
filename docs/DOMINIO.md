@@ -32,6 +32,27 @@ Los datos llevan su fuente y se consultaron el 29/11/2026. Si cambia una convoca
 | Volumen | Entre 1.100 y 1.230 estudiantes Erasmus salientes al año en toda la URJC (de 2021-22 a 2024-25) | [Transparencia URJC](https://transparencia.urjc.es/cifras/internacionalizacion.php) |
 | Aviso legal | Prohíbe explotar el diseño del portal, el código, los logotipos y las marcas. No menciona los contenidos ni la minería de textos | [Aviso legal](https://www.urjc.es/aviso-legal-urjc) |
 
+### Destinos para el piloto (I1-10)
+
+**Q-02, Fernán y Juan, 30/11/2026.**
+- **Fuente de los nombres:** oferta de la URJC consultada por Fernán con su cuenta de estudiante. **No es pública**, y de ella no se copia, sube ni extrae nada (D13, I1-10). Solo se anotan los nombres.
+- No se puede comprobar con una fuente pública con qué facultad o centro es cada convenio.
+- La evaluación completa de las 8 fuentes de destino (aviso legal, reserva de minería y datos personales) está en el **apartado 5.2**.
+
+| Destino | Catálogo público | robots.txt del servidor del catálogo | Qué trae | Valoración |
+| --- | --- | --- | --- | --- |
+| Brno University of Technology | El mismo que para la UAM: HTML por asignatura en `www.fit.vut.cz` | Permite `/study/` | Créditos, idioma, objetivos y programa | **Buena** (evaluada en 5.2). Comparte conector con la UAM si los dos convenios son con la Facultad de Informática (FIT); no se puede comprobar |
+| Technische Universität Dresden | Un PDF por módulo, en inglés, en `tu-dresden.de`, por ejemplo [INF-25-Ma-FSA-SE](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/modulbeschreibungen/inf-25/en/INF-25-Ma-FSA-SE.pdf), y lista Erasmus de grado y máster (ver 5.2) | `tu-dresden.de`: permite esas rutas | En la ficha: «Module number», «Module name», «Responsible» (un nombre, que hay que eliminar), «Content», «Prerequisites», «Applicability», «Credit points» y «Workload». Los módulos de grado aparecen en alemán (GER) y en máster hay oferta en inglés y en alemán | **Buena** (evaluada en 5.2): las guías están en inglés y los módulos de grado en alemán **se recogen igual**, con su idioma como dato (AR-12) |
+| Politecnico di Milano | Fichas públicas en `onlineservices.polimi.it` (ver 5.2) y página del [programa en inglés](https://www.polimi.it/en/education/laurea-programmes/programme-detail/computer-science-and-engineering) | `onlineservices.polimi.it`: `User-agent: *` y `Crawl-delay: 5`, sin `Disallow` | Créditos, semestre, idioma, contenidos y evaluación en HTML público (ver 5.2) | **Buena** (evaluada en 5.2); no requiere sustituto |
+| Lodz University of Technology | Portal de syllabus `sylabus.p.lodz.pl`, el mismo tipo de sistema que AGH | `sylabus.p.lodz.pl`: no tiene robots.txt (404) | Fichas públicas de grado en inglés (`Computer Science`, ver 5.2) | **Buena** (evaluada en 5.2); no requiere sustituto |
+| Jönköping University | Plan de estudios en `syllabus.ju.se`, por ejemplo [este programa](https://syllabus.ju.se/Syllabus/ProgrammeOccasion/65f264a5-3a0f-11f0-b454-10049b20482b?lang=en). Las páginas de curso de `ju.se` dependen del curso y caducan (la de primavera de 2025 da 404) | `syllabus.ju.se`: no tiene robots.txt (soft-404 HTML). `ju.se`: permite las páginas de cursos | Objetivos, resultados de aprendizaje y créditos en «hp» (`1 hp = 1 ECTS` confirmado con fuente oficial en 5.2) | **Buena** (evaluada en 5.2), con el formato más estructurado |
+
+**Orden recomendado para los conectores (I1-11):**
+1. **Brno:** se comparte con la UAM.
+2. **Jönköping:** el catálogo es estructurado y trae resultados de aprendizaje.
+3. **TU Dresden:** sus guías en inglés sirven ya; su oferta de grado se imparte en alemán.
+4. **Politecnico di Milano** y **Lodz** (mismo sistema que AGH en Lodz; ver detalles técnicos en 5.2).
+
 ## 3. UAM · Grado en Ciencia e Ingeniería de Datos (Escuela Politécnica Superior)
 
 | Tema | Dato | Fuente |
@@ -90,9 +111,6 @@ Sin evaluar todavía: Salzburgo, Amberes, VIVES, Lieja, Helsinki, Lorraine, Cagl
 | Universidad Tecnológica de Brno (FIT) | CZ BRNO01 | 2 | HTML por asignatura | Docencia en inglés; hay que confirmar que el convenio es con la FIT |
 | Pázmány Péter Catholic University (ITK) | HU BUDAPES12 | 4 | Un PDF único | Más plazas; es el formato PDF del conector genérico |
 | AGH University of Science and Technology | PL KRAKOW02 | 2 | Tabla por programa | Docencia en inglés; hay que confirmar los resultados de aprendizaje |
-
-**URJC (Ingeniería del Software):** sin destinos por ahora. Su oferta solo está en una zona privada. Cuando Fernán indique 3–5 nombres de universidades que conozca por su cuenta de estudiante, se anotarán aquí con la fuente «oferta URJC consultada por Fernán, no pública». No se copia, sube ni extrae nada de esa zona (D13, I1-10).
-
 ## 4. Resto de Madrid (para ampliar, D08)
 
 - **Censo:** 6 universidades públicas (UAH, UAM, UC3M, UCM, UPM y URJC), 13 privadas o de la Iglesia y la UNED.
@@ -126,7 +144,7 @@ Las comprobaciones se hicieron el 30/11/2026, entre las 12:56 y las 13:06 (hora 
 | **Recomendación** | **Se puede conectar**, con estas condiciones:<br>- 1 petición cada 10 s (el `Crawl-delay` del portal, aplicado por prudencia);<br>- descartar entero el apartado IX;<br>- detectar cambios por el texto normalizado sin el pie de firma, no por la huella del PDF;<br>- no republicar | **Se puede conectar**, con estas condiciones:<br>- 1 petición cada 5 s (no declara ritmo; es el valor por defecto de I1-05);<br>- extraer solo la pestaña en español;<br>- descartar el apartado 1.11 y, del listado, los docentes: solo se toman código, nombre, curso, créditos, periodo e idioma;<br>- llevar la frase «utilización no autorizada» del aviso legal a la consulta legal (Q-06) antes del lanzamiento público, como ya exige D13 |
 
 **Consecuencias para otros paquetes:**
-- **I1-05:** en la URJC, la huella SHA-256 del archivo cambia en cada descarga, así que deduplicar por ella crearía una captura nueva en cada visita. Hace falta una huella del texto normalizado (se propone en la issue de I1-05).
+- **I1-05:** en la URJC, la huella SHA-256 del archivo cambia en cada descarga, así que deduplicar por ella crearía una captura nueva en cada visita. Por eso se detectan los cambios con una huella del texto normalizado (AR-13).
 - **I1-06:** el mapa de secciones con datos personales es «IX.-Profesorado» en la URJC, y «1.11» más la columna de docentes del listado en la UAM. Los créditos llegan como `6` (URJC) y `6.0` (UAM) y se guardan exactos.
 - **I1-09:** el listado de la UAM ya trae curso, créditos, periodo e idioma de las 40 asignaturas en una sola petición.
 
