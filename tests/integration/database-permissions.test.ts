@@ -1,0 +1,121 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeSql, sql } from "./helpers.ts";
+
+const app = new pg.Client({ connectionString: process.env.DATABASE_URL });
+
+beforeAll(async () => {
+  await app.connect();
+});
+
+afterAll(async () => {
+  await app.end();
+  await closeSql();
+});
+
+describe("application database login (S-02)", () => {
+  it("authenticates as a login without elevated role attributes or ownership", async () => {
+    const { rows } = await app.query(`
+      SELECT current_user AS login,
+             NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) AS restricted,
+             NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid) AS no_memberships,
+             NOT EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+                         AND refobjid = r.oid AND deptype = 'o') AS no_ownership
+      FROM pg_roles r WHERE rolname = current_user
+    `);
+    expect(rows).toEqual([
+      {
+        login: "ea_app",
+        restricted: true,
+        no_memberships: true,
+        no_ownership: true,
+      },
+    ]);
+  });
+
+  it.each([
+    ["create a schema", "CREATE SCHEMA forbidden"],
+    ["create a table in public", "CREATE TABLE public.forbidden (id integer)"],
+    [
+      "create a table in identity",
+      "CREATE TABLE identity.forbidden (id integer)",
+    ],
+    ["create a table in jobs", "CREATE TABLE jobs.forbidden (id integer)"],
+    ["create a temporary table", "CREATE TEMP TABLE forbidden (id integer)"],
+    [
+      "alter a table",
+      "ALTER TABLE identity.session ADD COLUMN forbidden integer",
+    ],
+    ["drop a table", "DROP TABLE jobs.job_common"],
+    ["create a role", "CREATE ROLE forbidden"],
+    ["grant a role", "GRANT pg_read_all_data TO ea_app"],
+    ["disable triggers", "ALTER TABLE identity.session DISABLE TRIGGER ALL"],
+    ["bypass triggers", "SET session_replication_role = replica"],
+    [
+      "create a queue with a new partition",
+      `SELECT jobs.create_queue('test.forbidden', '{"partition":true,"policy":"exclusive"}')`,
+    ],
+    ["truncate the job table", "TRUNCATE jobs.job_common"],
+    [
+      "read the migration journal",
+      "SELECT * FROM drizzle.__drizzle_migrations",
+    ],
+    [
+      "change the pg-boss schema version",
+      "UPDATE jobs.version SET version = 0",
+    ],
+    ["read audit events", "SELECT * FROM audit.event"],
+    [
+      "update audit events",
+      "UPDATE audit.event SET action = 'changed' WHERE false",
+    ],
+    ["delete audit events", "DELETE FROM audit.event WHERE false"],
+    [
+      "update team permissions",
+      "UPDATE identity.membership SET revoked_at = now() WHERE false",
+    ],
+    ["delete memberships", "DELETE FROM identity.membership WHERE false"],
+  ])("cannot %s", async (_label, statement) => {
+    await app.query("BEGIN");
+    try {
+      await expect(app.query(statement)).rejects.toMatchObject({
+        code: "42501",
+      });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
+  it("cannot grant or revoke table privileges", async () => {
+    // PostgreSQL may accept the statement with a warning and leave the ACL intact.
+    const tableAcl = () =>
+      sql().query(
+        "SELECT relacl::text AS acl FROM pg_class WHERE oid = 'audit.event'::regclass",
+      );
+    const before = await tableAcl();
+    const { rows } = await app.query(`
+      SELECT has_table_privilege('audit.event', 'INSERT') AS can_insert,
+             has_table_privilege('audit.event', 'INSERT WITH GRANT OPTION') AS can_grant
+    `);
+    expect(rows).toEqual([{ can_insert: true, can_grant: false }]);
+    await app.query("GRANT INSERT ON audit.event TO PUBLIC");
+    await app.query("REVOKE INSERT ON audit.event FROM ea_app");
+    expect((await tableAcl()).rows).toEqual(before.rows);
+  });
+
+  it("cannot insert a team membership", async () => {
+    await app.query("BEGIN");
+    try {
+      await app.query(`INSERT INTO identity."user" (id, name, email)
+                       VALUES ('privilege-check', '', 'privilege-check@example.test')`);
+      await expect(
+        app.query(`
+        INSERT INTO identity.membership (user_id, role, scope_type)
+        VALUES ('privilege-check', 'team', 'global')
+      `),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+});
