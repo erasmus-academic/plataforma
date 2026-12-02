@@ -9,6 +9,11 @@ import {
   systemPing,
 } from "@ea/jobs";
 import {
+  generateValueIndicatorsReport,
+  mobilityValueIndicatorsReportJob,
+  type ValueIndicatorsReport,
+} from "@ea/mobility";
+import {
   type ConnectorFetchOptions,
   type ExtractCaptureWithConnectorOptions,
   extractCaptureWithConnector,
@@ -28,6 +33,8 @@ export type WorkerHandlerOptions = {
   /** Overrides for deterministic local-server tests; production uses strict defaults. */
   sourceFetch?: ConnectorFetchOptions;
   sourceExtract?: ExtractCaptureWithConnectorOptions;
+  /** Optional observer invoked with the PII-free aggregated report (I2-13). */
+  onValueIndicatorsReport?: (report: ValueIndicatorsReport) => void;
 };
 
 /** Builds every job handler the worker knows how to run. */
@@ -122,6 +129,56 @@ export function createHandlers(
         attempt: context.attempt,
         ...result,
       });
+    }),
+    // Read-only, idempotent university value indicators report (I2-13, D17).
+    // Computes k-anonymous aggregates from existing mobility tables with zero audit events.
+    handleJob(mobilityValueIndicatorsReportJob, async (payload, context) => {
+      const report = await generateValueIndicatorsReport({
+        academicYear: payload.academicYear,
+        minGroupSize: payload.minGroupSize,
+      });
+      options.onValueIndicatorsReport?.(report);
+      log("info", "mobility.value_indicators_report done", {
+        jobId: context.jobId,
+        attempt: context.attempt,
+        academicYearFilter: report.academicYearFilter,
+        minGroupSize: report.minGroupSize,
+        publishedGroupsCount: report.publishedGroupsCount,
+        suppressedGroupsCount: report.suppressedGroupsCount,
+        suppressedProposalsCount: report.suppressedProposalsCount,
+        omittedWithoutContextProposalsCount:
+          report.omittedWithoutContextProposalsCount,
+      });
+      for (const group of report.groups) {
+        log("info", "mobility.value_indicators_report group", {
+          jobId: context.jobId,
+          institutionId: group.institutionId,
+          degreeId: group.degreeId,
+          academicYear: group.academicYear,
+          studentCount: group.studentCount,
+          proposalCount: group.proposalCount,
+          draftToFirstVersionSampleCount:
+            group.draftToFirstVersionHours.sampleCount,
+          draftToFirstVersionOmittedCount:
+            group.draftToFirstVersionHours.omittedWithoutDraftCount,
+          draftToFirstVersionMedianHours:
+            group.draftToFirstVersionHours.medianHours,
+          draftToFirstVersionP90Hours: group.draftToFirstVersionHours.p90Hours,
+          draftToFirstVersionMeanHours:
+            group.draftToFirstVersionHours.meanHours,
+          versionsMean: group.versionsPerProposal.mean,
+          versionsMedian: group.versionsPerProposal.median,
+          versionsMax: group.versionsPerProposal.max,
+          openDoubtsFirstVersionTotal: group.openDoubtsFirstVersion.total,
+          openDoubtsFinalVersionTotal: group.openDoubtsFinalVersion.total,
+          openDoubtsAllVersionsTotal: group.openDoubtsAcrossAllVersions.total,
+          doubtsClosedBeforeFinalTotal: group.doubtsClosedBeforeFinal.total,
+          doubtsClosedBeforeFinalRate:
+            group.doubtsClosedBeforeFinal.closureRate,
+          returnedWithChangesStatus: group.returnedWithChanges.status,
+          returnedWithChangesCount: group.returnedWithChanges.count,
+        });
+      }
     }),
   ];
 }

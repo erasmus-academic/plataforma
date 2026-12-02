@@ -8,6 +8,10 @@ import {
   identityPruneExpired,
   systemPing,
 } from "@ea/jobs";
+import {
+  buildValueIndicatorsJobPayload,
+  mobilityValueIndicatorsReportJob,
+} from "@ea/mobility";
 import { sourcePurgeOriginalsJob } from "@ea/sources";
 import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
@@ -89,6 +93,13 @@ async function run(): Promise<void> {
     const purge = await enqueue(sourcePurgeOriginalsJob, {});
     log("info", "sources.purge_originals queued", {
       jobId: purge.enqueued ? purge.jobId : null,
+    });
+    const indicators = await enqueue(
+      mobilityValueIndicatorsReportJob,
+      buildValueIndicatorsJobPayload(),
+    );
+    log("info", "mobility.value_indicators_report queued", {
+      jobId: indicators.enqueued ? indicators.jobId : null,
     });
     await drainOnce();
     return;

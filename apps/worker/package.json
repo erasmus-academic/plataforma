@@ -25,6 +25,7 @@
     "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/jobs": "workspace:*",
+    "@ea/mobility": "workspace:*",
     "@ea/sources": "workspace:*"
   }
 }

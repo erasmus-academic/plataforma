@@ -345,6 +345,9 @@ importers:
       '@ea/jobs':
         specifier: workspace:*
         version: link:../../packages/base/jobs
+      '@ea/mobility':
+        specifier: workspace:*
+        version: link:../../packages/core/mobility
       '@ea/sources':
         specifier: workspace:*
         version: link:../../packages/core/sources
