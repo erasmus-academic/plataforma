@@ -15,7 +15,6 @@ function statusForError(
     | "forbidden"
     | "mfa_required"
     | "invalid"
-    | "not_found"
     | "reference"
     | "conflict",
 ): number {
@@ -25,8 +24,6 @@ function statusForError(
     case "forbidden":
     case "mfa_required":
       return 403;
-    case "not_found":
-      return 404;
     case "conflict":
       return 409;
     case "invalid":

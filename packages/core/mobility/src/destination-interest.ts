@@ -26,7 +26,7 @@ export type ListDestinationInterestsResult =
   | { ok: false; error: DestinationInterestAuthError };
 
 export type GetDestinationInterestResult =
-  | { ok: true; interest: DestinationInterestRecord | null }
+  | { ok: true; interest: DestinationInterestRecord }
   | { ok: false; error: DestinationInterestAuthError | "invalid" };
 
 export type AddDestinationInterestResult =
@@ -45,15 +45,11 @@ export type UpdateDestinationInterestResult =
   | { ok: true; interest: DestinationInterestRecord }
   | {
       ok: false;
-      error:
-        | DestinationInterestAuthError
-        | "invalid"
-        | "not_found"
-        | "reference";
+      error: DestinationInterestAuthError | "invalid" | "reference";
     };
 
 export type RemoveDestinationInterestResult =
-  | { ok: true; deleted: boolean; id: string | null }
+  | { ok: true; deleted: true; id: string }
   | { ok: false; error: DestinationInterestAuthError | "invalid" };
 
 export type ClearDestinationInterestsResult =
@@ -205,7 +201,8 @@ export async function listDestinationInterests(
 /**
  * Reads a single destination interest entry after authorizing
  * `student.destinations.manage` against a `UserResource` built strictly from
- * the PostgreSQL row.
+ * the PostgreSQL row. An unknown id is `forbidden`, exactly like the id of
+ * another user's entry, so the answer never reveals whether a UUID exists.
  */
 export async function getDestinationInterest(
   actor: Actor,
@@ -237,11 +234,7 @@ export async function getDestinationInterest(
     return { ok: true, interest: row };
   }
 
-  if (!canManageOwnEmptyDestinations(actor, now)) {
-    return { ok: false, error: "forbidden" };
-  }
-
-  return { ok: true, interest: null };
+  return { ok: false, error: "forbidden" };
 }
 
 /**
@@ -369,26 +362,24 @@ export async function updateDestinationInterest(
         .from(destinationInterest)
         .where(eq(destinationInterest.id, interestId));
 
-      if (row) {
-        const decision = authorize(
-          actor,
-          "student.destinations.manage",
-          resourceFromRow(row),
-          now,
-        );
-        if (!decision.allowed) {
-          return { ok: false, error: decision.reason };
-        }
-      } else if (!canManageOwnEmptyDestinations(actor, now)) {
+      if (!row) {
+        // Unknown id: same answer as another user's id (no existence leak).
         return { ok: false, error: "forbidden" };
+      }
+
+      const decision = authorize(
+        actor,
+        "student.destinations.manage",
+        resourceFromRow(row),
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
       }
 
       const parsed = destinationInterestUpdateInput.safeParse(input);
       if (!parsed.success) {
         return { ok: false, error: "invalid" };
-      }
-      if (!row) {
-        return { ok: false, error: "not_found" };
       }
 
       if (parsed.data.offerId !== undefined && parsed.data.offerId !== null) {
@@ -501,11 +492,8 @@ export async function removeDestinationInterest(
       return { ok: true, deleted: true, id: row.id };
     }
 
-    if (!canManageOwnEmptyDestinations(actor, now)) {
-      return { ok: false, error: "forbidden" };
-    }
-
-    return { ok: true, deleted: false, id: null };
+    // Unknown id: same answer as another user's id (no existence leak).
+    return { ok: false, error: "forbidden" };
   });
 }
 

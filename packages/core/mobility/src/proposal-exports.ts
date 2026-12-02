@@ -4,7 +4,6 @@ import { assertExportKey, type FileStore, getFileStore } from "@ea/files";
 import { type Actor, authorize } from "@ea/identity";
 import { and, eq } from "drizzle-orm";
 import {
-  canManageOwnEmptyProposals,
   type ProposalAuthError,
   resourceFromProposalRow,
 } from "./proposal-auth.ts";
@@ -28,7 +27,76 @@ export type ExportProposalVersionResult =
       bytes: Uint8Array;
       created: boolean;
     }
+  | { ok: false; error: ProposalAuthError | "invalid" };
+
+export type GetProposalVersionExportResult =
+  | {
+      ok: true;
+      exportRecord: ProposalExportRecord;
+      version: ProposalVersionRecord;
+      bytes: Uint8Array;
+    }
   | { ok: false; error: ProposalAuthError | "invalid" | "not_found" };
+
+/**
+ * Reads the PDF export of an immutable saved version WITHOUT any persistent
+ * effect: it never renders, never writes to `@ea/files`, never inserts a row
+ * and never records an audit event (S-17). Only `exportProposalVersion` creates
+ * exports.
+ *
+ * `not_found` means "this version has no export yet" and is only returned to
+ * the version's owner. A version that does not exist and a version of another
+ * user are indistinguishable: both are `forbidden`.
+ */
+export async function getProposalVersionExport(
+  actor: Actor,
+  versionId: string,
+  options: { files?: FileStore; now?: Date } = {},
+): Promise<GetProposalVersionExportResult> {
+  const now = options.now ?? new Date();
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!versionIdSchema.safeParse(versionId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const db = getDb();
+  const [version] = await db
+    .select()
+    .from(proposalVersion)
+    .where(eq(proposalVersion.id, versionId));
+  if (!version) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  const decision = authorize(
+    actor,
+    "student.proposals.manage",
+    resourceFromProposalRow(version),
+    now,
+  );
+  if (!decision.allowed) {
+    return { ok: false, error: decision.reason };
+  }
+
+  const [existing] = await db
+    .select()
+    .from(proposalExport)
+    .where(
+      and(
+        eq(proposalExport.versionId, version.id),
+        eq(proposalExport.format, "pdf"),
+      ),
+    );
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
+
+  assertExportKey(existing.fileKey);
+  const bytes = await (options.files ?? getFileStore()).get(existing.fileKey);
+  return { ok: true, exportRecord: existing, version, bytes };
+}
 
 /**
  * Exports an immutable saved proposal version as a deterministic "NO OFICIAL"
@@ -56,21 +124,18 @@ export async function exportProposalVersion(
     .from(proposalVersion)
     .where(eq(proposalVersion.id, versionId));
 
-  if (version) {
-    const decision = authorize(
-      actor,
-      "student.proposals.manage",
-      resourceFromProposalRow(version),
-      now,
-    );
-    if (!decision.allowed) {
-      return { ok: false, error: decision.reason };
-    }
-  } else {
-    if (!canManageOwnEmptyProposals(actor, now)) {
-      return { ok: false, error: "forbidden" };
-    }
-    return { ok: false, error: "not_found" };
+  if (!version) {
+    // Unknown id: same answer as another user's version id (no existence leak).
+    return { ok: false, error: "forbidden" };
+  }
+  const decision = authorize(
+    actor,
+    "student.proposals.manage",
+    resourceFromProposalRow(version),
+    now,
+  );
+  if (!decision.allowed) {
+    return { ok: false, error: decision.reason };
   }
 
   const files = options.files ?? getFileStore();

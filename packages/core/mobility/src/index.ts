@@ -1,6 +1,13 @@
 export const moduleInfo = { name: "mobility", layer: "core" } as const;
 
 export {
+  MOBILITY_ACCOUNT_DELETION_CLEANUP,
+  type PurgeMutableStudentDataResult,
+  purgeMutableStudentDataForUser,
+  registerMobilityAccountDeletionCleanup,
+} from "./account-deletion.ts";
+
+export {
   type AddDestinationInterestResult,
   addDestinationInterest,
   type ClearDestinationInterestsResult,
@@ -41,6 +48,8 @@ export {
   type ExportProposalVersionOptions,
   type ExportProposalVersionResult,
   exportProposalVersion,
+  type GetProposalVersionExportResult,
+  getProposalVersionExport,
   type ProposalExportRecord,
 } from "./proposal-exports.ts";
 export { renderProposalPdf } from "./proposal-pdf.ts";

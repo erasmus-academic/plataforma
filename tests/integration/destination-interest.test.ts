@@ -431,12 +431,12 @@ describe("destination interest service in PostgreSQL (I3-03)", () => {
       dest3,
     ]);
 
-    // 7. Get single entry and missing entry.
+    // 7. Get single entry; an unknown id is forbidden, like another user's id.
     const getRes = await getDestinationInterest(actor, added1.interest.id, now);
     expect(getRes).toEqual({ ok: true, interest: added1.interest });
     expect(await getDestinationInterest(actor, randomUUID(), now)).toEqual({
-      ok: true,
-      interest: null,
+      ok: false,
+      error: "forbidden",
     });
 
     // 8. Partial update preserves untouched fields, validates offer coherence, and clears nullable fields.
@@ -1035,6 +1035,61 @@ describe("destination interest route handlers and UserResource tampering protect
       expect(clearTamperedOwner.status).toBe(403);
     }
 
+    // 5b. Unknown ids answer exactly like another user's id (S-17): 403
+    // `forbidden`, even for the owner's own session, so no UUID can be probed.
+    const unknownId = randomUUID();
+    const unknownParams = {
+      params: Promise.resolve({ interestId: unknownId }),
+    };
+    for (const [label, probeHeaders] of [
+      ["student A", headersA],
+      ["student B", headersB],
+      ["team+student with MFA", headersTeamAndStudent],
+    ] as Array<[string, Headers]>) {
+      for (const res of [
+        await getDestinationByIdRoute(
+          makeRequest(
+            `/api/estudiante/destinos/${unknownId}`,
+            "GET",
+            probeHeaders,
+          ),
+          unknownParams,
+        ),
+        await patchDestinationByIdRoute(
+          makeRequest(
+            `/api/estudiante/destinos/${unknownId}`,
+            "PATCH",
+            probeHeaders,
+            { priority: 3 },
+          ),
+          unknownParams,
+        ),
+        await patchDestinationByIdRoute(
+          makeRequest(
+            `/api/estudiante/destinos/${unknownId}`,
+            "PATCH",
+            probeHeaders,
+            { files: ["tampered.pdf"] },
+          ),
+          unknownParams,
+        ),
+        await deleteDestinationByIdRoute(
+          makeRequest(
+            `/api/estudiante/destinos/${unknownId}`,
+            "DELETE",
+            probeHeaders,
+          ),
+          unknownParams,
+        ),
+      ]) {
+        expect(res.status, label).toBe(403);
+        expect(res.headers.get("cache-control"), label).toBe(
+          "private, no-store",
+        );
+        expect(await res.json(), label).toEqual({ error: "forbidden" });
+      }
+    }
+
     // 6. Negative actors: Team without student role, expired, revoked, and future memberships on own endpoints.
     for (const deniedHeaders of [
       headersTeamOnly,
@@ -1163,7 +1218,7 @@ describe("destination interest route handlers and UserResource tampering protect
       makeRequest(`/api/estudiante/destinos/${interestA2.id}`, "GET", headersA),
       { params: Promise.resolve({ interestId: interestA2.id }) },
     );
-    expect(getDeleted.status).toBe(404);
+    expect(getDeleted.status).toBe(403);
     expect(getDeleted.headers.get("cache-control")).toBe("private, no-store");
 
     const clearRes = await clearDestinationsRoute(
