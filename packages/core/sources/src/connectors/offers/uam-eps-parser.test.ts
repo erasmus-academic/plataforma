@@ -296,7 +296,9 @@ describe("UAM EPS offer XLSX parser (FU-11, DOMINIO §5.3)", () => {
 
     // Footnote references in column I are flagged so curators inspect notes before curating requirements.
     expect(
-      gcid?.warnings.some((w) => w.code === "language_certificate_footnote_ref"),
+      gcid?.warnings.some(
+        (w) => w.code === "language_certificate_footnote_ref",
+      ),
     ).toBe(true);
     expect(
       gcid?.warnings.some((w) => w.code === "unresolved_footnote_ref"),

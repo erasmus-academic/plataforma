@@ -105,7 +105,11 @@ function findEocdOffset(view: DataView, byteLength: number): number {
     0,
     byteLength - EOCD_MIN_LENGTH - MAX_EOCD_COMMENT_LENGTH,
   );
-  for (let offset = byteLength - EOCD_MIN_LENGTH; offset >= minOffset; offset--) {
+  for (
+    let offset = byteLength - EOCD_MIN_LENGTH;
+    offset >= minOffset;
+    offset--
+  ) {
     if (view.getUint32(offset, true) === EOCD_SIGNATURE) {
       const commentLen = view.getUint16(offset + 20, true);
       if (offset + EOCD_MIN_LENGTH + commentLen === byteLength) {
@@ -303,7 +307,8 @@ export function extractZipEntry(
 
   const localNameLen = view.getUint16(offset + 26, true);
   const localExtraLen = view.getUint16(offset + 28, true);
-  const dataStart = offset + LOCAL_FILE_HEADER_SIZE + localNameLen + localExtraLen;
+  const dataStart =
+    offset + LOCAL_FILE_HEADER_SIZE + localNameLen + localExtraLen;
   const dataEnd = dataStart + entry.compressedSize;
   if (dataEnd > bytes.byteLength) {
     throw new ZipReadError(

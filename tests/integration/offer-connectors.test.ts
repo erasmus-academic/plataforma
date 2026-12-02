@@ -307,9 +307,9 @@ describe("UAM EPS offer XLSX connector end-to-end (I3-02, FU-11)", () => {
     });
     expect(parsedOffer.academicYearsDetected).toEqual(["2027-28"]);
     expect(parsedOffer.sheets[0]?.rows[0]?.masterSlots).toBeNull();
-    expect(parsedOffer.sheets[0]?.rows[0]?.resolvedFootnotes[0]?.locator.cell).toBe(
-      "GCID!A34",
-    );
+    expect(
+      parsedOffer.sheets[0]?.rows[0]?.resolvedFootnotes[0]?.locator.cell,
+    ).toBe("GCID!A34");
     expect(parsedOffer.sheets[0]?.rows[1]?.masterSlots).toBe(0);
 
     // 3. Revalidate against Last-Modified -> server receives If-Modified-Since and replies HTTP 304.

@@ -21,8 +21,7 @@ import {
 export const UAM_EPS_OFFER_LEGAL_NOTICE_URL =
   "https://www.uam.es/uam/aviso-legal";
 
-export const UAM_EPS_OFFER_NORMALIZER_VERSION =
-  "uam-eps-offer-xlsx-norm@1.0.0";
+export const UAM_EPS_OFFER_NORMALIZER_VERSION = "uam-eps-offer-xlsx-norm@1.0.0";
 
 /**
  * Deterministic extraction profile for the public UAM EPS offer XLSX (`FU-11`).
@@ -100,9 +99,7 @@ export function serializeUamEpsOfferAcademicText(
     }
 
     for (const note of sheet.footnotes) {
-      lines.push(
-        `NOTE|${escapeField(note.marker)}|${escapeField(note.text)}`,
-      );
+      lines.push(`NOTE|${escapeField(note.marker)}|${escapeField(note.text)}`);
     }
   }
 

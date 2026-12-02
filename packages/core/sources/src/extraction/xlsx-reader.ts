@@ -214,10 +214,7 @@ function parseAttributes(attrSource: string): Record<string, string> {
     if (i >= len) break;
 
     const nameStart = i;
-    while (
-      i < len &&
-      !/[\s=/>]/.test(attrSource[i] as string)
-    ) {
+    while (i < len && !/[\s=/>]/.test(attrSource[i] as string)) {
       i++;
     }
     const rawName = attrSource.slice(nameStart, i);
@@ -577,11 +574,7 @@ function parseWorksheetXml(
         const rawV = decodeXmlEntities(vBlock.innerXml);
         if (cellType === "s") {
           const idx = Number.parseInt(rawV.trim(), 10);
-          if (
-            Number.isInteger(idx) &&
-            idx >= 0 &&
-            idx < sharedStrings.length
-          ) {
+          if (Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length) {
             value = sharedStrings[idx] as string;
             valueType = value.length > 0 ? "string" : "empty";
           }
@@ -590,7 +583,8 @@ function parseWorksheetXml(
           valueType = value.length > 0 ? "string" : "empty";
         } else if (cellType === "b") {
           const trimmed = rawV.trim();
-          value = trimmed === "1" ? "TRUE" : trimmed === "0" ? "FALSE" : trimmed;
+          value =
+            trimmed === "1" ? "TRUE" : trimmed === "0" ? "FALSE" : trimmed;
           valueType = value.length > 0 ? "boolean" : "empty";
         } else if (cellType === "e") {
           value = rawV.trim();
@@ -682,7 +676,9 @@ export function readXlsxWorkbook(
   }
 
   const relsXml = readOptionalXml("xl/_rels/workbook.xml.rels");
-  const relsMap = relsXml ? parseWorkbookRelsXml(relsXml) : new Map<string, string>();
+  const relsMap = relsXml
+    ? parseWorkbookRelsXml(relsXml)
+    : new Map<string, string>();
 
   const sharedStringsXml = readOptionalXml("xl/sharedStrings.xml");
   const sharedStrings = sharedStringsXml

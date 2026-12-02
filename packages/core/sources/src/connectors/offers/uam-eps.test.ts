@@ -11,16 +11,16 @@ import { computeFingerprints } from "../../normalizer.ts";
 import { HostRateLimiter } from "../../rate-limiter.ts";
 import { RobotsCache } from "../../robots.ts";
 import {
+  UAM_EPS_OFFER_NORMALIZER_VERSION,
+  uamEpsOfferExtractionProfile,
+  uamEpsOfferNormalizer,
+} from "./uam-eps.ts";
+import {
   discoverUamEpsOfferWorkbook,
   parseUamEpsLandingHtml,
   UAM_EPS_OFFER_LANDING_URL,
   UAM_EPS_OFFER_MIN_INTERVAL_SECONDS,
 } from "./uam-eps-discovery.ts";
-import {
-  UAM_EPS_OFFER_NORMALIZER_VERSION,
-  uamEpsOfferExtractionProfile,
-  uamEpsOfferNormalizer,
-} from "./uam-eps.ts";
 
 function buildFictitiousOfferXlsx(options: {
   creator?: string;

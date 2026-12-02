@@ -18,7 +18,9 @@ export type SyntheticZipEntry = {
 };
 
 /** Builds a valid ZIP archive from raw entries (useful for both XLSX and edge-case tests). */
-export function buildSyntheticZip(entries: readonly SyntheticZipEntry[]): Uint8Array {
+export function buildSyntheticZip(
+  entries: readonly SyntheticZipEntry[],
+): Uint8Array {
   const encoder = new TextEncoder();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
@@ -32,9 +34,7 @@ export function buildSyntheticZip(entries: readonly SyntheticZipEntry[]): Uint8A
         : entry.content;
     const method = entry.compression === "store" ? 0 : 8;
     const payload =
-      method === 8
-        ? new Uint8Array(deflateRawSync(rawBytes))
-        : rawBytes;
+      method === 8 ? new Uint8Array(deflateRawSync(rawBytes)) : rawBytes;
     const checksum = crc32(rawBytes);
     const modTime = entry.modTime ?? 0;
     const modDate = entry.modDate ?? 0x5c82;
@@ -236,9 +236,7 @@ export function buildSyntheticXlsx(input: SyntheticXlsxInput): Uint8Array {
         } else if (typeof rawVal === "number") {
           cellXmls.push(`<c r="${ref}"><v>${String(rawVal)}</v></c>`);
         } else if (typeof rawVal === "boolean") {
-          cellXmls.push(
-            `<c r="${ref}" t="b"><v>${rawVal ? "1" : "0"}</v></c>`,
-          );
+          cellXmls.push(`<c r="${ref}" t="b"><v>${rawVal ? "1" : "0"}</v></c>`);
         } else {
           const idx = internSharedString(rawVal);
           cellXmls.push(`<c r="${ref}" t="s"><v>${idx}</v></c>`);

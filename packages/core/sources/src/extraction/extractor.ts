@@ -2,7 +2,6 @@ import type { ContentNormalizer } from "../normalizer.ts";
 import { parseExactCredits } from "./credits.ts";
 import { type ParsedHtmlResult, parseHtmlDocument } from "./html-parser.ts";
 import { parsePdfDocument } from "./pdf-parser.ts";
-import { parseXlsxDocument } from "./xlsx-parser.ts";
 import {
   sanitizeDocumentPii,
   scrubPiiText,
@@ -25,6 +24,7 @@ import type {
   StructuredDocument,
   StructuredSection,
 } from "./types.ts";
+import { parseXlsxDocument } from "./xlsx-parser.ts";
 
 export const EXTRACTOR_ENGINE_VERSION = "rules@1.0.0";
 

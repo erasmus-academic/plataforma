@@ -196,18 +196,30 @@ function parseFootnoteText(rawText: string): {
   const trimmed = rawText.trim();
   if (!trimmed) return { isFootnote: false, marker: null, text: "" };
 
-  const patterns: readonly [RegExp, (m: RegExpExecArray) => { marker: string | null; text: string }][] = [
+  const patterns: readonly [
+    RegExp,
+    (m: RegExpExecArray) => { marker: string | null; text: string },
+  ][] = [
     [
       /^\(\s*(\d{1,2}|[a-zA-Z]|\*{1,3})\s*\)\s*(.+)$/,
-      (m) => ({ marker: (m[1] as string).toLowerCase(), text: (m[2] as string).trim() }),
+      (m) => ({
+        marker: (m[1] as string).toLowerCase(),
+        text: (m[2] as string).trim(),
+      }),
     ],
     [
       /^\[\s*(\d{1,2}|[a-zA-Z]|\*{1,3})\s*\]\s*(.+)$/,
-      (m) => ({ marker: (m[1] as string).toLowerCase(), text: (m[2] as string).trim() }),
+      (m) => ({
+        marker: (m[1] as string).toLowerCase(),
+        text: (m[2] as string).trim(),
+      }),
     ],
     [
       /^(\*{1,3}|†)\s*(.+)$/,
-      (m) => ({ marker: (m[1] as string).toLowerCase(), text: (m[2] as string).trim() }),
+      (m) => ({
+        marker: (m[1] as string).toLowerCase(),
+        text: (m[2] as string).trim(),
+      }),
     ],
     [
       /^([¹²³⁴⁵⁶⁷⁸⁹])\s*(.+)$/,
@@ -218,7 +230,10 @@ function parseFootnoteText(rawText: string): {
     ],
     [
       /^(\d{1,2})[.)]\s+(.+)$/,
-      (m) => ({ marker: (m[1] as string).toLowerCase(), text: (m[2] as string).trim() }),
+      (m) => ({
+        marker: (m[1] as string).toLowerCase(),
+        text: (m[2] as string).trim(),
+      }),
     ],
     [
       /^nota(?:\s+(\d{1,2}))?\s*[:.-]\s*(.+)$/i,

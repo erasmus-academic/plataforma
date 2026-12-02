@@ -73,7 +73,8 @@ describe("pure deterministic ZIP/OOXML XLSX reader (FU-11)", () => {
     const fakeLastEditor = "Dña. Editora Ficticia Privada";
     const fakeCustomXml =
       "<custom><contact>contacto.secreto@uam.test</contact></custom>";
-    const fakeDrawing = "<xdr:wsDr><a:t>Dibujo Interno Privado</a:t></xdr:wsDr>";
+    const fakeDrawing =
+      "<xdr:wsDr><a:t>Dibujo Interno Privado</a:t></xdr:wsDr>";
     const fakeSheetRels =
       '<Relationships><Relationship Id="rId1" Target="https://privado.invalid/ficha" TargetMode="External"/></Relationships>';
 
@@ -219,9 +220,9 @@ describe("pure deterministic ZIP/OOXML XLSX reader (FU-11)", () => {
         },
       ],
     });
-    expect(() =>
-      readXlsxWorkbook(largeXlsx, { maxEntryBytes: 1_024 }),
-    ).toThrow(ZipReadError);
+    expect(() => readXlsxWorkbook(largeXlsx, { maxEntryBytes: 1_024 })).toThrow(
+      ZipReadError,
+    );
 
     // Corrupt a payload byte to trigger CRC-32 mismatch.
     const valid = buildSyntheticXlsx({
