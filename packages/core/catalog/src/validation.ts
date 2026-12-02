@@ -14,6 +14,9 @@ export class CatalogError extends Error {
       | "fragment_invalid"
       | "edition_missing"
       | "edition_published"
+      | "edition_not_published"
+      | "embedding_invalid"
+      | "embedding_conflict"
       | "capture_not_newer",
   ) {
     super(reason);

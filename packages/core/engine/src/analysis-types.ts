@@ -190,6 +190,10 @@ export type BaseLayerCandidate = {
   edition: AnalysisEditionInput;
   screeningStatus: "candidata" | "no_confirmado";
   similarityScore: number;
+  rankingMode?: "hybrid" | "lexical_only";
+  lexicalScore?: number;
+  vectorScore?: number | null;
+  bestOriginEditionId?: string | null;
   periodVerdicts: AnalysisRuleVerdict[];
   languageVerdicts: AnalysisRuleVerdict[];
 };

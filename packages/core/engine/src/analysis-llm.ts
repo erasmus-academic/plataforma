@@ -128,6 +128,9 @@ export type ComputeDestinationAnalysisInput = {
   creditConversions?: readonly AnalysisCreditConversion[];
   conditions?: Readonly<Record<string, boolean | null>>;
   topK?: number;
+  vectorsByEditionId?: ReadonlyMap<string, readonly number[]>;
+  vectorWeight?: number;
+  lexicalWeight?: number;
   similarityModelVersion?: string;
   llmModelVersion?: string;
   promptVersion?: string;
@@ -200,6 +203,9 @@ export async function computeDestinationAnalysis(
     studentLanguages: input.studentLanguages,
     accreditedLanguages: input.accreditedLanguages,
     topK,
+    vectorsByEditionId: input.vectorsByEditionId,
+    vectorWeight: input.vectorWeight,
+    lexicalWeight: input.lexicalWeight,
   });
 
   const extraDoubts: AnalysisDoubtDraft[] = [];
@@ -292,6 +298,11 @@ export async function computeDestinationAnalysis(
     const partialProposals = buildPartialModeProposals(
       input.originEditions,
       base.topCandidates,
+      {
+        vectorsByEditionId: input.vectorsByEditionId,
+        vectorWeight: input.vectorWeight,
+        lexicalWeight: input.lexicalWeight,
+      },
     );
     const partialBuilt = buildDisjointAnalysisBlocks({
       proposedBlocks: partialProposals,

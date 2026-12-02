@@ -1,5 +1,8 @@
 import {
   engineAnalyzeDestinationJob,
+  engineIndexEditionEmbeddingJob,
+  type IndexEditionEmbeddingOptions,
+  indexEditionEmbedding,
   type RunAnalysisOptions,
   runDestinationAnalysis,
 } from "@ea/engine";
@@ -42,6 +45,8 @@ export type WorkerHandlerOptions = {
   onValueIndicatorsReport?: (report: ValueIndicatorsReport) => void;
   /** Optional overrides for deterministic destination analysis tests (I2-06a). */
   engineAnalysis?: RunAnalysisOptions;
+  /** Optional overrides for deterministic edition embedding indexing tests (I2-05a). */
+  editionEmbedding?: IndexEditionEmbeddingOptions;
 };
 
 /** Builds every job handler the worker knows how to run. */
@@ -204,6 +209,26 @@ export function createHandlers(
         alreadyCompleted: result.alreadyCompleted,
         blocksCount: result.analysis.blocks.length,
         doubtsCount: result.analysis.doubts.length,
+      });
+    }),
+    // Idempotent publication-time syllabus embedding indexing (I2-05a).
+    handleJob(engineIndexEditionEmbeddingJob, async (payload, context) => {
+      const result = await indexEditionEmbedding(payload.editionId, {
+        ...options.editionEmbedding,
+        ...(payload.modelVersion ? { modelVersion: payload.modelVersion } : {}),
+      });
+      log("info", "engine.index_edition_embedding done", {
+        jobId: context.jobId,
+        attempt: context.attempt,
+        editionId: payload.editionId,
+        modelVersion: result.modelVersion,
+        status: result.status,
+        ...(result.status === "skipped"
+          ? { reason: result.reason }
+          : {
+              dimensions: result.record.dimensions,
+              cacheHit: result.cacheHit,
+            }),
       });
     }),
   ];

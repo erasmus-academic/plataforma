@@ -11,6 +11,11 @@ import type {
 } from "./analysis-types.ts";
 import { DEFAULT_ANALYSIS_TOP_K } from "./analysis-types.ts";
 import {
+  computePairHybridScore,
+  createCandidateRankingCorpus,
+  rankCandidateEditions,
+} from "./candidate-ranking.ts";
+import {
   evaluateLanguageCompatibility,
   evaluatePeriodCompatibility,
 } from "./compatibility.ts";
@@ -31,18 +36,10 @@ function tokenizeAcademicText(text: string): Set<string> {
   return result;
 }
 
-function editionSearchText(edition: AnalysisEditionInput): string {
-  return [
-    edition.title,
-    edition.contents ?? "",
-    edition.learningOutcomes ?? "",
-  ].join(" ");
-}
-
 /**
  * Deterministic, zero-network lexical Jaccard similarity between two academic
- * texts in `[0, 1]`. Serves as the I2-06a placeholder for the I2-05
- * multilingual embedding ranker (AR-16).
+ * texts in `[0, 1]`. Kept for backwards compatibility alongside the I2-05a
+ * hybrid multilingual ranker in `./candidate-ranking.ts`.
  */
 export function computeLexicalSimilarity(
   leftText: string,
@@ -73,26 +70,34 @@ export type SelectBaseLayerCandidatesInput = {
   studentLanguages: readonly string[];
   accreditedLanguages?: readonly string[];
   topK?: number;
+  vectorsByEditionId?: ReadonlyMap<string, readonly number[]>;
+  vectorWeight?: number;
+  lexicalWeight?: number;
 };
 
 /**
- * Runs the reproducible, zero-external-call base layer (ADR-020, AR-12):
+ * Runs the reproducible, zero-external-call base layer (I2-05a, ADR-020, AR-12):
  * 1. Filters destination editions ONLY by period and language when data is
  *    known and a sourced institutional rule declares them incompatible.
  *    Unknown data is NEVER excluded (`no_confirmado` stays eligible).
  * 2. Credits NEVER filter individual candidate courses (they apply at block
  *    and proposal level).
- * 3. Ranks eligible candidates deterministically by syllabus similarity and
+ * 3. Ranks eligible candidates deterministically by hybrid multilingual
+ *    similarity (BM25 + character n-grams blended with stored embeddings when
+ *    available, degrading gracefully to `lexical_only` when AI is off) and
  *    selects the top K candidates for LLM judgment (or partial-mode output).
  */
 export function selectBaseLayerCandidates(
   input: SelectBaseLayerCandidatesInput,
 ): BaseLayerResult {
   const topK = Math.max(1, input.topK ?? DEFAULT_ANALYSIS_TOP_K);
-  const originTexts = input.originEditions.map(editionSearchText);
-  const combinedOriginText = originTexts.join(" ");
 
-  const allCandidates: BaseLayerCandidate[] = [];
+  const eligibleEntries: Array<{
+    edition: AnalysisEditionInput;
+    screeningStatus: "candidata" | "no_confirmado";
+    periodVerdicts: AnalysisRuleVerdict[];
+    languageVerdicts: AnalysisRuleVerdict[];
+  }> = [];
   const excludedByRule: BaseLayerExcludedCourse[] = [];
   const evaluatedRuleIds = new Set<string>();
 
@@ -149,27 +154,48 @@ export function selectBaseLayerCandidates(
       continue;
     }
 
-    const destText = editionSearchText(edition);
-    let maxPairScore = computeLexicalSimilarity(combinedOriginText, destText);
-    for (const originText of originTexts) {
-      const score = computeLexicalSimilarity(originText, destText);
-      if (score > maxPairScore) {
-        maxPairScore = score;
-      }
-    }
-
-    allCandidates.push({
+    eligibleEntries.push({
       edition,
       screeningStatus,
-      similarityScore: maxPairScore,
       periodVerdicts,
       languageVerdicts,
     });
   }
 
+  const rankedScores = rankCandidateEditions({
+    originEditions: input.originEditions,
+    destinationEditions: eligibleEntries.map((entry) => entry.edition),
+    vectorsByEditionId: input.vectorsByEditionId,
+    vectorWeight: input.vectorWeight,
+    lexicalWeight: input.lexicalWeight,
+  });
+  const scoreByEditionId = new Map(
+    rankedScores.map((score) => [score.editionId, score]),
+  );
+
+  const allCandidates: BaseLayerCandidate[] = eligibleEntries.map((entry) => {
+    const score = scoreByEditionId.get(entry.edition.editionId);
+    return {
+      edition: entry.edition,
+      screeningStatus: entry.screeningStatus,
+      similarityScore: score?.hybridScore ?? 0,
+      rankingMode: score?.mode ?? "lexical_only",
+      lexicalScore: score?.lexicalScore ?? 0,
+      vectorScore: score?.vectorScore ?? null,
+      bestOriginEditionId: score?.bestOriginEditionId ?? null,
+      periodVerdicts: entry.periodVerdicts,
+      languageVerdicts: entry.languageVerdicts,
+    };
+  });
+
   allCandidates.sort((left, right) => {
     if (left.similarityScore !== right.similarityScore) {
       return right.similarityScore - left.similarityScore;
+    }
+    const leftLexical = left.lexicalScore ?? left.similarityScore;
+    const rightLexical = right.lexicalScore ?? right.similarityScore;
+    if (leftLexical !== rightLexical) {
+      return rightLexical - leftLexical;
     }
     if (left.screeningStatus !== right.screeningStatus) {
       return left.screeningStatus === "candidata" ? -1 : 1;
@@ -191,6 +217,12 @@ export function selectBaseLayerCandidates(
   };
 }
 
+export type PartialModeProposalOptions = {
+  vectorsByEditionId?: ReadonlyMap<string, readonly number[]>;
+  vectorWeight?: number;
+  lexicalWeight?: number;
+};
+
 /**
  * Builds deterministic, disjoint `sin_evaluar` block proposals for partial mode
  * (AI disabled, budget exceeded, or provider unavailable; AR-12).
@@ -200,11 +232,15 @@ export function selectBaseLayerCandidates(
 export function buildPartialModeProposals(
   originEditions: readonly AnalysisEditionInput[],
   candidates: readonly BaseLayerCandidate[],
+  options: PartialModeProposalOptions = {},
 ): ProposedBlockInput[] {
   if (originEditions.length === 0 || candidates.length === 0) {
     return [];
   }
 
+  const corpus = createCandidateRankingCorpus(
+    candidates.map((candidate) => candidate.edition),
+  );
   const orderedOrigins = [...originEditions].sort((a, b) =>
     a.code !== b.code
       ? a.code < b.code
@@ -218,16 +254,19 @@ export function buildPartialModeProposals(
   const proposals: ProposedBlockInput[] = [];
 
   for (const origin of orderedOrigins) {
-    const originText = editionSearchText(origin);
     let bestCandidate: BaseLayerCandidate | null = null;
     let bestScore = -1;
 
     for (const candidate of candidates) {
       if (usedDestinationIds.has(candidate.edition.editionId)) continue;
-      const pairScore = computeLexicalSimilarity(
-        originText,
-        editionSearchText(candidate.edition),
-      );
+      const pairScore = computePairHybridScore({
+        origin,
+        destination: candidate.edition,
+        corpus,
+        vectorsByEditionId: options.vectorsByEditionId,
+        vectorWeight: options.vectorWeight,
+        lexicalWeight: options.lexicalWeight,
+      }).hybridScore;
       if (
         bestCandidate === null ||
         pairScore > bestScore ||

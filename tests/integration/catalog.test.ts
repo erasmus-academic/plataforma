@@ -187,7 +187,7 @@ describe("academic catalog", () => {
         [initial.id],
       ],
       ["DELETE FROM catalog.course_edition WHERE id = $1", [initial.id]],
-      ["TRUNCATE catalog.course_edition", []],
+      ["TRUNCATE catalog.course_edition CASCADE", []],
     ] as const) {
       await expect(sql().query(statement, [...args])).rejects.toMatchObject({
         code: "42501",

@@ -113,6 +113,13 @@
       "when": 1796213271136,
       "tag": "0015_engine_analysis",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796248895188,
+      "tag": "0016_catalog_edition_embeddings",
+      "breakpoints": true
     }
   ]
 }

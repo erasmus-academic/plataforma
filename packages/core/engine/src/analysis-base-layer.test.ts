@@ -201,4 +201,78 @@ describe("analysis-base-layer (AR-12 deterministic filtering & partial proposals
       1,
     );
   });
+
+  it("blends stored embedding vectors in hybrid mode and degrades cleanly to lexical_only when absent (I2-05a)", () => {
+    const origin = edition({
+      editionId: "11111111-1111-4111-8111-111111111199",
+      institutionId: INST_ORIG,
+      code: "ORIG-SYS",
+      title: "Fundamentos de Computadores",
+      contents: "Arquitectura digital y microprocesadores.",
+    });
+    const destSemantic = edition({
+      editionId: "22222222-2222-4222-8222-222222222291",
+      code: "DEST-SEM",
+      title: "Hardware Organization",
+      contents: "Instruction set design and pipelining.",
+    });
+    const destUnrelated = edition({
+      editionId: "22222222-2222-4222-8222-222222222292",
+      code: "DEST-OTH",
+      title: "Digital Marketing Foundations",
+      contents: "Brand analytics and campaign management.",
+    });
+
+    const lexicalOnly = selectBaseLayerCandidates({
+      originEditions: [origin],
+      destinationEditions: [destUnrelated, destSemantic],
+      rules: [],
+      asOf: "2026-10-01",
+      scope: {
+        institutionId: INST_ORIG,
+        centreId: null,
+        degreeId: DEGREE_ORIG,
+        studyPlanId: null,
+      },
+      mobilityPeriod: "S1",
+      studentLanguages: ["Inglés"],
+      topK: 5,
+    });
+    expect(lexicalOnly.topCandidates[0]?.rankingMode).toBe("lexical_only");
+    expect(lexicalOnly.topCandidates[0]?.vectorScore).toBeNull();
+
+    const vectorsByEditionId = new Map<string, readonly number[]>([
+      [origin.editionId, [1, 0, 0]],
+      [destSemantic.editionId, [0.99, 0.14, 0]],
+      [destUnrelated.editionId, [-1, 0, 0]],
+    ]);
+    const hybrid = selectBaseLayerCandidates({
+      originEditions: [origin],
+      destinationEditions: [destUnrelated, destSemantic],
+      rules: [],
+      asOf: "2026-10-01",
+      scope: {
+        institutionId: INST_ORIG,
+        centreId: null,
+        degreeId: DEGREE_ORIG,
+        studyPlanId: null,
+      },
+      mobilityPeriod: "S1",
+      studentLanguages: ["Inglés"],
+      topK: 5,
+      vectorsByEditionId,
+    });
+    expect(hybrid.topCandidates[0]?.edition.code).toBe("DEST-SEM");
+    expect(hybrid.topCandidates[0]?.rankingMode).toBe("hybrid");
+    expect(hybrid.topCandidates[0]?.vectorScore).toBeGreaterThan(0.95);
+    expect(hybrid.topCandidates[1]?.edition.code).toBe("DEST-OTH");
+
+    const partial = buildPartialModeProposals([origin], hybrid.topCandidates, {
+      vectorsByEditionId,
+    });
+    expect(partial).toHaveLength(1);
+    expect(partial[0]?.destinationCourseEditionIds).toEqual([
+      destSemantic.editionId,
+    ]);
+  });
 });

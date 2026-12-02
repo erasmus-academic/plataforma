@@ -51,6 +51,7 @@ import {
   analysisIdSchema,
   requestAnalysisInputSchema,
 } from "./analysis-validation.ts";
+import { loadStoredVectorsForEditions } from "./edition-embeddings.ts";
 import {
   analysis,
   analysisBlock,
@@ -860,6 +861,15 @@ export async function runDestinationAnalysis(
         db,
       });
 
+    const vectorsByEditionId = await loadStoredVectorsForEditions(
+      [
+        ...academic.originEditions.map((ed) => ed.editionId),
+        ...academic.destinationEditions.map((ed) => ed.editionId),
+      ],
+      similarityModelVersion,
+      db,
+    );
+
     const computed = await computeDestinationAnalysis({
       aiPort,
       originEditions: academic.originEditions,
@@ -875,6 +885,7 @@ export async function runDestinationAnalysis(
       creditConversions: options.creditConversions,
       conditions: options.conditions,
       topK: options.topK ?? DEFAULT_ANALYSIS_TOP_K,
+      vectorsByEditionId,
       similarityModelVersion,
       llmModelVersion: requestedLlmModelVersion,
       promptVersion: requestedPromptVersion,
