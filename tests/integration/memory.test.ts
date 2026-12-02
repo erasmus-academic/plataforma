@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   createCourseDraft,
   type FieldFragmentRefs,
@@ -66,10 +66,11 @@ async function createReviewedDraft(
     <p id="contents">Synthetic contents ${credits}.</p><p id="outcomes">Synthetic outcomes.</p>`,
   );
   const captureId = randomUUID();
+  const fileKey = `captures/${createHash("sha256").update(captureId).digest("hex")}`;
   await sql().query(
     `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
      VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, $5)`,
-    [captureId, source.id, source.url, `captures/${randomUUID()}`, capturedAt],
+    [captureId, source.id, source.url, fileKey, capturedAt],
   );
   const extracted = await extractCapture({
     captureId,
@@ -552,11 +553,12 @@ describe("minimal analysis memory (I2-07)", () => {
       kind: "html",
       connector: catalogProfile.profileId,
     });
+    const now = Date.now();
     const draftV1 = await createReviewedDraft(
       course,
       source,
       "6",
-      new Date("2026-09-01T10:00:00.000Z"),
+      new Date(now - 60_000),
     );
     const pubV1 = await publishCourseEdition(draftV1.id, actor);
     const editionV1Id = pubV1.edition.id;
@@ -637,7 +639,7 @@ describe("minimal analysis memory (I2-07)", () => {
       course,
       source,
       "4.5",
-      new Date("2026-09-15T10:00:00.000Z"),
+      new Date(now - 1_000),
     );
     const pubV2 = await publishCourseEdition(draftV2.id, actor, undefined, {
       onEditionSuperseded: async (event, tx) => {
