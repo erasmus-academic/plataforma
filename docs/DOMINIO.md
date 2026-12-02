@@ -6,7 +6,7 @@ Recoge lo que el código necesita saber del dominio:
 - de dónde salen los datos;
 - qué aprendimos del proyecto anterior.
 
-Los datos llevan su fuente y se consultaron el 29/11/2026. Si cambia una convocatoria o una norma, se actualiza aquí y en la regla correspondiente de la plataforma.
+Los datos llevan su fuente y se consultaron el 29/11/2026, salvo donde se indica otra fecha. La normativa de los pilotos en los apartados 2 y 3 se verificó el 02/12/2026. Si cambia una convocatoria o una norma, se actualiza aquí y en la regla correspondiente de la plataforma.
 
 ## 1. Conceptos y vocabulario
 
@@ -127,6 +127,20 @@ Sin evaluar todavía: Salzburgo, Amberes, VIVES, Lieja, Helsinki, Lorraine, Cagl
 | Universidad Tecnológica de Brno (FIT) | CZ BRNO01 | 2 | HTML por asignatura | Docencia en inglés; hay que confirmar que el convenio es con la FIT |
 | Pázmány Péter Catholic University (ITK) | HU BUDAPES12 | 4 | Un PDF único | Más plazas; es el formato PDF del conector genérico |
 | AGH University of Science and Technology | PL KRAKOW02 | 2 | Tabla por programa | Docencia en inglés; hay que confirmar los resultados de aprendizaje |
+### Resumen para curación en `/equipo/normas` (I2-04)
+
+La URL y la cita literal de cada fila están en los apartados 2 y 3. Antes de publicar, comprobar el ámbito, la vigencia y la procedencia de los datos que alimentan el evaluador. Las normas publicadas se versionan.
+
+| Ámbito y vigencia | Regla y procedencia | Curación propuesta |
+| --- | --- | --- |
+| UAM · normativa general publicada | Mínimo de 2/3 (art. 16.3) | `minimum_load` con `{"mode":"fraction","numerator":"2","denominator":"3"}`. Usar los créditos de origen propuestos para reconocimiento y la carga del plan de origen durante la estancia. Si falta la carga de referencia, no se puede comprobar |
+| UAM · EPS · estancias desde 2026/27 | Total igual y excepción de hasta 1 ECTS (§3.1.1); agrupación y excepción de bloque (§3.1.2) | Mantener como evidencia para revisión. `block_credits` compara un único par de totales. Para aplicar el §3.1.1 necesita los totales del AE y una confirmación específica del coordinador para la excepción. La comprobación de cada bloque del §3.1.2 depende también del equilibrio global |
+| UAM · EPS · estancias desde 2026/27 | Exclusiones del AE (§3.2.1) | `course_category` para asignaturas de idiomas si el catálogo aporta una categoría inequívoca. La relación temática con el grado se revisa con la guía y la titulación; sin evidencia, no se puede comprobar |
+| UAM · EPS · estancias desde 2026/27 | TFG, prácticas y ToR (§§3.3, 3.4 y 4.1) | Curación documental y revisión humana. Requiere evidencias específicas de equivalencia, del procedimiento o del certificado de destino |
+| URJC · Erasmus+/Munde 2027/28 · piloto Móstoles | Matrícula en segundo y 54 créditos al solicitar (§2.2.b); carga del acuerdo (§2.8) | Curar como requisitos de convocatoria. `minimum_load` no evalúa créditos ya superados ni expresa la carga exacta exigida según la duración de la estancia |
+| URJC · Erasmus+/Munde 2027/28 · piloto Móstoles | B2 para plazas en inglés (§2.10.a); acreditación y exenciones (§2.11); oferta (§7.1) | Curar el requisito general de convocatoria. `language` compara idiomas y tipo de evidencia, sin evaluar niveles MCER. **No se puede comprobar** el nivel de cada plaza del piloto sin el anexo público |
+| URJC · Erasmus+/Munde · por convocatoria | Marcaje, entrega de LA y AE, solicitud (§3.1, §6.3 y calendario público 2026/27) | Hitos para el calendario, con su curso y su fuente. **No se puede comprobar** el calendario absoluto 2027/28 con las fuentes consultadas |
+
 ## 4. Resto de Madrid (para ampliar, D08)
 
 - **Censo:** 6 universidades públicas (UAH, UAM, UC3M, UCM, UPM y URJC), 13 privadas o de la Iglesia y la UNED.
