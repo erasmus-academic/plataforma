@@ -10,8 +10,10 @@ export {
 export {
   type EditionFilter,
   type EditionRecord,
+  type EditionSnapshotRecord,
   listCurrentEditions,
   listEditionHistory,
+  listEditionSnapshotsByIds,
   listPlanCourses,
   listPublicEditions,
   verifyCoursesBelongToInstitution,
