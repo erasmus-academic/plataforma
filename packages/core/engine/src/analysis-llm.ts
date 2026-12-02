@@ -1,0 +1,374 @@
+import type { AiPort, PromptDocument } from "@ea/ai-port";
+import type { RuleRecord } from "@ea/institutions";
+import type { MobilityPeriod } from "@ea/mobility";
+import {
+  buildPartialModeProposals,
+  selectBaseLayerCandidates,
+} from "./analysis-base-layer.ts";
+import { buildDisjointAnalysisBlocks } from "./analysis-blocks.ts";
+import { containsForbiddenAcademicTerm } from "./analysis-citations.ts";
+import {
+  ANALYSIS_DISCLAIMER,
+  ANALYSIS_PARTIAL_NOTICE,
+  type AnalysisCreditAmount,
+  type AnalysisCreditConversion,
+  type AnalysisDoubtDraft,
+  type AnalysisEditionInput,
+  type AnalysisFragmentInput,
+  type AnalysisRuleScope,
+  type ComputedAnalysisOutcome,
+  DEFAULT_ANALYSIS_TOP_K,
+  DEFAULT_LLM_MODEL_VERSION,
+  DEFAULT_PROMPT_VERSION,
+  DEFAULT_SIMILARITY_MODEL_VERSION,
+} from "./analysis-types.ts";
+import { llmAnalysisOutputSchema } from "./analysis-validation.ts";
+
+const SYSTEM_INSTRUCTION = [
+  "Eres un asistente académico que prepara recomendaciones orientativas de movilidad universitaria.",
+  "REGLAS OBLIGATORIAS:",
+  "1. Nunca afirmes ni sugieras que una asignatura está aprobada, convalidada o reconocida. La plataforma recomienda y la universidad decide.",
+  "2. Forma bloques N:M disjuntos: no repitas ninguna edición de origen ni de destino en más de un bloque.",
+  "3. Cada afirmación debe citar un fragmentId exacto de los documentos proporcionados y un quotedText copiado literalmente de ese fragmento.",
+  "4. Si no existe evidencia suficiente en los fragmentos, propón status 'sin_evaluar' (abstención).",
+].join("\n");
+
+const TASK_INSTRUCTION =
+  "Evalúa únicamente las asignaturas candidatas proporcionadas frente a las asignaturas de origen y devuelve bloques N:M disjuntos con citas literales verificables.";
+
+export type BuildPromptDocumentsInput = {
+  originEditions: readonly AnalysisEditionInput[];
+  candidateEditions: readonly AnalysisEditionInput[];
+  fragmentsByExtractionId: ReadonlyMap<string, readonly AnalysisFragmentInput[]>;
+  rules: readonly RuleRecord[];
+};
+
+/**
+ * Builds PII-free prompt documents for `@ea/ai-port`.
+ * Contains strictly public academic edition metadata, clean extracted guide
+ * fragments (with their `fragmentId`), and sourced institutional rule quotes.
+ */
+export function buildAnalysisPromptDocuments(
+  input: BuildPromptDocumentsInput,
+): PromptDocument[] {
+  const documents: PromptDocument[] = [];
+
+  for (const edition of input.originEditions) {
+    const fragments = input.fragmentsByExtractionId.get(edition.extractionId) ?? [];
+    const lines = [
+      `editionId: ${edition.editionId}`,
+      `code: ${edition.code}`,
+      `title: ${edition.title}`,
+      `credits: ${edition.creditsValue} ${edition.creditsSystem}`,
+      `period: ${edition.periodNormalized}`,
+      `languages: ${edition.languages.join(", ") || "desconocido"}`,
+      ...fragments.map(
+        (frag) => `fragment[${frag.id}] (${frag.field}): ${frag.text}`,
+      ),
+    ];
+    documents.push({
+      label: `origin:${edition.code}`,
+      kind: "guide",
+      sourceId: edition.editionId,
+      content: lines.join("\n"),
+    });
+  }
+
+  for (const edition of input.candidateEditions) {
+    const fragments = input.fragmentsByExtractionId.get(edition.extractionId) ?? [];
+    const lines = [
+      `editionId: ${edition.editionId}`,
+      `code: ${edition.code}`,
+      `title: ${edition.title}`,
+      `credits: ${edition.creditsValue} ${edition.creditsSystem}`,
+      `period: ${edition.periodNormalized}`,
+      `languages: ${edition.languages.join(", ") || "desconocido"}`,
+      ...fragments.map(
+        (frag) => `fragment[${frag.id}] (${frag.field}): ${frag.text}`,
+      ),
+    ];
+    documents.push({
+      label: `destination:${edition.code}`,
+      kind: "guide",
+      sourceId: edition.editionId,
+      content: lines.join("\n"),
+    });
+  }
+
+  for (const rule of input.rules) {
+    if (rule.status !== "published") continue;
+    documents.push({
+      label: `rule:${rule.type}`,
+      kind: "rule",
+      sourceId: rule.id,
+      content: `ruleId: ${rule.id}\ntype: ${rule.type}\nquote: ${rule.sourceQuote}`,
+    });
+  }
+
+  return documents;
+}
+
+export type ComputeDestinationAnalysisInput = {
+  aiPort: AiPort;
+  originEditions: readonly AnalysisEditionInput[];
+  destinationEditions: readonly AnalysisEditionInput[];
+  fragments: readonly AnalysisFragmentInput[];
+  rules: readonly RuleRecord[];
+  asOf: string;
+  scope: AnalysisRuleScope;
+  mobilityPeriod: MobilityPeriod;
+  studentLanguages: readonly string[];
+  accreditedLanguages?: readonly string[];
+  referenceLoad?: AnalysisCreditAmount;
+  creditConversions?: readonly AnalysisCreditConversion[];
+  conditions?: Readonly<Record<string, boolean | null>>;
+  topK?: number;
+  similarityModelVersion?: string;
+  llmModelVersion?: string;
+  promptVersion?: string;
+};
+
+function partialDoubtCodeForReason(
+  reason: "ai_disabled" | "budget_exceeded" | "provider_error" | "invalid_output",
+): string {
+  switch (reason) {
+    case "ai_disabled":
+      return "ai_disabled_partial_mode";
+    case "budget_exceeded":
+      return "ai_budget_exceeded_partial_mode";
+    case "provider_error":
+    case "invalid_output":
+      return "ai_failed_partial_mode";
+  }
+}
+
+/**
+ * Executes the complete deterministic academic analysis pipeline (I2-06a, AR-12):
+ * 1. Base layer (reproducible, zero external calls): rule-based period/language
+ *    filtering, lexical syllabus ranking, top-K cutoff.
+ * 2. Structured LLM judgment via `@ea/ai-port` (with anti prompt-injection
+ *    framing, PII guard, cache, kill-switch and budget enforcement).
+ * 3. On `ai_disabled` / `budget_exceeded` / failure: degrades cleanly to
+ *    partial mode (`isPartial: true`), all blocks `sin_evaluar` ("parecido de
+ *    temario, sin evaluar") with cited rule verdicts and `llmModelVersion: null`.
+ * 4. Enforces literal citation verification, disjoint N:M blocks without
+ *    credit double-counting, block/proposal institutional rules and honest
+ *    abstention states.
+ */
+export async function computeDestinationAnalysis(
+  input: ComputeDestinationAnalysisInput,
+): Promise<ComputedAnalysisOutcome> {
+  const similarityModelVersion =
+    input.similarityModelVersion?.trim() || DEFAULT_SIMILARITY_MODEL_VERSION;
+  const llmModelVersion =
+    input.llmModelVersion?.trim() || DEFAULT_LLM_MODEL_VERSION;
+  const promptVersion = input.promptVersion?.trim() || DEFAULT_PROMPT_VERSION;
+  const topK = input.topK ?? DEFAULT_ANALYSIS_TOP_K;
+
+  const originEditionsById = new Map(
+    input.originEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
+  );
+  const destinationEditionsById = new Map(
+    input.destinationEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
+  );
+  const fragmentsById = new Map(
+    input.fragments.map((frag) => [frag.id.toLowerCase(), frag]),
+  );
+  const fragmentsByExtractionId = new Map<string, AnalysisFragmentInput[]>();
+  for (const frag of input.fragments) {
+    const list = fragmentsByExtractionId.get(frag.extractionId);
+    if (list) list.push(frag);
+    else fragmentsByExtractionId.set(frag.extractionId, [frag]);
+  }
+
+  const base = selectBaseLayerCandidates({
+    originEditions: input.originEditions,
+    destinationEditions: input.destinationEditions,
+    rules: input.rules,
+    asOf: input.asOf,
+    scope: input.scope,
+    mobilityPeriod: input.mobilityPeriod,
+    studentLanguages: input.studentLanguages,
+    accreditedLanguages: input.accreditedLanguages,
+    topK,
+  });
+
+  const extraDoubts: AnalysisDoubtDraft[] = [];
+  if (input.originEditions.length === 0) {
+    extraDoubts.push({
+      blockIndex: null,
+      code: "missing_origin_guides",
+      message:
+        "No hay guías publicadas para las asignaturas de origen seleccionadas; no se pueden construir bloques.",
+      sourceUrl: null,
+    });
+  }
+  if (input.destinationEditions.length === 0) {
+    extraDoubts.push({
+      blockIndex: null,
+      code: "missing_destination_guides",
+      message:
+        "No hay guías publicadas en el catálogo para el destino seleccionado; el análisis no supone equivalencias.",
+      sourceUrl: null,
+    });
+  } else if (base.topCandidates.length === 0) {
+    extraDoubts.push({
+      blockIndex: null,
+      code: "no_eligible_candidates",
+      message:
+        "Ninguna guía publicada del destino superó los filtros normativos de periodo o idioma citados.",
+      sourceUrl: null,
+    });
+  }
+
+  // Nothing to judge with AI: evaluate proposal-level rules cleanly at 0 AI cost.
+  if (input.originEditions.length === 0 || base.topCandidates.length === 0) {
+    const emptyBuilt = buildDisjointAnalysisBlocks({
+      proposedBlocks: [],
+      originEditionsById,
+      destinationEditionsById,
+      fragmentsById,
+      rules: input.rules,
+      asOf: input.asOf,
+      scope: input.scope,
+      mobilityPeriod: input.mobilityPeriod,
+      studentLanguages: input.studentLanguages,
+      accreditedLanguages: input.accreditedLanguages,
+      referenceLoad: input.referenceLoad,
+      creditConversions: input.creditConversions,
+      conditions: input.conditions,
+      isPartial: false,
+    });
+
+    return {
+      isPartial: false,
+      partialReason: null,
+      similarityModelVersion,
+      llmModelVersion,
+      promptVersion,
+      ruleVerdicts: emptyBuilt.analysisRuleVerdicts,
+      blocks: [],
+      doubts: [...extraDoubts, ...emptyBuilt.analysisDoubts],
+      discardedClaims: [],
+      disclaimer: ANALYSIS_DISCLAIMER,
+    };
+  }
+
+  const candidateEditions = base.topCandidates.map((c) => c.edition);
+  const documents = buildAnalysisPromptDocuments({
+    originEditions: input.originEditions,
+    candidateEditions,
+    fragmentsByExtractionId,
+    rules: input.rules,
+  });
+
+  const aiResult = await input.aiPort.generateStructured({
+    model: llmModelVersion,
+    schemaVersion: promptVersion,
+    systemInstruction: SYSTEM_INSTRUCTION,
+    taskInstruction: TASK_INSTRUCTION,
+    documents,
+    outputSchema: llmAnalysisOutputSchema,
+    outputSchemaDescription:
+      "JSON object with disjoint N:M blocks, literal fragment citations and open doubts.",
+    metadata: {
+      originCount: input.originEditions.length,
+      candidateCount: candidateEditions.length,
+      similarityModelVersion,
+    },
+  });
+
+  if (!aiResult.ok) {
+    // AI disabled, budget exceeded or provider failed -> deterministic partial mode (AR-12).
+    const partialProposals = buildPartialModeProposals(
+      input.originEditions,
+      base.topCandidates,
+    );
+    const partialBuilt = buildDisjointAnalysisBlocks({
+      proposedBlocks: partialProposals,
+      originEditionsById,
+      destinationEditionsById,
+      fragmentsById,
+      rules: input.rules,
+      asOf: input.asOf,
+      scope: input.scope,
+      mobilityPeriod: input.mobilityPeriod,
+      studentLanguages: input.studentLanguages,
+      accreditedLanguages: input.accreditedLanguages,
+      referenceLoad: input.referenceLoad,
+      creditConversions: input.creditConversions,
+      conditions: input.conditions,
+      isPartial: true,
+    });
+
+    const partialDoubt: AnalysisDoubtDraft = {
+      blockIndex: null,
+      code: partialDoubtCodeForReason(aiResult.reason),
+      message: ANALYSIS_PARTIAL_NOTICE,
+      sourceUrl: null,
+    };
+
+    return {
+      isPartial: true,
+      partialReason: aiResult.reason,
+      similarityModelVersion,
+      llmModelVersion: null,
+      promptVersion: null,
+      ruleVerdicts: partialBuilt.analysisRuleVerdicts,
+      blocks: partialBuilt.blocks,
+      doubts: [partialDoubt, ...extraDoubts, ...partialBuilt.analysisDoubts],
+      discardedClaims: [],
+      disclaimer: ANALYSIS_DISCLAIMER,
+    };
+  }
+
+  // Only top-K candidates from the base layer may be judged by the LLM (ADR-020).
+  const topCandidateMap = new Map(
+    candidateEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
+  );
+
+  const built = buildDisjointAnalysisBlocks({
+    proposedBlocks: aiResult.data.blocks,
+    originEditionsById,
+    destinationEditionsById: topCandidateMap,
+    fragmentsById,
+    rules: input.rules,
+    asOf: input.asOf,
+    scope: input.scope,
+    mobilityPeriod: input.mobilityPeriod,
+    studentLanguages: input.studentLanguages,
+    accreditedLanguages: input.accreditedLanguages,
+    referenceLoad: input.referenceLoad,
+    creditConversions: input.creditConversions,
+    conditions: input.conditions,
+    isPartial: false,
+  });
+
+  const modelDoubts: AnalysisDoubtDraft[] = [];
+  for (const doubt of aiResult.data.doubts) {
+    const code = doubt.code.trim();
+    const message = doubt.message.trim();
+    if (!code || !message || containsForbiddenAcademicTerm(message)) {
+      continue;
+    }
+    modelDoubts.push({
+      blockIndex: null,
+      code,
+      message,
+      sourceUrl: doubt.sourceUrl ?? null,
+    });
+  }
+
+  return {
+    isPartial: false,
+    partialReason: null,
+    similarityModelVersion,
+    llmModelVersion,
+    promptVersion,
+    ruleVerdicts: built.analysisRuleVerdicts,
+    blocks: built.blocks,
+    doubts: [...extraDoubts, ...built.analysisDoubts, ...modelDoubts],
+    discardedClaims: built.discardedClaims,
+    disclaimer: ANALYSIS_DISCLAIMER,
+  };
+}
