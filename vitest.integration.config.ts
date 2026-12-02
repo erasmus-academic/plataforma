@@ -38,6 +38,7 @@ export default defineConfig({
       alias("core", "sources"),
       alias("core", "institutions"),
       alias("core", "catalog"),
+      alias("core", "memory"),
       alias("core", "mobility"),
       alias("core", "engine"),
     ],
