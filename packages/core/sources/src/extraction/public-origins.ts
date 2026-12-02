@@ -1,4 +1,4 @@
-import { getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { capture, extraction } from "../schema.ts";
 import { assertHttpUrl, InvalidSourceUrlError } from "../url-safety.ts";
@@ -10,11 +10,14 @@ type PublicGuideOrigin = {
 };
 
 /** Project only public guide metadata from the editions' exact extractions. */
-export async function listPublicGuideOrigins(extractionIds: string[]) {
+export async function listPublicGuideOrigins(
+  extractionIds: string[],
+  executor: Db | DbTransaction = getDb(),
+) {
   const origins = new Map<string, PublicGuideOrigin>();
   if (extractionIds.length === 0) return origins;
 
-  const rows = await getDb()
+  const rows = await executor
     .select({
       extractionId: extraction.id,
       title: sql<string | null>`${extraction.extractedFields}->>'title'`,

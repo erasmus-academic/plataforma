@@ -219,9 +219,11 @@ export {
   type ExtractionRecord,
   extractCapture,
   type FragmentRecord,
+  type FragmentSnapshotRecord,
   getExtractionOrigin,
   getLatestExtractionForCapture,
   listExtractionsForCapture,
+  listFragmentsByIds,
   listFragmentsForExtraction,
 } from "./extraction/service.ts";
 export type {
