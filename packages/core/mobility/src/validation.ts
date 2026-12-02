@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { proposalBlockStatuses } from "./proposal-types.ts";
 import { mobilityPeriods } from "./schema.ts";
 
 const uuid = z.uuid();
@@ -126,4 +127,190 @@ export type DestinationInterestUpdateInput = z.input<
 >;
 export type ParsedDestinationInterestUpdateInput = z.output<
   typeof destinationInterestUpdateInput
+>;
+
+export const draftIdSchema = uuid;
+export const versionIdSchema = uuid;
+
+const FORBIDDEN_ACADEMIC_STATUS_RE =
+  /\b(?:aprobad[oa]s?|convalidad[oa]s?|reconocid[oa]s?)\b/i;
+
+/**
+ * Detects prohibited academic endorsement terms ("aprobado", "convalidado",
+ * "reconocido" and inflections). The platform recommends; the university decides.
+ */
+export function containsForbiddenAcademicStatusTerm(text: string): boolean {
+  const normalized = text.normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  return FORBIDDEN_ACADEMIC_STATUS_RE.test(normalized);
+}
+
+function safeProposalText(maxLength: number) {
+  return z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxLength)
+    .refine((value) => !containsForbiddenAcademicStatusTerm(value), {
+      message: "Prohibited academic endorsement wording is not allowed",
+    });
+}
+
+const httpUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine((value) => {
+    if (/\s/.test(value)) return false;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  });
+
+/**
+ * Exact positive decimal credit string (e.g. "6", "4.35", "1.1"). Never float.
+ */
+const exactPositiveCredits = z
+  .string()
+  .trim()
+  .regex(/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/)
+  .refine((value) => !/^0(?:\.0+)?$/.test(value), {
+    message: "Credits must be strictly positive",
+  });
+
+export const proposalBlockItemInput = z
+  .object({
+    editionId: optional(uuid),
+    courseId: optional(uuid),
+    code: z.string().trim().min(1).max(60),
+    title: z.string().trim().min(1).max(200),
+    creditsValue: exactPositiveCredits,
+    creditsSystem: z.string().trim().min(1).max(30),
+    period: z.enum(mobilityPeriods),
+    academicYear: optional(academicYear),
+    sourceUrl: optional(httpUrl),
+    sourceDate: optional(z.string().trim().min(4).max(64)),
+    extractionId: optional(uuid),
+  })
+  .strict();
+
+export const proposalCitationInput = z
+  .object({
+    fragmentId: optional(uuid),
+    quote: z.string().trim().min(1).max(2000),
+    sourceUrl: httpUrl,
+    capturedAt: optional(z.string().trim().min(4).max(64)),
+    locator: optional(z.string().trim().min(1).max(200)),
+    textFingerprint: optional(
+      z
+        .string()
+        .trim()
+        .regex(/^[0-9a-f]{64}$/),
+    ),
+  })
+  .strict();
+
+export const proposalBlockInput = z
+  .object({
+    id: z.string().trim().min(1).max(100),
+    status: z.enum(proposalBlockStatuses),
+    originItems: z.array(proposalBlockItemInput).min(1).max(20),
+    destinationItems: z.array(proposalBlockItemInput).min(1).max(20),
+    analysisId: optional(uuid),
+    ruleIds: z
+      .array(uuid)
+      .max(50)
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+    citations: z.array(proposalCitationInput).max(50).default([]),
+    notes: optional(safeProposalText(1000)),
+  })
+  .strict();
+
+export const proposalDoubtInput = z
+  .object({
+    id: z.string().trim().min(1).max(100),
+    text: safeProposalText(1000),
+    resolved: z.boolean().default(false),
+    blockId: optional(z.string().trim().min(1).max(100)),
+    sourceUrl: optional(httpUrl),
+  })
+  .strict();
+
+function uniqueIds<T extends { id: string }>(items: readonly T[]): boolean {
+  return new Set(items.map((item) => item.id)).size === items.length;
+}
+
+const proposalDraftFields = {
+  academicYear: optional(academicYear),
+  period: z.enum(mobilityPeriods),
+  title: safeProposalText(200),
+  expectedRevision: z.number().int().min(1).optional(),
+  blocks: z
+    .array(proposalBlockInput)
+    .max(50)
+    .default([])
+    .refine(uniqueIds, { message: "Block IDs must be unique" }),
+  doubts: z
+    .array(proposalDoubtInput)
+    .max(100)
+    .default([])
+    .refine(uniqueIds, { message: "Doubt IDs must be unique" }),
+};
+
+/**
+ * Strict input schema for creating or updating a proposal draft (I2-10).
+ * Rejects unexpected fields (files, transcripts, grades, ownerUserId,
+ * originInstitutionId, revision, etc.) and forbidden endorsement wording.
+ */
+export const proposalDraftSaveInput = z
+  .object({
+    destinationInstitutionId: uuid,
+    ...proposalDraftFields,
+  })
+  .strict();
+
+export const proposalDraftUpdateInput = z
+  .object({
+    destinationInstitutionId: uuid.optional(),
+    ...proposalDraftFields,
+  })
+  .strict();
+
+export const proposalIdempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((value) => !/\s/.test(value), {
+    message: "Idempotency key must not contain whitespace",
+  });
+
+export const proposalVersionSaveInput = z
+  .object({
+    idempotencyKey: proposalIdempotencyKeySchema,
+  })
+  .strict();
+
+export const proposalVersionCreateBodyInput = z
+  .object({
+    draftId: uuid,
+    idempotencyKey: proposalIdempotencyKeySchema,
+  })
+  .strict();
+
+export type ProposalDraftSaveInput = z.input<typeof proposalDraftSaveInput>;
+export type ParsedProposalDraftSaveInput = z.output<
+  typeof proposalDraftSaveInput
+>;
+export type ProposalDraftUpdateInput = z.input<typeof proposalDraftUpdateInput>;
+export type ParsedProposalDraftUpdateInput = z.output<
+  typeof proposalDraftUpdateInput
+>;
+export type ProposalVersionSaveInput = z.input<typeof proposalVersionSaveInput>;
+export type ProposalVersionCreateBodyInput = z.input<
+  typeof proposalVersionCreateBodyInput
 >;
