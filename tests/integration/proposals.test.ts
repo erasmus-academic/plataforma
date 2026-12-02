@@ -1321,6 +1321,95 @@ describe("proposal route handlers, negative actors and ID tampering protection (
       }
     }
 
+    // 6b. Unknown ids answer exactly like another user's ids (S-17): 403
+    // `forbidden` with the same body, even for the owner's own session, so no
+    // UUID of a draft, version or export can be probed.
+    const ghostId = randomUUID();
+    const ghostDraft = { params: Promise.resolve({ draftId: ghostId }) };
+    const ghostVersion = { params: Promise.resolve({ versionId: ghostId }) };
+    const probers: Array<[string, Headers]> = [
+      ["student A", headersA],
+      ["other student B", headersB],
+      ["team+student with MFA", headersTeamAndStudent],
+    ];
+    for (const [label, probeHeaders] of probers) {
+      const probes = [
+        await getDraftByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores/${ghostId}`,
+            "GET",
+            probeHeaders,
+          ),
+          ghostDraft,
+        ),
+        await putDraftByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores/${ghostId}`,
+            "PUT",
+            probeHeaders,
+            { period: "S1", title: "Ghost", expectedRevision: 1 },
+          ),
+          ghostDraft,
+        ),
+        await deleteDraftByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores/${ghostId}`,
+            "DELETE",
+            probeHeaders,
+          ),
+          ghostDraft,
+        ),
+        await createVersionRoute(
+          makeRequest(
+            "/api/estudiante/propuestas/versiones",
+            "POST",
+            probeHeaders,
+            { draftId: ghostId, idempotencyKey: `ghost-${suffix}-${label}` },
+          ),
+        ),
+        // An invalid body must not turn an unknown draft id into a 400.
+        await createVersionRoute(
+          makeRequest(
+            "/api/estudiante/propuestas/versiones",
+            "POST",
+            probeHeaders,
+            { draftId: ghostId },
+          ),
+        ),
+        await getVersionByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones/${ghostId}`,
+            "GET",
+            probeHeaders,
+          ),
+          ghostVersion,
+        ),
+        await postExportPdfRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones/${ghostId}/exportar`,
+            "POST",
+            probeHeaders,
+          ),
+          ghostVersion,
+        ),
+        await getExportPdfRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones/${ghostId}/exportar`,
+            "GET",
+            probeHeaders,
+          ),
+          ghostVersion,
+        ),
+      ];
+      for (const res of probes) {
+        expect(res.status, label).toBe(403);
+        expect(res.headers.get("cache-control"), label).toBe(
+          "private, no-store",
+        );
+        expect(await res.json(), label).toEqual({ error: "forbidden" });
+      }
+    }
+
     // 7. Student A deletes their draft; saved version and PDF export stay readable.
     const deleteRes = await deleteDraftByIdRoute(
       makeRequest(
