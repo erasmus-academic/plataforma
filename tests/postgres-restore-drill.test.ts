@@ -10,12 +10,13 @@ const EARLIEST = "2026-11-26T18:00:00.000Z";
 const LATEST_BACKUP = "2026-12-02T03:00:00.000Z";
 const RUNNER_IP = "203.0.113.42";
 const SOURCE_SERVER = "ea-pruebas-pg-abc123";
+const SOURCE_SERVER_ID = `/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ea-pruebas/providers/Microsoft.DBforPostgreSQL/flexibleServers/${SOURCE_SERVER}`;
 const STORAGE_ACCOUNT = "eapruebasstabc123";
 
 function mockAzure({
   backupRetentionDays = 7,
   earliestRestoreDate = EARLIEST,
-  backups = [{ name: "daily-1", completedTime: LATEST_BACKUP }],
+  backups = [{ name: "daily-1", properties: { completedTime: LATEST_BACKUP } }],
   servers = [{ name: SOURCE_SERVER }],
   blobSoftDelete = { enabled: true, days: 7 },
   restoredFqdn = "ea-pruebas-pg-restore-99-1.postgres.database.azure.com",
@@ -23,6 +24,15 @@ function mockAzure({
   const calls: string[][] = [];
   const az = vi.fn((args: string[]) => {
     calls.push(args);
+    if (args[0] === "rest" && args[1] === "--method" && args[2] === "get") {
+      const url = args[args.indexOf("--url") + 1];
+      if (
+        url ===
+        `https://management.azure.com${SOURCE_SERVER_ID}/backups?api-version=2024-08-01`
+      ) {
+        return { value: backups };
+      }
+    }
     if (args[0] === "postgres" && args[1] === "flexible-server") {
       const sub = args[2];
       if (sub === "show") {
@@ -35,6 +45,7 @@ function mockAzure({
           };
         }
         return {
+          id: SOURCE_SERVER_ID,
           name: SOURCE_SERVER,
           state: "Ready",
           administratorLogin: "eaadmin",
@@ -45,9 +56,6 @@ function mockAzure({
             geoRedundantBackup: "Disabled",
           },
         };
-      }
-      if (sub === "backup" && args[3] === "list") {
-        return backups;
       }
       if (sub === "list") {
         return servers;
