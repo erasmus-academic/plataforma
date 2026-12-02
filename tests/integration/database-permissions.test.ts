@@ -239,6 +239,51 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("grants destination_interest CRUD with column-scoped UPDATE and blocks immutable column changes as ea_app (I3-03)", async () => {
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [row],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO mobility.destination_interest
+          (user_id, origin_institution_id, destination_institution_id, priority, notes)
+        VALUES ('synthetic-perm-dest-user', gen_random_uuid(), gen_random_uuid(), 1, 'Synthetic note')
+        RETURNING id
+      `);
+      const { rows: selected } = await app.query<{ priority: number }>(
+        "SELECT priority FROM mobility.destination_interest WHERE id = $1",
+        [row?.id],
+      );
+      expect(selected).toEqual([{ priority: 1 }]);
+
+      await app.query(
+        "UPDATE mobility.destination_interest SET offer_id = gen_random_uuid(), priority = 2, notes = 'Updated', updated_at = now() WHERE id = $1",
+        [row?.id],
+      );
+      const { rowCount } = await app.query(
+        "DELETE FROM mobility.destination_interest WHERE id = $1",
+        [row?.id],
+      );
+      expect(rowCount).toBe(1);
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    for (const statement of [
+      "UPDATE mobility.destination_interest SET id = id WHERE false",
+      "UPDATE mobility.destination_interest SET user_id = user_id WHERE false",
+      "UPDATE mobility.destination_interest SET origin_institution_id = origin_institution_id WHERE false",
+      "UPDATE mobility.destination_interest SET destination_institution_id = destination_institution_id WHERE false",
+      "UPDATE mobility.destination_interest SET created_at = created_at WHERE false",
+      "TRUNCATE mobility.destination_interest",
+      "ALTER TABLE mobility.destination_interest ADD COLUMN unexpected integer",
+    ]) {
+      await expect(app.query(statement), statement).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {
