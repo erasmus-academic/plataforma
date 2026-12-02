@@ -27,6 +27,7 @@ Scripts principales:
 - `pnpm build`: compila la web y el proceso en segundo plano.
 - `pnpm check` no incluye las pruebas de integración: `pnpm test:integration` las ejecuta contra PostgreSQL y recrea siempre la base `ea_test`, nunca toca la de desarrollo.
 - `pnpm test:e2e`: pruebas de extremo a extremo con Playwright (solo Chromium). Compilan y arrancan la web y usan una base propia, `ea_e2e`, que recrean en cada ejecución; necesitan `pnpm db:up`. La primera vez, `pnpm exec playwright install chromium`. Los correos van a un archivo y las direcciones son ficticias (`@example.test`).
+- `pnpm eval:engine [-- --suite <archivo.json> | --validate-csv <pares.csv>] [--k 5,10,15,20] [--primary-k 15] [--min-recall 0.9] [--ai-disabled] [--json]`: puerta manual de evaluación del motor (`I2-11`, fuera de la CI de cada PR). Mide `recall@K`, exactitud, F1 macro y aporte del LLM frente a la capa base (`ADR-020`), y devuelve código de salida `1` ante cualquier error crítico (`PERIODO`, `IDIOMA`, `CREDITOS`, `EVIDENCIA`, `ESTADO`, `DATOS`) o incumplimiento de umbral. Sin `--suite`, ejecuta una batería sintética determinista con `FakeAiAdapter` a coste `0 €`.
 
 Base de datos y cuentas:
 
