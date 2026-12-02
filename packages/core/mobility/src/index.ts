@@ -17,6 +17,7 @@ export {
   type UpdateDestinationInterestResult,
   updateDestinationInterest,
 } from "./destination-interest.ts";
+export { renderProposalPdf } from "./proposal-pdf.ts";
 export {
   PROPOSAL_RECOMMENDATION_NOTICE,
   PROPOSAL_UNOFFICIAL_MARK,
