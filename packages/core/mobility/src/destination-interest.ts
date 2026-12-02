@@ -1,0 +1,322 @@
+import { recordAuditEvent } from "@ea/audit";
+import { getDb } from "@ea/db";
+import { type Actor, authorize, type UserResource } from "@ea/identity";
+import { resolveDestinationReference } from "@ea/institutions";
+import { asc, eq } from "drizzle-orm";
+import { destinationInterest, studentContext } from "./schema.ts";
+import { destinationInterestAddInput, interestIdSchema } from "./validation.ts";
+
+export type DestinationInterestRecord = typeof destinationInterest.$inferSelect;
+
+export type DestinationInterestTarget = {
+  ownerUserId?: string;
+};
+
+export type DestinationInterestAuthError =
+  | "unauthenticated"
+  | "forbidden"
+  | "mfa_required";
+
+export type ListDestinationInterestsResult =
+  | { ok: true; interests: DestinationInterestRecord[] }
+  | { ok: false; error: DestinationInterestAuthError };
+
+export type GetDestinationInterestResult =
+  | { ok: true; interest: DestinationInterestRecord | null }
+  | { ok: false; error: DestinationInterestAuthError | "invalid" };
+
+export type AddDestinationInterestResult =
+  | { ok: true; interest: DestinationInterestRecord }
+  | {
+      ok: false;
+      error:
+        | DestinationInterestAuthError
+        | "invalid"
+        | "context_required"
+        | "reference"
+        | "conflict";
+    };
+
+function resourceFromRow(row: {
+  userId: string;
+  originInstitutionId: string;
+}): UserResource {
+  return {
+    kind: "user",
+    ownerUserId: row.userId,
+    institutionId: row.originInstitutionId,
+  };
+}
+
+/**
+ * Checks whether an authenticated actor has an active student membership
+ * covering their own shortlist when no destination rows exist yet.
+ */
+function canManageOwnEmptyDestinations(
+  actor: Extract<Actor, { kind: "user" }>,
+  now: Date,
+): boolean {
+  const globalDecision = authorize(
+    actor,
+    "student.destinations.manage",
+    { kind: "user", ownerUserId: actor.userId, institutionId: null },
+    now,
+  );
+  if (globalDecision.allowed) return true;
+
+  return actor.memberships.some((m) => {
+    if (m.role !== "student" || m.scopeType !== "institution" || !m.scopeId) {
+      return false;
+    }
+    return authorize(
+      actor,
+      "student.destinations.manage",
+      { kind: "user", ownerUserId: actor.userId, institutionId: m.scopeId },
+      now,
+    ).allowed;
+  });
+}
+
+function mapPgError(
+  error: unknown,
+): { ok: false; error: "conflict" | "invalid" } | null {
+  if (
+    error instanceof Error &&
+    error.cause &&
+    typeof error.cause === "object" &&
+    "code" in error.cause
+  ) {
+    if (error.cause.code === "23505") return { ok: false, error: "conflict" };
+    if (error.cause.code === "23514") return { ok: false, error: "invalid" };
+  }
+  return null;
+}
+
+/**
+ * Lists a student's shortlisted destinations ordered by priority (ascending,
+ * unprioritized last), creation timestamp and id.
+ * Authorizes `student.destinations.manage` against every row read from
+ * PostgreSQL (never trusting request-provided ownership or institution).
+ */
+export async function listDestinationInterests(
+  actor: Actor,
+  target: DestinationInterestTarget = {},
+  now: Date = new Date(),
+): Promise<ListDestinationInterestsResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+
+  const db = getDb();
+  const ownerLookup = target.ownerUserId ?? actor.userId;
+  const rows = await db
+    .select()
+    .from(destinationInterest)
+    .where(eq(destinationInterest.userId, ownerLookup))
+    .orderBy(
+      asc(destinationInterest.priority),
+      asc(destinationInterest.createdAt),
+      asc(destinationInterest.id),
+    );
+
+  if (rows.length > 0) {
+    for (const row of rows) {
+      const decision = authorize(
+        actor,
+        "student.destinations.manage",
+        resourceFromRow(row),
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
+      }
+    }
+    return { ok: true, interests: rows };
+  }
+
+  if (target.ownerUserId && target.ownerUserId !== actor.userId) {
+    const decision = authorize(
+      actor,
+      "student.destinations.manage",
+      { kind: "user", ownerUserId: target.ownerUserId, institutionId: null },
+      now,
+    );
+    return {
+      ok: false,
+      error: decision.allowed ? "forbidden" : decision.reason,
+    };
+  }
+
+  const [ctx] = await db
+    .select({
+      userId: studentContext.userId,
+      institutionId: studentContext.institutionId,
+    })
+    .from(studentContext)
+    .where(eq(studentContext.userId, actor.userId));
+
+  if (ctx) {
+    const ctxDecision = authorize(
+      actor,
+      "student.destinations.manage",
+      {
+        kind: "user",
+        ownerUserId: ctx.userId,
+        institutionId: ctx.institutionId,
+      },
+      now,
+    );
+    if (!ctxDecision.allowed) {
+      return { ok: false, error: ctxDecision.reason };
+    }
+    return { ok: true, interests: [] };
+  }
+
+  if (!canManageOwnEmptyDestinations(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  return { ok: true, interests: [] };
+}
+
+/**
+ * Reads a single destination interest entry after authorizing
+ * `student.destinations.manage` against a `UserResource` built strictly from
+ * the PostgreSQL row.
+ */
+export async function getDestinationInterest(
+  actor: Actor,
+  interestId: string,
+  now: Date = new Date(),
+): Promise<GetDestinationInterestResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!interestIdSchema.safeParse(interestId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const [row] = await getDb()
+    .select()
+    .from(destinationInterest)
+    .where(eq(destinationInterest.id, interestId));
+
+  if (row) {
+    const decision = authorize(
+      actor,
+      "student.destinations.manage",
+      resourceFromRow(row),
+      now,
+    );
+    if (!decision.allowed) {
+      return { ok: false, error: decision.reason };
+    }
+    return { ok: true, interest: row };
+  }
+
+  if (!canManageOwnEmptyDestinations(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  return { ok: true, interest: null };
+}
+
+/**
+ * Adds a destination institution to the authenticated student's private
+ * shortlist (one entry per destination, without creating a separate dossier).
+ *
+ * `originInstitutionId` is always read from the student's stored
+ * `student_context` in PostgreSQL (never accepted from the request body).
+ */
+export async function addDestinationInterest(
+  actor: Actor,
+  input: unknown,
+  now: Date = new Date(),
+): Promise<AddDestinationInterestResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!canManageOwnEmptyDestinations(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  const parsed = destinationInterestAddInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [ctx] = await tx
+        .select({
+          userId: studentContext.userId,
+          institutionId: studentContext.institutionId,
+        })
+        .from(studentContext)
+        .where(eq(studentContext.userId, actor.userId));
+
+      if (!ctx) {
+        return { ok: false, error: "context_required" };
+      }
+
+      const decision = authorize(
+        actor,
+        "student.destinations.manage",
+        {
+          kind: "user",
+          ownerUserId: ctx.userId,
+          institutionId: ctx.institutionId,
+        },
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
+      }
+
+      const ref = await resolveDestinationReference(
+        {
+          originInstitutionId: ctx.institutionId,
+          destinationInstitutionId: parsed.data.destinationInstitutionId,
+          offerId: parsed.data.offerId,
+        },
+        tx,
+      );
+      if (!ref.valid) {
+        return { ok: false, error: "reference" };
+      }
+
+      const [created] = await tx
+        .insert(destinationInterest)
+        .values({
+          userId: actor.userId,
+          originInstitutionId: ctx.institutionId,
+          destinationInstitutionId: ref.destinationInstitutionId,
+          offerId: ref.offerId,
+          priority: parsed.data.priority,
+          notes: parsed.data.notes,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      if (!created) {
+        throw new Error("destination_interest insert returned no row");
+      }
+
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.destination_added",
+          subjectType: "destination_interest",
+          subjectId: created.id,
+        },
+        tx,
+      );
+
+      return { ok: true, interest: created };
+    });
+  } catch (error) {
+    const mapped = mapPgError(error);
+    if (mapped) return mapped;
+    throw error;
+  }
+}
