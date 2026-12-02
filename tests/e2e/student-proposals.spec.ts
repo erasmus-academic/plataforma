@@ -21,7 +21,13 @@ import {
 } from "@ea/sources";
 import { expect, type Page } from "@playwright/test";
 import pg from "pg";
-import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+import {
+  attachRandomAuthIp,
+  expectPath,
+  newEmail,
+  signUpAndVerify,
+  test,
+} from "./helpers.ts";
 
 const PROPOSALS_PATH = "/estudiante/propuestas";
 const REGISTRY_URL = "https://example.test/i2-10-registro";
@@ -405,6 +411,7 @@ test("student creates, edits, saves with conflict handling, versions, exports an
 
   // Negative actor: another student gets 404 on the page and 403 on the APIs.
   const otherContext = await browser.newContext();
+  await attachRandomAuthIp(otherContext);
   const otherPage = await otherContext.newPage();
   try {
     await signUpAndVerify(otherPage, newEmail());

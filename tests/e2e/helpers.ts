@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { test as base, expect, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Page,
+} from "@playwright/test";
 import { generate } from "otplib";
 
 /**
@@ -11,16 +16,23 @@ import { generate } from "otplib";
  */
 const octet = () => Math.floor(Math.random() * 254) + 1;
 
+/** Applies the randomized `x-forwarded-for` header to any extra browser context. */
+export async function attachRandomAuthIp(
+  context: BrowserContext,
+): Promise<void> {
+  await context.route("**/api/auth/**", (route) =>
+    route.continue({
+      headers: {
+        ...route.request().headers(),
+        "x-forwarded-for": `10.${octet()}.${octet()}.${octet()}`,
+      },
+    }),
+  );
+}
+
 export const test = base.extend({
   context: async ({ context }, use) => {
-    await context.route("**/api/auth/**", (route) =>
-      route.continue({
-        headers: {
-          ...route.request().headers(),
-          "x-forwarded-for": `10.${octet()}.${octet()}.${octet()}`,
-        },
-      }),
-    );
+    await attachRandomAuthIp(context);
     await use(context);
   },
 });

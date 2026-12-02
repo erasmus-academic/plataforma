@@ -23,7 +23,13 @@ import {
 } from "@ea/sources";
 import { expect, type Page } from "@playwright/test";
 import pg from "pg";
-import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+import {
+  attachRandomAuthIp,
+  expectPath,
+  newEmail,
+  signUpAndVerify,
+  test,
+} from "./helpers.ts";
 
 const ANALYSIS_PATH = "/estudiante/analisis";
 const REGISTRY_URL = "https://example.test/i2-09-registro";
@@ -409,6 +415,7 @@ test("student launches an analysis, sees progress, reads verified evidence and d
 
   // Negative actor: another student gets homogeneous 403 on foreign and nonexistent IDs.
   const otherContext = await browser.newContext();
+  await attachRandomAuthIp(otherContext);
   const otherPage = await otherContext.newPage();
   try {
     await signUpAndVerify(otherPage, newEmail());

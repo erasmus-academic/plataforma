@@ -25,7 +25,13 @@ import {
 } from "@ea/sources";
 import { expect, type Page } from "@playwright/test";
 import pg from "pg";
-import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+import {
+  attachRandomAuthIp,
+  expectPath,
+  newEmail,
+  signUpAndVerify,
+  test,
+} from "./helpers.ts";
 
 const COMPARISON_PATH = "/estudiante/comparar";
 const REGISTRY_URL = "https://example.test/i3-05-registro";
@@ -482,6 +488,7 @@ test("student compares studied destinations with viability, unknown metadata kep
 
   // Negative actor: another student cannot read Student A's studied destination (403).
   const otherContext = await browser.newContext();
+  await attachRandomAuthIp(otherContext);
   const otherPage = await otherContext.newPage();
   try {
     await signUpAndVerify(otherPage, newEmail());
