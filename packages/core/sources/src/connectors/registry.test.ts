@@ -19,9 +19,16 @@ import {
   TU_DRESDEN_MIN_INTERVAL_SECONDS,
 } from "./destinations/index.ts";
 import {
+  UAM_EPS_OFFER_CONNECTOR_ID,
+  UAM_EPS_OFFER_MIN_INTERVAL_SECONDS,
+} from "./offers/index.ts";
+import {
+  getOfferConnector,
   getSourceConnector,
+  isOfferConnectorId,
   isRegisteredConnectorId,
   listSourceConnectors,
+  OFFER_CONNECTORS,
   requireSourceConnector,
   SOURCE_CONNECTORS,
   UnknownConnectorError,
@@ -29,8 +36,8 @@ import {
 import { UAM_CONNECTOR_ID, UAM_MIN_INTERVAL_SECONDS } from "./uam.ts";
 import { URJC_CONNECTOR_ID, URJC_MIN_INTERVAL_SECONDS } from "./urjc.ts";
 
-describe("typed source connector registry (I1-09 + I1-11)", () => {
-  it("registers all 2 origin (FU-01..FU-02) and 8 destination (FU-03..FU-10) connectors with their evaluated defaults", () => {
+describe("typed source connector registry (I1-09 + I1-11 + I3-02)", () => {
+  it("registers all 2 origin (FU-01..FU-02), 8 destination (FU-03..FU-10) and 1 offer (FU-11) connectors with their evaluated defaults", () => {
     const expected = [
       {
         id: URJC_CONNECTOR_ID,
@@ -82,6 +89,11 @@ describe("typed source connector registry (I1-09 + I1-11)", () => {
         format: "html",
         minInterval: LODZ_MIN_INTERVAL_SECONDS,
       },
+      {
+        id: UAM_EPS_OFFER_CONNECTOR_ID,
+        format: "xlsx",
+        minInterval: UAM_EPS_OFFER_MIN_INTERVAL_SECONDS,
+      },
     ] as const;
 
     for (const item of expected) {
@@ -108,6 +120,13 @@ describe("typed source connector registry (I1-09 + I1-11)", () => {
       expected.map((item) => item.id),
     );
     expect(Object.isFrozen(SOURCE_CONNECTORS)).toBe(true);
+    expect(Object.isFrozen(OFFER_CONNECTORS)).toBe(true);
+
+    // FU-11 offer connector lookup helpers.
+    expect(isOfferConnectorId(UAM_EPS_OFFER_CONNECTOR_ID)).toBe(true);
+    expect(isOfferConnectorId(UAM_CONNECTOR_ID)).toBe(false);
+    expect(getOfferConnector(UAM_EPS_OFFER_CONNECTOR_ID)?.kind).toBe("offer");
+    expect(getOfferConnector(UAM_CONNECTOR_ID)).toBeNull();
   });
 
   it("returns null or throws UnknownConnectorError for unregistered connector ids", () => {
