@@ -1,0 +1,434 @@
+import { randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
+import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
+import {
+  associatePlanCourse,
+  createCourseDraft,
+  type FieldFragmentRefs,
+  publishCourseEdition,
+  resolveCourse,
+} from "@ea/catalog";
+import { closeDb } from "@ea/db";
+import {
+  ANALYSIS_DISCLAIMER,
+  containsForbiddenAcademicTerm,
+  runDestinationAnalysis,
+} from "@ea/engine";
+import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
+import {
+  type ConnectorExtractionProfile,
+  extractCapture,
+  recordCaptureReview,
+  registerSource,
+} from "@ea/sources";
+import { expect, type Page } from "@playwright/test";
+import pg from "pg";
+import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+
+const ANALYSIS_PATH = "/estudiante/analisis";
+const REGISTRY_URL = "https://example.test/i2-09-registro";
+const ACTOR_TEAM = "synthetic-e2e-analysis-team";
+
+const profile: ConnectorExtractionProfile = {
+  profileId: "synthetic-e2e-analysis",
+  version: "1",
+  format: "html",
+  fields: {
+    code: [{ labelPattern: /^Code$/ }],
+    title: [{ selector: "h1" }],
+    credits: [{ labelPattern: /^Credits$/ }],
+    period: [{ labelPattern: /^Period$/ }],
+    languages: [{ labelPattern: /^Language$/ }],
+    contents: [{ selector: "#contents" }],
+    learningOutcomes: [{ selector: "#outcomes" }],
+  },
+};
+
+async function checkAxe(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(
+    violations.filter(
+      ({ impact }) => impact === "serious" || impact === "critical",
+    ),
+  ).toEqual([]);
+}
+
+async function save(kind: EntryKind, values: object) {
+  const result = await saveEntry(
+    kind,
+    null,
+    {
+      ...values,
+      sourceUrl: REGISTRY_URL,
+      sourceQuote: "Cita institucional ficticia para pruebas I2-09.",
+    },
+    ACTOR_TEAM,
+  );
+  if (!result.ok) throw new Error(result.error);
+  return result.id;
+}
+
+async function seedPublishedGuide(
+  sql: pg.Pool,
+  input: {
+    institutionId: string;
+    studyPlanId?: string;
+    code: string;
+    title: string;
+    creditsValue: string;
+    language: string;
+    contents: string;
+    outcomes: string;
+    sourceUrl: string;
+  },
+) {
+  const source = await registerSource({
+    institutionId: input.institutionId,
+    url: `https://example.test/i2-09-fuente/${randomUUID()}`,
+    kind: "html",
+    connector: profile.profileId,
+  });
+  const course = await resolveCourse(
+    {
+      institutionId: input.institutionId,
+      code: input.code,
+      title: input.title,
+    },
+    ACTOR_TEAM,
+  );
+  if (input.studyPlanId) {
+    await associatePlanCourse(
+      { studyPlanId: input.studyPlanId, courseId: course.id },
+      ACTOR_TEAM,
+    );
+  }
+  const captureId = randomUUID();
+  await sql.query(
+    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
+     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, $5)`,
+    [
+      captureId,
+      source.id,
+      input.sourceUrl,
+      `captures/${randomUUID()}`,
+      new Date("2026-09-15T10:00:00Z"),
+    ],
+  );
+  const { extraction, fragments } = await extractCapture({
+    captureId,
+    profile,
+    files: {
+      get: async () =>
+        Buffer.from(
+          `<h1>${input.title}</h1><p>Code: ${input.code}</p>
+          <p>Credits: ${input.creditsValue} ECTS</p><p>Period: S1</p>
+          <p>Language: ${input.language}</p><p id="contents">${input.contents}</p>
+          <p id="outcomes">${input.outcomes}</p>`,
+        ),
+      put: async () => {
+        throw new Error("Unexpected file write");
+      },
+      exists: async () => true,
+    },
+  });
+  const fieldFragmentRefs: FieldFragmentRefs = {};
+  let contentsFragmentId = "";
+  for (const fragment of fragments) {
+    if (fragment.field === "contents") {
+      contentsFragmentId = fragment.id;
+    }
+    if (fragment.field === "section") continue;
+    const refs = fieldFragmentRefs[fragment.field] ?? [];
+    refs.push(fragment.id);
+    fieldFragmentRefs[fragment.field] = refs;
+  }
+  const draft = await createCourseDraft(
+    {
+      courseId: course.id,
+      academicYear: "2026-27",
+      extractionId: extraction.id,
+      fieldFragmentRefs,
+      periodNormalized: "S1",
+    },
+    ACTOR_TEAM,
+  );
+  await recordCaptureReview({
+    captureId,
+    decision: "published",
+    decidedBy: ACTOR_TEAM,
+    notes: "Revisión ficticia I2-09.",
+  });
+  const published = await publishCourseEdition(draft.id, ACTOR_TEAM);
+  return {
+    courseId: course.id,
+    editionId: published.edition.id,
+    contentsFragmentId,
+    sourceUrl: input.sourceUrl,
+  };
+}
+
+async function seedAnalysisScenario() {
+  const tag = randomUUID().slice(0, 8);
+  const originName = `Universidad Origen E2E ${tag}`;
+  const destinationName = `Universidad Destino E2E ${tag}`;
+
+  const originInstitutionId = await save("institution", {
+    code: `E2E-ORIG-${tag}`,
+    name: originName,
+    country: "España",
+    website: REGISTRY_URL,
+  });
+  const destinationInstitutionId = await save("institution", {
+    code: `E2E-DEST-${tag}`,
+    name: destinationName,
+    country: "Alemania",
+    website: REGISTRY_URL,
+  });
+  const degreeId = await save("degree", {
+    institutionId: originInstitutionId,
+    name: `Grado Ficticio E2E ${tag}`,
+    level: "Grado",
+  });
+  const studyPlanId = await save("studyPlan", {
+    degreeId,
+    code: `PLAN-E2E-${tag}`,
+    validFrom: "2026-09-01",
+  });
+
+  const rules = [
+    {
+      type: "period" as const,
+      params: { compatible: { S1: ["S1", "anual"] } },
+      sourceQuote: "Mismo cuatrimestre S1 obligatorio.",
+    },
+    {
+      type: "language" as const,
+      params: { evidence: "declared_or_accredited", match: "any" },
+      sourceQuote: "Idioma declarado o acreditado por el estudiante.",
+    },
+    {
+      type: "block_credits" as const,
+      params: { system: "ECTS", tolerance: "1" },
+      sourceQuote: "Bloques con diferencia máxima de 1 ECTS.",
+    },
+  ];
+  for (const rule of rules) {
+    const saved = await saveRule(
+      null,
+      {
+        institutionId: originInstitutionId,
+        centreId: null,
+        degreeId,
+        studyPlanId: null,
+        type: rule.type,
+        status: "published",
+        params: rule.params,
+        validFrom: "2026-01-01",
+        validUntil: null,
+        sourceUrl: `${REGISTRY_URL}/norma-${rule.type}`,
+        sourceQuote: rule.sourceQuote,
+      },
+      ACTOR_TEAM,
+    );
+    if (!saved.ok) throw new Error(`Rule save failed: ${saved.error}`);
+  }
+
+  const sql = new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL });
+  try {
+    const originGuide = await seedPublishedGuide(sql, {
+      institutionId: originInstitutionId,
+      studyPlanId,
+      code: `BD-${tag}`,
+      title: "Bases de Datos Ficticia",
+      creditsValue: "6",
+      language: "Español",
+      contents: "Modelo relacional, SQL, normalización y transacciones ACID.",
+      outcomes: "Diseñar bases de datos relacionales.",
+      sourceUrl: `https://example.test/guias/origen-${tag}`,
+    });
+    const destinationQuote =
+      "Relational model, SQL queries, normalization and ACID transactions.";
+    const destGuide = await seedPublishedGuide(sql, {
+      institutionId: destinationInstitutionId,
+      code: `DB-${tag}`,
+      title: "Database Systems E2E",
+      creditsValue: "6",
+      language: "Inglés",
+      contents: destinationQuote,
+      outcomes: "Design relational schemas.",
+      sourceUrl: `https://example.test/guias/destino-${tag}`,
+    });
+    return {
+      originName,
+      destinationName,
+      originInstitutionId,
+      destinationInstitutionId,
+      degreeId,
+      studyPlanId,
+      originGuide,
+      destGuide,
+      destinationQuote,
+    };
+  } finally {
+    await sql.end();
+  }
+}
+
+test("a visitor is redirected to sign in on /estudiante/analisis and gets 401 on the API", async ({
+  page,
+  request,
+}) => {
+  await page.goto(ANALYSIS_PATH);
+  await expectPath(page, "/entrar");
+  expect(new URL(page.url()).searchParams.get("siguiente")).toBe(ANALYSIS_PATH);
+
+  const apiRes = await request.get("/api/estudiante/analisis");
+  expect(apiRes.status()).toBe(401);
+  expect(apiRes.headers()["cache-control"]).toBe("private, no-store");
+});
+
+test("student launches an analysis, sees progress, reads verified evidence and doubts with WCAG 2.2 AA, and another student gets 403", async ({
+  page,
+  browser,
+}) => {
+  const scenario = await seedAnalysisScenario();
+
+  const studentAEmail = newEmail();
+  await signUpAndVerify(page, studentAEmail);
+
+  // Save academic context via the student API so the student can request an analysis.
+  const contextRes = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.degreeId,
+      studyPlanId: scenario.studyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [scenario.originGuide.courseId],
+    },
+  });
+  expect(contextRes.status()).toBe(201);
+
+  await page.goto("/estudiante");
+  await page.getByRole("link", { name: "Análisis de destinos" }).click();
+  await expectPath(page, ANALYSIS_PATH);
+
+  await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+  await checkAxe(page);
+
+  await page
+    .getByLabel("Universidad de destino")
+    .selectOption(scenario.destinationInstitutionId);
+  await page.getByRole("button", { name: "Analizar destino" }).click();
+
+  await expect(page).toHaveURL(/\/estudiante\/analisis\/[0-9a-f-]{36}$/);
+  const analysisId = page.url().split("/").at(-1) ?? "";
+  expect(analysisId).toMatch(/^[0-9a-f-]{36}$/);
+
+  // Progress state while queued.
+  await expect(page.getByText("Analizando destino…")).toBeVisible();
+  await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+
+  // Execute the queued analysis deterministically with FakeAiAdapter.
+  const adapter = new FakeAiAdapter({
+    provider: "fake-e2e-analysis",
+    onGenerateStructured() {
+      return {
+        blocks: [
+          {
+            originCourseEditionIds: [scenario.originGuide.editionId],
+            destinationCourseEditionIds: [scenario.destGuide.editionId],
+            proposedStatus: "recomendada",
+            claims: [
+              {
+                fragmentId: scenario.destGuide.contentsFragmentId,
+                quotedText: scenario.destinationQuote,
+                rationale:
+                  "El temario del destino cubre el modelo relacional, SQL y transacciones ACID.",
+              },
+            ],
+            doubts: [
+              {
+                code: "check_lab_language",
+                message:
+                  "Confirmar con coordinación el idioma de las sesiones prácticas.",
+                sourceUrl: scenario.destGuide.sourceUrl,
+              },
+            ],
+          },
+        ],
+        doubts: [],
+      };
+    },
+  });
+  const aiPort = createAiPort({
+    adapter,
+    config: {
+      aiEnabled: true,
+      monthlyBudgetMicroEur: 1_000_000,
+      budgetWarningRatio: 0.8,
+    },
+  });
+  try {
+    await runDestinationAnalysis(analysisId, { aiPort });
+  } finally {
+    await closeDb();
+  }
+
+  await page.reload();
+
+  await expect(page.getByText("Completado")).toBeVisible();
+  await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Bloque 1", level: 3 }),
+  ).toBeVisible();
+  await expect(page.getByText("Recomendada", { exact: true })).toBeVisible();
+  await expect(page.getByText(scenario.destinationQuote)).toBeVisible();
+  await expect(
+    page.getByText(
+      "Confirmar con coordinación el idioma de las sesiones prácticas.",
+    ),
+  ).toBeVisible();
+
+  const sourceLink = page
+    .getByRole("link", { name: "Consultar fuente original" })
+    .first();
+  await expect(sourceLink).toHaveAttribute(
+    "href",
+    scenario.destGuide.sourceUrl,
+  );
+
+  // Zero forbidden endorsement wording anywhere in visible text.
+  const bodyText = (await page.locator("body").textContent()) ?? "";
+  expect(containsForbiddenAcademicTerm(bodyText)).toBe(false);
+
+  await checkAxe(page);
+
+  // Negative actor: another student gets homogeneous 403 on foreign and nonexistent IDs.
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  try {
+    await signUpAndVerify(otherPage, newEmail());
+
+    const foreignPageRes = await otherPage.goto(
+      `/estudiante/analisis/${analysisId}`,
+    );
+    expect(foreignPageRes?.status()).toBe(403);
+
+    const nonexistentPageRes = await otherPage.goto(
+      `/estudiante/analisis/${randomUUID()}`,
+    );
+    expect(nonexistentPageRes?.status()).toBe(403);
+
+    const foreignApiRes = await otherPage.request.get(
+      `/api/estudiante/analisis/${analysisId}`,
+    );
+    expect(foreignApiRes.status()).toBe(403);
+    expect(foreignApiRes.headers()["cache-control"]).toBe("private, no-store");
+  } finally {
+    await otherContext.close();
+  }
+});
