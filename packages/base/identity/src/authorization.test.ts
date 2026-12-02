@@ -1006,3 +1006,149 @@ describe("authorize: student.proposals.manage (UserResource, I2-10)", () => {
     );
   });
 });
+
+describe("authorize: student.analysis.manage (UserResource, I2-06a)", () => {
+  const action = "student.analysis.manage";
+  const ownResource = {
+    kind: "user" as const,
+    ownerUserId: "user_1",
+    institutionId: "inst_a",
+  };
+  const ownNoInstitution = {
+    kind: "user" as const,
+    ownerUserId: "user_1",
+    institutionId: null,
+  };
+  const otherUserResource = {
+    kind: "user" as const,
+    ownerUserId: "user_2",
+    institutionId: "inst_a",
+  };
+
+  it("denies a visitor as unauthenticated", () => {
+    expect(authorize({ kind: "visitor" }, action, ownResource, NOW)).toEqual(
+      denied("unauthenticated"),
+    );
+  });
+
+  it("allows the owner student with active global or matching institution student membership", () => {
+    const globalStudent = user([membership("student")], false);
+    expect(authorize(globalStudent, action, ownResource, NOW)).toEqual(allowed);
+    expect(authorize(globalStudent, action, ownNoInstitution, NOW)).toEqual(
+      allowed,
+    );
+
+    const scopedStudent = user(
+      [
+        membership("student", {
+          scopeType: "institution",
+          scopeId: "inst_a",
+        }),
+      ],
+      false,
+    );
+    expect(authorize(scopedStudent, action, ownResource, NOW)).toEqual(allowed);
+
+    const dualRoleOwner = user(
+      [membership("team"), membership("student")],
+      true,
+    );
+    expect(authorize(dualRoleOwner, action, ownResource, NOW)).toEqual(allowed);
+  });
+
+  it("denies another student (global or same institution) from managing another user's analysis", () => {
+    const otherGlobalStudent = user([membership("student")], true);
+    expect(
+      authorize(otherGlobalStudent, action, otherUserResource, NOW),
+    ).toEqual(denied("forbidden"));
+
+    const otherSameInstStudent = user(
+      [
+        membership("student", {
+          scopeType: "institution",
+          scopeId: "inst_a",
+        }),
+      ],
+      false,
+    );
+    expect(
+      authorize(otherSameInstStudent, action, otherUserResource, NOW),
+    ).toEqual(denied("forbidden"));
+  });
+
+  it("denies team members (with or without MFA, and even with student role on another user's resource)", () => {
+    const teamNoMfa = user([membership("team")], false);
+    const teamWithMfa = user([membership("team")], true);
+    const teamAndStudent = user(
+      [membership("team"), membership("student")],
+      true,
+    );
+
+    expect(authorize(teamNoMfa, action, ownResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(authorize(teamWithMfa, action, ownResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(authorize(teamNoMfa, action, otherUserResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(authorize(teamWithMfa, action, otherUserResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(authorize(teamAndStudent, action, otherUserResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
+
+  it("denies an institution-scoped student on another institution or null institution", () => {
+    const scopedOtherInst = user(
+      [
+        membership("student", {
+          scopeType: "institution",
+          scopeId: "inst_b",
+        }),
+      ],
+      false,
+    );
+    expect(authorize(scopedOtherInst, action, ownResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(authorize(scopedOtherInst, action, ownNoInstitution, NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
+
+  it.each([
+    ["no memberships", [] as ActiveMembership[]],
+    ["expired", [membership("student", { validUntil: hours(-1) })]],
+    ["expiring exactly now", [membership("student", { validUntil: NOW })]],
+    ["revoked", [membership("student", { revokedAt: hours(-1) })]],
+    ["not yet valid", [membership("student", { validFrom: hours(1) })]],
+  ])("denies owner when student membership is %s", (_label, ms) => {
+    expect(authorize(user(ms, true), action, ownResource, NOW)).toEqual(
+      denied("forbidden"),
+    );
+  });
+
+  it("denies wrong or missing resource kinds at runtime and at compile time", () => {
+    const actor = user([membership("student")], true);
+    expect(authorize(actor, action, GLOBAL_RESOURCE as never, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    expect(
+      authorize(
+        actor,
+        action,
+        { kind: "institution", institutionId: "inst_a" } as never,
+        NOW,
+      ),
+    ).toEqual(denied("forbidden"));
+    expect(authorize(actor, action, undefined as never, NOW)).toEqual(
+      denied("forbidden"),
+    );
+    // @ts-expect-error: student.analysis.manage requires a UserResource.
+    const decision = authorize(actor, action, GLOBAL_RESOURCE, NOW);
+    expect(decision).toEqual(denied("forbidden"));
+  });
+});

@@ -263,6 +263,7 @@ export {
   listExtractionsForCapture,
   listFragmentsByIds,
   listFragmentsForExtraction,
+  listFragmentsForExtractions,
 } from "./extraction/service.ts";
 export type {
   ConnectorExtractionProfile,

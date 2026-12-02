@@ -305,3 +305,98 @@ export async function listCurrentEditionsForInstitutions(
       desc(courseEdition.id),
     );
 }
+
+export type AnalysisCourseEdition = {
+  editionId: string;
+  courseId: string;
+  institutionId: string;
+  code: string;
+  title: string;
+  academicYear: string;
+  creditsValue: string;
+  creditsSystem: string;
+  periodRaw: string | null;
+  periodNormalized: Period;
+  languages: string[];
+  contents: string | null;
+  learningOutcomes: string | null;
+  extractionId: string;
+  fieldFragmentRefs: EditionRecord["fieldFragmentRefs"];
+  sourceUrl: string | null;
+};
+
+/**
+ * Batch-reads current published editions (I1-08 definition: published without
+ * successor) for one institution with academic contents, learning outcomes,
+ * and batched public origin metadata for `@ea/engine` analysis (I2-06a).
+ */
+export async function listCurrentAnalysisEditions(
+  filter: {
+    institutionId: string;
+    academicYear?: string;
+    courseIds?: readonly string[];
+  },
+  executor: Db | DbTransaction = getDb(),
+): Promise<AnalysisCourseEdition[]> {
+  const uniqueCourseIds =
+    filter.courseIds !== undefined ? [...new Set(filter.courseIds)] : undefined;
+  if (uniqueCourseIds !== undefined && uniqueCourseIds.length === 0) {
+    return [];
+  }
+
+  const rows = await executor
+    .select({
+      edition: courseEdition,
+      courseId: course.id,
+      institutionId: course.institutionId,
+      code: course.code,
+      courseTitle: course.title,
+    })
+    .from(courseEdition)
+    .innerJoin(course, eq(courseEdition.courseId, course.id))
+    .where(
+      and(
+        eq(course.institutionId, filter.institutionId),
+        isCurrentEdition(executor),
+        filter.academicYear
+          ? eq(courseEdition.academicYear, filter.academicYear)
+          : undefined,
+        uniqueCourseIds
+          ? inArray(courseEdition.courseId, uniqueCourseIds)
+          : undefined,
+      ),
+    )
+    .orderBy(
+      asc(course.code),
+      asc(course.id),
+      desc(courseEdition.academicYear),
+      desc(courseEdition.id),
+    );
+
+  const origins = await listPublicGuideOrigins(
+    [...new Set(rows.map((row) => row.edition.extractionId))],
+    executor,
+  );
+
+  return rows.map((row) => {
+    const origin = origins.get(row.edition.extractionId);
+    return {
+      editionId: row.edition.id,
+      courseId: row.courseId,
+      institutionId: row.institutionId,
+      code: row.code,
+      title: origin?.title ?? row.courseTitle,
+      academicYear: row.edition.academicYear,
+      creditsValue: row.edition.creditsValue,
+      creditsSystem: row.edition.creditsSystem,
+      periodRaw: row.edition.periodRaw,
+      periodNormalized: row.edition.periodNormalized,
+      languages: [...row.edition.languages],
+      contents: row.edition.contents,
+      learningOutcomes: row.edition.learningOutcomes,
+      extractionId: row.edition.extractionId,
+      fieldFragmentRefs: row.edition.fieldFragmentRefs,
+      sourceUrl: origin?.sourceUrl ?? null,
+    };
+  });
+}

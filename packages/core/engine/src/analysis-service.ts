@@ -1,0 +1,1141 @@
+import { type AiPort, createAiPort, FakeAiAdapter } from "@ea/ai-port";
+import { recordAuditEvent } from "@ea/audit";
+import { listCurrentAnalysisEditions } from "@ea/catalog";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
+import { type Actor, authorize, type UserResource } from "@ea/identity";
+import {
+  getDegreeCentreId,
+  listInstitutionsByIds,
+  listPublishedRulesForInstitution,
+  type RuleRecord,
+} from "@ea/institutions";
+import { enqueue } from "@ea/jobs";
+import {
+  computeAnalysisFingerprint,
+  findReusableAnalysis,
+  getAnalysisMemory,
+  registerAnalysisMemory,
+} from "@ea/memory";
+import {
+  getStudentContextByIdForOwner,
+  getStudentContextForAction,
+} from "@ea/mobility";
+import { listFragmentsForExtractions } from "@ea/sources";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { engineAnalyzeDestinationJob } from "./analysis-jobs.ts";
+import { computeDestinationAnalysis } from "./analysis-llm.ts";
+import {
+  ANALYSIS_DISCLAIMER,
+  type AnalysisBlockDraft,
+  type AnalysisBlockRecord,
+  type AnalysisClaimRecord,
+  type AnalysisCreditAmount,
+  type AnalysisCreditConversion,
+  type AnalysisDetailRecord,
+  type AnalysisDoubtDraft,
+  type AnalysisDoubtRecord,
+  type AnalysisEditionInput,
+  type AnalysisFragmentInput,
+  type AnalysisRuleScope,
+  type AnalysisRuleVerdict,
+  DEFAULT_ANALYSIS_TOP_K,
+  DEFAULT_LLM_MODEL_VERSION,
+  DEFAULT_PROMPT_VERSION,
+  DEFAULT_SIMILARITY_MODEL_VERSION,
+  type GetAnalysisResult,
+  type ListAnalysesResult,
+  type RequestAnalysisInput,
+  type RequestAnalysisResult,
+} from "./analysis-types.ts";
+import {
+  analysisIdSchema,
+  requestAnalysisInputSchema,
+} from "./analysis-validation.ts";
+import {
+  analysis,
+  analysisBlock,
+  analysisClaim,
+  analysisDoubt,
+} from "./schema.ts";
+
+type Executor = Db | DbTransaction;
+
+export class AnalysisNotFoundError extends Error {
+  override name = "AnalysisNotFoundError";
+  constructor(analysisId: string) {
+    super(`Analysis "${analysisId}" was not found`);
+  }
+}
+
+export class AnalysisContextMissingError extends Error {
+  override name = "AnalysisContextMissingError";
+  constructor(contextId: string) {
+    super(`Student context "${contextId}" is no longer available`);
+  }
+}
+
+export type RequestAnalysisOptions = {
+  now?: Date;
+  enqueueJob?: boolean;
+  similarityModelVersion?: string;
+  llmModelVersion?: string;
+  promptVersion?: string;
+  db?: Db;
+};
+
+export type RunAnalysisOptions = {
+  aiPort?: AiPort;
+  now?: Date;
+  asOf?: string;
+  academicYear?: string;
+  topK?: number;
+  referenceLoad?: AnalysisCreditAmount;
+  conditions?: Readonly<Record<string, boolean | null>>;
+  creditConversions?: readonly AnalysisCreditConversion[];
+  accreditedLanguages?: readonly string[];
+  similarityModelVersion?: string;
+  llmModelVersion?: string;
+  promptVersion?: string;
+  db?: Db;
+};
+
+export type RunAnalysisResult = {
+  analysis: AnalysisDetailRecord;
+  reused: boolean;
+  alreadyCompleted: boolean;
+};
+
+function resourceFromAnalysisRow(row: {
+  userId: string;
+  originInstitutionId: string;
+}): UserResource {
+  return {
+    kind: "user",
+    ownerUserId: row.userId,
+    institutionId: row.originInstitutionId,
+  };
+}
+
+function deriveAcademicYearFromIsoDate(isoDate: string): string {
+  const year = Number(isoDate.slice(0, 4));
+  const month = Number(isoDate.slice(5, 7));
+  const startYear = month >= 9 ? year : year - 1;
+  const endTwoDigits = String((startYear + 1) % 100).padStart(2, "0");
+  return `${startYear}-${endTwoDigits}`;
+}
+
+function resolveAcademicYear(
+  preferred: string | null | undefined,
+  contextAcademicYear: string | null,
+  originEditions: readonly AnalysisEditionInput[],
+  destEditions: readonly AnalysisEditionInput[],
+  asOf: string,
+): string {
+  if (preferred) return preferred;
+  if (contextAcademicYear) return contextAcademicYear;
+  if (originEditions[0]?.academicYear) return originEditions[0].academicYear;
+  if (destEditions[0]?.academicYear) return destEditions[0].academicYear;
+  return deriveAcademicYearFromIsoDate(asOf);
+}
+
+function selectOneCurrentEditionPerCourse(
+  editions: readonly AnalysisEditionInput[],
+  preferredAcademicYear: string | null,
+): AnalysisEditionInput[] {
+  const byCourse = new Map<string, AnalysisEditionInput>();
+  for (const edition of editions) {
+    const existing = byCourse.get(edition.courseId);
+    if (!existing) {
+      byCourse.set(edition.courseId, edition);
+      continue;
+    }
+    if (preferredAcademicYear !== null) {
+      const candMatch = edition.academicYear === preferredAcademicYear;
+      const currMatch = existing.academicYear === preferredAcademicYear;
+      if (candMatch !== currMatch) {
+        if (candMatch) byCourse.set(edition.courseId, edition);
+        continue;
+      }
+    }
+    if (
+      edition.academicYear > existing.academicYear ||
+      (edition.academicYear === existing.academicYear &&
+        edition.editionId > existing.editionId)
+    ) {
+      byCourse.set(edition.courseId, edition);
+    }
+  }
+  return [...byCourse.values()].sort((left, right) => {
+    if (left.code !== right.code) return left.code < right.code ? -1 : 1;
+    if (left.editionId !== right.editionId) {
+      return left.editionId < right.editionId ? -1 : 1;
+    }
+    return 0;
+  });
+}
+
+function resolveActiveRuleIds(
+  rules: readonly RuleRecord[],
+  scope: AnalysisRuleScope,
+  asOf: string,
+): string[] {
+  const started = rules.filter(
+    (rule) =>
+      rule.status === "published" &&
+      rule.institutionId === scope.institutionId &&
+      (rule.centreId === null || rule.centreId === scope.centreId) &&
+      (rule.degreeId === null || rule.degreeId === scope.degreeId) &&
+      (rule.studyPlanId === null || rule.studyPlanId === scope.studyPlanId) &&
+      rule.validFrom <= asOf,
+  );
+  const superseded = new Set(started.map((rule) => rule.previousId));
+  return started
+    .filter(
+      (rule) =>
+        !superseded.has(rule.id) &&
+        (rule.validUntil === null || rule.validUntil >= asOf),
+    )
+    .map((rule) => rule.id)
+    .sort();
+}
+
+async function hydrateAnalysisDetail(
+  row: typeof analysis.$inferSelect,
+  executor: Executor,
+): Promise<AnalysisDetailRecord> {
+  const blockRows = await executor
+    .select()
+    .from(analysisBlock)
+    .where(eq(analysisBlock.analysisId, row.id))
+    .orderBy(asc(analysisBlock.blockIndex));
+
+  const blockIds = blockRows.map((b) => b.id);
+  const [claimRows, doubtRows] = await Promise.all([
+    blockIds.length > 0
+      ? executor
+          .select()
+          .from(analysisClaim)
+          .where(inArray(analysisClaim.blockId, blockIds))
+          .orderBy(asc(analysisClaim.id))
+      : Promise.resolve([]),
+    executor
+      .select()
+      .from(analysisDoubt)
+      .where(eq(analysisDoubt.analysisId, row.id))
+      .orderBy(asc(analysisDoubt.id)),
+  ]);
+
+  const claimsByBlockId = new Map<string, AnalysisClaimRecord[]>();
+  for (const claim of claimRows) {
+    const list = claimsByBlockId.get(claim.blockId);
+    if (list) list.push(claim);
+    else claimsByBlockId.set(claim.blockId, [claim]);
+  }
+
+  const doubtsByBlockId = new Map<string, AnalysisDoubtRecord[]>();
+  const analysisLevelDoubts: AnalysisDoubtRecord[] = [];
+  for (const doubt of doubtRows) {
+    if (doubt.blockId === null) {
+      analysisLevelDoubts.push(doubt);
+    } else {
+      const list = doubtsByBlockId.get(doubt.blockId);
+      if (list) list.push(doubt);
+      else doubtsByBlockId.set(doubt.blockId, [doubt]);
+    }
+  }
+
+  const blocks: AnalysisBlockRecord[] = blockRows.map((blockRow) => ({
+    ...blockRow,
+    claims: claimsByBlockId.get(blockRow.id) ?? [],
+    doubts: doubtsByBlockId.get(blockRow.id) ?? [],
+  }));
+
+  return {
+    ...row,
+    blocks,
+    doubts: analysisLevelDoubts,
+  };
+}
+
+async function loadAnalysisDetailById(
+  analysisId: string,
+  executor: Executor,
+): Promise<AnalysisDetailRecord | null> {
+  const [row] = await executor
+    .select()
+    .from(analysis)
+    .where(eq(analysis.id, analysisId))
+    .limit(1);
+  if (!row) return null;
+  return hydrateAnalysisDetail(row, executor);
+}
+
+async function persistAnalysisArtifacts(
+  tx: DbTransaction,
+  analysisId: string,
+  blocks: readonly AnalysisBlockDraft[],
+  analysisLevelDoubts: readonly AnalysisDoubtDraft[],
+): Promise<void> {
+  for (const block of blocks) {
+    const [insertedBlock] = await tx
+      .insert(analysisBlock)
+      .values({
+        analysisId,
+        blockIndex: block.blockIndex,
+        originCourseEditionIds: block.originCourseEditionIds,
+        destinationCourseEditionIds: block.destinationCourseEditionIds,
+        status: block.status,
+        originCreditsTotal: block.originCreditsTotal,
+        destinationCreditsTotal: block.destinationCreditsTotal,
+        creditsSystem: block.creditsSystem,
+        ruleVerdicts: block.ruleVerdicts,
+      })
+      .returning({ id: analysisBlock.id });
+
+    if (!insertedBlock) {
+      throw new Error("analysis_block insert returned no row");
+    }
+
+    if (block.claims.length > 0) {
+      await tx.insert(analysisClaim).values(
+        block.claims.map((claim) => ({
+          blockId: insertedBlock.id,
+          fragmentId: claim.fragmentId,
+          quotedText: claim.quotedText,
+          rationale: claim.rationale,
+        })),
+      );
+    }
+
+    if (block.doubts.length > 0) {
+      await tx.insert(analysisDoubt).values(
+        block.doubts.map((doubt) => ({
+          analysisId,
+          blockId: insertedBlock.id,
+          code: doubt.code,
+          message: doubt.message,
+          sourceUrl: doubt.sourceUrl,
+        })),
+      );
+    }
+  }
+
+  if (analysisLevelDoubts.length > 0) {
+    await tx.insert(analysisDoubt).values(
+      analysisLevelDoubts.map((doubt) => ({
+        analysisId,
+        blockId: null,
+        code: doubt.code,
+        message: doubt.message,
+        sourceUrl: doubt.sourceUrl,
+      })),
+    );
+  }
+}
+
+function toBlockDraftsFromDetail(
+  detail: AnalysisDetailRecord,
+): AnalysisBlockDraft[] {
+  return detail.blocks.map((block) => ({
+    blockIndex: block.blockIndex,
+    originCourseEditionIds: [...block.originCourseEditionIds],
+    destinationCourseEditionIds: [...block.destinationCourseEditionIds],
+    status: block.status,
+    originCreditsTotal: block.originCreditsTotal,
+    destinationCreditsTotal: block.destinationCreditsTotal,
+    creditsSystem: block.creditsSystem,
+    ruleVerdicts: block.ruleVerdicts,
+    claims: block.claims.map((c) => ({
+      fragmentId: c.fragmentId,
+      quotedText: c.quotedText,
+      rationale: c.rationale,
+      sourceUrl: null,
+    })),
+    doubts: block.doubts.map((d) => ({
+      blockIndex: block.blockIndex,
+      code: d.code,
+      message: d.message,
+      sourceUrl: d.sourceUrl,
+    })),
+  }));
+}
+
+function toAnalysisDoubtDraftsFromDetail(
+  detail: AnalysisDetailRecord,
+): AnalysisDoubtDraft[] {
+  return detail.doubts.map((d) => ({
+    blockIndex: null,
+    code: d.code,
+    message: d.message,
+    sourceUrl: d.sourceUrl,
+  }));
+}
+
+async function resolveAnalysisAcademicInputs(params: {
+  originInstitutionId: string;
+  destinationInstitutionId: string;
+  degreeId: string;
+  studyPlanId: string | null;
+  contextAcademicYear: string | null;
+  preferredAcademicYear?: string | null;
+  originCourseIds: readonly string[];
+  asOf: string;
+  executor: Executor;
+}) {
+  const [centreId, rawOriginEditions, rawDestEditions, rules] =
+    await Promise.all([
+      getDegreeCentreId(
+        params.originInstitutionId,
+        params.degreeId,
+        params.executor,
+      ),
+      params.originCourseIds.length > 0
+        ? listCurrentAnalysisEditions(
+            {
+              institutionId: params.originInstitutionId,
+              courseIds: params.originCourseIds,
+            },
+            params.executor,
+          )
+        : Promise.resolve([]),
+      listCurrentAnalysisEditions(
+        {
+          institutionId: params.destinationInstitutionId,
+        },
+        params.executor,
+      ),
+      listPublishedRulesForInstitution(params.originInstitutionId),
+    ]);
+
+  const preferredYear =
+    params.preferredAcademicYear ?? params.contextAcademicYear ?? null;
+  const originEditions = selectOneCurrentEditionPerCourse(
+    rawOriginEditions,
+    preferredYear,
+  );
+  const destinationEditions = selectOneCurrentEditionPerCourse(
+    rawDestEditions,
+    preferredYear,
+  );
+  const academicYear = resolveAcademicYear(
+    params.preferredAcademicYear,
+    params.contextAcademicYear,
+    originEditions,
+    destinationEditions,
+    params.asOf,
+  );
+  const scope: AnalysisRuleScope = {
+    institutionId: params.originInstitutionId,
+    centreId,
+    degreeId: params.degreeId,
+    studyPlanId: params.studyPlanId,
+  };
+  const ruleVersionIds = resolveActiveRuleIds(rules, scope, params.asOf);
+
+  return {
+    scope,
+    academicYear,
+    originEditions,
+    destinationEditions,
+    rules,
+    ruleVersionIds,
+  };
+}
+
+/**
+ * Requests a destination analysis for the authenticated student (I2-06a).
+ *
+ * - Authorizes `student.analysis.manage` over a `UserResource` built strictly
+ *   from the student's stored `mobility.student_context` row.
+ * - Computes the canonical complete fingerprint via `@ea/memory` and reuses an
+ *   existing current complete analysis with zero AI calls whenever available.
+ * - Never reuses a partial analysis as complete (AR-12).
+ * - Otherwise inserts a `queued` analysis row and enqueues
+ *   `engine.analyze_destination` with `{ analysisId }` only.
+ */
+export async function requestDestinationAnalysis(
+  actor: Actor,
+  input: RequestAnalysisInput,
+  options: RequestAnalysisOptions = {},
+): Promise<RequestAnalysisResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+
+  const parsed = requestAnalysisInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const now = options.now ?? new Date();
+  const db = options.db ?? getDb();
+
+  const contextResult = await getStudentContextForAction(
+    actor,
+    "student.analysis.manage",
+    {
+      contextId: parsed.data.contextId,
+      ownerUserId: parsed.data.ownerUserId,
+    },
+    now,
+  );
+  if (!contextResult.ok) {
+    return { ok: false, error: contextResult.error };
+  }
+  const context = contextResult.context;
+  if (!context) {
+    return { ok: false, error: "context_required" };
+  }
+
+  if (parsed.data.destinationInstitutionId === context.institutionId) {
+    return { ok: false, error: "same_institution" };
+  }
+
+  const [destInstitution] = await listInstitutionsByIds(
+    [parsed.data.destinationInstitutionId],
+    db,
+  );
+  if (!destInstitution) {
+    return { ok: false, error: "reference" };
+  }
+
+  const asOf = parsed.data.asOf ?? now.toISOString().slice(0, 10);
+  const similarityModelVersion =
+    options.similarityModelVersion?.trim() || DEFAULT_SIMILARITY_MODEL_VERSION;
+  const llmModelVersion =
+    options.llmModelVersion?.trim() || DEFAULT_LLM_MODEL_VERSION;
+  const promptVersion = options.promptVersion?.trim() || DEFAULT_PROMPT_VERSION;
+
+  const academic = await resolveAnalysisAcademicInputs({
+    originInstitutionId: context.institutionId,
+    destinationInstitutionId: parsed.data.destinationInstitutionId,
+    degreeId: context.degreeId,
+    studyPlanId: context.studyPlanId,
+    contextAcademicYear: context.academicYear,
+    preferredAcademicYear: parsed.data.academicYear,
+    originCourseIds: context.originCourseIds,
+    asOf,
+    executor: db,
+  });
+
+  const completeFingerprint = computeAnalysisFingerprint({
+    originInstitutionId: context.institutionId,
+    destinationInstitutionId: parsed.data.destinationInstitutionId,
+    academicYear: academic.academicYear,
+    period: context.period,
+    originCourseEditionIds: academic.originEditions.map((ed) => ed.editionId),
+    destinationCourseEditionIds: academic.destinationEditions.map(
+      (ed) => ed.editionId,
+    ),
+    ruleVersionIds: academic.ruleVersionIds,
+    similarityModelVersion,
+    llmModelVersion,
+    promptVersion,
+    isPartial: false,
+  });
+
+  const reusable = await findReusableAnalysis(
+    { fingerprint: completeFingerprint, requireComplete: true },
+    db,
+  );
+
+  if (reusable.reusable) {
+    const existingDetail = await loadAnalysisDetailById(
+      reusable.analysis.analysisId,
+      db,
+    );
+    if (
+      existingDetail &&
+      existingDetail.status === "completed" &&
+      !existingDetail.isPartial
+    ) {
+      if (
+        existingDetail.userId === actor.userId &&
+        existingDetail.contextId === context.id
+      ) {
+        return {
+          ok: true,
+          analysis: existingDetail,
+          reused: true,
+          enqueued: false,
+          jobId: null,
+        };
+      }
+
+      // Cross-student reuse (H-07): clone academic artifacts under the calling
+      // student's ownership so UserResource isolation stays strict and zero AI
+      // calls are made.
+      const cloned = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(analysis)
+          .values({
+            userId: actor.userId,
+            originInstitutionId: context.institutionId,
+            destinationInstitutionId: parsed.data.destinationInstitutionId,
+            contextId: context.id,
+            inputFingerprint: completeFingerprint,
+            status: "completed",
+            isPartial: false,
+            similarityModelVersion,
+            llmModelVersion,
+            promptVersion,
+            ruleVerdicts: existingDetail.ruleVerdicts,
+            disclaimer: ANALYSIS_DISCLAIMER,
+            createdAt: now,
+            completedAt: now,
+          })
+          .returning();
+        if (!inserted) {
+          throw new Error("engine.analysis reuse insert returned no row");
+        }
+
+        await persistAnalysisArtifacts(
+          tx,
+          inserted.id,
+          toBlockDraftsFromDetail(existingDetail),
+          toAnalysisDoubtDraftsFromDetail(existingDetail),
+        );
+
+        await registerAnalysisMemory(
+          {
+            analysisId: inserted.id,
+            originInstitutionId: context.institutionId,
+            destinationInstitutionId: parsed.data.destinationInstitutionId,
+            academicYear: academic.academicYear,
+            period: context.period,
+            originCourseEditionIds: academic.originEditions.map(
+              (ed) => ed.editionId,
+            ),
+            destinationCourseEditionIds: academic.destinationEditions.map(
+              (ed) => ed.editionId,
+            ),
+            ruleVersionIds: academic.ruleVersionIds,
+            similarityModelVersion,
+            llmModelVersion,
+            promptVersion,
+            isPartial: false,
+            actorUserId: actor.userId,
+          },
+          tx,
+        );
+
+        await recordAuditEvent(
+          {
+            actorUserId: actor.userId,
+            action: "engine.analysis_reused",
+            subjectType: "analysis",
+            subjectId: inserted.id,
+            metadata: {
+              contextId: context.id,
+              destinationInstitutionId: parsed.data.destinationInstitutionId,
+              reusedAnalysisId: existingDetail.id,
+            },
+          },
+          tx,
+        );
+
+        return hydrateAnalysisDetail(inserted, tx);
+      });
+
+      return {
+        ok: true,
+        analysis: cloned,
+        reused: true,
+        enqueued: false,
+        jobId: null,
+      };
+    }
+  }
+
+  const created = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(analysis)
+      .values({
+        userId: actor.userId,
+        originInstitutionId: context.institutionId,
+        destinationInstitutionId: parsed.data.destinationInstitutionId,
+        contextId: context.id,
+        inputFingerprint: completeFingerprint,
+        status: "queued",
+        isPartial: false,
+        similarityModelVersion,
+        llmModelVersion,
+        promptVersion,
+        ruleVerdicts: [],
+        disclaimer: ANALYSIS_DISCLAIMER,
+        createdAt: now,
+        completedAt: null,
+      })
+      .returning();
+    if (!inserted) {
+      throw new Error("engine.analysis insert returned no row");
+    }
+
+    await recordAuditEvent(
+      {
+        actorUserId: actor.userId,
+        action: "engine.analysis_requested",
+        subjectType: "analysis",
+        subjectId: inserted.id,
+        metadata: {
+          contextId: context.id,
+          destinationInstitutionId: parsed.data.destinationInstitutionId,
+          originEditionsCount: academic.originEditions.length,
+          destinationEditionsCount: academic.destinationEditions.length,
+        },
+      },
+      tx,
+    );
+
+    return hydrateAnalysisDetail(inserted, tx);
+  });
+
+  let enqueued = false;
+  let jobId: string | null = null;
+  if (options.enqueueJob !== false) {
+    const queued = await enqueue(engineAnalyzeDestinationJob, {
+      analysisId: created.id,
+    });
+    enqueued = queued.enqueued;
+    jobId = queued.enqueued ? queued.jobId : null;
+  }
+
+  return {
+    ok: true,
+    analysis: created,
+    reused: false,
+    enqueued,
+    jobId,
+  };
+}
+
+/**
+ * Idempotent background execution of one `engine.analysis` row (I2-06a).
+ *
+ * - Safe to invoke more than once: if already `completed` or `needs_review`,
+ *   returns the stored result without calling AI or duplicating blocks.
+ * - Checks `@ea/memory` before calling `@ea/ai-port`.
+ * - Persists blocks, literally verified claims, doubts and `@ea/memory`
+ *   dependencies atomically.
+ * - When AI is disabled, budget-capped or fails, saves a partial analysis
+ *   (`isPartial = true`, all blocks `sin_evaluar`) with its own partial
+ *   fingerprint in `@ea/memory` that is NEVER reused as complete.
+ */
+export async function runDestinationAnalysis(
+  analysisId: string,
+  options: RunAnalysisOptions = {},
+): Promise<RunAnalysisResult> {
+  const parsedId = analysisIdSchema.safeParse(analysisId);
+  if (!parsedId.success) {
+    throw new AnalysisNotFoundError(analysisId);
+  }
+  const normalizedId = parsedId.data;
+  const db = options.db ?? getDb();
+  const now = options.now ?? new Date();
+
+  const existing = await loadAnalysisDetailById(normalizedId, db);
+  if (!existing) {
+    throw new AnalysisNotFoundError(normalizedId);
+  }
+  if (existing.status === "completed" || existing.status === "needs_review") {
+    return { analysis: existing, reused: false, alreadyCompleted: true };
+  }
+
+  await db
+    .update(analysis)
+    .set({ status: "running" })
+    .where(
+      and(
+        eq(analysis.id, normalizedId),
+        inArray(analysis.status, ["queued", "failed"]),
+      ),
+    );
+
+  const context = await getStudentContextByIdForOwner(
+    existing.contextId,
+    existing.userId,
+    db,
+  );
+  if (!context) {
+    await db
+      .update(analysis)
+      .set({ status: "failed" })
+      .where(eq(analysis.id, normalizedId));
+    throw new AnalysisContextMissingError(existing.contextId);
+  }
+
+  const asOf = options.asOf ?? now.toISOString().slice(0, 10);
+  const similarityModelVersion =
+    options.similarityModelVersion?.trim() || existing.similarityModelVersion;
+  const requestedLlmModelVersion =
+    options.llmModelVersion?.trim() ||
+    existing.llmModelVersion ||
+    DEFAULT_LLM_MODEL_VERSION;
+  const requestedPromptVersion =
+    options.promptVersion?.trim() ||
+    existing.promptVersion ||
+    DEFAULT_PROMPT_VERSION;
+
+  const academic = await resolveAnalysisAcademicInputs({
+    originInstitutionId: existing.originInstitutionId,
+    destinationInstitutionId: existing.destinationInstitutionId,
+    degreeId: context.degreeId,
+    studyPlanId: context.studyPlanId,
+    contextAcademicYear: context.academicYear,
+    preferredAcademicYear: options.academicYear,
+    originCourseIds: context.originCourseIds,
+    asOf,
+    executor: db,
+  });
+
+  const completeFingerprint = computeAnalysisFingerprint({
+    originInstitutionId: existing.originInstitutionId,
+    destinationInstitutionId: existing.destinationInstitutionId,
+    academicYear: academic.academicYear,
+    period: context.period,
+    originCourseEditionIds: academic.originEditions.map((ed) => ed.editionId),
+    destinationCourseEditionIds: academic.destinationEditions.map(
+      (ed) => ed.editionId,
+    ),
+    ruleVersionIds: academic.ruleVersionIds,
+    similarityModelVersion,
+    llmModelVersion: requestedLlmModelVersion,
+    promptVersion: requestedPromptVersion,
+    isPartial: false,
+  });
+
+  const reusable = await findReusableAnalysis(
+    { fingerprint: completeFingerprint, requireComplete: true },
+    db,
+  );
+
+  let reusedFrom: AnalysisDetailRecord | null = null;
+  if (reusable.reusable && reusable.analysis.analysisId !== normalizedId) {
+    const candidate = await loadAnalysisDetailById(
+      reusable.analysis.analysisId,
+      db,
+    );
+    if (candidate && candidate.status === "completed" && !candidate.isPartial) {
+      reusedFrom = candidate;
+    }
+  }
+
+  let outcomeBlocks: AnalysisBlockDraft[];
+  let outcomeDoubts: AnalysisDoubtDraft[];
+  let outcomeRuleVerdicts: AnalysisRuleVerdict[];
+  let outcomeIsPartial: boolean;
+  let outcomeLlmModelVersion: string | null;
+  let outcomePromptVersion: string | null;
+
+  if (reusedFrom) {
+    outcomeBlocks = toBlockDraftsFromDetail(reusedFrom);
+    outcomeDoubts = toAnalysisDoubtDraftsFromDetail(reusedFrom);
+    outcomeRuleVerdicts = reusedFrom.ruleVerdicts;
+    outcomeIsPartial = false;
+    outcomeLlmModelVersion = requestedLlmModelVersion;
+    outcomePromptVersion = requestedPromptVersion;
+  } else {
+    const allExtractionIds = [
+      ...new Set([
+        ...academic.originEditions.map((ed) => ed.extractionId),
+        ...academic.destinationEditions.map((ed) => ed.extractionId),
+      ]),
+    ];
+    const fragmentRows = await listFragmentsForExtractions(
+      allExtractionIds,
+      db,
+    );
+    const fragments: AnalysisFragmentInput[] = fragmentRows.map((row) => ({
+      id: row.id,
+      extractionId: row.extractionId,
+      field: row.field,
+      text: row.text,
+      sourceUrl: row.sourceUrl,
+    }));
+
+    const aiPort =
+      options.aiPort ??
+      createAiPort({
+        adapter: new FakeAiAdapter(),
+        db,
+      });
+
+    const computed = await computeDestinationAnalysis({
+      aiPort,
+      originEditions: academic.originEditions,
+      destinationEditions: academic.destinationEditions,
+      fragments,
+      rules: academic.rules,
+      asOf,
+      scope: academic.scope,
+      mobilityPeriod: context.period,
+      studentLanguages: context.languages,
+      accreditedLanguages: options.accreditedLanguages,
+      referenceLoad: options.referenceLoad,
+      creditConversions: options.creditConversions,
+      conditions: options.conditions,
+      topK: options.topK ?? DEFAULT_ANALYSIS_TOP_K,
+      similarityModelVersion,
+      llmModelVersion: requestedLlmModelVersion,
+      promptVersion: requestedPromptVersion,
+    });
+
+    outcomeBlocks = computed.blocks;
+    outcomeDoubts = computed.doubts;
+    outcomeRuleVerdicts = computed.ruleVerdicts;
+    outcomeIsPartial = computed.isPartial;
+    outcomeLlmModelVersion = computed.llmModelVersion;
+    outcomePromptVersion = computed.promptVersion;
+  }
+
+  const finalResult = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`ea.engine.analysis:${normalizedId}`}))`,
+    );
+
+    const [current] = await tx
+      .select()
+      .from(analysis)
+      .where(eq(analysis.id, normalizedId))
+      .limit(1);
+    if (!current) {
+      throw new AnalysisNotFoundError(normalizedId);
+    }
+    if (current.status === "completed" || current.status === "needs_review") {
+      return {
+        analysis: await hydrateAnalysisDetail(current, tx),
+        alreadyCompleted: true,
+      };
+    }
+
+    await persistAnalysisArtifacts(
+      tx,
+      normalizedId,
+      outcomeBlocks,
+      outcomeDoubts,
+    );
+
+    const [updated] = await tx
+      .update(analysis)
+      .set({
+        status: "completed",
+        isPartial: outcomeIsPartial,
+        llmModelVersion: outcomeLlmModelVersion,
+        promptVersion: outcomePromptVersion,
+        ruleVerdicts: outcomeRuleVerdicts,
+        completedAt: now,
+      })
+      .where(eq(analysis.id, normalizedId))
+      .returning();
+
+    if (!updated) {
+      throw new Error("engine.analysis completion update returned no row");
+    }
+
+    const existingMemory = await getAnalysisMemory(normalizedId, tx);
+    if (!existingMemory) {
+      await registerAnalysisMemory(
+        {
+          analysisId: normalizedId,
+          originInstitutionId: existing.originInstitutionId,
+          destinationInstitutionId: existing.destinationInstitutionId,
+          academicYear: academic.academicYear,
+          period: context.period,
+          originCourseEditionIds: academic.originEditions.map(
+            (ed) => ed.editionId,
+          ),
+          destinationCourseEditionIds: academic.destinationEditions.map(
+            (ed) => ed.editionId,
+          ),
+          ruleVersionIds: academic.ruleVersionIds,
+          similarityModelVersion,
+          llmModelVersion: outcomeLlmModelVersion,
+          promptVersion: outcomePromptVersion,
+          isPartial: outcomeIsPartial,
+          actorUserId: existing.userId,
+        },
+        tx,
+      );
+    }
+
+    const totalClaims = outcomeBlocks.reduce(
+      (sum, b) => sum + b.claims.length,
+      0,
+    );
+    const totalDoubts =
+      outcomeDoubts.length +
+      outcomeBlocks.reduce((sum, b) => sum + b.doubts.length, 0);
+
+    await recordAuditEvent(
+      {
+        actorUserId: existing.userId,
+        action: "engine.analysis_completed",
+        subjectType: "analysis",
+        subjectId: normalizedId,
+        metadata: {
+          isPartial: outcomeIsPartial,
+          reusedFromMemory: reusedFrom !== null,
+          blocksCount: outcomeBlocks.length,
+          claimsCount: totalClaims,
+          doubtsCount: totalDoubts,
+        },
+      },
+      tx,
+    );
+
+    return {
+      analysis: await hydrateAnalysisDetail(updated, tx),
+      alreadyCompleted: false,
+    };
+  });
+
+  return {
+    analysis: finalResult.analysis,
+    reused: reusedFrom !== null && !finalResult.alreadyCompleted,
+    alreadyCompleted: finalResult.alreadyCompleted,
+  };
+}
+
+/**
+ * Reads a single destination analysis after authorizing `student.analysis.manage`
+ * against a `UserResource` built strictly from the PostgreSQL row.
+ * Denies nonexistent or foreign `analysisId` with `forbidden` without leaking existence.
+ */
+export async function getDestinationAnalysis(
+  actor: Actor,
+  analysisId: string,
+  now: Date = new Date(),
+  executor: Executor = getDb(),
+): Promise<GetAnalysisResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  const parsedId = analysisIdSchema.safeParse(analysisId);
+  if (!parsedId.success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const [row] = await executor
+    .select()
+    .from(analysis)
+    .where(eq(analysis.id, parsedId.data))
+    .limit(1);
+
+  if (!row) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  const decision = authorize(
+    actor,
+    "student.analysis.manage",
+    resourceFromAnalysisRow(row),
+    now,
+  );
+  if (!decision.allowed) {
+    return { ok: false, error: decision.reason };
+  }
+
+  const detail = await hydrateAnalysisDetail(row, executor);
+  const memoryRecord = await getAnalysisMemory(row.id, executor);
+  if (memoryRecord?.reviewStatus === "needs_review") {
+    return {
+      ok: true,
+      analysis: { ...detail, status: "needs_review" },
+    };
+  }
+
+  return { ok: true, analysis: detail };
+}
+
+/**
+ * Lists the authenticated student's own destination analyses ordered by most
+ * recent first. Authorizes `student.analysis.manage` against every row read
+ * from PostgreSQL.
+ */
+export async function listDestinationAnalyses(
+  actor: Actor,
+  target: { ownerUserId?: string } = {},
+  now: Date = new Date(),
+  executor: Executor = getDb(),
+): Promise<ListAnalysesResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (target.ownerUserId !== undefined && target.ownerUserId !== actor.userId) {
+    const decision = authorize(
+      actor,
+      "student.analysis.manage",
+      { kind: "user", ownerUserId: target.ownerUserId, institutionId: null },
+      now,
+    );
+    return {
+      ok: false,
+      error: decision.allowed ? "forbidden" : decision.reason,
+    };
+  }
+
+  const rows = await executor
+    .select()
+    .from(analysis)
+    .where(eq(analysis.userId, actor.userId))
+    .orderBy(desc(analysis.createdAt), desc(analysis.id));
+
+  if (rows.length === 0) {
+    const canManageGlobal = authorize(
+      actor,
+      "student.analysis.manage",
+      { kind: "user", ownerUserId: actor.userId, institutionId: null },
+      now,
+    ).allowed;
+    const canManageScoped =
+      canManageGlobal ||
+      actor.memberships.some(
+        (m) =>
+          m.role === "student" &&
+          m.scopeType === "institution" &&
+          m.scopeId !== null &&
+          authorize(
+            actor,
+            "student.analysis.manage",
+            {
+              kind: "user",
+              ownerUserId: actor.userId,
+              institutionId: m.scopeId,
+            },
+            now,
+          ).allowed,
+      );
+    if (!canManageScoped) {
+      return { ok: false, error: "forbidden" };
+    }
+    return { ok: true, analyses: [] };
+  }
+
+  const authorizedRows: (typeof analysis.$inferSelect)[] = [];
+  for (const row of rows) {
+    const decision = authorize(
+      actor,
+      "student.analysis.manage",
+      resourceFromAnalysisRow(row),
+      now,
+    );
+    if (!decision.allowed) {
+      return { ok: false, error: decision.reason };
+    }
+    authorizedRows.push(row);
+  }
+
+  const details = await Promise.all(
+    authorizedRows.map(async (row) => {
+      const [detail, memoryRecord] = await Promise.all([
+        hydrateAnalysisDetail(row, executor),
+        getAnalysisMemory(row.id, executor),
+      ]);
+      if (memoryRecord?.reviewStatus === "needs_review") {
+        return { ...detail, status: "needs_review" as const };
+      }
+      return detail;
+    }),
+  );
+  return { ok: true, analyses: details };
+}

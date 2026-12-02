@@ -30,11 +30,11 @@ END
 $$;
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC, ea_app;
-REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle FROM PUBLIC, ea_app;
-GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port TO ea_app;
-REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle FROM PUBLIC, ea_app;
+GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine TO ea_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle FROM PUBLIC, ea_app;
 
 -- Defaults belong to the migration role. PUBLIC's built-in routine EXECUTE
 -- is global, and any defaults added per schema must be revoked separately.
@@ -42,9 +42,9 @@ ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, ai_port, engine, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
 
 -- Better Auth: registration, verification, session, 2FA, account deletion (S-07) and rate limiting.
 -- identity.membership stays without direct DELETE: deleting a user removes memberships only via ON DELETE CASCADE.
@@ -156,3 +156,8 @@ GRANT SELECT, INSERT ON memory.analysis_dependency, memory.invalidation_event TO
 -- AI Port (I2-02a): ai_run and ai_cache are append-only (SELECT and INSERT only;
 -- no UPDATE or DELETE). ai_run is also protected by the `ai_run_append_only` trigger.
 GRANT SELECT, INSERT ON ai_port.ai_run, ai_port.ai_cache TO ea_app;
+
+-- Engine (I2-06a): analysis blocks, claims and doubts are insert-only;
+-- engine.analysis allows column-scoped lifecycle updates only. No DELETE.
+GRANT SELECT, INSERT ON engine.analysis, engine.analysis_block, engine.analysis_claim, engine.analysis_doubt TO ea_app;
+GRANT UPDATE (status, is_partial, llm_model_version, prompt_version, rule_verdicts, completed_at) ON engine.analysis TO ea_app;

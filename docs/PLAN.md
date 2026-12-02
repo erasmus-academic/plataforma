@@ -335,22 +335,25 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - las **K** primeras candidatas pasan al análisis. K es un corte de hecho, así que se mide.
 - **Hecho cuando:** el **recall@K** en el conjunto de evaluación alcanza el umbral que se fije en I2-01.
 
-### I2-06 · Análisis
-- **Módulos:** `engine`, `@ea/jobs`. **Crítico:** sí.
-- **Qué:** el flujo 5.2 de ARQUITECTURA:
-  - huella de las entradas;
-  - trabajo asíncrono (modo por eventos de ADR-012);
-  - el LLM solo juzga las **K candidatas** de la capa base (I2-05);
-  - afirmaciones con **cita verificada literalmente**: si no está en el fragmento, se descarta;
-  - normas aplicadas: las de créditos (±1 ECTS y 2/3) **al bloque o a la propuesta**, no a la candidata suelta;
-  - bloques N:M sin repetir asignaturas ni créditos;
-  - estados `recomendada`, `condicional` o `sin_evaluar`, y abstención. **Sin juicio con cita no hay `condicional`;**
-  - dudas;
-  - **con la IA apagada o sin respuesta:** todo queda `sin_evaluar`. Se muestran las candidatas ordenadas («parecido de temario, sin evaluar») y los veredictos de las normas con su cita. El análisis queda **marcado como parcial**, con su propia huella, y se repite cuando vuelve la IA. **Estos textos son críticos** (afirman estados académicos).
+### I2-06 · Análisis (desdoblado en I2-06a e I2-06b, AR-16)
+- **Módulos:** `engine`, `@ea/jobs`, `@ea/memory`, `@ea/ai-port`, `@ea/identity`, `apps/worker`. **Crítico:** sí (migraciones, permisos, motor de recomendación y textos de estado académico).
+- **I2-06a · Núcleo determinista de Análisis con adaptador falso y modo IA apagada (0 € de coste, #30):**
+  - esquema `engine` (`analysis`, `analysis_block`, `analysis_claim` y `analysis_doubt`, migración `0015`, sin claves foráneas entre esquemas, ADR-014) y permisos mínimos de `ea_app` (`SELECT, INSERT` en las cuatro tablas y `UPDATE` limitado por columna solo en `engine.analysis`, sin `DELETE`);
+  - huella canónica de entradas e integración con `@ea/memory` (I2-07): reutilización inmediata si existe un análisis completo vigente; al completar registra memoria y dependencias de ediciones y normas;
+  - capa base determinista local (filtros de periodo e idioma solo con norma y dato conocido; lo desconocido no se descarta; los créditos nunca filtran candidatas sueltas; ordenación determinista y corte top-K);
+  - integración con `@ea/ai-port` (I2-02a) usando `FakeAiAdapter` determinista y esquema Zod cerrado sin datos personales;
+  - afirmaciones con **cita verificada literalmente** contra el fragmento real: si no aparece literalmente en el fragmento, se descarta;
+  - normas `I2-04` aplicadas: las de créditos (`block_credits`, `minimum_load`) **al bloque o a la propuesta**, nunca a la candidata suelta, con aritmética decimal exacta;
+  - bloques N:M disjuntos sin repetir asignaturas de origen ni de destino ni contar créditos dos veces;
+  - estados honestos `recomendada`, `condicional` o `sin_evaluar`, y abstención obligatoria: **sin al menos una cita verificada literalmente no hay `recomendada` ni `condicional`** (cae a `sin_evaluar`); aviso fijo «Esto es una recomendación. Decide tu universidad.»; prohibido usar «aprobado», «convalidado» o «reconocido»;
+  - **con la IA apagada, techo de gasto alcanzado o fallo del adaptador:** todo queda `sin_evaluar` («parecido de temario, sin evaluar») con los veredictos de las normas citados; el análisis queda **marcado como parcial** (`is_partial = true`) con huella parcial propia en `@ea/memory` que **nunca se reutiliza como completo** al volver la IA;
+  - permiso `UserResource` `student.analysis.manage` en `@ea/identity` y trabajo idempotente `engine.analyze_destination` (carga útil solo con `analysisId`) en `apps/worker`.
+- **I2-06b · Calibración con LLM real, embeddings de I2-05 y puerta de evaluación I2-11 (bloqueado hasta `Q-03` e `I2-03`, #30):**
+  - sustituir el ordenamiento léxico local y el adaptador falso por los *embeddings* de `I2-05` y el adaptador real de `I2-02b` tras decidir `Q-03` (#25);
+  - activar el modo por eventos de ADR-012 y medir latencia p95 (< 2 minutos) y calidad frente a la puerta de evaluación `I2-11` sobre `I2-03`.
 - **Hecho cuando:**
-  - pruebas deterministas con un adaptador falso;
-  - la puerta de evaluación (I2-11) pasa;
-  - el análisis tarda menos de 2 minutos (p95).
+  - **I2-06a:** pruebas unitarias e integración contra PostgreSQL real deterministas (citas literales, descarte de alucinaciones, abstención sin cita, bloques disjuntos, suma decimal exacta, modo parcial con IA apagada, reutilización con `@ea/memory`, permisos `ea_app`, actores negativos y trabajo idempotente);
+  - **I2-06b:** la puerta de evaluación (I2-11) pasa sin errores críticos y el análisis tarda menos de 2 minutos (p95).
 
 ### I2-07 · Memoria mínima
 - **Módulos:** `memory`. **Crítico:** sí.
@@ -506,7 +509,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | --- | --- | --- | --- | --- |
 | Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | **Decidida:** las dos se pueden conectar, con condiciones (FU-01 y FU-02 en DECISIONES) | Juan, 30/11/2026 |
 | Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
-| Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02b en adelante (`I2-02a` desbloqueado sin proveedor real, AR-15) | Decidir con números (I2-01, #25) | Fernán y Juan |
+| Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02b, I2-05 e I2-06b (`I2-02a` e `I2-06a` desbloqueados sin proveedor real, AR-15 y AR-16) | Decidir con números (I2-01, #25) | Fernán y Juan |
 | Q-04 | Herramienta de diseño | M1–M4 | **Decidida (MA-01):** Figma Education como espacio compartido de trabajo (con verificación SheerID y uso no comercial mientras seamos estudiantes) y `brand/` en Git como única fuente de verdad | Fernán y Juan, 01/12/2026 |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
