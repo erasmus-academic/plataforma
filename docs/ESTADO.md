@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-**Actualizado:** 01/12/2026
+**Actualizado:** 02/12/2026
 **Fase:** incremento 0 desplegado en `pruebas`; comprobación de punta a punta (I0-01) completada por Fernán, falta Juan. El incremento 1, «Datos», está especificado y en marcha.
 **Web de pruebas:** https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io
 
@@ -29,6 +29,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I2-04 | Curación y evaluación de normas con vigencia, versiones y cita literal (#28) | Fernán | Hecho. Falta verificar las fuentes vigentes y curar las normas piloto en `/equipo/normas` |
 | I2-08 | Contexto académico del estudiante (`mobility.student_context`, migración `0010`), acción `student.context.manage` (`UserResource`), rutas `/api/estudiante/contexto` y autoborrado (#32) | Fernán | Hecho |
 | I3-01 | Oferta: modelo `programme`, `call`, `agreement` y `offer` en `institutions` con plazos, fuente obligatoria, migración `0009` y permisos mínimos de `ea_app` (#37) | Fernán | Hecho (PR #124) |
+| I3-04 | Cribado determinista de todos los destinos en `@ea/engine` (0 IA, 0 migraciones), acción `student.screening.read` (`UserResource`) y ruta `GET /api/estudiante/cribado` (#40) | Fernán | En revisión (D09) |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Hecho |
 | S-03 | Cortafuegos de PostgreSQL en `pruebas` según AR-14 (#45). Red privada en S-13 antes de I2-12 y de cualquier dato de estudiantes reales | Fernán | En `pruebas`, AR-14 verificado en Azure. Red privada pendiente en S-13 ([despliegue verificado](https://github.com/erasmus-academic/plataforma/actions/runs/46735239985)) |
@@ -61,6 +62,7 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
+- 02/12/2026 · I3-04 (#40): cribado determinista de destinos en `@ea/engine` (0 IA, 0 migraciones), acción `student.screening.read` sobre `UserResource`, helpers de solo lectura en `@ea/institutions`, `@ea/catalog` y `@ea/mobility`, ruta `GET /api/estudiante/cribado` (`private, no-store`), auditoría sin PII y pruebas unitarias e integración con casos negativos por actor. Revisión D09 pendiente.
 - 01/12/2026 · I2-08 (#32): contexto académico privado del estudiante (`mobility.student_context`, migración `0010`), primera acción `UserResource` (`student.context.manage`), rutas `/api/estudiante/contexto` y `/api/estudiante/contexto/[contextId]`, autoborrado auditado con IDs opacos y pruebas negativas contra identificadores manipulados y equipo sin consentimiento.
 - 01/12/2026 · I3-01 (#37, PR #124): modelo de oferta (`programme`, `call`, `agreement`, `offer`) en `institutions` con migración `0009`, claves foráneas compuestas que garantizan coherencia de programa e institución de origen, plazos y citas obligatorias, auditoría transaccional y permisos por columna de `ea_app`.
 - 01/12/2026 · I1-11 (#21, PR #123): conector configurable HTML/PDF, bloqueo de hosts en descarga y redirecciones (`www4.ceda.polimi.it`), y los 8 conectores de destino (`FU-03`–`FU-10`), sin navegador automatizado y con pruebas locales. Captura real en `pruebas` pendiente del alta de destinos.
@@ -70,4 +72,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · I1-08 (#18, PR #119) incorpora el esquema `catalog`, la migración `0008`, la publicación auditada desde capturas revisadas y las consultas de ediciones y planes.
 - 01/12/2026 · I2-04 (#28) incorpora normas con fuente obligatoria, versiones auditadas, evaluación exacta y curación de equipo con verificación en dos pasos. Revisión D09 pendiente.
 - 01/12/2026 · I1-06 (#16, PR #115): extracción determinista, limpieza previa a los selectores y fragmentos, límites de procesamiento de HTML y PDF, pruebas con guías ficticias y migración `0006` tras la de retención de originales.
-- 01/12/2026 · S-03 (#45, AR-14): la regla para todo Azure y TLS obligatorio quedan en Bicep. El despliegue comprueba el cortafuegos y retira las reglas `ea-outbound-*`. Revisión D09 pendiente.
