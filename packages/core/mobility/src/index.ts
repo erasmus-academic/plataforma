@@ -1,6 +1,13 @@
 export const moduleInfo = { name: "mobility", layer: "core" } as const;
 
 export {
+  MOBILITY_ACCOUNT_DELETION_CLEANUP,
+  type PurgeMutableStudentDataResult,
+  purgeMutableStudentDataForUser,
+  registerMobilityAccountDeletionCleanup,
+} from "./account-deletion.ts";
+
+export {
   type AddDestinationInterestResult,
   addDestinationInterest,
   type ClearDestinationInterestsResult,
