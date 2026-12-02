@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { computeAnalysisFingerprint } from "./fingerprint.ts";
 import {
   analysisDependency,
@@ -11,12 +11,15 @@ import {
   type AnalysisDependencyRecord,
   type AnalysisMemoryRecord,
   type DependencyKind,
+  type FindReusableAnalysisResult,
   type InvalidationEventRecord,
   MemoryError,
   type RegisterAnalysisMemoryResult,
 } from "./types.ts";
 import {
   analysisIdSchema,
+  type FindReusableAnalysisInput,
+  findReusableAnalysisInput,
   type RegisterAnalysisMemoryInput,
   registerAnalysisMemoryInput,
 } from "./validation.ts";
@@ -148,6 +151,71 @@ export async function registerAnalysisMemory(
     if (code === "23514") return { ok: false, error: "invalid" };
     throw error;
   }
+}
+
+/**
+ * Looks up a reusable analysis matching an exact input fingerprint (I2-07).
+ *
+ * - Only records in `review_status = 'current'` are eligible for reuse.
+ * - Critical rule (AR-12): when `requireComplete` is `true` (default), a
+ *   partial analysis (`is_partial = true`, base layer only) is NEVER returned
+ *   as a complete analysis; if only a partial current record matches, this
+ *   returns `{ reusable: false, analysis: null, reason: "partial_only" }`.
+ * - When `requireComplete` is `false` (AI-off mode), only a `'current'`
+ *   partial record matching the exact partial fingerprint can be reused.
+ */
+export async function findReusableAnalysis(
+  input: FindReusableAnalysisInput,
+  executor: Db | DbTransaction = getDb(),
+): Promise<FindReusableAnalysisResult> {
+  const parsed = findReusableAnalysisInput.safeParse(input);
+  if (!parsed.success) {
+    throw new MemoryError(
+      "invalid_fingerprint",
+      "Invalid fingerprint lookup input",
+    );
+  }
+
+  const { fingerprint, requireComplete } = parsed.data;
+  const candidates = await executor
+    .select()
+    .from(analysisMemory)
+    .where(eq(analysisMemory.inputFingerprint, fingerprint))
+    .orderBy(desc(analysisMemory.createdAt), desc(analysisMemory.id));
+
+  if (requireComplete) {
+    const currentComplete = candidates.find(
+      (row) => row.reviewStatus === "current" && !row.isPartial,
+    );
+    if (currentComplete) {
+      return { reusable: true, analysis: currentComplete, reason: null };
+    }
+    const currentPartial = candidates.find(
+      (row) => row.reviewStatus === "current" && row.isPartial,
+    );
+    if (currentPartial) {
+      return { reusable: false, analysis: null, reason: "partial_only" };
+    }
+    if (candidates.some((row) => row.reviewStatus === "needs_review")) {
+      return { reusable: false, analysis: null, reason: "needs_review" };
+    }
+    return { reusable: false, analysis: null, reason: "not_found" };
+  }
+
+  const currentPartial = candidates.find(
+    (row) => row.reviewStatus === "current" && row.isPartial,
+  );
+  if (currentPartial) {
+    return { reusable: true, analysis: currentPartial, reason: null };
+  }
+  if (
+    candidates.some(
+      (row) => row.reviewStatus === "needs_review" && row.isPartial,
+    )
+  ) {
+    return { reusable: false, analysis: null, reason: "needs_review" };
+  }
+  return { reusable: false, analysis: null, reason: "not_found" };
 }
 
 /**
