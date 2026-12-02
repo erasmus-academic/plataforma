@@ -284,6 +284,141 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("grants proposal_draft CRUD with column-scoped UPDATE, append-only version/export grants, and enforces proposal_version_immutable for both ea_app and owner (I2-10)", async () => {
+    const exportKey = `exports/${"a".repeat(64)}`;
+    const captureKey = `captures/${"a".repeat(64)}`;
+
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [draft],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO mobility.proposal_draft
+          (user_id, origin_institution_id, destination_institution_id, period, title)
+        VALUES ('synthetic-perm-prop-user', gen_random_uuid(), gen_random_uuid(), 'S1', 'Borrador sintético')
+        RETURNING id
+      `);
+      await app.query(
+        `UPDATE mobility.proposal_draft
+         SET academic_year = '2026-27', period = 'S2', title = 'Borrador actualizado',
+             revision = 2, blocks = '[]'::jsonb, doubts = '[]'::jsonb, updated_at = now()
+         WHERE id = $1`,
+        [draft?.id],
+      );
+      const { rowCount } = await app.query(
+        "DELETE FROM mobility.proposal_draft WHERE id = $1",
+        [draft?.id],
+      );
+      expect(rowCount).toBe(1);
+
+      const {
+        rows: [version],
+      } = await app.query<{ id: string }>(`
+        INSERT INTO mobility.proposal_version
+          (draft_id, user_id, origin_institution_id, destination_institution_id,
+           version_number, idempotency_key, snapshot)
+        VALUES (NULL, 'synthetic-perm-prop-user', gen_random_uuid(), gen_random_uuid(),
+                1, 'perm-key-1', '{"schemaVersion":1}'::jsonb)
+        RETURNING id
+      `);
+      const { rows: versionRows } = await app.query<{ version_number: number }>(
+        "SELECT version_number FROM mobility.proposal_version WHERE id = $1",
+        [version?.id],
+      );
+      expect(versionRows).toEqual([{ version_number: 1 }]);
+
+      await app.query(
+        `INSERT INTO mobility.proposal_export
+           (version_id, user_id, origin_institution_id, format, file_key, size_bytes)
+         VALUES ($1, 'synthetic-perm-prop-user', gen_random_uuid(), 'pdf', $2, 1024)`,
+        [version?.id, exportKey],
+      );
+      const { rows: exportRows } = await app.query<{ file_key: string }>(
+        "SELECT file_key FROM mobility.proposal_export WHERE version_id = $1",
+        [version?.id],
+      );
+      expect(exportRows).toEqual([{ file_key: exportKey }]);
+
+      // Constraints block captures/ keys and non-PDF formats at the database layer.
+      await app.query("SAVEPOINT export_checks");
+      await expect(
+        app.query(
+          `INSERT INTO mobility.proposal_export
+             (version_id, user_id, origin_institution_id, format, file_key, size_bytes)
+           VALUES ($1, 'synthetic-perm-prop-user', gen_random_uuid(), 'pdf', $2, 512)`,
+          [version?.id, captureKey],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT export_checks");
+      await expect(
+        app.query(
+          `INSERT INTO mobility.proposal_export
+             (version_id, user_id, origin_institution_id, format, file_key, size_bytes)
+           VALUES ($1, 'synthetic-perm-prop-user', gen_random_uuid(), 'docx', $2, 512)`,
+          [version?.id, exportKey],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT export_checks");
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    for (const statement of [
+      "UPDATE mobility.proposal_draft SET id = id WHERE false",
+      "UPDATE mobility.proposal_draft SET user_id = user_id WHERE false",
+      "UPDATE mobility.proposal_draft SET origin_institution_id = origin_institution_id WHERE false",
+      "UPDATE mobility.proposal_draft SET destination_institution_id = destination_institution_id WHERE false",
+      "UPDATE mobility.proposal_draft SET created_at = created_at WHERE false",
+      "TRUNCATE mobility.proposal_draft",
+      "UPDATE mobility.proposal_version SET snapshot = '{}'::jsonb WHERE false",
+      "DELETE FROM mobility.proposal_version WHERE false",
+      "TRUNCATE mobility.proposal_version",
+      "UPDATE mobility.proposal_export SET file_key = file_key WHERE false",
+      "DELETE FROM mobility.proposal_export WHERE false",
+      "TRUNCATE mobility.proposal_export",
+      "SELECT mobility.prevent_proposal_version_mutation()",
+    ]) {
+      await expect(app.query(statement), statement).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+
+    // Even the schema owner (ea / eaadmin) is blocked by the proposal_version_immutable trigger.
+    const adminClient = await sql().connect();
+    try {
+      await adminClient.query("BEGIN");
+      const {
+        rows: [ownedVersion],
+      } = await adminClient.query<{ id: string }>(`
+        INSERT INTO mobility.proposal_version
+          (draft_id, user_id, origin_institution_id, destination_institution_id,
+           version_number, idempotency_key, snapshot)
+        VALUES (NULL, 'synthetic-owner-immutability', gen_random_uuid(), gen_random_uuid(),
+                1, 'owner-immut-key', '{"schemaVersion":1}'::jsonb)
+        RETURNING id
+      `);
+
+      for (const ownerStmt of [
+        `UPDATE mobility.proposal_version SET snapshot = '{"tampered":true}'::jsonb WHERE id = '${ownedVersion?.id}'`,
+        `DELETE FROM mobility.proposal_version WHERE id = '${ownedVersion?.id}'`,
+        "TRUNCATE mobility.proposal_version",
+      ]) {
+        await adminClient.query("SAVEPOINT owner_guard");
+        await expect(
+          adminClient.query(ownerStmt),
+          ownerStmt,
+        ).rejects.toMatchObject({
+          code: "42501",
+          message: expect.stringMatching(/immutable/),
+        });
+        await adminClient.query("ROLLBACK TO SAVEPOINT owner_guard");
+      }
+      await adminClient.query("ROLLBACK");
+    } finally {
+      adminClient.release();
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {
