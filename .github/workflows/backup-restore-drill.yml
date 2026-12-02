@@ -1,0 +1,190 @@
+name: backup-restore-drill
+
+# S-10 (#52): verifies PostgreSQL automated backup retention, Blob Storage
+# soft-delete posture, and (in restore-drill mode) executes a real point-in-time
+# restore into an isolated temporary server within the 24h RPO, verifies schema,
+# migrations, append-only triggers, and ea_app least-privilege grants over TLS,
+# and always deletes the temporary server when finished.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Modo de comprobación
+        type: choice
+        options: [restore-drill, check-only]
+        default: restore-drill
+        required: true
+      restore_time:
+        description: Punto de restauración UTC opcional (ISO 8601; vacío = hace 15 min)
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: backup-restore-drill-pruebas
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    name: backup-restore-drill
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: pruebas
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      RESOURCE_GROUP: ea-pruebas
+      DATABASE: erasmus
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Discover pruebas PostgreSQL server and storage account
+        id: discover
+        run: |
+          server=$(az postgres flexible-server list --resource-group "$RESOURCE_GROUP" \
+            --query "[?starts_with(name, 'ea-pruebas-pg-') && !starts_with(name, 'ea-pruebas-pg-restore-')].name | [0]" \
+            --output tsv)
+          storage=$(az storage account list --resource-group "$RESOURCE_GROUP" \
+            --query "[?starts_with(name, 'eapruebasst')].name | [0]" \
+            --output tsv)
+          if [ -z "$server" ] || [ -z "$storage" ]; then
+            echo "::error::Could not discover pruebas PostgreSQL server or storage account"
+            exit 1
+          fi
+          {
+            echo "pg_server=$server"
+            echo "storage_account=$storage"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check backup posture and RPO window
+        id: check
+        env:
+          PG_SERVER: ${{ steps.discover.outputs.pg_server }}
+          STORAGE_ACCOUNT: ${{ steps.discover.outputs.storage_account }}
+          RESTORE_TIME: ${{ inputs.restore_time }}
+        run: |
+          if [ -n "$RESTORE_TIME" ]; then
+            result=$(node infra/postgres-restore-drill.mjs check "$RESTORE_TIME")
+          else
+            result=$(node infra/postgres-restore-drill.mjs check)
+          fi
+          {
+            echo "retention_days=$(jq -r .backupRetentionDays <<<"$result")"
+            echo "latest_backup=$(jq -r .latestBackupTime <<<"$result")"
+            echo "backup_age_minutes=$(jq -r .backupAgeMinutes <<<"$result")"
+            echo "restore_time=$(jq -r .restoreTime <<<"$result")"
+            echo "rpo_minutes=$(jq -r .rpoMinutes <<<"$result")"
+            echo "blob_soft_delete_days=$(jq -r .blobSoftDeleteDays <<<"$result")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore temporary PostgreSQL server from PITR
+        id: restore
+        if: inputs.mode == 'restore-drill'
+        env:
+          PG_SERVER: ${{ steps.discover.outputs.pg_server }}
+          STORAGE_ACCOUNT: ${{ steps.discover.outputs.storage_account }}
+          RESTORE_TIME: ${{ inputs.restore_time }}
+        run: |
+          start_epoch=$(date -u +%s)
+          ip=$(curl -fsS --max-time 30 https://api.ipify.org)
+          if [ -n "$RESTORE_TIME" ]; then
+            result=$(node infra/postgres-restore-drill.mjs restore "$ip" "$RESTORE_TIME")
+          else
+            result=$(node infra/postgres-restore-drill.mjs restore "$ip")
+          fi
+          {
+            echo "start_epoch=$start_epoch"
+            echo "restored_server=$(jq -r .restoredServer <<<"$result")"
+            echo "restored_fqdn=$(jq -r .restoredFqdn <<<"$result")"
+            echo "admin_login=$(jq -r .adminLogin <<<"$result")"
+            echo "restore_time=$(jq -r .restoreTime <<<"$result")"
+            echo "rpo_minutes=$(jq -r .rpoMinutes <<<"$result")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify restored database integrity and permissions over TLS
+        id: verify
+        if: inputs.mode == 'restore-drill'
+        env:
+          RESTORED_FQDN: ${{ steps.restore.outputs.restored_fqdn }}
+          ADMIN_LOGIN: ${{ steps.restore.outputs.admin_login }}
+          PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
+          START_EPOCH: ${{ steps.restore.outputs.start_epoch }}
+        run: |
+          admin_password=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_ADMIN_PASSWORD))')
+          app_password=$(node -e 'process.stdout.write(encodeURIComponent(process.env.PG_APP_PASSWORD))')
+          echo "::add-mask::$admin_password"
+          echo "::add-mask::$app_password"
+          DATABASE_ADMIN_URL="postgresql://${ADMIN_LOGIN}:${admin_password}@${RESTORED_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          DATABASE_URL="postgresql://ea_app:${app_password}@${RESTORED_FQDN}:5432/${DATABASE}?sslmode=verify-full"
+          echo "::add-mask::$DATABASE_ADMIN_URL"
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_ADMIN_URL DATABASE_URL
+
+          summary=$(node infra/verify-restored-db.mjs \
+            --database "$DATABASE" \
+            --require-ssl \
+            --retries 16 \
+            --retry-delay-ms 20000)
+
+          end_epoch=$(date -u +%s)
+          rto_seconds=$((end_epoch - START_EPOCH))
+          {
+            echo "rto_seconds=$rto_seconds"
+            echo "schemas_checked=$(jq -r .schemasChecked <<<"$summary")"
+            echo "applied_migrations=$(jq -r .appliedMigrations <<<"$summary")"
+            echo "triggers_verified=$(jq -r .triggersVerified <<<"$summary")"
+            echo "ssl_active=$(jq -r .sslActive <<<"$summary")"
+            echo "audit_delete_denied=$(jq -r .auditDeleteDenied <<<"$summary")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Delete temporary restored PostgreSQL server
+        id: cleanup
+        if: always() && inputs.mode == 'restore-drill' && steps.discover.outcome == 'success'
+        env:
+          PG_SERVER: ${{ steps.discover.outputs.pg_server }}
+        run: |
+          result=$(node infra/postgres-restore-drill.mjs cleanup)
+          echo "deleted=$(jq -r .deleted <<<"$result")" >> "$GITHUB_OUTPUT"
+          echo "server=$(jq -r .server <<<"$result")" >> "$GITHUB_OUTPUT"
+
+      - name: Write drill summary
+        if: always() && steps.check.outcome == 'success'
+        run: |
+          {
+            echo "### Prueba de restauración de copias (S-10)"
+            echo
+            echo "- Modo: \`${{ inputs.mode }}\`"
+            echo "- Servidor origen: \`${{ steps.discover.outputs.pg_server }}\`"
+            echo "- Retención de copias PostgreSQL: ${{ steps.check.outputs.retention_days }} días"
+            echo "- Última copia diaria completada: \`${{ steps.check.outputs.latest_backup }}\` (antigüedad: ${{ steps.check.outputs.backup_age_minutes }} min)"
+            echo "- Borrado reversible de Blob Storage: ${{ steps.check.outputs.blob_soft_delete_days }} días"
+            if [ "${{ inputs.mode }}" = "restore-drill" ] && [ "${{ steps.verify.outcome }}" = "success" ]; then
+              echo "- Punto restaurado (UTC): \`${{ steps.restore.outputs.restore_time }}\` (RPO efectivo: ${{ steps.restore.outputs.rpo_minutes }} min ≤ 24 h)"
+              echo "- Tiempo total de restauración y verificación (RTO): ${{ steps.verify.outputs.rto_seconds }} s"
+              echo "- Verificación TLS (\`verify-full\`): ${{ steps.verify.outputs.ssl_active }}"
+              echo "- Esquemas comprobados: ${{ steps.verify.outputs.schemas_checked }} · Migraciones aplicadas: ${{ steps.verify.outputs.applied_migrations }} · Disparadores activos: ${{ steps.verify.outputs.triggers_verified }}"
+              echo "- Rol \`ea_app\` con borrado en \`audit.event\` denegado: ${{ steps.verify.outputs.audit_delete_denied }}"
+            fi
+            if [ "${{ inputs.mode }}" = "restore-drill" ]; then
+              echo "- Limpieza del servidor temporal \`${{ steps.cleanup.outputs.server }}\`: deleted=${{ steps.cleanup.outputs.deleted }}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
