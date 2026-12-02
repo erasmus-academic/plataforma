@@ -1,0 +1,475 @@
+import { randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
+import {
+  associatePlanCourse,
+  createCourseDraft,
+  type FieldFragmentRefs,
+  publishCourseEdition,
+  resolveCourse,
+} from "@ea/catalog";
+import { type EntryKind, saveEntry } from "@ea/institutions";
+import {
+  containsForbiddenAcademicStatusTerm,
+  PROPOSAL_RECOMMENDATION_NOTICE,
+  PROPOSAL_UNOFFICIAL_MARK,
+} from "@ea/mobility";
+import {
+  type ConnectorExtractionProfile,
+  extractCapture,
+  recordCaptureReview,
+  registerSource,
+} from "@ea/sources";
+import { expect, type Page } from "@playwright/test";
+import pg from "pg";
+import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+
+const PROPOSALS_PATH = "/estudiante/propuestas";
+const REGISTRY_URL = "https://example.test/i2-10-registro";
+const ACTOR_TEAM = "synthetic-e2e-proposals-team";
+
+const profile: ConnectorExtractionProfile = {
+  profileId: "synthetic-e2e-proposals",
+  version: "1",
+  format: "html",
+  fields: {
+    code: [{ labelPattern: /^Code$/ }],
+    title: [{ selector: "h1" }],
+    credits: [{ labelPattern: /^Credits$/ }],
+    period: [{ labelPattern: /^Period$/ }],
+    languages: [{ labelPattern: /^Language$/ }],
+    contents: [{ selector: "#contents" }],
+    learningOutcomes: [{ selector: "#outcomes" }],
+  },
+};
+
+async function checkAxe(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(
+    violations.filter(
+      ({ impact }) => impact === "serious" || impact === "critical",
+    ),
+  ).toEqual([]);
+}
+
+async function save(kind: EntryKind, values: object) {
+  const result = await saveEntry(
+    kind,
+    null,
+    {
+      ...values,
+      sourceUrl: REGISTRY_URL,
+      sourceQuote: "Cita institucional ficticia para pruebas I2-10.",
+    },
+    ACTOR_TEAM,
+  );
+  if (!result.ok) throw new Error(result.error);
+  return result.id;
+}
+
+async function seedPublishedGuide(
+  sql: pg.Pool,
+  input: {
+    institutionId: string;
+    studyPlanId?: string;
+    code: string;
+    title: string;
+    sourceUrl: string;
+  },
+) {
+  const source = await registerSource({
+    institutionId: input.institutionId,
+    url: `https://example.test/i2-10-fuente/${randomUUID()}`,
+    kind: "html",
+    connector: profile.profileId,
+  });
+  const course = await resolveCourse(
+    {
+      institutionId: input.institutionId,
+      code: input.code,
+      title: input.title,
+    },
+    ACTOR_TEAM,
+  );
+  if (input.studyPlanId) {
+    await associatePlanCourse(
+      { studyPlanId: input.studyPlanId, courseId: course.id },
+      ACTOR_TEAM,
+    );
+  }
+  const captureId = randomUUID();
+  await sql.query(
+    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
+     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, $5)`,
+    [
+      captureId,
+      source.id,
+      input.sourceUrl,
+      `captures/${randomUUID()}`,
+      new Date("2026-09-15T10:00:00Z"),
+    ],
+  );
+  const { extraction, fragments } = await extractCapture({
+    captureId,
+    profile,
+    files: {
+      get: async () =>
+        Buffer.from(
+          `<h1>${input.title}</h1><p>Code: ${input.code}</p>
+          <p>Credits: 6 ECTS</p><p>Period: S1</p><p>Language: Inglés</p>
+          <p id="contents">Contenido ficticio de la asignatura.</p>
+          <p id="outcomes">Resultados ficticios de aprendizaje.</p>`,
+        ),
+      put: async () => {
+        throw new Error("Unexpected file write");
+      },
+      exists: async () => true,
+    },
+  });
+  const fieldFragmentRefs: FieldFragmentRefs = {};
+  for (const fragment of fragments) {
+    if (fragment.field === "section") continue;
+    const refs = fieldFragmentRefs[fragment.field] ?? [];
+    refs.push(fragment.id);
+    fieldFragmentRefs[fragment.field] = refs;
+  }
+  const draft = await createCourseDraft(
+    {
+      courseId: course.id,
+      academicYear: "2026-27",
+      extractionId: extraction.id,
+      fieldFragmentRefs,
+      periodNormalized: "S1",
+    },
+    ACTOR_TEAM,
+  );
+  await recordCaptureReview({
+    captureId,
+    decision: "published",
+    decidedBy: ACTOR_TEAM,
+    notes: "Revisión ficticia I2-10.",
+  });
+  const published = await publishCourseEdition(draft.id, ACTOR_TEAM);
+  return { courseId: course.id, editionId: published.edition.id };
+}
+
+async function seedProposalScenario() {
+  const tag = randomUUID().slice(0, 8);
+  const originInstitutionId = await save("institution", {
+    code: `E2E-PORIG-${tag}`,
+    name: `Universidad Origen Propuestas ${tag}`,
+    country: "España",
+    website: REGISTRY_URL,
+  });
+  const destinationName = `Universidad Destino Propuestas ${tag}`;
+  const destinationInstitutionId = await save("institution", {
+    code: `E2E-PDEST-${tag}`,
+    name: destinationName,
+    country: "Alemania",
+    website: REGISTRY_URL,
+  });
+  const degreeId = await save("degree", {
+    institutionId: originInstitutionId,
+    name: `Grado Ficticio Propuestas ${tag}`,
+    level: "Grado",
+  });
+  const studyPlanId = await save("studyPlan", {
+    degreeId,
+    code: `PLAN-P-${tag}`,
+    validFrom: "2026-09-01",
+  });
+
+  const sql = new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL });
+  try {
+    const originGuide = await seedPublishedGuide(sql, {
+      institutionId: originInstitutionId,
+      studyPlanId,
+      code: `RED-${tag}`,
+      title: "Redes Ficticia",
+      sourceUrl: `https://example.test/guias/p-origen-${tag}`,
+    });
+    const destGuide = await seedPublishedGuide(sql, {
+      institutionId: destinationInstitutionId,
+      code: `NET-${tag}`,
+      title: "Computer Networks E2E",
+      sourceUrl: `https://example.test/guias/p-destino-${tag}`,
+    });
+    return {
+      tag,
+      originInstitutionId,
+      destinationInstitutionId,
+      destinationName,
+      degreeId,
+      studyPlanId,
+      originGuide,
+      destGuide,
+    };
+  } finally {
+    await sql.end();
+  }
+}
+
+test("a visitor is redirected to sign in on /estudiante/propuestas and gets 401 on the API", async ({
+  page,
+  request,
+}) => {
+  await page.goto(PROPOSALS_PATH);
+  await expectPath(page, "/entrar");
+  expect(new URL(page.url()).searchParams.get("siguiente")).toBe(
+    PROPOSALS_PATH,
+  );
+
+  const apiRes = await request.get("/api/estudiante/propuestas/borradores");
+  expect(apiRes.status()).toBe(401);
+  expect(apiRes.headers()["cache-control"]).toBe("private, no-store");
+});
+
+test("student creates, edits, saves with conflict handling, versions, exports and deletes a proposal draft with WCAG 2.1 AA, and another student is refused", async ({
+  page,
+  browser,
+}) => {
+  const scenario = await seedProposalScenario();
+
+  await signUpAndVerify(page, newEmail());
+  const contextRes = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.degreeId,
+      studyPlanId: scenario.studyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [scenario.originGuide.courseId],
+    },
+  });
+  expect(contextRes.status()).toBe(201);
+
+  // List screen: notice, «NO OFICIAL» and axe.
+  await page.goto("/estudiante");
+  await page.getByRole("link", { name: "Propuestas de asignaturas" }).click();
+  await expectPath(page, PROPOSALS_PATH);
+  await expect(page.getByText(PROPOSAL_RECOMMENDATION_NOTICE)).toBeVisible();
+  await expect(
+    page.getByText(PROPOSAL_UNOFFICIAL_MARK, { exact: true }).first(),
+  ).toBeVisible();
+  await checkAxe(page);
+
+  // Create a draft.
+  await page
+    .getByLabel("Universidad de destino")
+    .selectOption(scenario.destinationInstitutionId);
+  await expect(page.getByLabel("Título de la propuesta")).toHaveValue(
+    `Propuesta para ${scenario.destinationName}`,
+  );
+  await page.getByRole("button", { name: "Crear borrador" }).click();
+  await expect(page).toHaveURL(/\/estudiante\/propuestas\/[0-9a-f-]{36}$/);
+  const draftId = page.url().split("/").at(-1) ?? "";
+  const draftApi = `/api/estudiante/propuestas/borradores/${draftId}`;
+
+  await expect(page.getByText(PROPOSAL_RECOMMENDATION_NOTICE)).toBeVisible();
+  await expect(page.getByTestId("draft-revision")).toHaveText("Revisión 1");
+
+  // Edit title, add a block from the catalogue and a doubt, then save.
+  await page.getByLabel("Título de la propuesta").fill("Mi propuesta ficticia");
+  await page
+    .getByLabel("Asignatura de origen")
+    .selectOption(scenario.originGuide.editionId);
+  await page
+    .getByLabel("Asignatura de destino")
+    .selectOption(scenario.destGuide.editionId);
+  await page.getByLabel("Estado inicial").selectOption("condicional");
+  await page.getByRole("button", { name: "Añadir bloque" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Bloque 1", level: 3 }),
+  ).toBeVisible();
+  // Status badge: icon plus visible text, never colour alone.
+  await expect(
+    page
+      .locator("span")
+      .filter({ hasText: /^Condicional$/ })
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByLabel("Estado del bloque 1")).toHaveValue(
+    "condicional",
+  );
+
+  await page
+    .getByLabel("Nueva duda")
+    .fill("Confirmar con coordinación el horario de prácticas.");
+  await page.getByRole("button", { name: "Añadir duda" }).click();
+  await expect(
+    page.getByText("Confirmar con coordinación el horario de prácticas."),
+  ).toBeVisible();
+  await expect(page.getByText("Abierta", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tienes cambios sin guardar.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Guardar borrador" }).click();
+  await expect(page.getByText("Borrador guardado. Revisión 2.")).toBeVisible();
+  await expect(page.getByTestId("draft-revision")).toHaveText("Revisión 2");
+  await checkAxe(page);
+
+  // Another tab saves first: the next save from this page must conflict.
+  const current = await page.request.get(draftApi);
+  expect(current.status()).toBe(200);
+  const { draft } = (await current.json()) as {
+    draft: {
+      title: string;
+      academicYear: string | null;
+      period: string;
+      blocks: unknown[];
+      doubts: unknown[];
+      revision: number;
+    };
+  };
+  expect(draft.revision).toBe(2);
+  const concurrent = await page.request.put(draftApi, {
+    data: {
+      title: "Título guardado desde otra pestaña",
+      academicYear: draft.academicYear,
+      period: draft.period,
+      blocks: draft.blocks,
+      doubts: draft.doubts,
+      expectedRevision: 2,
+    },
+  });
+  expect(concurrent.status()).toBe(200);
+
+  await page.getByLabel("Título de la propuesta").fill("Cambio en conflicto");
+  const conflictResponse = page.waitForResponse(
+    (res) => res.url().endsWith(draftApi) && res.request().method() === "PUT",
+  );
+  await page.getByRole("button", { name: "Guardar borrador" }).click();
+  expect((await conflictResponse).status()).toBe(409);
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Hay una revisión más reciente" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Recargar el borrador" }).click();
+  await expect(page.getByTestId("draft-revision")).toHaveText("Revisión 3");
+  await expect(page.getByLabel("Título de la propuesta")).toHaveValue(
+    "Título guardado desde otra pestaña",
+  );
+
+  // Toggle the doubt and save on top of the newest revision.
+  await page.getByRole("button", { name: "Marcar como resuelta" }).click();
+  await expect(page.getByText("Resuelta", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Guardar borrador" }).click();
+  await expect(page.getByText("Borrador guardado. Revisión 4.")).toBeVisible();
+
+  // Save an immutable version v1.
+  await page.getByRole("button", { name: "Guardar versión" }).click();
+  await expect(page.getByText("Versión v1 guardada.")).toBeVisible();
+  const versionRow = page.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "v1", exact: true }),
+  });
+  await expect(versionRow).toBeVisible();
+  await expect(versionRow.getByText(PROPOSAL_UNOFFICIAL_MARK)).toBeVisible();
+
+  // Export the «NO OFICIAL» PDF.
+  const exportResponse = page.waitForResponse(
+    (res) =>
+      res.url().includes("/exportar") && res.request().method() === "POST",
+  );
+  const download = page.waitForEvent("download");
+  await versionRow
+    .getByRole("button", {
+      name: "Descargar PDF de la versión v1 (NO OFICIAL)",
+    })
+    .click();
+  const exported = await exportResponse;
+  expect(exported.status()).toBe(200);
+  expect(exported.headers()["content-type"]).toBe("application/pdf");
+  const pdf = await exported.body();
+  expect(pdf.subarray(0, 8).toString("latin1")).toBe("%PDF-1.4");
+  expect((await download).suggestedFilename()).toBe(
+    "propuesta-no-oficial-v1.pdf",
+  );
+  await expect(
+    page.getByText("PDF de la versión v1 descargado."),
+  ).toBeVisible();
+
+  const bodyText = (await page.locator("body").textContent()) ?? "";
+  expect(containsForbiddenAcademicStatusTerm(bodyText)).toBe(false);
+  await checkAxe(page);
+
+  const versionsRes = await page.request.get(
+    "/api/estudiante/propuestas/versiones",
+  );
+  const { versions } = (await versionsRes.json()) as {
+    versions: { id: string; versionNumber: number }[];
+  };
+  const versionId = versions.find((v) => v.versionNumber === 1)?.id ?? "";
+  expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
+
+  // Negative actor: another student gets 404 on the page and 403 on the APIs.
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  try {
+    await signUpAndVerify(otherPage, newEmail());
+
+    const foreignPage = await otherPage.goto(`${PROPOSALS_PATH}/${draftId}`);
+    expect(foreignPage?.status()).toBe(404);
+    const nonexistentPage = await otherPage.goto(
+      `${PROPOSALS_PATH}/${randomUUID()}`,
+    );
+    expect(nonexistentPage?.status()).toBe(404);
+
+    const foreignGet = await otherPage.request.get(draftApi);
+    expect(foreignGet.status()).toBe(403);
+    expect(foreignGet.headers()["cache-control"]).toBe("private, no-store");
+    const foreignPut = await otherPage.request.put(draftApi, {
+      data: {
+        title: "Intento ajeno",
+        period: "S1",
+        blocks: [],
+        doubts: [],
+        expectedRevision: 4,
+      },
+    });
+    expect(foreignPut.status()).toBe(403);
+    const foreignDelete = await otherPage.request.delete(draftApi);
+    expect(foreignDelete.status()).toBe(403);
+    const foreignVersion = await otherPage.request.get(
+      `/api/estudiante/propuestas/versiones/${versionId}`,
+    );
+    expect(foreignVersion.status()).toBe(403);
+    const foreignExport = await otherPage.request.post(
+      `/api/estudiante/propuestas/versiones/${versionId}/exportar`,
+    );
+    expect(foreignExport.status()).toBe(403);
+  } finally {
+    await otherContext.close();
+  }
+
+  // Delete the draft: the saved version stays visible and unchanged.
+  await page.getByRole("button", { name: "Eliminar borrador" }).click();
+  await expect(
+    page.getByText(
+      "¿Seguro que quieres eliminar este borrador? Las versiones guardadas se conservan.",
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Sí, eliminar borrador" }).click();
+  await expectPath(page, PROPOSALS_PATH);
+  await expect(
+    page.getByText("Todavía no tienes borradores de propuesta."),
+  ).toBeVisible();
+  const keptRow = page.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "v1", exact: true }),
+  });
+  await expect(keptRow).toBeVisible();
+  await expect(keptRow.getByText(scenario.destinationName)).toBeVisible();
+
+  const deletedDraft = await page.request.get(draftApi);
+  expect(deletedDraft.status()).toBe(403);
+  const keptVersion = await page.request.get(
+    `/api/estudiante/propuestas/versiones/${versionId}`,
+  );
+  expect(keptVersion.status()).toBe(200);
+  const { version } = (await keptVersion.json()) as {
+    version: { versionNumber: number; snapshot: { title: string } };
+  };
+  expect(version.versionNumber).toBe(1);
+  expect(version.snapshot.title).toBe("Título guardado desde otra pestaña");
+});
