@@ -1,10 +1,35 @@
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { listPublicGuideOrigins } from "@ea/sources";
-import { and, asc, desc, eq, exists, inArray, notExists } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { course, courseEdition, planCourse } from "./schema.ts";
+import type { Period } from "./validation.ts";
 
 export type EditionRecord = typeof courseEdition.$inferSelect;
+export type ScreeningCourseEdition = {
+  editionId: string;
+  courseId: string;
+  institutionId: string;
+  code: string;
+  title: string;
+  academicYear: string;
+  creditsValue: string;
+  creditsSystem: string;
+  periodRaw: string | null;
+  periodNormalized: Period;
+  languages: string[];
+  hasContents: boolean;
+  hasLearningOutcomes: boolean;
+};
 export type EditionFilter = (
   | { courseId: string }
   | { institutionId: string }
@@ -157,4 +182,53 @@ export async function verifyCoursesBelongToInstitution(
       ),
     );
   return rows.length === uniqueIds.length;
+}
+
+/**
+ * Batch-reads current published editions (I1-08 definition: published without
+ * successor) for a list of institutions using a lightweight screening
+ * projection without returning full guide texts.
+ */
+export async function listCurrentEditionsForInstitutions(
+  institutionIds: readonly string[],
+  options: { academicYear?: string } = {},
+  executor: Db | DbTransaction = getDb(),
+): Promise<ScreeningCourseEdition[]> {
+  const uniqueIds = [...new Set(institutionIds)];
+  if (uniqueIds.length === 0) return [];
+
+  return executor
+    .select({
+      editionId: courseEdition.id,
+      courseId: course.id,
+      institutionId: course.institutionId,
+      code: course.code,
+      title: course.title,
+      academicYear: courseEdition.academicYear,
+      creditsValue: courseEdition.creditsValue,
+      creditsSystem: courseEdition.creditsSystem,
+      periodRaw: courseEdition.periodRaw,
+      periodNormalized: courseEdition.periodNormalized,
+      languages: courseEdition.languages,
+      hasContents: sql<boolean>`btrim(coalesce(${courseEdition.contents}, '')) <> ''`,
+      hasLearningOutcomes: sql<boolean>`btrim(coalesce(${courseEdition.learningOutcomes}, '')) <> ''`,
+    })
+    .from(courseEdition)
+    .innerJoin(course, eq(courseEdition.courseId, course.id))
+    .where(
+      and(
+        inArray(course.institutionId, uniqueIds),
+        isCurrentEdition(executor),
+        options.academicYear
+          ? eq(courseEdition.academicYear, options.academicYear)
+          : undefined,
+      ),
+    )
+    .orderBy(
+      asc(course.institutionId),
+      asc(course.code),
+      asc(course.id),
+      desc(courseEdition.academicYear),
+      desc(courseEdition.id),
+    );
 }
