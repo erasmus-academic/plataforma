@@ -84,7 +84,15 @@ export default async function StudentAnalysisListPage() {
           {!context ? (
             <Alert>
               <AlertTitle as="h3">{t("noContextTitle")}</AlertTitle>
-              <AlertDescription>{t("noContextBody")}</AlertDescription>
+              <AlertDescription className="space-y-2">
+                <p>{t("noContextBody")}</p>
+                <Link
+                  href="/estudiante/contexto"
+                  className="inline-block underline"
+                >
+                  {t("configureContextLink")}
+                </Link>
+              </AlertDescription>
             </Alert>
           ) : (
             <>
