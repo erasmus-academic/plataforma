@@ -4,7 +4,6 @@ import { assertExportKey, type FileStore, getFileStore } from "@ea/files";
 import { type Actor, authorize } from "@ea/identity";
 import { and, eq } from "drizzle-orm";
 import {
-  canManageOwnEmptyProposals,
   type ProposalAuthError,
   resourceFromProposalRow,
 } from "./proposal-auth.ts";
@@ -28,7 +27,7 @@ export type ExportProposalVersionResult =
       bytes: Uint8Array;
       created: boolean;
     }
-  | { ok: false; error: ProposalAuthError | "invalid" | "not_found" };
+  | { ok: false; error: ProposalAuthError | "invalid" };
 
 export type GetProposalVersionExportResult =
   | {
@@ -125,21 +124,18 @@ export async function exportProposalVersion(
     .from(proposalVersion)
     .where(eq(proposalVersion.id, versionId));
 
-  if (version) {
-    const decision = authorize(
-      actor,
-      "student.proposals.manage",
-      resourceFromProposalRow(version),
-      now,
-    );
-    if (!decision.allowed) {
-      return { ok: false, error: decision.reason };
-    }
-  } else {
-    if (!canManageOwnEmptyProposals(actor, now)) {
-      return { ok: false, error: "forbidden" };
-    }
-    return { ok: false, error: "not_found" };
+  if (!version) {
+    // Unknown id: same answer as another user's version id (no existence leak).
+    return { ok: false, error: "forbidden" };
+  }
+  const decision = authorize(
+    actor,
+    "student.proposals.manage",
+    resourceFromProposalRow(version),
+    now,
+  );
+  if (!decision.allowed) {
+    return { ok: false, error: decision.reason };
   }
 
   const files = options.files ?? getFileStore();
