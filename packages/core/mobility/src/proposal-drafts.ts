@@ -30,7 +30,7 @@ export type ListProposalDraftsResult =
   | { ok: false; error: ProposalAuthError };
 
 export type GetProposalDraftResult =
-  | { ok: true; draft: ProposalDraftRecord | null }
+  | { ok: true; draft: ProposalDraftRecord }
   | { ok: false; error: ProposalAuthError | "invalid" };
 
 export type SaveProposalDraftResult =
@@ -38,16 +38,11 @@ export type SaveProposalDraftResult =
   | { ok: false; error: "conflict"; currentRevision: number }
   | {
       ok: false;
-      error:
-        | ProposalAuthError
-        | "invalid"
-        | "not_found"
-        | "context_required"
-        | "reference";
+      error: ProposalAuthError | "invalid" | "context_required" | "reference";
     };
 
 export type DeleteProposalDraftResult =
-  | { ok: true; deleted: boolean; id: string | null }
+  | { ok: true; deleted: true; id: string }
   | { ok: false; error: ProposalAuthError | "invalid" };
 
 export async function verifyDraftReferences(
@@ -196,7 +191,8 @@ export async function listProposalDrafts(
 
 /**
  * Reads a single proposal draft after authorizing `student.proposals.manage`
- * against the `UserResource` built strictly from PostgreSQL.
+ * against the `UserResource` built strictly from PostgreSQL. An unknown id is
+ * `forbidden`, exactly like another user's id, so a UUID cannot be probed.
  */
 export async function getProposalDraft(
   actor: Actor,
@@ -228,11 +224,7 @@ export async function getProposalDraft(
     return { ok: true, draft: row };
   }
 
-  if (!canManageOwnEmptyProposals(actor, now)) {
-    return { ok: false, error: "forbidden" };
-  }
-
-  return { ok: true, draft: null };
+  return { ok: false, error: "forbidden" };
 }
 
 /**
@@ -263,26 +255,24 @@ export async function saveProposalDraft(
         .from(proposalDraft)
         .where(eq(proposalDraft.id, targetDraftId));
 
-      if (row) {
-        const decision = authorize(
-          actor,
-          "student.proposals.manage",
-          resourceFromProposalRow(row),
-          now,
-        );
-        if (!decision.allowed) {
-          return { ok: false, error: decision.reason };
-        }
-      } else if (!canManageOwnEmptyProposals(actor, now)) {
+      if (!row) {
+        // Unknown id: same answer as another user's id (no existence leak).
         return { ok: false, error: "forbidden" };
+      }
+
+      const decision = authorize(
+        actor,
+        "student.proposals.manage",
+        resourceFromProposalRow(row),
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
       }
 
       const parsed = proposalDraftUpdateInput.safeParse(input);
       if (!parsed.success) {
         return { ok: false, error: "invalid" };
-      }
-      if (!row) {
-        return { ok: false, error: "not_found" };
       }
       if (
         parsed.data.destinationInstitutionId !== undefined &&
@@ -608,10 +598,7 @@ export async function deleteProposalDraft(
       return { ok: true, deleted: true, id: row.id };
     }
 
-    if (!canManageOwnEmptyProposals(actor, now)) {
-      return { ok: false, error: "forbidden" };
-    }
-
-    return { ok: true, deleted: false, id: null };
+    // Unknown id: same answer as another user's id (no existence leak).
+    return { ok: false, error: "forbidden" };
   });
 }
