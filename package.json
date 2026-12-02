@@ -32,6 +32,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.9",
+    "@ea/ai-port": "workspace:*",
     "@ea/catalog": "workspace:*",
     "@ea/db": "workspace:*",
     "@ea/engine": "workspace:*",

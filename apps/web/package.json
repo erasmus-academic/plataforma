@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ea/ai-port": "workspace:*",
     "@ea/catalog": "workspace:*",
     "@ea/engine": "workspace:*",
     "@ea/error-reporting": "workspace:*",
