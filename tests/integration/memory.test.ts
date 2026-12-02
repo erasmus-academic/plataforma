@@ -209,14 +209,12 @@ describe("minimal analysis memory (I2-07)", () => {
     expect(fetched?.id).toBe(registered.memory.id);
 
     const deps = await listAnalysisDependencies(analysisId);
-    expect(deps.map((d) => `${d.dependencyKind}:${d.dependencyId}`)).toEqual(
-      [
-        ...[originEdition1, originEdition2, destEdition1]
-          .sort()
-          .map((id) => `course_edition:${id}`),
-        ...[rule1, rule2].sort().map((id) => `rule:${id}`),
-      ],
-    );
+    expect(deps.map((d) => `${d.dependencyKind}:${d.dependencyId}`)).toEqual([
+      ...[originEdition1, originEdition2, destEdition1]
+        .sort()
+        .map((id) => `course_edition:${id}`),
+      ...[rule1, rule2].sort().map((id) => `rule:${id}`),
+    ]);
 
     // Audit trail records opaque IDs and scalar metadata only.
     const { rows: auditRows } = await sql().query(
@@ -630,9 +628,9 @@ describe("minimal analysis memory (I2-07)", () => {
       },
     ]);
     // Edition-bound analysis (which did not depend on ruleV1Id) is still current.
-    expect((await getAnalysisMemory(editionBoundAnalysisId))?.reviewStatus).toBe(
-      "current",
-    );
+    expect(
+      (await getAnalysisMemory(editionBoundAnalysisId))?.reviewStatus,
+    ).toBe("current");
 
     // 4. Publish course edition v2 superseding v1 with transactional hook -> marks editionBoundAnalysisId.
     const draftV2 = await createReviewedDraft(

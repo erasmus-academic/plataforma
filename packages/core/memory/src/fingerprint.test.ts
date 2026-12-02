@@ -80,10 +80,7 @@ describe("computeAnalysisFingerprint", () => {
     const baseline = computeAnalysisFingerprint(baseInput);
 
     const variants: Array<[string, AnalysisFingerprintInput]> = [
-      [
-        "originInstitutionId",
-        { ...baseInput, originInstitutionId: ORIGIN_B },
-      ],
+      ["originInstitutionId", { ...baseInput, originInstitutionId: ORIGIN_B }],
       [
         "destinationInstitutionId",
         { ...baseInput, destinationInstitutionId: DEST_B },

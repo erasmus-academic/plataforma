@@ -6,7 +6,10 @@ const uuid = z.uuid().transform((value) => value.toLowerCase());
 const academicYear = z
   .string()
   .trim()
-  .regex(/^[1-9]\d{3}-\d{2}$/, "academicYear must use consecutive AAAA-AA format")
+  .regex(
+    /^[1-9]\d{3}-\d{2}$/,
+    "academicYear must use consecutive AAAA-AA format",
+  )
   .refine(
     (year) => (Number(year.slice(0, 4)) + 1) % 100 === Number(year.slice(5)),
     "academicYear must use consecutive years",
@@ -16,7 +19,10 @@ const versionString = z.string().trim().min(1).max(200);
 
 export const sha256Hex = z
   .string()
-  .regex(/^[0-9a-f]{64}$/, "fingerprint must be a 64-character lowercase SHA-256 hex digest");
+  .regex(
+    /^[0-9a-f]{64}$/,
+    "fingerprint must be a 64-character lowercase SHA-256 hex digest",
+  );
 
 export const analysisIdSchema = uuid;
 
