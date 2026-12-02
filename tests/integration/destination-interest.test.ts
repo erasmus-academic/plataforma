@@ -30,9 +30,9 @@ import {
   PATCH as patchDestinationByIdRoute,
 } from "../../apps/web/src/app/api/estudiante/destinos/[interestId]/route.ts";
 import {
+  POST as addDestinationRoute,
   DELETE as clearDestinationsRoute,
   GET as listDestinationsRoute,
-  POST as addDestinationRoute,
 } from "../../apps/web/src/app/api/estudiante/destinos/route.ts";
 import {
   closeSql,
@@ -375,7 +375,8 @@ describe("destination interest service in PostgreSQL (I3-03)", () => {
     ).toEqual({ ok: false, error: "reference" });
 
     // 4. Add three destinations: dest2 (priority 2), dest3 (no priority), dest1 (priority 1 + offerA1).
-    const secretNote = "Nota privada con detalle personal que no va a auditoria";
+    const secretNote =
+      "Nota privada con detalle personal que no va a auditoria";
     const added2 = await addDestinationInterest(
       actor,
       {
@@ -785,17 +786,9 @@ describe("destination interest route handlers and UserResource tampering protect
       "UPDATE identity.membership SET revoked_at = now() WHERE user_id = $1 AND role = 'student'",
       [teamOnly.userId],
     );
-    await sql().query(
-      'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
-      [teamOnly.userId],
-    );
 
     const teamAndStudent = await signUpVerified();
     await grantTeamRole({ email: teamAndStudent.email });
-    await sql().query(
-      'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
-      [teamAndStudent.userId],
-    );
 
     const scopedStudent = await signUpVerified();
     await sql().query(
@@ -810,7 +803,7 @@ describe("destination interest route handlers and UserResource tampering protect
 
     const expiredStudent = await signUpVerified();
     await sql().query(
-      "UPDATE identity.membership SET valid_until = now() - interval '1 hour' WHERE user_id = $1 AND role = 'student'",
+      "UPDATE identity.membership SET valid_from = now() - interval '2 hours', valid_until = now() - interval '1 hour' WHERE user_id = $1 AND role = 'student'",
       [expiredStudent.userId],
     );
     const revokedStudent = await signUpVerified();
@@ -827,7 +820,15 @@ describe("destination interest route handlers and UserResource tampering protect
     const headersA = await signInHeaders(studentA.email);
     const headersB = await signInHeaders(studentB.email);
     const headersTeamOnly = await signInHeaders(teamOnly.email);
+    await sql().query(
+      'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
+      [teamOnly.userId],
+    );
     const headersTeamAndStudent = await signInHeaders(teamAndStudent.email);
+    await sql().query(
+      'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
+      [teamAndStudent.userId],
+    );
     const headersScoped = await signInHeaders(scopedStudent.email);
     const headersExpired = await signInHeaders(expiredStudent.email);
     const headersRevoked = await signInHeaders(revokedStudent.email);
@@ -836,7 +837,9 @@ describe("destination interest route handlers and UserResource tampering protect
     // 1. Visitor receives 401 and `cache-control: private, no-store` on every endpoint.
     const randomId = randomUUID();
     for (const res of [
-      await listDestinationsRoute(makeRequest("/api/estudiante/destinos", "GET")),
+      await listDestinationsRoute(
+        makeRequest("/api/estudiante/destinos", "GET"),
+      ),
       await addDestinationRoute(
         makeRequest("/api/estudiante/destinos", "POST", undefined, {
           destinationInstitutionId: dest1,
@@ -850,9 +853,14 @@ describe("destination interest route handlers and UserResource tampering protect
         { params: Promise.resolve({ interestId: randomId }) },
       ),
       await patchDestinationByIdRoute(
-        makeRequest(`/api/estudiante/destinos/${randomId}`, "PATCH", undefined, {
-          priority: 1,
-        }),
+        makeRequest(
+          `/api/estudiante/destinos/${randomId}`,
+          "PATCH",
+          undefined,
+          {
+            priority: 1,
+          },
+        ),
         { params: Promise.resolve({ interestId: randomId }) },
       ),
       await deleteDestinationByIdRoute(
@@ -1152,11 +1160,7 @@ describe("destination interest route handlers and UserResource tampering protect
     expect(await delOne.json()).toEqual({ deleted: true, id: interestA2.id });
 
     const getDeleted = await getDestinationByIdRoute(
-      makeRequest(
-        `/api/estudiante/destinos/${interestA2.id}`,
-        "GET",
-        headersA,
-      ),
+      makeRequest(`/api/estudiante/destinos/${interestA2.id}`, "GET", headersA),
       { params: Promise.resolve({ interestId: interestA2.id }) },
     );
     expect(getDeleted.status).toBe(404);
