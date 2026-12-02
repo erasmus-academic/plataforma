@@ -118,8 +118,8 @@ Las decisiones que bloquean paquetes de trabajo (Q-01 a Q-08) están en [PLAN.md
 
 | ID | Qué no sabemos | Estado a 29/11/2026 |
 | --- | --- | --- |
-| I-01 | Calendario 2027/28 de cada piloto | UAM: solicitud del 1 al 17/12/2026. URJC: convocatoria aún sin localizar (ver DOMINIO) |
-| I-02 | Oferta de destinos de cada titulación piloto | URJC: solo tras iniciar sesión. UAM EPS: Excel público por área |
+| I-01 | Calendario 2027/28 de cada piloto | Actualización del 02/12: UAM, solicitud del 1 al 17/12/2026. URJC, bases públicas por BDNS 945311 y fechas exactas sin comprobar. Fuentes y citas en [DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02) |
+| I-02 | Oferta de destinos de cada titulación piloto | Actualización del 02/12: UAM EPS, XLSX 2027/28 por titulación en la portada de movilidad. URJC, oferta del grado en Móstoles sin fuente pública localizada. Fuentes y citas en [DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02) |
 | I-03 | Plan que sigue la cohorte de URJC Software | El plan se modificó (BOE-A-2026-5710); falta su implantación curso a curso |
 | I-04 | Formatos y campos de las guías de destino | Se resuelve en el incremento 1 |
 | I-05 | Precedentes accesibles | La UAM EPS los publica (orientativos, posible PII); la URJC no |
