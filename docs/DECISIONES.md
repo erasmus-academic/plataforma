@@ -4,7 +4,7 @@ Documento vivo: qué está decidido, por qué, quién lo decidió, cuándo, y qu
 
 **Estados:** decidida · decidida con condición · propuesta · sustituida.
 
-**Quién decide:** Fernán y Juan. La tercera persona aún no ha ratificado nada. Fable y los agentes proponen y registran.
+**Quién decide:** Fernán y Juan. La tercera persona aún no ha ratificado nada. Los agentes proponen, auditan y ejecutan.
 
 ## Decisiones vigentes
 
@@ -15,7 +15,6 @@ Documento vivo: qué está decidido, por qué, quién lo decidió, cuándo, y qu
 | PR-01 | Proyecto nuevo desde cero. El repositorio del proyecto anterior (`fernanrama/erasmus-academic`) es solo de consulta. Reutilizar código, datos o diseño concretos exige una decisión explícita | Fernán y Juan, 29/11/2026 |
 | PR-04 | Separar siempre las instituciones (las reglas de la URJC no valen para la UAM), los datos reales de los ficticios y lo decidido de lo hipotético. Ningún dato real ni personal entra en demos ni en el repositorio sin permiso | Fernán y Juan, 29/11 |
 | PR-05 | Pocos documentos vivos en `docs/` (seis desde PR-14) | Fernán y Juan, 29/11 |
-| PR-06 | Fable lidera el proceso y puede cuestionar lo hecho; el equipo decide | Fernán, 29/11 |
 | PR-07 | Nombre temporal: Erasmus Academic | Fernán, 29/11 |
 | PR-09 | Se pasa directamente a arquitectura y desarrollo. Las decisiones de producto se toman dentro de la arquitectura | Fernán, 29/11 |
 | PR-10 | Repositorio limpio, sin documentación antigua ni desactualizada, con un punto de entrada común para los agentes de Fernán y Juan: `AGENTS.md` | Fernán, 29/11 |
@@ -24,7 +23,7 @@ Documento vivo: qué está decidido, por qué, quién lo decidió, cuándo, y qu
 | PR-13 | Cada PR se divide en varios commits, uno por cambio lógico, para poder seguir cada cambio | Fernán, 29/11 |
 | PR-14 | Sexto documento vivo: `docs/PLAN.md`, con **paquetes de trabajo** por incremento, la línea S (seguridad y operación) y la fase M (marca). Cada paquete tiene su issue en GitHub, que hay que asignarse antes de empezar. **Lo que no está en el plan no se programa**: se propone en una issue «Propuesta: …» y, si se aprueba, se añade antes al plan. Sustituye en parte a PR-05 | Fernán, 30/11 |
 | PR-15 | Fase M de marca, diseño y experiencia en paralelo a los incrementos 1–3, gestionada por Fernán y Juan. Las decisiones de marca se registran aquí (sección «Marca», `MA-xx`) y los entregables finales van en `brand/`. Los agentes no deciden marca ni la inventan en la interfaz | Fernán, 30/11 |
-| PR-16 | Fernán dio aprobación general a lo operativo: infraestructura, despliegue, CI y correcciones de lo ya aprobado. Los cambios críticos de producto (fuentes, motor, datos personales, textos de estado académico y servicios de pago) siguen avisándose en la PR para que Fernán o Juan puedan frenarlos (D09) | Fernán, 29/11 |
+| PR-17 | **Autonomía simétrica de ejecución y auditoría (concreta D09 y sustituye PR-06 y PR-16):** tanto Fernán como Juan tienen la misma autoridad para ejecutar, auditar (lista D09 en `AGENTS.md`) e integrar de forma autónoma sus propias PR de paquetes ya aprobados en `PLAN.md` cuando la CI está en verde y no hay bloqueantes críticos. Ninguno necesita esperar aprobación cruzada del otro para integrar trabajo ya aprobado en el plan. El único punto de fricción obligatorio son las **decisiones humanas**: decisiones nuevas o abiertas (`Q-xx`), fuentes nuevas sin aprobar (`FU-xx`), alcance fuera de `PLAN.md` (PR-14), marca (`M1`–`M5`), servicios o recursos con coste, consulta legal (`Q-06`), configuración del repositorio, secretos y despliegue a producción | Fernán, 02/12/2026 |
 
 ### Producto
 
@@ -40,7 +39,7 @@ D01–D10 salen de la sesión 1 de visión; el texto entre comillas es literal.
 | D06 | «Gratuito inicialmente, futuro abierto» | Coste bajo y controlado | Decidida |
 | D07 | «Validación principalmente durante el desarrollo» | Cada incremento se prueba con usuarios reales (R-01) | Decidida |
 | D08 | «Madrid como objetivo aspiracional y avance condicionado» | Se amplía según resultados y viabilidad, sin fechas comprometidas | Decidida |
-| D09 | «Delegación con revisión humana de cambios críticos» | La lista de cambios críticos está en `AGENTS.md` | Decidida |
+| D09 | «Delegación con revisión humana de cambios críticos» | La lista de cambios críticos está en `AGENTS.md`. En paquetes ya aprobados en `PLAN.md`, Fernán o Juan los auditan e integran con autonomía simétrica (PR-17); solo requieren decisión humana previa los cambios fuera de plan o con impacto de producto, coste, marca, legal o producción | Decidida |
 | D10 | «Comunidad y servicios a largo plazo» | Incremento 8 del plan | Decidida |
 | D11 | Seguimos con nuestra idea: lo que ya existe en el mercado no condiciona el rumbo | — | Decidida (Fernán, 29/11) |
 | D12 | Se construye la plataforma completa, por incrementos | ARQUITECTURA, apartado 11 | Decidida (Fernán, 29/11) |
@@ -170,3 +169,5 @@ Las decisiones que bloquean paquetes de trabajo (Q-01 a Q-08) están en [PLAN.md
 | PR-02 | Orden visión → producto y negocio → arquitectura → repositorio | PR-09 |
 | PR-03 | Sin stack ni código hasta cerrar visión, alcance y dominio | PR-09 y AR-01 |
 | PR-08 | Carpetas `plataforma\` para el código y `documentacion\` para la documentación | PR-10: la documentación viva está en el repositorio, en `docs/`, y `documentacion\` queda para material local que no va al repositorio |
+| PR-06 | Fable lidera el proceso y puede cuestionar lo hecho; el equipo decide | PR-17: Fable ya no dirige el proceso; Fernán y Juan operan con autonomía simétrica y auditoría D09 en sus propios flujos |
+| PR-16 | Aprobación general operativa de Fernán con aviso en cambios críticos de producto | PR-17: sustituida por autonomía simétrica de Fernán y Juan para auditar e integrar paquetes aprobados del plan |
