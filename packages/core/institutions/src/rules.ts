@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
-import { getDb } from "@ea/db";
-import { asc, desc, eq } from "drizzle-orm";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import type { SaveResult } from "./registry.ts";
 import { rule, studyPlan } from "./schema.ts";
 import { entryId, ruleInput, ruleScope } from "./validation.ts";
@@ -20,6 +20,22 @@ export async function listRules(): Promise<RuleRecord[]> {
       desc(rule.validFrom),
       asc(rule.id),
     );
+}
+
+/**
+ * Fetches exact rule versions by ID for immutable proposal snapshots (I2-10).
+ */
+export async function listRulesByIds(
+  ids: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+): Promise<RuleRecord[]> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return [];
+  return executor
+    .select()
+    .from(rule)
+    .where(inArray(rule.id, uniqueIds))
+    .orderBy(asc(rule.id));
 }
 
 export async function saveRule(

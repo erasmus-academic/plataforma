@@ -38,12 +38,19 @@ export {
   type EntryKind,
   type EntryRecord,
   getStudyPlanInstitutionId,
+  type InstitutionSnapshotRecord,
   institutionExists,
   listEntries,
+  listInstitutionsByIds,
   type ResolvedAcademicSelection,
   resolveAcademicSelection,
   type SaveResult,
   saveEntry,
 } from "./registry.ts";
 export { type RuleType, ruleTypes } from "./rule-parameters.ts";
-export { listRules, type RuleRecord, saveRule } from "./rules.ts";
+export {
+  listRules,
+  listRulesByIds,
+  type RuleRecord,
+  saveRule,
+} from "./rules.ts";

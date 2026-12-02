@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { and, asc, eq, getTableName } from "drizzle-orm";
+import { and, asc, eq, getTableName, inArray } from "drizzle-orm";
 import type {
   AnyPgColumn,
   PgInsertValue,
@@ -148,6 +148,25 @@ const tables = {
 export async function listEntries(kind: EntryKind): Promise<EntryRecord[]> {
   const table = tables[kind];
   return getDb().select().from(table).orderBy(asc(table.id));
+}
+
+export type InstitutionSnapshotRecord = typeof institution.$inferSelect;
+
+/**
+ * Fetches curated institution records by ID for cross-module snapshots
+ * (ADR-014: keeps `institutions.institution` private to this module).
+ */
+export async function listInstitutionsByIds(
+  ids: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+): Promise<InstitutionSnapshotRecord[]> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return [];
+  return executor
+    .select()
+    .from(institution)
+    .where(inArray(institution.id, uniqueIds))
+    .orderBy(asc(institution.id));
 }
 
 export async function institutionExists(
