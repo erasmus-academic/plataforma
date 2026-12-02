@@ -6,6 +6,7 @@ import { azureFileStore, type BlobContainer } from "./azure.ts";
 import { createFileStore } from "./index.ts";
 import { localFileStore } from "./local.ts";
 import {
+  assertExportKey,
   type CaptureFileStore,
   FileIntegrityError,
   FileNotFoundError,
@@ -140,6 +141,18 @@ describe("localFileStore", () => {
     ]);
   });
 
+  it("stores exports under a dedicated exports/ directory separate from captures/", async () => {
+    const store = localFileStore(dir);
+    const key = await store.put(bytes("hello"), { space: "exports" });
+    expect(key).toBe(`exports/${HELLO_KEY}`);
+    expect(
+      await readdir(
+        join(dir, "exports", HELLO_KEY.slice(0, 2), HELLO_KEY.slice(2, 4)),
+      ),
+    ).toEqual([HELLO_KEY]);
+    expect(await readdir(dir)).toEqual(["exports"]);
+  });
+
   it("detects a file changed on disk", async () => {
     const store = localFileStore(dir);
     const key = await store.put(bytes("original"));
@@ -181,6 +194,15 @@ describe("azureFileStore", () => {
     const container = fakeContainer();
     const key = await azureFileStore(container).put(bytes("hello"));
     expect([...container.blobs.keys()]).toEqual([key]);
+  });
+
+  it("prefixes exported blobs with exports/ outside the captures/ lifecycle prefix", async () => {
+    const container = fakeContainer();
+    const store = azureFileStore(container);
+    const exportKey = await store.put(bytes("hello"), { space: "exports" });
+    expect(exportKey).toBe(`exports/${HELLO_KEY}`);
+    expect([...container.blobs.keys()]).toEqual([`exports/${HELLO_KEY}`]);
+    expect(exportKey.startsWith("captures/")).toBe(false);
   });
 
   it("detects a blob that does not match its key", async () => {
@@ -249,5 +271,17 @@ describe("createFileStore", () => {
     expect(() => fileKeyOf(bytes("hello"), "../escape" as never)).toThrow(
       InvalidFileKeyError,
     );
+  });
+
+  it("validates export keys strictly with assertExportKey", () => {
+    expect(() => assertExportKey(`exports/${HELLO_KEY}`)).not.toThrow();
+    for (const invalid of [
+      `captures/${HELLO_KEY}`,
+      HELLO_KEY,
+      `exports/../captures/${HELLO_KEY}`,
+      "exports/not-a-hash",
+    ]) {
+      expect(() => assertExportKey(invalid)).toThrow(InvalidFileKeyError);
+    }
   });
 });

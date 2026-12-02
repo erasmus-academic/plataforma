@@ -13,6 +13,7 @@ export const moduleInfo = { name: "files", layer: "base" } as const;
 
 export type { BlobContainer } from "./azure.ts";
 export {
+  assertExportKey,
   assertFileKey,
   type CaptureFileStore,
   FileIntegrityError,
