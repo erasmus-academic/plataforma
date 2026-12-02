@@ -16,6 +16,7 @@
     "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/institutions": "workspace:*",
+    "@ea/jobs": "workspace:*",
     "@ea/sources": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"

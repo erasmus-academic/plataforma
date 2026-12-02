@@ -531,6 +531,9 @@ importers:
       '@ea/institutions':
         specifier: workspace:*
         version: link:../institutions
+      '@ea/jobs':
+        specifier: workspace:*
+        version: link:../../base/jobs
       '@ea/sources':
         specifier: workspace:*
         version: link:../sources
