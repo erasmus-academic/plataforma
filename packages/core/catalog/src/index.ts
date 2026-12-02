@@ -9,9 +9,11 @@ export {
   publishCourseEdition,
 } from "./editions.ts";
 export {
+  type AnalysisCourseEdition,
   type EditionFilter,
   type EditionRecord,
   type EditionSnapshotRecord,
+  listCurrentAnalysisEditions,
   listCurrentEditions,
   listCurrentEditionsForInstitutions,
   listEditionHistory,
