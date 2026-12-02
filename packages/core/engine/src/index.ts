@@ -34,6 +34,9 @@ export {
   type AnalyzeDestinationJobPayload,
   analyzeDestinationJobPayloadSchema,
   engineAnalyzeDestinationJob,
+  engineIndexEditionEmbeddingJob,
+  type IndexEditionEmbeddingJobPayload,
+  indexEditionEmbeddingJobPayloadSchema,
 } from "./analysis-jobs.ts";
 export {
   type BuildPromptDocumentsInput,
@@ -113,6 +116,13 @@ export {
   computeGuideCoverage,
   selectCurrentEditionsPerCourse,
 } from "./coverage.ts";
+export {
+  DEFAULT_EMBEDDING_SCHEMA_VERSION,
+  type IndexEditionEmbeddingOptions,
+  type IndexEditionEmbeddingResult,
+  indexEditionEmbedding,
+  loadStoredVectorsForEditions,
+} from "./edition-embeddings.ts";
 export {
   EvaluationDatasetError,
   parseEvaluationSuiteJson,

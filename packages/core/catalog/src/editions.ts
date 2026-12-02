@@ -159,6 +159,14 @@ export type PublishCourseEditionHooks = {
     },
     tx: DbTransaction,
   ) => Promise<void>;
+  onEditionPublished?: (
+    event: {
+      editionId: string;
+      courseId: string;
+      actorUserId: string;
+    },
+    tx: DbTransaction,
+  ) => Promise<void>;
 };
 
 /** Callers authorize publication at their entry point and supply the audit actor. */
@@ -247,6 +255,16 @@ export async function publishCourseEdition(
         {
           previousEditionId: edition.supersedesEditionId,
           newEditionId: edition.id,
+          actorUserId,
+        },
+        tx,
+      );
+    }
+    if (hooks?.onEditionPublished) {
+      await hooks.onEditionPublished(
+        {
+          editionId: edition.id,
+          courseId: edition.courseId,
           actorUserId,
         },
         tx,

@@ -9,6 +9,18 @@ export {
   publishCourseEdition,
 } from "./editions.ts";
 export {
+  buildEditionEmbeddingText,
+  type CourseEditionEmbeddingRecord,
+  type CourseEditionEmbeddingSource,
+  computeEditionEmbeddingContentHash,
+  getPublishedEditionForEmbedding,
+  listCourseEditionEmbeddings,
+  normalizeEmbeddingVector,
+  type StoreCourseEditionEmbeddingInput,
+  type StoreCourseEditionEmbeddingResult,
+  storeCourseEditionEmbedding,
+} from "./embeddings.ts";
+export {
   type AnalysisCourseEdition,
   type EditionFilter,
   type EditionRecord,

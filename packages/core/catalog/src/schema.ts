@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -120,6 +121,55 @@ export const planCourse = catalog.table(
       sql`(${table.creditsValue} IS NULL AND ${table.creditsSystem} IS NULL)
         OR (${table.creditsValue} IS NOT NULL AND ${table.creditsSystem} IS NOT NULL
           AND ${table.creditsValue} > 0 AND ${table.creditsValue} < 'Infinity'::numeric)`,
+    ),
+  ],
+);
+
+/**
+ * Versioned, immutable syllabus embedding vectors stored per published course
+ * edition and model version (I2-05a, ADR-020). Uses standard `double precision[]`
+ * so retrieval works offline and deploys cleanly before Q-03 picks final
+ * embedding dimensions / pgvector index configuration in I2-05b.
+ */
+export const courseEditionEmbedding = catalog.table(
+  "course_edition_embedding",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    courseEditionId: uuid("course_edition_id")
+      .notNull()
+      .references(() => courseEdition.id, { onDelete: "restrict" }),
+    modelVersion: text("model_version").notNull(),
+    contentHash: text("content_hash").notNull(),
+    dimensions: integer("dimensions").notNull(),
+    embedding: doublePrecision("embedding").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("course_edition_embedding_edition_model_unique").on(
+      table.courseEditionId,
+      table.modelVersion,
+    ),
+    index("course_edition_embedding_model_idx").on(
+      table.modelVersion,
+      table.courseEditionId,
+    ),
+    check(
+      "course_edition_embedding_model_non_blank",
+      sql`btrim(${table.modelVersion}) <> ''`,
+    ),
+    check(
+      "course_edition_embedding_hash_format",
+      sql`${table.contentHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "course_edition_embedding_dimensions_positive",
+      sql`${table.dimensions} > 0`,
+    ),
+    check(
+      "course_edition_embedding_length_matches",
+      sql`array_length(${table.embedding}, 1) = ${table.dimensions}`,
     ),
   ],
 );

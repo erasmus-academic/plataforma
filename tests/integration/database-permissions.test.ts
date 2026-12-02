@@ -1020,6 +1020,20 @@ describe("application database login (S-02)", () => {
           course?.id,
         ]),
       ).resolves.toMatchObject({ rowCount: 1 });
+      await app.query(
+        `
+        INSERT INTO catalog.course_edition_embedding
+          (course_edition_id, model_version, content_hash, dimensions, embedding)
+        VALUES ($1, 'perm-embed-v1', repeat('a', 64), 2, ARRAY[0.6, 0.8]::double precision[])
+      `,
+        [draft?.id],
+      );
+      await expect(
+        app.query(
+          "SELECT dimensions FROM catalog.course_edition_embedding WHERE course_edition_id = $1",
+          [draft?.id],
+        ),
+      ).resolves.toMatchObject({ rowCount: 1, rows: [{ dimensions: 2 }] });
       await expect(
         app.query(
           "UPDATE catalog.course_edition SET published_at = now() WHERE id = $1",
@@ -1052,6 +1066,7 @@ describe("application database login (S-02)", () => {
         "SELECT nextval('catalog.permission_future_seq')",
         "SELECT catalog.permission_future()",
         "SELECT catalog.guard_course_edition()",
+        "SELECT catalog.prevent_course_edition_embedding_mutation()",
       ]) {
         await expect(app.query(statement), statement).rejects.toMatchObject({
           code: "42501",
@@ -1216,7 +1231,16 @@ describe("application database login (S-02)", () => {
       "change plan associations",
       "UPDATE catalog.plan_course SET year_of_study = 3 WHERE false",
     ],
-    ...["course", "course_edition", "plan_course"].flatMap((table) => [
+    [
+      "change stored course edition embeddings",
+      "UPDATE catalog.course_edition_embedding SET dimensions = 4 WHERE false",
+    ],
+    ...[
+      "course",
+      "course_edition",
+      "plan_course",
+      "course_edition_embedding",
+    ].flatMap((table) => [
       [`delete catalog.${table}`, `DELETE FROM catalog.${table} WHERE false`],
       [`truncate catalog.${table}`, `TRUNCATE catalog.${table}`],
     ]),

@@ -26,3 +26,29 @@ export const engineAnalyzeDestinationJob = defineJob(
   analyzeDestinationJobPayloadSchema,
   { retryLimit: 2, retryDelaySeconds: 10, retryDelayMaxSeconds: 120 },
 );
+
+/**
+ * Strict, identifier-only payload for `engine.index_edition_embedding` (I2-05a).
+ * Contains only `editionId` (UUID) and optional `modelVersion`; never free text
+ * or PII.
+ */
+export const indexEditionEmbeddingJobPayloadSchema = z
+  .object({
+    editionId: analysisIdSchema,
+    modelVersion: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+
+export type IndexEditionEmbeddingJobPayload = z.output<
+  typeof indexEditionEmbeddingJobPayloadSchema
+>;
+
+/**
+ * Idempotent background job that computes and stores a versioned syllabus
+ * embedding for a published course edition via `@ea/ai-port` (I2-05a).
+ */
+export const engineIndexEditionEmbeddingJob = defineJob(
+  "engine.index_edition_embedding",
+  indexEditionEmbeddingJobPayloadSchema,
+  { retryLimit: 2, retryDelaySeconds: 10, retryDelayMaxSeconds: 120 },
+);

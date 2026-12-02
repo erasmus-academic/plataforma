@@ -118,9 +118,9 @@ GRANT UPDATE (title, application_opens_at, application_closes_at, deadlines, sou
 GRANT UPDATE (origin_centre_id, destination_centre_id, code, isced_code, valid_from, valid_until, source_url, source_quote) ON institutions.agreement TO ea_app;
 GRANT UPDATE (places, months, level, languages, language_requirement, notes, source_url, source_quote) ON institutions.offer TO ea_app;
 
--- Catalog (I1-08): draft publication is the only allowed update. The trigger
--- also enforces immutability for the owner and validates the predecessor.
-GRANT SELECT, INSERT ON catalog.course, catalog.course_edition, catalog.plan_course TO ea_app;
+-- Catalog (I1-08, I2-05a): draft publication is the only allowed update on
+-- course_edition. Versioned syllabus embeddings are strictly append-only.
+GRANT SELECT, INSERT ON catalog.course, catalog.course_edition, catalog.plan_course, catalog.course_edition_embedding TO ea_app;
 GRANT UPDATE (status, supersedes_edition_id, published_at, published_by) ON catalog.course_edition TO ea_app;
 
 -- Mobility (I2-08): students manage and self-delete only their own context
