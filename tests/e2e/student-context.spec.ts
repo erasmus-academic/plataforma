@@ -268,6 +268,7 @@ test.describe("student academic context UI (I2-08)", () => {
       await expect(
         page.getByText("Hemos borrado tu contexto académico."),
       ).toBeVisible();
+      await expect(page).toHaveTitle(/Mi contexto académico/);
       await checkAxe(page);
 
       const afterDelete = await page.request.get("/api/estudiante/contexto");
