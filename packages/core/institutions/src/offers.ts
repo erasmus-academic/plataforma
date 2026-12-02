@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
 import { getDb } from "@ea/db";
-import { and, asc, eq, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { SaveResult } from "./registry.ts";
 import {
@@ -40,10 +40,13 @@ export type ListAgreementsFilter = {
 
 export type ListOffersFilter = {
   callId?: string;
+  programmeId?: string;
   degreeId?: string;
   originInstitutionId?: string;
   destinationInstitutionId?: string;
   academicYear?: string;
+  /** ISO date (YYYY-MM-DD): when set, keeps only offers whose agreement is valid on this date. */
+  asOf?: string;
 };
 
 export type OfferDetail = {
@@ -60,6 +63,8 @@ export type OfferDetail = {
   applicationOpensAt: string | null;
   applicationClosesAt: string | null;
   callDeadlines: CallDeadline[];
+  callSourceUrl: string;
+  callSourceQuote: string;
   destinationInstitutionId: string;
   destinationInstitutionCode: string;
   destinationInstitutionName: string;
@@ -68,6 +73,10 @@ export type OfferDetail = {
   destinationCentreName: string | null;
   agreementCode: string | null;
   iscedCode: string | null;
+  agreementValidFrom: string;
+  agreementValidUntil: string | null;
+  agreementSourceUrl: string;
+  agreementSourceQuote: string;
   places: number;
   months: string | null;
   level: string | null;
@@ -393,6 +402,9 @@ export async function listOffers(
 
   const conditions: SQL[] = [];
   if (filter.callId) conditions.push(eq(offer.callId, filter.callId));
+  if (filter.programmeId) {
+    conditions.push(eq(offer.programmeId, filter.programmeId));
+  }
   if (filter.degreeId) conditions.push(eq(offer.degreeId, filter.degreeId));
   if (filter.originInstitutionId) {
     conditions.push(eq(offer.originInstitutionId, filter.originInstitutionId));
@@ -404,6 +416,14 @@ export async function listOffers(
   }
   if (filter.academicYear) {
     conditions.push(eq(call.academicYear, filter.academicYear));
+  }
+  if (filter.asOf) {
+    conditions.push(lte(agreement.validFrom, filter.asOf));
+    const untilValid = or(
+      isNull(agreement.validUntil),
+      gte(agreement.validUntil, filter.asOf),
+    );
+    if (untilValid) conditions.push(untilValid);
   }
 
   const rows = await getDb()
@@ -421,6 +441,8 @@ export async function listOffers(
       applicationOpensAt: call.applicationOpensAt,
       applicationClosesAt: call.applicationClosesAt,
       callDeadlines: call.deadlines,
+      callSourceUrl: call.sourceUrl,
+      callSourceQuote: call.sourceQuote,
       destinationInstitutionId: agreement.destinationInstitutionId,
       destinationInstitutionCode: destinationInstitution.code,
       destinationInstitutionName: destinationInstitution.name,
@@ -429,6 +451,10 @@ export async function listOffers(
       destinationCentreName: destinationCentre.name,
       agreementCode: agreement.code,
       iscedCode: agreement.iscedCode,
+      agreementValidFrom: agreement.validFrom,
+      agreementValidUntil: agreement.validUntil,
+      agreementSourceUrl: agreement.sourceUrl,
+      agreementSourceQuote: agreement.sourceQuote,
       places: offer.places,
       months: offer.months,
       level: offer.level,
