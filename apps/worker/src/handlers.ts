@@ -1,3 +1,8 @@
+import {
+  engineAnalyzeDestinationJob,
+  type RunAnalysisOptions,
+  runDestinationAnalysis,
+} from "@ea/engine";
 import { getFileStore } from "@ea/files";
 import { pruneExpiredIdentityData } from "@ea/identity";
 import {
@@ -35,6 +40,8 @@ export type WorkerHandlerOptions = {
   sourceExtract?: ExtractCaptureWithConnectorOptions;
   /** Optional observer invoked with the PII-free aggregated report (I2-13). */
   onValueIndicatorsReport?: (report: ValueIndicatorsReport) => void;
+  /** Optional overrides for deterministic destination analysis tests (I2-06a). */
+  engineAnalysis?: RunAnalysisOptions;
 };
 
 /** Builds every job handler the worker knows how to run. */
@@ -179,6 +186,25 @@ export function createHandlers(
           returnedWithChangesCount: group.returnedWithChanges.count,
         });
       }
+    }),
+    // Idempotent destination analysis execution with literal citation verification,
+    // memory reuse and partial-mode degradation when AI is off (I2-06a).
+    handleJob(engineAnalyzeDestinationJob, async (payload, context) => {
+      const result = await runDestinationAnalysis(
+        payload.analysisId,
+        options.engineAnalysis,
+      );
+      log("info", "engine.analyze_destination done", {
+        jobId: context.jobId,
+        attempt: context.attempt,
+        analysisId: payload.analysisId,
+        status: result.analysis.status,
+        isPartial: result.analysis.isPartial,
+        reused: result.reused,
+        alreadyCompleted: result.alreadyCompleted,
+        blocksCount: result.analysis.blocks.length,
+        doubtsCount: result.analysis.doubts.length,
+      });
     }),
   ];
 }
