@@ -1,7 +1,8 @@
 import { recordAuditEvent } from "@ea/audit";
 import { getDb } from "@ea/db";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
 import type { SaveResult } from "./registry.ts";
+import type { RuleType } from "./rule-parameters.ts";
 import { rule, studyPlan } from "./schema.ts";
 import { entryId, ruleInput, ruleScope } from "./validation.ts";
 
@@ -20,6 +21,30 @@ export async function listRules(): Promise<RuleRecord[]> {
       desc(rule.validFrom),
       asc(rule.id),
     );
+}
+
+/**
+ * Lists published rule versions for an institution (and optional rule types)
+ * including historical successors so `evaluateRules` resolves superseding
+ * accurately without reviving expired predecessors.
+ */
+export async function listPublishedRulesForInstitution(
+  institutionId: string,
+  types?: readonly RuleType[],
+): Promise<RuleRecord[]> {
+  if (types && types.length === 0) return [];
+  const conditions: SQL[] = [
+    eq(rule.institutionId, institutionId),
+    eq(rule.status, "published"),
+  ];
+  if (types && types.length > 0) {
+    conditions.push(inArray(rule.type, [...new Set(types)]));
+  }
+  return getDb()
+    .select()
+    .from(rule)
+    .where(and(...conditions))
+    .orderBy(desc(rule.validFrom), asc(rule.id));
 }
 
 export async function saveRule(
