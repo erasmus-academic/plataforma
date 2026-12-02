@@ -419,6 +419,171 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("enforces least-privilege access, immutability guards and private defaults on memory schema as ea_app (I2-07)", async () => {
+    const completeDigest = "a".repeat(64);
+    const partialDigest = "b".repeat(64);
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [completeRow],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO memory.analysis_memory
+          (analysis_id, input_fingerprint, is_partial, similarity_model_version, llm_model_version, prompt_version)
+        VALUES (gen_random_uuid(), $1, false, 'sim-v1', 'llm-v1', 'prompt-v1')
+        RETURNING id
+      `,
+        [completeDigest],
+      );
+      const {
+        rows: [partialRow],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO memory.analysis_memory
+          (analysis_id, input_fingerprint, is_partial, similarity_model_version, llm_model_version, prompt_version)
+        VALUES (gen_random_uuid(), $1, true, 'sim-v1', NULL, NULL)
+        RETURNING id
+      `,
+        [partialDigest],
+      );
+      expect(completeRow?.id).toBeTruthy();
+      expect(partialRow?.id).toBeTruthy();
+
+      const prevVersion = "11111111-1111-4111-8111-111111111111";
+      const nextVersion = "22222222-2222-4222-8222-222222222222";
+      await app.query(
+        `
+        INSERT INTO memory.analysis_dependency (analysis_memory_id, dependency_kind, dependency_id)
+        VALUES ($1, 'course_edition', $2)
+      `,
+        [completeRow?.id, prevVersion],
+      );
+      await app.query(
+        `
+        INSERT INTO memory.invalidation_event (analysis_memory_id, trigger_kind, previous_version_id, new_version_id)
+        VALUES ($1, 'course_edition_superseded', $2, $3)
+      `,
+        [completeRow?.id, prevVersion, nextVersion],
+      );
+
+      const { rows: updated } = await app.query<{ review_status: string }>(
+        `
+        UPDATE memory.analysis_memory
+        SET review_status = 'needs_review',
+            needs_review_reason = 'course_edition_superseded',
+            marked_for_review_at = now()
+        WHERE id = $1
+        RETURNING review_status
+      `,
+        [completeRow?.id],
+      );
+      expect(updated).toEqual([{ review_status: "needs_review" }]);
+
+      // Once marked as needs_review, reverting to current is rejected by the guard trigger.
+      await app.query("SAVEPOINT before_revert");
+      await expect(
+        app.query(
+          `
+          UPDATE memory.analysis_memory
+          SET review_status = 'current',
+              needs_review_reason = NULL,
+              marked_for_review_at = NULL
+          WHERE id = $1
+        `,
+          [completeRow?.id],
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+      await app.query("ROLLBACK TO SAVEPOINT before_revert");
+
+      // DB CHECK rejects partial/complete coherence violations.
+      await app.query("SAVEPOINT before_check_partial");
+      await expect(
+        app.query(
+          `
+          INSERT INTO memory.analysis_memory
+            (analysis_id, input_fingerprint, is_partial, similarity_model_version, llm_model_version)
+          VALUES (gen_random_uuid(), $1, true, 'sim-v1', 'llm-v1')
+        `,
+          [partialDigest],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT before_check_partial");
+
+      await app.query("SAVEPOINT before_check_complete");
+      await expect(
+        app.query(
+          `
+          INSERT INTO memory.analysis_memory
+            (analysis_id, input_fingerprint, is_partial, similarity_model_version, llm_model_version)
+          VALUES (gen_random_uuid(), $1, false, 'sim-v1', NULL)
+        `,
+          [completeDigest],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT before_check_complete");
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    // Immutable columns on analysis_memory and write operations on append-only tables are blocked.
+    for (const statement of [
+      "UPDATE memory.analysis_memory SET id = id WHERE false",
+      "UPDATE memory.analysis_memory SET analysis_id = analysis_id WHERE false",
+      "UPDATE memory.analysis_memory SET input_fingerprint = input_fingerprint WHERE false",
+      "UPDATE memory.analysis_memory SET is_partial = is_partial WHERE false",
+      "UPDATE memory.analysis_memory SET similarity_model_version = similarity_model_version WHERE false",
+      "UPDATE memory.analysis_memory SET llm_model_version = llm_model_version WHERE false",
+      "UPDATE memory.analysis_memory SET prompt_version = prompt_version WHERE false",
+      "UPDATE memory.analysis_memory SET created_at = created_at WHERE false",
+      "DELETE FROM memory.analysis_memory WHERE false",
+      "TRUNCATE memory.analysis_memory",
+      "ALTER TABLE memory.analysis_memory ADD COLUMN unexpected integer",
+      "UPDATE memory.analysis_dependency SET dependency_id = dependency_id WHERE false",
+      "DELETE FROM memory.analysis_dependency WHERE false",
+      "TRUNCATE memory.analysis_dependency",
+      "UPDATE memory.invalidation_event SET new_version_id = new_version_id WHERE false",
+      "DELETE FROM memory.invalidation_event WHERE false",
+      "TRUNCATE memory.invalidation_event",
+      "CREATE TABLE memory.forbidden (id integer)",
+      "SELECT memory.guard_analysis_memory()",
+      "SELECT memory.prevent_append_only_mutation()",
+    ]) {
+      await expect(app.query(statement), statement).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+
+    // Future ungranted objects in schema memory must remain inaccessible to ea_app.
+    try {
+      await sql().query(`
+        ALTER DEFAULT PRIVILEGES IN SCHEMA memory GRANT SELECT ON TABLES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA memory GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA memory GRANT EXECUTE ON ROUTINES TO ea_app;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE memory.ungranted_probe (id integer);
+        CREATE SEQUENCE memory.ungranted_probe_seq;
+        CREATE FUNCTION memory.ungranted_probe_fn() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+      await expect(
+        app.query("SELECT * FROM memory.ungranted_probe"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT nextval('memory.ungranted_probe_seq')"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT memory.ungranted_probe_fn()"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await sql().query(`
+        DROP FUNCTION IF EXISTS memory.ungranted_probe_fn();
+        DROP SEQUENCE IF EXISTS memory.ungranted_probe_seq;
+        DROP TABLE IF EXISTS memory.ungranted_probe;
+      `);
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {

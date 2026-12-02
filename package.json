@@ -38,6 +38,7 @@
     "@ea/identity": "workspace:*",
     "@ea/institutions": "workspace:*",
     "@ea/jobs": "workspace:*",
+    "@ea/memory": "workspace:*",
     "@ea/mobility": "workspace:*",
     "@ea/sources": "workspace:*",
     "@playwright/test": "^1.65.1",

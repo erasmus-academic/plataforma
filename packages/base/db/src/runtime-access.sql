@@ -30,11 +30,11 @@ END
 $$;
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC, ea_app;
-REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle FROM PUBLIC, ea_app;
-GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility TO ea_app;
-REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle FROM PUBLIC, ea_app;
-REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle FROM PUBLIC, ea_app;
+GRANT USAGE ON SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory TO ea_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle FROM PUBLIC, ea_app;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle FROM PUBLIC, ea_app;
 
 -- Defaults belong to the migration role. PUBLIC's built-in routine EXECUTE
 -- is global, and any defaults added per schema must be revoked separately.
@@ -42,9 +42,9 @@ ALTER DEFAULT PRIVILEGES REVOKE ALL ON SCHEMAS FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
 ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle REVOKE ALL ON TABLES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle REVOKE ALL ON SEQUENCES FROM PUBLIC, ea_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA identity, audit, jobs, sources, institutions, catalog, mobility, memory, drizzle REVOKE ALL ON ROUTINES FROM PUBLIC, ea_app;
 
 -- Better Auth: registration, verification, session, 2FA, account deletion (S-07) and rate limiting.
 -- identity.membership stays without direct DELETE: deleting a user removes memberships only via ON DELETE CASCADE.
@@ -146,3 +146,9 @@ GRANT UPDATE (
   academic_year, period, title, revision, blocks, doubts, updated_at
 ) ON mobility.proposal_draft TO ea_app;
 GRANT SELECT, INSERT ON mobility.proposal_version, mobility.proposal_export TO ea_app;
+
+-- Memory (I2-07): analysis_memory allows INSERT and review-status transition only;
+-- analysis_dependency and invalidation_event are strictly append-only. No DELETE.
+GRANT SELECT, INSERT ON memory.analysis_memory TO ea_app;
+GRANT UPDATE (review_status, needs_review_reason, marked_for_review_at) ON memory.analysis_memory TO ea_app;
+GRANT SELECT, INSERT ON memory.analysis_dependency, memory.invalidation_event TO ea_app;
