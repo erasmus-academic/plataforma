@@ -155,6 +155,7 @@ async function seedPublishedCourse(params: {
 
   const refs: FieldFragmentRefs = {};
   for (const frag of extracted.fragments) {
+    if (frag.field === "section") continue;
     const field = frag.field as keyof FieldFragmentRefs;
     const existing = refs[field];
     if (existing) existing.push(frag.id);
@@ -204,6 +205,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const originInstId = await requireSavedId(
       saveEntry(
         "institution",
+        null,
         {
           code: `ORIG-${suffix}`,
           name: `Origin University ${suffix}`,
@@ -217,6 +219,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const destInstId = await requireSavedId(
       saveEntry(
         "institution",
+        null,
         {
           code: `DEST-${suffix}`,
           name: `Destination University ${suffix}`,
@@ -230,6 +233,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const otherInstId = await requireSavedId(
       saveEntry(
         "institution",
+        null,
         {
           code: `OTHR-${suffix}`,
           name: `Other University ${suffix}`,
@@ -243,10 +247,11 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const degreeId = await requireSavedId(
       saveEntry(
         "degree",
+        null,
         {
           institutionId: originInstId,
           name: `Data Engineering ${suffix}`,
-          level: "grado",
+          level: "Grado",
           ...sourceMeta,
         },
         teamActorId,
@@ -254,11 +259,11 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     );
     const studyPlanId = await requireSavedId(
       saveEntry(
-        "study_plan",
+        "studyPlan",
+        null,
         {
           degreeId,
           code: `PLAN-${suffix}`,
-          name: `Plan 2026 ${suffix}`,
           validFrom: "2026-01-01",
           ...sourceMeta,
         },
@@ -349,13 +354,17 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     // Institutional rules (I2-04) with mandatory public sources.
     await requireSavedId(
       saveRule(
+        null,
         {
           institutionId: originInstId,
+          centreId: null,
           degreeId,
+          studyPlanId: null,
           type: "block_credits",
           status: "published",
           params: { system: "ECTS", tolerance: "0" },
           validFrom: "2026-01-01",
+          validUntil: null,
           ...sourceMeta,
         },
         teamActorId,
@@ -363,13 +372,17 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     );
     await requireSavedId(
       saveRule(
+        null,
         {
           institutionId: originInstId,
+          centreId: null,
           degreeId,
+          studyPlanId: null,
           type: "minimum_load",
           status: "published",
           params: { mode: "credits", system: "ECTS", minimum: "6" },
           validFrom: "2026-01-01",
+          validUntil: null,
           ...sourceMeta,
         },
         teamActorId,
@@ -377,13 +390,17 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     );
     await requireSavedId(
       saveRule(
+        null,
         {
           institutionId: originInstId,
+          centreId: null,
           degreeId,
+          studyPlanId: null,
           type: "period",
           status: "published",
           params: { compatible: { S1: ["S1"], anual: ["S1", "S2", "anual"] } },
           validFrom: "2026-01-01",
+          validUntil: null,
           ...sourceMeta,
         },
         teamActorId,
@@ -391,13 +408,17 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     );
     await requireSavedId(
       saveRule(
+        null,
         {
           institutionId: originInstId,
+          centreId: null,
           degreeId,
+          studyPlanId: null,
           type: "language",
           status: "published",
           params: { evidence: "declared_or_accredited", match: "any" },
           validFrom: "2026-01-01",
+          validUntil: null,
           ...sourceMeta,
         },
         teamActorId,
@@ -466,12 +487,10 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         asOf,
         academicYear,
       },
-    });
-    const drainedPartial = await drain(partialHandlers, {
-      queues: ["engine.analyze_destination"],
-      batchSize: 5,
-    });
-    expect(drainedPartial.processed).toBeGreaterThanOrEqual(1);
+    }).filter((h) => h.job.name === "engine.analyze_destination");
+    const drainedPartial = await drain(partialHandlers, { maxJobs: 10 });
+    expect(drainedPartial.completed).toBeGreaterThanOrEqual(1);
+    expect(drainedPartial.failed).toBe(0);
     expect(disabledAdapter.callCount).toBe(0);
 
     const loadedPartial = await getDestinationAnalysis(
@@ -606,11 +625,10 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         asOf,
         academicYear,
       },
-    });
-    await drain(activeHandlers, {
-      queues: ["engine.analyze_destination"],
-      batchSize: 5,
-    });
+    }).filter((h) => h.job.name === "engine.analyze_destination");
+    const drainedActive = await drain(activeHandlers, { maxJobs: 10 });
+    expect(drainedActive.completed).toBeGreaterThanOrEqual(1);
+    expect(drainedActive.failed).toBe(0);
     expect(activeAdapter.callCount).toBe(1);
 
     const loadedComplete = await getDestinationAnalysis(
