@@ -131,6 +131,7 @@ describe.each([
   "team.sources.read",
   "team.catalog.review",
   "team.catalog.publish",
+  "team.ai.cost.read",
 ] as const)("authorize: %s", (action) => {
   it("allows team with MFA", () => {
     expect(
@@ -333,6 +334,7 @@ describe("authorize: catalog.public.read", () => {
     "team.backoffice.enter",
     "team.institutions.manage",
     "team.rules.manage",
+    "team.ai.cost.read",
     "account.security.manage",
   ] as const)(
     "keeps %s private for a visitor who can read the catalog",
