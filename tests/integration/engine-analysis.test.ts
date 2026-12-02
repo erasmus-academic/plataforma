@@ -781,7 +781,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     }>(
       `SELECT action, metadata FROM audit.event
        WHERE subject_id IN ($1, $2, $3)
-       ORDER BY created_at`,
+       ORDER BY occurred_at`,
       [partialRequest.analysis.id, complete.id, reuseOtherStudent.analysis.id],
     );
     expect(auditRows.length).toBeGreaterThanOrEqual(4);
