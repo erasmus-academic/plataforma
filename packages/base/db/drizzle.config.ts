@@ -11,6 +11,7 @@ export default defineConfig({
     "../../core/institutions/src/schema.ts",
     "../../core/catalog/src/schema.ts",
     "../../core/mobility/src/schema.ts",
+    "../../core/memory/src/schema.ts",
   ],
   out: "./migrations",
 });

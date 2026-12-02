@@ -150,11 +150,23 @@ export type PublishCourseEditionResult = {
   changed: boolean;
 };
 
+export type PublishCourseEditionHooks = {
+  onEditionSuperseded?: (
+    event: {
+      previousEditionId: string;
+      newEditionId: string;
+      actorUserId: string;
+    },
+    tx: DbTransaction,
+  ) => Promise<void>;
+};
+
 /** Callers authorize publication at their entry point and supply the audit actor. */
 export async function publishCourseEdition(
   draftId: string,
   actorUserId: string,
   executor: Db | DbTransaction = getDb(),
+  hooks?: PublishCourseEditionHooks,
 ): Promise<PublishCourseEditionResult> {
   return executor.transaction(async (tx) => {
     const [draft] = await tx
@@ -230,6 +242,16 @@ export async function publishCourseEdition(
       },
       tx,
     );
+    if (edition.supersedesEditionId && hooks?.onEditionSuperseded) {
+      await hooks.onEditionSuperseded(
+        {
+          previousEditionId: edition.supersedesEditionId,
+          newEditionId: edition.id,
+          actorUserId,
+        },
+        tx,
+      );
+    }
     return { edition, changed: true };
   });
 }

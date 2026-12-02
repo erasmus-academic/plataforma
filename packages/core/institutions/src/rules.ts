@@ -63,10 +63,22 @@ export async function listPublishedRulesForInstitution(
     .orderBy(desc(rule.validFrom), asc(rule.id));
 }
 
+export type SaveRuleHooks = {
+  onRuleVersionPublished?: (
+    event: {
+      previousRuleId: string;
+      newRuleId: string;
+      actorUserId: string;
+    },
+    tx: DbTransaction,
+  ) => Promise<void>;
+};
+
 export async function saveRule(
   previousId: string | null,
   input: unknown,
   actorUserId: string,
+  hooks?: SaveRuleHooks,
 ): Promise<SaveResult> {
   const values = ruleInput.safeParse(input);
   const scope = ruleScope.safeParse(input);
@@ -131,6 +143,21 @@ export async function saveRule(
         },
         tx,
       );
+      if (
+        previous &&
+        previous.status === "published" &&
+        values.data.status === "published" &&
+        hooks?.onRuleVersionPublished
+      ) {
+        await hooks.onRuleVersionPublished(
+          {
+            previousRuleId: previous.id,
+            newRuleId: saved.id,
+            actorUserId,
+          },
+          tx,
+        );
+      }
       return { ok: true, id: saved.id };
     });
   } catch (error) {

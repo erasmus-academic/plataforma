@@ -92,6 +92,13 @@
       "when": 1796204151587,
       "tag": "0012_mobility_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796205774449,
+      "tag": "0013_memory_minimal",
+      "breakpoints": true
     }
   ]
 }

@@ -54,5 +54,6 @@ export {
   listRules,
   listRulesByIds,
   type RuleRecord,
+  type SaveRuleHooks,
   saveRule,
 } from "./rules.ts";
