@@ -27,6 +27,7 @@ Scripts principales:
 - `pnpm build`: compila la web y el proceso en segundo plano.
 - `pnpm check` no incluye las pruebas de integración: `pnpm test:integration` las ejecuta contra PostgreSQL y recrea siempre la base `ea_test`, nunca toca la de desarrollo.
 - `pnpm test:e2e`: pruebas de extremo a extremo con Playwright (solo Chromium). Compilan y arrancan la web y usan una base propia, `ea_e2e`, que recrean en cada ejecución; necesitan `pnpm db:up`. La primera vez, `pnpm exec playwright install chromium`. Los correos van a un archivo y las direcciones son ficticias (`@example.test`).
+- `pnpm eval:engine [-- --suite <archivo.json> | --validate-csv <pares.csv>] [--k 5,10,15,20] [--primary-k 15] [--min-recall 0.9] [--ai-disabled] [--json]`: puerta manual de evaluación del motor (`I2-11`, fuera de la CI de cada PR). Mide `recall@K`, exactitud, F1 macro y aporte del LLM frente a la capa base (`ADR-020`), y devuelve código de salida `1` ante cualquier error crítico (`PERIODO`, `IDIOMA`, `CREDITOS`, `EVIDENCIA`, `ESTADO`, `DATOS`) o incumplimiento de umbral. Sin `--suite`, ejecuta una batería sintética determinista con `FakeAiAdapter` a coste `0 €`.
 
 Base de datos y cuentas:
 
@@ -66,6 +67,15 @@ El despliegue automático se lanza cuando la CI termina en verde sobre `main`. P
 - **Red privada.** S-13 entrega PostgreSQL privado y entornos en red privada desde su creación. La red privada debe estar operativa antes de I2-12 y antes de incorporar datos de estudiantes reales en cualquier entorno. [Plan de seguridad y operación](docs/PLAN.md#71-línea-s--seguridad-y-operación).
 
 Comprobación diaria del worker (S-16): el flujo `worker-watch` corre cada día a las 05:30 UTC, y también a mano desde Actions. Comprueba que `ea-pruebas-jobs-env` sigue en modo `WorkloadProfiles` y que la última ejecución del worker es de las últimas 26 h y terminó bien. Si no, abre o comenta la issue «Aviso: el worker o su entorno de Azure no están bien», que llega a quien vigile el repositorio. Solo lee Azure.
+
+### Copias de seguridad y prueba de restauración (S-10)
+
+- **Política y objetivo (RPO ≤ 24 h):** PostgreSQL Flexible Server 17 conserva copias automáticas durante 7 días (`backupRetentionDays: 7` en `infra/platform.bicep`) con archivado continuo de WAL para restauración a un momento dado (*Point-in-Time Restore*, PITR). Blob Storage mantiene 7 días de borrado reversible (`deleteRetentionPolicy.days: 7`) para archivos inmutables.
+- **Cómo lanzar la prueba de restauración:** pestaña Actions → flujo `backup-restore-drill` → «Run workflow» sobre `main`. Es siempre manual para no crear recursos de pago de forma desatendida. Admite dos modos:
+  - `check-only` (sin coste): valida la retención de PostgreSQL (≥ 7 días), la frescura de la última copia diaria (≤ 30 h), una ventana PITR dentro del RPO de 24 h, el borrado reversible de Blob Storage (≥ 7 días) y la ausencia de servidores temporales huérfanos.
+  - `restore-drill` (simulacro completo): ejecuta `infra/postgres-restore-drill.mjs` para restaurar un servidor temporal aislado (`ea-pruebas-pg-restore-<runId>-<attempt>`) a hace 15 minutos (o a un instante UTC concreto dentro de las últimas 24 h), activa `require_secure_transport=on`, abre una única regla `/32` solo en el servidor temporal, ejecuta `infra/verify-restored-db.mjs` sobre TLS (`sslmode=verify-full`) y borra siempre el servidor temporal al terminar en un paso `always()`.
+- **Qué comprueba la verificación (sin datos personales):** presencia de los 10 esquemas de la aplicación, migraciones de Drizzle y `jobs.version`, disparadores de inmutabilidad y solo inserción activos (`audit_event_append_only`, `rule_append_only`, `course_edition_guard`, `proposal_version_immutable`, `analysis_memory_guard`, `ai_run_append_only`), acceso del rol `ea_app` sin privilegios elevados y rechazo (`42501`) al intentar borrar de `audit.event`. El servidor vivo y su cortafuegos nunca se modifican.
+- **Recuperación ante un incidente real:** Azure **no copia** en un servidor restaurado ni los parámetros personalizados (`require_secure_transport=on`) ni las reglas de cortafuegos ni la red privada (`S-13`). Tras restaurar, hay que volver a aplicar esos parámetros y el acceso de red, comprobar `ea_app` con `infra/verify-restored-db.mjs` y actualizar después la conexión de web y worker.
 
 Configuración del entorno de GitHub `pruebas` (solo nombres):
 

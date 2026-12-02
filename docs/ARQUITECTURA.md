@@ -393,6 +393,8 @@ En `pruebas`, AR-14 permite temporalmente las conexiones desde todo Azure y exig
 
 La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
 
+La prueba de restauración de copias (`S-10`, RPO de 24 h) se ejecuta de forma manual sobre `main` con el flujo `backup-restore-drill` (`infra/postgres-restore-drill.mjs` e `infra/verify-restored-db.mjs`): comprueba la retención de PostgreSQL y el borrado reversible de Blob Storage, restaura un servidor temporal aislado (`ea-pruebas-pg-restore-*`) sin tocar el servidor vivo, reaplica `require_secure_transport = on` (Azure no copia parámetros ni cortafuegos al restaurar), verifica esquemas, migraciones, disparadores de inmutabilidad y permisos mínimos de `ea_app` sobre TLS y elimina siempre el servidor temporal al terminar.
+
 ### 12.7 Convenciones
 
 - **Idioma:** el código, los identificadores, los commits y las ramas van en inglés. La interfaz, la documentación y las rutas de la web van en español (`/entrar`, `/estudiante`, `/equipo/fuentes`…).
