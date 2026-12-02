@@ -1,5 +1,5 @@
 import { getActor } from "@ea/identity";
-import { exportProposalVersion } from "@ea/mobility";
+import { exportProposalVersion, getProposalVersionExport } from "@ea/mobility";
 
 const PRIVATE_HEADERS = {
   "cache-control": "private, no-store",
@@ -34,17 +34,12 @@ function statusForError(
   }
 }
 
-async function handleExport(
-  request: Request,
-  context: RouteContext,
-): Promise<Response> {
-  const actor = await getActor(request.headers);
-  const { versionId } = await context.params;
-  const result = await exportProposalVersion(actor, versionId);
-  if (!result.ok) {
-    return jsonError(result.error, statusForError(result.error));
-  }
+type ExportOk = {
+  bytes: Uint8Array;
+  version: { versionNumber: number };
+};
 
+function pdfResponse(result: ExportOk): Response {
   return new Response(Buffer.from(result.bytes), {
     status: 200,
     headers: {
@@ -56,16 +51,33 @@ async function handleExport(
   });
 }
 
+/** Creates the PDF export if needed (idempotent). The only way to create one. */
 export async function POST(
   request: Request,
   context: RouteContext,
 ): Promise<Response> {
-  return handleExport(request, context);
+  const actor = await getActor(request.headers);
+  const { versionId } = await context.params;
+  const result = await exportProposalVersion(actor, versionId);
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return pdfResponse(result);
 }
 
+/**
+ * Read-only (S-17): serves the PDF if it was already generated and answers 404
+ * otherwise. It never writes blobs, rows or audit events.
+ */
 export async function GET(
   request: Request,
   context: RouteContext,
 ): Promise<Response> {
-  return handleExport(request, context);
+  const actor = await getActor(request.headers);
+  const { versionId } = await context.params;
+  const result = await getProposalVersionExport(actor, versionId);
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return pdfResponse(result);
 }
