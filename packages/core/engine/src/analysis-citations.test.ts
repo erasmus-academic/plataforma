@@ -46,8 +46,7 @@ describe("analysis-citations (literal citation verification and wording guard)",
         {
           fragmentId: FRAG_2_ID,
           quotedText: "álgebra relacional y control de concurrencia",
-          rationale:
-            "Coincide en resultados de aprendizaje de bases de datos.",
+          rationale: "Coincide en resultados de aprendizaje de bases de datos.",
         },
       ],
       makeFragments(),
@@ -133,18 +132,18 @@ describe("analysis-citations (literal citation verification and wording guard)",
   });
 
   it("discards claims whose rationale uses forbidden academic endorsement terms", () => {
-    expect(containsForbiddenAcademicTerm("Asignatura aprobada automáticamente")).toBe(
-      true,
-    );
-    expect(containsForbiddenAcademicTerm("Queda convalidada por la facultad")).toBe(
-      true,
-    );
+    expect(
+      containsForbiddenAcademicTerm("Asignatura aprobada automáticamente"),
+    ).toBe(true);
+    expect(
+      containsForbiddenAcademicTerm("Queda convalidada por la facultad"),
+    ).toBe(true);
     expect(containsForbiddenAcademicTerm("Créditos reconocidos al 100%")).toBe(
       true,
     );
-    expect(containsForbiddenAcademicTerm("Recomendación basada en temario")).toBe(
-      false,
-    );
+    expect(
+      containsForbiddenAcademicTerm("Recomendación basada en temario"),
+    ).toBe(false);
 
     const result = verifyLiteralCitations(
       [

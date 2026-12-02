@@ -24,9 +24,7 @@ describe("analysis-credits (exact BigInt decimal arithmetic)", () => {
     expect(
       sumExactCredits(["4.350000000000000001", "1.649999999999999999"]),
     ).toBe("6");
-    expect(
-      compareExactCredits("4.35", "4.350000000000000001"),
-    ).toBe(-1);
+    expect(compareExactCredits("4.35", "4.350000000000000001")).toBe(-1);
     expect(compareExactCredits("4.350", "4.35")).toBe(0);
     expect(compareExactCredits("6.1", "6")).toBe(1);
   });

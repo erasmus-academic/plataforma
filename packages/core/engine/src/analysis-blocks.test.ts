@@ -99,7 +99,9 @@ function makeRules(): RuleRecord[] {
       previousId: null,
       type: "period",
       status: "published",
-      params: { compatible: { S1: ["S1"], S2: ["S2"], anual: ["S1", "S2", "anual"] } },
+      params: {
+        compatible: { S1: ["S1"], S2: ["S2"], anual: ["S1", "S2", "anual"] },
+      },
       validFrom: "2026-01-01",
       validUntil: null,
       sourceUrl: "https://example.test/normativa-periodo",

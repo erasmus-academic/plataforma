@@ -197,6 +197,8 @@ describe("analysis-base-layer (AR-12 deterministic filtering & partial proposals
         "parecido de temario, sin evaluar",
       );
     }
-    expect(computeLexicalSimilarity("Álgebra lineal", "algebra lineal")).toBe(1);
+    expect(computeLexicalSimilarity("Álgebra lineal", "algebra lineal")).toBe(
+      1,
+    );
   });
 });

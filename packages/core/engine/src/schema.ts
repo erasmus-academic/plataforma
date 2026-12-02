@@ -85,7 +85,10 @@ export const analysis = engine.table(
       OR (${table.status} = 'completed' AND ${table.completedAt} IS NOT NULL)
       OR ${table.status} IN ('failed', 'needs_review')`,
     ),
-    check("analysis_disclaimer_non_blank", sql`btrim(${table.disclaimer}) <> ''`),
+    check(
+      "analysis_disclaimer_non_blank",
+      sql`btrim(${table.disclaimer}) <> ''`,
+    ),
     index("analysis_user_created_idx").on(table.userId, table.createdAt),
     index("analysis_fingerprint_idx").on(
       table.inputFingerprint,

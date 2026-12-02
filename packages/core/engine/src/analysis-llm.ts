@@ -39,7 +39,10 @@ const TASK_INSTRUCTION =
 export type BuildPromptDocumentsInput = {
   originEditions: readonly AnalysisEditionInput[];
   candidateEditions: readonly AnalysisEditionInput[];
-  fragmentsByExtractionId: ReadonlyMap<string, readonly AnalysisFragmentInput[]>;
+  fragmentsByExtractionId: ReadonlyMap<
+    string,
+    readonly AnalysisFragmentInput[]
+  >;
   rules: readonly RuleRecord[];
 };
 
@@ -54,7 +57,8 @@ export function buildAnalysisPromptDocuments(
   const documents: PromptDocument[] = [];
 
   for (const edition of input.originEditions) {
-    const fragments = input.fragmentsByExtractionId.get(edition.extractionId) ?? [];
+    const fragments =
+      input.fragmentsByExtractionId.get(edition.extractionId) ?? [];
     const lines = [
       `editionId: ${edition.editionId}`,
       `code: ${edition.code}`,
@@ -75,7 +79,8 @@ export function buildAnalysisPromptDocuments(
   }
 
   for (const edition of input.candidateEditions) {
-    const fragments = input.fragmentsByExtractionId.get(edition.extractionId) ?? [];
+    const fragments =
+      input.fragmentsByExtractionId.get(edition.extractionId) ?? [];
     const lines = [
       `editionId: ${edition.editionId}`,
       `code: ${edition.code}`,
@@ -129,7 +134,11 @@ export type ComputeDestinationAnalysisInput = {
 };
 
 function partialDoubtCodeForReason(
-  reason: "ai_disabled" | "budget_exceeded" | "provider_error" | "invalid_output",
+  reason:
+    | "ai_disabled"
+    | "budget_exceeded"
+    | "provider_error"
+    | "invalid_output",
 ): string {
   switch (reason) {
     case "ai_disabled":

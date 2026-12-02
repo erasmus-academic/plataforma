@@ -226,7 +226,10 @@ export type ComputedAnalysisOutcome = {
   disclaimer: typeof ANALYSIS_DISCLAIMER;
 };
 
-export type AnalysisAuthError = "unauthenticated" | "forbidden" | "mfa_required";
+export type AnalysisAuthError =
+  | "unauthenticated"
+  | "forbidden"
+  | "mfa_required";
 
 export type RequestAnalysisInput = {
   destinationInstitutionId: string;

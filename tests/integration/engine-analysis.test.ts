@@ -287,7 +287,8 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       periodLabel: "S1",
       periodNormalized: "S1",
       languageLabel: "Español",
-      contents: "Inferencia estadística, regresión lineal y contraste de hipótesis.",
+      contents:
+        "Inferencia estadística, regresión lineal y contraste de hipótesis.",
       outcomes: "Aplicar modelos estadísticos.",
     });
 
@@ -328,7 +329,8 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       periodLabel: "S1",
       periodNormalized: "S1",
       languageLabel: "Inglés",
-      contents: "Hypothesis testing, linear regression and Bayesian estimation.",
+      contents:
+        "Hypothesis testing, linear regression and Bayesian estimation.",
       outcomes: "Perform statistical inference on datasets.",
     });
     await seedPublishedCourse({
@@ -533,7 +535,8 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
               {
                 fragmentId: destAlgoPartA.contentsFragment.id,
                 quotedText: "graph traversal, greedy algorithms",
-                rationale: "El temario cubre recorrido de grafos y algoritmos voraces.",
+                rationale:
+                  "El temario cubre recorrido de grafos y algoritmos voraces.",
               },
               {
                 // Hallucinated quote -> must be discarded!
@@ -722,9 +725,10 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         complete.id,
       ),
     ).toEqual({ ok: false, error: "forbidden" });
-    expect(
-      await getDestinationAnalysis(studentA, randomUUID()),
-    ).toEqual({ ok: false, error: "forbidden" });
+    expect(await getDestinationAnalysis(studentA, randomUUID())).toEqual({
+      ok: false,
+      error: "forbidden",
+    });
 
     // Tampered contextId or foreign ownerUserId on request/list is denied.
     expect(
@@ -760,11 +764,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       `SELECT action, metadata FROM audit.event
        WHERE subject_id IN ($1, $2, $3)
        ORDER BY created_at`,
-      [
-        partialRequest.analysis.id,
-        complete.id,
-        reuseOtherStudent.analysis.id,
-      ],
+      [partialRequest.analysis.id, complete.id, reuseOtherStudent.analysis.id],
     );
     expect(auditRows.length).toBeGreaterThanOrEqual(4);
     expect(JSON.stringify(auditRows)).not.toContain("@");

@@ -1,8 +1,4 @@
-import {
-  type AiPort,
-  createAiPort,
-  FakeAiAdapter,
-} from "@ea/ai-port";
+import { type AiPort, createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import type { RuleRecord } from "@ea/institutions";
 import { describe, expect, it } from "vitest";
 import { computeDestinationAnalysis } from "./analysis-llm.ts";
