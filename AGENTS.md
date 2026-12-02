@@ -28,7 +28,7 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
 - **Si algo es ambiguo, no inventes:** pregunta en la issue. Nunca inventes datos de una institución: sin fuente con cita, la respuesta es «no se puede comprobar».
 - **Analizar, revisar o proponer** (sin cambiar código) se puede hacer siempre. El resultado va a una issue o a una PR de documentación.
 - **Marca y diseño:** los agentes no deciden ni inventan nombre, logo, colores ni tipografías. Hasta que la fase M entregue sus tokens, la interfaz usa el estilo neutro de shadcn/ui.
-- **Recursos:** no ejecutes en paralelo agentes, compilaciones ni suites pesadas en el PC de una persona. Cierra los servidores que abras.
+- **Recursos:** coordina el uso local del PC cuando trabajes con varios worktrees o agentes en paralelo: evita lanzar a la vez compilaciones pesadas o contenedores Docker que compitan por el puerto 5432, y no tengas dos PR generando el mismo número de migración a la vez. Cierra los servidores y limpia los worktrees al terminar.
 
 ## Reglas del producto (no negociables)
 
@@ -48,7 +48,7 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
 - **Commits.** Cada PR se divide en varios commits, uno por cambio lógico (PR-13). No se hace un único commit gigante.
 - **Autoría.** Commits y PR van a nombre de la persona del equipo que encarga el trabajo. Los agentes nunca se añaden como autores, coautores ni colaboradores, ni con líneas `Co-Authored-By` ni con firmas del tipo «Generated with…» (PR-12).
 - **Repositorio público** (PR-11). Nunca entran secretos, datos reales ni capturas de fuentes.
-- **Cambios críticos.** Necesitan la aprobación de Fernán o de Juan antes de integrarse (D09):
+- **Cambios críticos (D09 y PR-17).** Son los que tocan:
   - permisos y visibilidad;
   - datos personales y su retención;
   - fuentes nuevas o cambios en la ingesta;
@@ -57,7 +57,9 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
   - migraciones de base de datos;
   - dependencias o servicios con coste;
   - despliegue y secretos.
-- **Resto de cambios.** Se integran con la CI en verde; quien encargó la tarea decide si quiere revisarlos.
+  Para paquetes **ya aprobados en `PLAN.md`**, tanto Fernán como Juan tienen **autonomía simétrica total**: el flujo de quien encargó la tarea pasa una **auditoría D09 estricta** (comprobar cada punto aplicable de la lista, casos negativos de permisos, ausencia de PII y secretos, textos académicos honestos y CI en verde) y **puede integrar la PR sin esperar aprobación cruzada del otro fundador**, dejando constancia en la PR de qué puntos críticos se revisaron.
+- **Único punto de fricción: decisiones humanas.** Si una tarea exige decidir algo nuevo que no está aprobado en `PLAN.md` o `DECISIONES.md` (decisiones abiertas `Q-xx`, fuentes nuevas sin aprobar `FU-xx`, alcance fuera de plan según `PR-14`, marca `M1`–`M5`, servicios o recursos con coste, dudas legales `Q-06`, configuración del repositorio, secretos o despliegue a producción), **se para y se consulta a Fernán y Juan** antes de ejecutar o integrar.
+- **Resto de cambios.** Se integran de forma autónoma con la CI en verde por cualquiera de los dos fundadores.
 - **Pruebas.** Cada cambio llega con las suyas, y los permisos se prueban con casos negativos para cada actor.
 - **Necesita permiso explícito:** publicar, desplegar a producción, contactar a personas, pagar o crear recursos con coste, o cambiar la configuración del repositorio.
 - **Nunca** debilites pruebas para que la CI pase ni subas secretos.
