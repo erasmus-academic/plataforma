@@ -15,6 +15,10 @@ export type StudentContextTarget = {
   ownerUserId?: string;
 };
 
+export type StudentContextReadAction =
+  | "student.context.manage"
+  | "student.screening.read";
+
 export type ContextAuthError = "unauthenticated" | "forbidden" | "mfa_required";
 
 export type GetStudentContextResult =
@@ -45,19 +49,20 @@ function resourceFromRow(row: {
  * when no context row exists yet (including institution-scoped students whose
  * context has not been created yet).
  */
-function canManageBlankOwnContext(
+function canAuthorizeBlankOwnContext(
   actor: Extract<Actor, { kind: "user" }>,
+  action: StudentContextReadAction,
   now: Date,
 ): boolean {
   const globalDecision = authorize(
     actor,
-    "student.context.manage",
+    action,
     { kind: "user", ownerUserId: actor.userId, institutionId: null },
     now,
   );
   if (globalDecision.allowed) return true;
 
-  // An institution-scoped student may read/delete their own absent context
+  // An institution-scoped student may access their own absent context
   // if they hold at least one active student membership for any institution.
   return actor.memberships.some((m) => {
     if (m.role !== "student" || m.scopeType !== "institution" || !m.scopeId) {
@@ -65,20 +70,30 @@ function canManageBlankOwnContext(
     }
     return authorize(
       actor,
-      "student.context.manage",
+      action,
       { kind: "user", ownerUserId: actor.userId, institutionId: m.scopeId },
       now,
     ).allowed;
   });
 }
 
+function canManageBlankOwnContext(
+  actor: Extract<Actor, { kind: "user" }>,
+  now: Date,
+): boolean {
+  return canAuthorizeBlankOwnContext(actor, "student.context.manage", now);
+}
+
 /**
- * Reads a student's academic context after authorizing `student.context.manage`
- * against a `UserResource` built strictly from the database row (never from
- * request parameters).
+ * Reads a student's academic context after authorizing a `UserResource` read
+ * action against the database row (never from request parameters).
+ *
+ * For `student.screening.read`, any tampered or nonexistent `contextId` or
+ * foreign `ownerUserId` is denied with `forbidden` without leaking existence.
  */
-export async function getStudentContext(
+export async function getStudentContextForAction(
   actor: Actor,
+  action: StudentContextReadAction,
   target: StudentContextTarget = {},
   now: Date = new Date(),
 ): Promise<GetStudentContextResult> {
@@ -91,39 +106,10 @@ export async function getStudentContext(
   ) {
     return { ok: false, error: "invalid" };
   }
-
-  const db = getDb();
-  let row: StudentContextRecord | undefined;
-
-  if (target.contextId !== undefined) {
-    [row] = await db
-      .select()
-      .from(studentContext)
-      .where(eq(studentContext.id, target.contextId));
-  } else {
-    const ownerLookup = target.ownerUserId ?? actor.userId;
-    [row] = await db
-      .select()
-      .from(studentContext)
-      .where(eq(studentContext.userId, ownerLookup));
-  }
-
-  if (row) {
+  if (target.ownerUserId !== undefined && target.ownerUserId !== actor.userId) {
     const decision = authorize(
       actor,
-      "student.context.manage",
-      resourceFromRow(row),
-      now,
-    );
-    if (!decision.allowed) return { ok: false, error: decision.reason };
-    return { ok: true, context: row };
-  }
-
-  // Row does not exist: if the caller targeted another user, deny explicitly.
-  if (target.ownerUserId && target.ownerUserId !== actor.userId) {
-    const decision = authorize(
-      actor,
-      "student.context.manage",
+      action,
       { kind: "user", ownerUserId: target.ownerUserId, institutionId: null },
       now,
     );
@@ -133,11 +119,57 @@ export async function getStudentContext(
     };
   }
 
-  if (!canManageBlankOwnContext(actor, now)) {
+  const db = getDb();
+  let row: StudentContextRecord | undefined;
+
+  if (target.contextId !== undefined) {
+    [row] = await db
+      .select()
+      .from(studentContext)
+      .where(eq(studentContext.id, target.contextId));
+    if (!row) {
+      return action === "student.screening.read"
+        ? { ok: false, error: "forbidden" }
+        : canAuthorizeBlankOwnContext(actor, action, now)
+          ? { ok: true, context: null }
+          : { ok: false, error: "forbidden" };
+    }
+  } else {
+    [row] = await db
+      .select()
+      .from(studentContext)
+      .where(eq(studentContext.userId, actor.userId));
+  }
+
+  if (row) {
+    const decision = authorize(actor, action, resourceFromRow(row), now);
+    if (!decision.allowed) return { ok: false, error: decision.reason };
+    return { ok: true, context: row };
+  }
+
+  if (!canAuthorizeBlankOwnContext(actor, action, now)) {
     return { ok: false, error: "forbidden" };
   }
 
   return { ok: true, context: null };
+}
+
+/**
+ * Reads a student's academic context after authorizing `student.context.manage`
+ * against a `UserResource` built strictly from the database row (never from
+ * request parameters).
+ */
+export async function getStudentContext(
+  actor: Actor,
+  target: StudentContextTarget = {},
+  now: Date = new Date(),
+): Promise<GetStudentContextResult> {
+  return getStudentContextForAction(
+    actor,
+    "student.context.manage",
+    target,
+    now,
+  );
 }
 
 /**
