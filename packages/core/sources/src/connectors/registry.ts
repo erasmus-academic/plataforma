@@ -36,9 +36,15 @@ import {
   TU_DRESDEN_CONNECTOR_ID,
   tuDresdenConnector,
 } from "./destinations/index.ts";
+import {
+  UAM_EPS_OFFER_CONNECTOR_ID,
+  uamEpsOfferConnector,
+} from "./offers/index.ts";
 import type {
   ConnectorFetchOptions,
   ConnectorId,
+  OfferConnectorId,
+  OfferSourceConnector,
   SourceConnector,
 } from "./types.ts";
 import { UAM_CONNECTOR_ID, uamConnector } from "./uam.ts";
@@ -55,9 +61,9 @@ export class UnknownConnectorError extends Error {
 }
 
 /**
- * Typed registry of approved source connectors (origin FU-01..FU-02 and
- * destination FU-03..FU-10), binding each connector id to its AR-13
- * normalizer, deterministic extraction/PII profile, host restrictions and
+ * Typed registry of approved source connectors (origin FU-01..FU-02,
+ * destination FU-03..FU-10 and offer FU-11), binding each connector id to its
+ * AR-13 normalizer, deterministic extraction/PII profile, host restrictions and
  * polite fetch strategy.
  */
 export const SOURCE_CONNECTORS: Readonly<Record<ConnectorId, SourceConnector>> =
@@ -72,7 +78,27 @@ export const SOURCE_CONNECTORS: Readonly<Record<ConnectorId, SourceConnector>> =
     [TU_DRESDEN_CONNECTOR_ID]: tuDresdenConnector,
     [POLIMI_CONNECTOR_ID]: polimiConnector,
     [LODZ_CONNECTOR_ID]: lodzConnector,
+    [UAM_EPS_OFFER_CONNECTOR_ID]: uamEpsOfferConnector,
   });
+
+export const OFFER_CONNECTORS: Readonly<
+  Record<OfferConnectorId, OfferSourceConnector>
+> = Object.freeze({
+  [UAM_EPS_OFFER_CONNECTOR_ID]: uamEpsOfferConnector,
+});
+
+export function isOfferConnectorId(
+  connectorId: string,
+): connectorId is OfferConnectorId {
+  return Object.hasOwn(OFFER_CONNECTORS, connectorId);
+}
+
+export function getOfferConnector(
+  connectorId: string,
+): OfferSourceConnector | null {
+  if (!isOfferConnectorId(connectorId)) return null;
+  return OFFER_CONNECTORS[connectorId];
+}
 
 export function isRegisteredConnectorId(
   connectorId: string,

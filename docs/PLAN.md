@@ -295,17 +295,20 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - medir cuánto mejora el LLM sobre la capa base (I2-11).
 - **Hecho cuando:** la decisión está en DECISIONES.md con los números.
 
-### I2-02 · Puerto de IA
-- **Módulos:** `@ea/ai-port`. **Crítico:** sí.
-- **Qué:**
-  - una interfaz propia (generación estructurada con esquema, embeddings) y el adaptador del proveedor elegido;
-  - registro `ai_run` con modelo, tokens, coste y duración;
-  - caché por huella de la entrada;
-  - interruptor de apagado;
-  - techo de coste con aviso;
-  - **nunca se envían datos personales**, solo texto de guías y normas;
-  - los textos de las guías se tratan como datos, nunca como instrucciones (DOMINIO, lección 11).
-- **Hecho cuando:** hay pruebas con un adaptador falso, el coste se ve en `/equipo/coste` y apagar la IA no rompe nada.
+### I2-02 · Puerto de IA (desdoblado en I2-02a e I2-02b, AR-15)
+- **Módulos:** `@ea/ai-port`, `@ea/identity`, `apps/web`. **Crítico:** sí (migraciones, permisos y coste de IA).
+- **I2-02a · Capa agnóstica de proveedor (0 € de coste, #26):**
+  - interfaz propia `AiProviderAdapter` (generación estructurada con esquema Zod y *embeddings*) y `FakeAiAdapter` determinista para desarrollo y pruebas sin proveedor real;
+  - esquema `ai_port` (`ai_run` de solo inserción con disparador `ai_run_append_only` y aritmética entera exacta en micro-euros; `ai_cache` por operación, proveedor, modelo, versión de esquema y huella SHA-256), con permisos mínimos `SELECT, INSERT` para `ea_app`;
+  - interruptor de apagado (`AI_ENABLED`, apagado por defecto), techo mensual UTC en micro-euros (`AI_MONTHLY_BUDGET_MICRO_EUR`, `0` por defecto) con umbral de aviso (`AI_BUDGET_WARNING_RATIO`);
+  - **nunca se envían datos personales** (guardia estricta `AiPiiInputError` antes de invocar al adaptador);
+  - los textos de guías y normas se encapsulan como datos delimitados no confiables, nunca como instrucciones (DOMINIO, lección 11);
+  - pantalla `/equipo/coste` protegida por `team.ai.cost.read` (equipo global con verificación en dos pasos).
+- **I2-02b · Adaptador concreto del proveedor elegido (bloqueado por Q-03 / I2-01, #25):**
+  - adaptador concreto de `AiProviderAdapter` para el proveedor y modelos que aprueben Fernán y Juan en I2-01 (`Q-03`), con residencia en la UE y condiciones verificadas de no entrenamiento.
+- **Hecho cuando:**
+  - **I2-02a:** hay pruebas unitarias, de integración contra PostgreSQL y de extremo a extremo con `FakeAiAdapter`, el coste se ve en `/equipo/coste` sin textos ni PII, y apagar la IA no rompe nada;
+  - **I2-02b:** el adaptador real pasa la suite del puerto con el proveedor y el presupuesto aprobados en `Q-03`.
 
 ### I2-03 · Conjunto de evaluación del motor
 - **Crítico:** sí (evaluación del motor).
@@ -503,7 +506,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | --- | --- | --- | --- | --- |
 | Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | **Decidida:** las dos se pueden conectar, con condiciones (FU-01 y FU-02 en DECISIONES) | Juan, 30/11/2026 |
 | Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
-| Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02 en adelante | Decidir con números (I2-01) | Fernán y Juan |
+| Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02b en adelante (`I2-02a` desbloqueado sin proveedor real, AR-15) | Decidir con números (I2-01, #25) | Fernán y Juan |
 | Q-04 | Herramienta de diseño | M1–M4 | **Decidida (MA-01):** Figma Education como espacio compartido de trabajo (con verificación SheerID y uso no comercial mientras seamos estudiantes) y `brand/` en Git como única fuente de verdad | Fernán y Juan, 01/12/2026 |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |

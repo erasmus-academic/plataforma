@@ -1,2 +1,60 @@
-/** Port to AI providers; records runs and cost without personal data. */
+/**
+ * Provider-agnostic AI port (ADR-006, I2-02a).
+ * Records runs and exact integer micro-euro cost without personal data.
+ * Concrete provider adapters arrive in I2-02b after Q-03 is decided.
+ */
 export const moduleInfo = { name: "ai-port", layer: "base" } as const;
+
+export {
+  computeWarningThresholdMicroEur,
+  formatMicroEurToEur,
+  readAiPortEnv,
+} from "./env.ts";
+export { FakeAiAdapter, type FakeAiAdapterOptions } from "./fake-adapter.ts";
+export { computeCanonicalInputHash } from "./hash.ts";
+export {
+  AiPiiInputError,
+  type AiPiiViolation,
+  type AiPiiViolationKind,
+  assertNoPiiInput,
+  scanForPii,
+} from "./pii-guard.ts";
+export {
+  type BuildSafePromptEnvelopeInput,
+  buildSafePromptEnvelope,
+} from "./prompt-framing.ts";
+export {
+  type GetAiCostSummaryOptions,
+  getAiCostSummary,
+} from "./queries.ts";
+export {
+  type AiPort,
+  type CreateAiPortOptions,
+  createAiPort,
+  getUtcMonthRange,
+  type UtcMonthRange,
+} from "./service.ts";
+export {
+  type AiCostBreakdownRow,
+  type AiCostSummary,
+  type AiOperation,
+  type AiPortConfig,
+  type AiPortFailure,
+  type AiPortResult,
+  type AiPortSuccess,
+  type AiProviderAdapter,
+  type AiRunStatus,
+  type AiRunSummary,
+  type AiUsage,
+  aiOperations,
+  aiRunStatuses,
+  type EmbedTextsAdapterRequest,
+  type EmbedTextsAdapterResponse,
+  type EmbedTextsInput,
+  type GenerateStructuredInput,
+  type PromptDocument,
+  type PromptDocumentKind,
+  type SafePromptEnvelope,
+  type StructuredGenerationAdapterRequest,
+  type StructuredGenerationAdapterResponse,
+} from "./types.ts";

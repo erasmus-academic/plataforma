@@ -24,6 +24,7 @@ import type {
   StructuredDocument,
   StructuredSection,
 } from "./types.ts";
+import { parseXlsxDocument } from "./xlsx-parser.ts";
 
 export const EXTRACTOR_ENGINE_VERSION = "rules@1.0.0";
 
@@ -221,8 +222,10 @@ export async function extractDocument(
   if (profile.format === "html") {
     htmlResult = parseHtmlDocument(input.bytes, profile, input.contentType);
     parsedDoc = htmlResult.document;
-  } else {
+  } else if (profile.format === "pdf") {
     parsedDoc = await parsePdfDocument(input.bytes, profile);
+  } else {
+    parsedDoc = parseXlsxDocument(input.bytes, profile);
   }
 
   const sanitized = sanitizeDocumentPii(parsedDoc, profile.pii);
@@ -418,7 +421,9 @@ export function createExtractionNormalizer(
       const parsed =
         profile.format === "html"
           ? parseHtmlDocument(bytes, profile, contentType).document
-          : await parsePdfDocument(bytes, profile);
+          : profile.format === "pdf"
+            ? await parsePdfDocument(bytes, profile)
+            : parseXlsxDocument(bytes, profile);
       const { document } = sanitizeDocumentPii(parsed, profile.pii);
       return document.sections
         .map((s) => (s.heading ? `${s.heading}\n${s.text}` : s.text))

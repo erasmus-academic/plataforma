@@ -1,4 +1,11 @@
-export type DocumentFormat = "html" | "pdf";
+export type DocumentFormat = "html" | "pdf" | "xlsx";
+
+export type XlsxExtractionOptions = {
+  /** Visible worksheet names to include (omit to include all visible sheets). */
+  allowedSheets?: readonly string[];
+  /** Strict column allowlist (e.g. `["A", ..., "K"]`). Columns outside are discarded. */
+  allowedColumns?: readonly string[];
+};
 
 export type ExtractedFieldName =
   | "code"
@@ -149,6 +156,8 @@ export type ConnectorExtractionProfile = {
   excludeLinePatterns?: RegExp[];
   /** 1-based PDF page numbers to skip entirely as declared PII directories. */
   piiPages?: number[];
+  /** Optional allowlist rules for deterministic XLSX workbook extraction. */
+  xlsx?: XlsxExtractionOptions;
   /** Heading detection patterns for PDF text lines. */
   sectionHeadingPatterns?: RegExp[];
   pii?: PiiProfileRules;

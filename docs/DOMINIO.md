@@ -266,7 +266,7 @@ Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (B
 
 ### 5.3 Fuentes de oferta evaluadas (I3-02)
 
-Comprobado el 02/12/2026. Los resultados HTTP corresponden a las URL enlazadas y las comprobaciones del Excel se hicieron sobre su estructura interna. Originales consultados fuera de Git. La decisión sobre fuentes nuevas está pendiente de Fernán y Juan (#38, D09).
+Comprobado el 02/12/2026. Los resultados HTTP corresponden a las URL enlazadas y las comprobaciones del Excel se hicieron sobre su estructura interna. Originales consultados fuera de Git. El 02/12/2026 Fernán aprobó el XLSX público 2027/28 de la EPS de la UAM como **`FU-11`** ([DECISIONES.md](DECISIONES.md#fuentes), #38, D09); la oferta URJC 2027/28 queda en curación manual por `/equipo/instituciones` al no existir anexo público (nunca extraer de zonas con inicio de sesión).
 
 #### UAM · Escuela Politécnica Superior
 
