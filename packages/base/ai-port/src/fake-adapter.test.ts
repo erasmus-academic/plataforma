@@ -58,12 +58,12 @@ describe("FakeAiAdapter", () => {
   });
 
   it("rejects negative or non-integer cost configuration", () => {
-    expect(
-      () => new FakeAiAdapter({ structuredCostMicroEur: -1 }),
-    ).toThrow(RangeError);
-    expect(
-      () => new FakeAiAdapter({ structuredCostMicroEur: 1.5 }),
-    ).toThrow(RangeError);
+    expect(() => new FakeAiAdapter({ structuredCostMicroEur: -1 })).toThrow(
+      RangeError,
+    );
+    expect(() => new FakeAiAdapter({ structuredCostMicroEur: 1.5 })).toThrow(
+      RangeError,
+    );
     expect(() => new FakeAiAdapter({ embeddingDimensions: 0 })).toThrow(
       RangeError,
     );

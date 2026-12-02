@@ -20,7 +20,9 @@ export type GetAiCostSummaryOptions = {
 function parseSafeInt(raw: string | number | null | undefined): number {
   const value = Number(raw ?? 0);
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new RangeError("ai-port: aggregate counter exceeds safe integer range");
+    throw new RangeError(
+      "ai-port: aggregate counter exceeds safe integer range",
+    );
   }
   return value;
 }
@@ -40,7 +42,10 @@ export async function getAiCostSummary(
     Math.max(1, Math.trunc(options.recentLimit ?? 25)),
   );
   const { monthUtc, start, end } = getUtcMonthRange(now);
-  const monthFilter = and(gte(aiRun.createdAt, start), lt(aiRun.createdAt, end));
+  const monthFilter = and(
+    gte(aiRun.createdAt, start),
+    lt(aiRun.createdAt, end),
+  );
 
   const [totalsRows, breakdownRows, recentRows] = await Promise.all([
     db

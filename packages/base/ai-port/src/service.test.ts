@@ -23,7 +23,8 @@ function baseStructuredInput() {
       {
         kind: "guide" as const,
         label: "Origen 2034030",
-        content: "Contenidos: pruebas automatizadas y aseguramiento de calidad.",
+        content:
+          "Contenidos: pruebas automatizadas y aseguramiento de calidad.",
       },
       {
         kind: "guide" as const,

@@ -35,9 +35,7 @@ const embedTextsInputSchema = z.object({
 });
 
 function embeddingsOutputSchema(expectedCount: number) {
-  return z
-    .array(z.array(z.number().finite()).min(1))
-    .length(expectedCount);
+  return z.array(z.array(z.number().finite()).min(1)).length(expectedCount);
 }
 
 export type UtcMonthRange = {
@@ -164,7 +162,9 @@ export function createDrizzleAiPortStore(db: Db): AiPortStore {
         .where(and(gte(aiRun.createdAt, start), lt(aiRun.createdAt, end)));
       const total = Number(row?.spent ?? "0");
       if (!Number.isSafeInteger(total) || total < 0) {
-        throw new RangeError("ai-port: monthly spend exceeds safe integer range");
+        throw new RangeError(
+          "ai-port: monthly spend exceeds safe integer range",
+        );
       }
       return total;
     },
@@ -267,7 +267,8 @@ export function createAiPort(options: CreateAiPortOptions): AiPort {
   const provider = nonBlankString.parse(options.adapter.provider);
   const nowFn = options.now ?? (() => new Date());
   const resolveConfig = (): AiPortConfig =>
-    options.config ?? (options.getConfig ? options.getConfig() : readAiPortEnv());
+    options.config ??
+    (options.getConfig ? options.getConfig() : readAiPortEnv());
   const resolveStore = (): AiPortStore =>
     options.store ?? createDrizzleAiPortStore(options.db ?? getDb());
 
@@ -510,7 +511,8 @@ export function createAiPort(options: CreateAiPortOptions): AiPort {
           provider,
           model,
           inputHash,
-          errorMessage: "Provider returned non-integer or negative usage metrics",
+          errorMessage:
+            "Provider returned non-integer or negative usage metrics",
           durationMs,
         };
       }
@@ -577,7 +579,9 @@ export function createAiPort(options: CreateAiPortOptions): AiPort {
       };
     },
 
-    async embedTexts(input: EmbedTextsInput): Promise<AiPortResult<number[][]>> {
+    async embedTexts(
+      input: EmbedTextsInput,
+    ): Promise<AiPortResult<number[][]>> {
       const startedAt = performance.now();
       const parsedInput = embedTextsInputSchema.parse(input);
       const { model, schemaVersion, texts } = parsedInput;
@@ -788,7 +792,8 @@ export function createAiPort(options: CreateAiPortOptions): AiPort {
           provider,
           model,
           inputHash,
-          errorMessage: "Provider returned non-integer or negative usage metrics",
+          errorMessage:
+            "Provider returned non-integer or negative usage metrics",
           durationMs,
         };
       }

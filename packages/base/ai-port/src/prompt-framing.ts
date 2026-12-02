@@ -75,9 +75,7 @@ export function buildSafePromptEnvelope(
       `index="${index + 1}"`,
       `kind="${escapeAttribute(doc.kind)}"`,
       `label="${escapeAttribute(doc.label)}"`,
-      ...(doc.sourceId
-        ? [`source_id="${escapeAttribute(doc.sourceId)}"`]
-        : []),
+      ...(doc.sourceId ? [`source_id="${escapeAttribute(doc.sourceId)}"`] : []),
     ].join(" ");
     const safeContent = neutralizeReservedTags(doc.content);
     return `<untrusted_data ${attrs}>\n${safeContent}\n</untrusted_data>`;

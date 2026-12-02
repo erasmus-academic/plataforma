@@ -30,8 +30,8 @@ describe("computeCanonicalInputHash", () => {
     expect(() => computeCanonicalInputHash({ n: Number.NaN })).toThrow(
       RangeError,
     );
-    expect(() => computeCanonicalInputHash({ n: Number.POSITIVE_INFINITY })).toThrow(
-      RangeError,
-    );
+    expect(() =>
+      computeCanonicalInputHash({ n: Number.POSITIVE_INFINITY }),
+    ).toThrow(RangeError);
   });
 });

@@ -53,8 +53,7 @@ const warningRatioSchema = z
     if (!/^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(trimmed)) {
       ctx.addIssue({
         code: "custom",
-        message:
-          "AI_BUDGET_WARNING_RATIO must be a finite decimal in (0, 1]",
+        message: "AI_BUDGET_WARNING_RATIO must be a finite decimal in (0, 1]",
       });
       return z.NEVER;
     }
@@ -100,16 +99,13 @@ export function computeWarningThresholdMicroEur(
   if (!Number.isSafeInteger(budgetMicroEur) || budgetMicroEur < 0) {
     throw new RangeError("budgetMicroEur must be a non-negative safe integer");
   }
-  if (
-    !Number.isFinite(warningRatio) ||
-    warningRatio <= 0 ||
-    warningRatio > 1
-  ) {
+  if (!Number.isFinite(warningRatio) || warningRatio <= 0 || warningRatio > 1) {
     throw new RangeError("warningRatio must be in (0, 1]");
   }
   if (budgetMicroEur === 0) return 0;
   const scaledRatio = BigInt(Math.round(warningRatio * RATIO_SCALE));
-  const threshold = (BigInt(budgetMicroEur) * scaledRatio) / BigInt(RATIO_SCALE);
+  const threshold =
+    (BigInt(budgetMicroEur) * scaledRatio) / BigInt(RATIO_SCALE);
   return Number(threshold);
 }
 

@@ -194,9 +194,7 @@ export default async function AiCostPage() {
               </thead>
               <tbody className="divide-y">
                 {summary.byModelAndOperation.map((row) => (
-                  <tr
-                    key={`${row.operation}:${row.provider}:${row.model}`}
-                  >
+                  <tr key={`${row.operation}:${row.provider}:${row.model}`}>
                     <th scope="row" className="p-3 text-start font-medium">
                       {t("operation", { value: row.operation })}
                     </th>

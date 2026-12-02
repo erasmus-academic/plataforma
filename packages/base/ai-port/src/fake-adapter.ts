@@ -47,7 +47,9 @@ function deterministicEmbedding(
     raw.push(intValue / 2_147_483_648);
   }
   const norm = Math.hypot(...raw) || 1;
-  return raw.map((component) => Math.round((component / norm) * 1_000_000) / 1_000_000);
+  return raw.map(
+    (component) => Math.round((component / norm) * 1_000_000) / 1_000_000,
+  );
 }
 
 /**
@@ -115,7 +117,8 @@ export class FakeAiAdapter implements AiProviderAdapter {
         ? rawOutput
         : JSON.stringify(rawOutput ?? null);
     const outputTokens =
-      this.usageOverride?.outputTokens ?? estimateTokens(serializedOutput ?? "");
+      this.usageOverride?.outputTokens ??
+      estimateTokens(serializedOutput ?? "");
     const costMicroEur =
       this.usageOverride?.costMicroEur ?? this.structuredCostMicroEur;
 
