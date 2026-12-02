@@ -173,6 +173,21 @@ export async function getStudyPlanInstitutionId(
   return row?.institutionId ?? null;
 }
 
+/** Resolves the optional centre associated with an institution's degree. */
+export async function getDegreeCentreId(
+  institutionId: string,
+  degreeId: string,
+  executor: Db | DbTransaction = getDb(),
+): Promise<string | null> {
+  const [row] = await executor
+    .select({ centreId: degree.centreId })
+    .from(degree)
+    .where(
+      and(eq(degree.id, degreeId), eq(degree.institutionId, institutionId)),
+    );
+  return row?.centreId ?? null;
+}
+
 export type AcademicSelectionInput = {
   institutionId: string;
   degreeId: string;

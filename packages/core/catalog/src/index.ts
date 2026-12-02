@@ -11,9 +11,11 @@ export {
   type EditionFilter,
   type EditionRecord,
   listCurrentEditions,
+  listCurrentEditionsForInstitutions,
   listEditionHistory,
   listPlanCourses,
   listPublicEditions,
+  type ScreeningCourseEdition,
   verifyCoursesBelongToInstitution,
 } from "./queries.ts";
 export {

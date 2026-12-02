@@ -8,5 +8,13 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ea/audit": "workspace:*",
+    "@ea/catalog": "workspace:*",
+    "@ea/identity": "workspace:*",
+    "@ea/institutions": "workspace:*",
+    "@ea/mobility": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

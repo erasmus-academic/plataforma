@@ -31,6 +31,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I3-01 | Oferta: modelo `programme`, `call`, `agreement` y `offer` en `institutions` con plazos, fuente obligatoria, migración `0009` y permisos mínimos de `ea_app` (#37) | Fernán | Hecho (PR #124) |
 | I3-02 | Evaluación documental de la oferta UAM EPS 2027/28, sus fichas y las convocatorias UAM/URJC ([DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02), #38) | Fernán y Juan | Siguiente paso: revisar las fuentes (D09) y el alcance del conector para UAM. El anexo público de plazas URJC para Ingeniería del Software en Móstoles sigue por localizar |
 | I3-03 | Destinos en estudio del estudiante (`mobility.destination_interest`, migración `0011`), acción `student.destinations.manage` (`UserResource`), rutas `/api/estudiante/destinos` y autoborrado auditado sin PII (#39) | Fernán | Hecho |
+| I3-04 | Cribado determinista de todos los destinos en `@ea/engine` (0 IA, 0 migraciones), acción `student.screening.read` (`UserResource`) y ruta `GET /api/estudiante/cribado` (#40) | Fernán | Hecho |
 | S-01 | IP real del cliente tras el proxy de Container Apps (`advanced.ipAddress` con `x-envoy-external-address`) para el límite de intentos (#43) | Juan | Hecho |
 | S-02 | PostgreSQL con cuentas separadas para aplicación y migración (#44) | Fernán | Hecho |
 | S-03 | Cortafuegos de PostgreSQL en `pruebas` según AR-14 (#45). Red privada en S-13 antes de I2-12 y de cualquier dato de estudiantes reales | Fernán | En `pruebas`, AR-14 verificado en Azure. Red privada pendiente en S-13 ([despliegue verificado](https://github.com/erasmus-academic/plataforma/actions/runs/46735239985)) |
@@ -63,6 +64,7 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
+- 02/12/2026 · I3-04 (#40): cribado determinista de destinos en `@ea/engine` (0 IA, 0 migraciones), acción `student.screening.read` sobre `UserResource`, helpers de solo lectura en `@ea/institutions`, `@ea/catalog` y `@ea/mobility`, ruta `GET /api/estudiante/cribado` (`private, no-store`), auditoría sin PII y pruebas unitarias e integración con casos negativos por actor.
 - 02/12/2026 · I3-03 (#39): lista privada de destinos en estudio del estudiante (`mobility.destination_interest`, migración `0011`, única entrada por destino sin crear un expediente por destino), acción `UserResource` `student.destinations.manage`, validación estricta con origen derivado de `student_context` y oferta verificada en `@ea/institutions`, rutas `/api/estudiante/destinos` y `/api/estudiante/destinos/[interestId]` con `cache-control: private, no-store`, permisos por columna de `ea_app` y pruebas contra actores negativos y manipulación de identificadores.
 - 02/12/2026 · I3-02 (#38) documenta el Excel UAM EPS 2027/28, sus fichas de destino y las convocatorias UAM y URJC. Quedan pendientes la aprobación de fuentes y el conector.
 - 01/12/2026 · I2-08 (#32): contexto académico privado del estudiante (`mobility.student_context`, migración `0010`), primera acción `UserResource` (`student.context.manage`), rutas `/api/estudiante/contexto` y `/api/estudiante/contexto/[contextId]`, autoborrado auditado con IDs opacos y pruebas negativas contra identificadores manipulados y equipo sin consentimiento.
@@ -72,4 +74,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · I1-12 (#22, PR #121) incorpora el back-office de fuentes, revisión y cobertura, con publicación auditada y descarga autenticada de originales sujetos a retención.
 - 01/12/2026 · I1-13 (#23, PR #120) añade `/catalogo`, el permiso de lectura para visitantes y la proyección de ediciones vigentes con enlace al original.
 - 01/12/2026 · I1-08 (#18, PR #119) incorpora el esquema `catalog`, la migración `0008`, la publicación auditada desde capturas revisadas y las consultas de ediciones y planes.
-- 01/12/2026 · I2-04 (#28) incorpora normas con fuente obligatoria, versiones auditadas, evaluación exacta y curación de equipo con verificación en dos pasos. Revisión D09 pendiente.
