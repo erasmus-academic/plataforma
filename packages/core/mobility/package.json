@@ -13,8 +13,10 @@
     "@ea/audit": "workspace:*",
     "@ea/catalog": "workspace:*",
     "@ea/db": "workspace:*",
+    "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/institutions": "workspace:*",
+    "@ea/sources": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   }
