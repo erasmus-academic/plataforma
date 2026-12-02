@@ -97,18 +97,24 @@ async function createEditionFixture({
   );
   const extracted = await extractCapture({
     captureId,
-    bytes,
-    contentType: "text/html",
     profile,
+    files: {
+      get: async () => bytes,
+      put: async () => {
+        throw new Error("Unexpected file write");
+      },
+      exists: async () => true,
+    },
   });
   await recordCaptureReview({
     captureId,
-    decision: "accepted",
-    reviewerId: actor,
+    decision: "published",
+    decidedBy: actor,
     notes: "Synthetic review for I2-05a embedding test.",
   });
   const refs: FieldFragmentRefs = {};
   for (const fragment of extracted.fragments) {
+    if (fragment.field === "section") continue;
     const field = fragment.field as keyof FieldFragmentRefs;
     const list = refs[field] ?? [];
     list.push(fragment.id);
