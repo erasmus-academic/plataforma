@@ -723,8 +723,10 @@ describe("authorize: student.context.manage (UserResource, I2-08)", () => {
   });
 });
 
-describe("authorize: student.screening.read (UserResource, I3-04)", () => {
-  const action = "student.screening.read";
+describe.each([
+  ["student.destinations.manage", "I3-03"] as const,
+  ["student.screening.read", "I3-04"] as const,
+])("authorize: %s (UserResource, %s)", (action, _pkg) => {
   const ownResource = {
     kind: "user" as const,
     ownerUserId: "user_1",
@@ -772,7 +774,7 @@ describe("authorize: student.screening.read (UserResource, I3-04)", () => {
     expect(authorize(dualRoleOwner, action, ownResource, NOW)).toEqual(allowed);
   });
 
-  it("denies another student (global or same institution) from reading another user's screening", () => {
+  it("denies another student (global or same institution) from accessing another user's resource", () => {
     const otherGlobalStudent = user([membership("student")], true);
     expect(
       authorize(otherGlobalStudent, action, otherUserResource, NOW),
@@ -847,7 +849,7 @@ describe("authorize: student.screening.read (UserResource, I3-04)", () => {
     );
   });
 
-  it("denies wrong resource kinds at runtime and at compile time", () => {
+  it("denies wrong or missing resource kinds at runtime and at compile time", () => {
     const actor = user([membership("student")], true);
     expect(authorize(actor, action, GLOBAL_RESOURCE as never, NOW)).toEqual(
       denied("forbidden"),
@@ -863,7 +865,7 @@ describe("authorize: student.screening.read (UserResource, I3-04)", () => {
     expect(authorize(actor, action, undefined as never, NOW)).toEqual(
       denied("forbidden"),
     );
-    // @ts-expect-error: student.screening.read requires a UserResource.
+    // @ts-expect-error: student.screening.read and student.destinations.manage require a UserResource.
     const decision = authorize(actor, action, GLOBAL_RESOURCE, NOW);
     expect(decision).toEqual(denied("forbidden"));
   });

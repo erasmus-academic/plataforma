@@ -59,6 +59,7 @@ export type ResourceFor = {
   "catalog.public.read": GlobalResource;
   "student.area.enter": GlobalResource;
   "student.context.manage": UserResource;
+  "student.destinations.manage": UserResource;
   "student.screening.read": UserResource;
   "team.backoffice.enter": GlobalResource;
   "team.institutions.manage": GlobalResource;
@@ -74,6 +75,7 @@ const EXPECTED_KIND: { [A in Action]: ResourceFor[A]["kind"] } = {
   "catalog.public.read": "global",
   "student.area.enter": "global",
   "student.context.manage": "user",
+  "student.destinations.manage": "user",
   "student.screening.read": "user",
   "team.backoffice.enter": "global",
   "team.institutions.manage": "global",
@@ -195,6 +197,7 @@ export function authorize<A extends Action>(
         ? ALLOW
         : FORBIDDEN;
     case "student.context.manage":
+    case "student.destinations.manage":
     case "student.screening.read":
       return ownsResource(actor, resource) &&
         hasActiveMembership(actor, "student", resource, now)

@@ -1,5 +1,5 @@
 import { recordAuditEvent } from "@ea/audit";
-import { getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { and, asc, eq, gte, isNull, lte, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { SaveResult } from "./registry.ts";
@@ -484,4 +484,63 @@ export async function listOffers(
     );
 
   return rows;
+}
+
+export type DestinationReferenceInput = {
+  originInstitutionId: string;
+  destinationInstitutionId: string;
+  offerId: string | null;
+};
+
+export type ResolvedDestinationReference =
+  | {
+      valid: true;
+      destinationInstitutionId: string;
+      offerId: string | null;
+    }
+  | { valid: false };
+
+/**
+ * Verifies that `destinationInstitutionId` exists (and differs from
+ * `originInstitutionId`) and, when an `offerId` is provided, that the offer
+ * exists, belongs to `originInstitutionId`, and its agreement targets
+ * `destinationInstitutionId`.
+ */
+export async function resolveDestinationReference(
+  input: DestinationReferenceInput,
+  executor: Db | DbTransaction = getDb(),
+): Promise<ResolvedDestinationReference> {
+  if (input.originInstitutionId === input.destinationInstitutionId) {
+    return { valid: false };
+  }
+
+  const [dest] = await executor
+    .select({ id: institution.id })
+    .from(institution)
+    .where(eq(institution.id, input.destinationInstitutionId));
+  if (!dest) return { valid: false };
+
+  if (input.offerId !== null) {
+    const [matchedOffer] = await executor
+      .select({ id: offer.id })
+      .from(offer)
+      .innerJoin(agreement, eq(offer.agreementId, agreement.id))
+      .where(
+        and(
+          eq(offer.id, input.offerId),
+          eq(offer.originInstitutionId, input.originInstitutionId),
+          eq(
+            agreement.destinationInstitutionId,
+            input.destinationInstitutionId,
+          ),
+        ),
+      );
+    if (!matchedOffer) return { valid: false };
+  }
+
+  return {
+    valid: true,
+    destinationInstitutionId: input.destinationInstitutionId,
+    offerId: input.offerId,
+  };
 }
