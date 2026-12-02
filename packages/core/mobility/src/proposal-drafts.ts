@@ -1,0 +1,617 @@
+import { recordAuditEvent } from "@ea/audit";
+import { listEditionSnapshotsByIds } from "@ea/catalog";
+import { type DbTransaction, getDb } from "@ea/db";
+import { type Actor, authorize } from "@ea/identity";
+import { listInstitutionsByIds, listRulesByIds } from "@ea/institutions";
+import { listFragmentsByIds } from "@ea/sources";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import {
+  canManageOwnEmptyProposals,
+  type ProposalAuthError,
+  pgErrorCode,
+  resourceFromProposalRow,
+} from "./proposal-auth.ts";
+import type { ProposalBlock } from "./proposal-types.ts";
+import { proposalDraft, studentContext } from "./schema.ts";
+import {
+  draftIdSchema,
+  proposalDraftSaveInput,
+  proposalDraftUpdateInput,
+} from "./validation.ts";
+
+export type ProposalDraftRecord = typeof proposalDraft.$inferSelect;
+
+export type ProposalTarget = {
+  ownerUserId?: string;
+};
+
+export type ListProposalDraftsResult =
+  | { ok: true; drafts: ProposalDraftRecord[] }
+  | { ok: false; error: ProposalAuthError };
+
+export type GetProposalDraftResult =
+  | { ok: true; draft: ProposalDraftRecord | null }
+  | { ok: false; error: ProposalAuthError | "invalid" };
+
+export type SaveProposalDraftResult =
+  | { ok: true; draft: ProposalDraftRecord; created: boolean }
+  | { ok: false; error: "conflict"; currentRevision: number }
+  | {
+      ok: false;
+      error:
+        | ProposalAuthError
+        | "invalid"
+        | "not_found"
+        | "context_required"
+        | "reference";
+    };
+
+export type DeleteProposalDraftResult =
+  | { ok: true; deleted: boolean; id: string | null }
+  | { ok: false; error: ProposalAuthError | "invalid" };
+
+export async function verifyDraftReferences(
+  tx: DbTransaction,
+  originInstitutionId: string,
+  destinationInstitutionId: string,
+  blocks: readonly ProposalBlock[],
+): Promise<boolean> {
+  if (originInstitutionId === destinationInstitutionId) return false;
+
+  const institutions = await listInstitutionsByIds(
+    [originInstitutionId, destinationInstitutionId],
+    tx,
+  );
+  if (institutions.length !== 2) return false;
+
+  const originEditionIds = new Set<string>();
+  const destinationEditionIds = new Set<string>();
+  const ruleIds = new Set<string>();
+  const fragmentIds = new Set<string>();
+
+  for (const block of blocks) {
+    for (const item of block.originItems) {
+      if (item.editionId) originEditionIds.add(item.editionId);
+    }
+    for (const item of block.destinationItems) {
+      if (item.editionId) destinationEditionIds.add(item.editionId);
+    }
+    for (const ruleId of block.ruleIds) {
+      ruleIds.add(ruleId);
+    }
+    for (const citation of block.citations) {
+      if (citation.fragmentId) fragmentIds.add(citation.fragmentId);
+    }
+  }
+
+  const allEditionIds = [
+    ...new Set([...originEditionIds, ...destinationEditionIds]),
+  ];
+  if (allEditionIds.length > 0) {
+    const editions = await listEditionSnapshotsByIds(allEditionIds, tx);
+    const byId = new Map(editions.map((ed) => [ed.editionId, ed]));
+    for (const id of originEditionIds) {
+      const ed = byId.get(id);
+      if (!ed || ed.institutionId !== originInstitutionId) return false;
+    }
+    for (const id of destinationEditionIds) {
+      const ed = byId.get(id);
+      if (!ed || ed.institutionId !== destinationInstitutionId) return false;
+    }
+  }
+
+  if (ruleIds.size > 0) {
+    const rules = await listRulesByIds([...ruleIds], tx);
+    if (rules.length !== ruleIds.size) return false;
+  }
+
+  if (fragmentIds.size > 0) {
+    const fragments = await listFragmentsByIds([...fragmentIds], tx);
+    if (fragments.length !== fragmentIds.size) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Lists a student's private proposal drafts ordered by most recently updated.
+ * Authorizes `student.proposals.manage` against every row read from PostgreSQL.
+ */
+export async function listProposalDrafts(
+  actor: Actor,
+  target: ProposalTarget = {},
+  now: Date = new Date(),
+): Promise<ListProposalDraftsResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+
+  const db = getDb();
+  const ownerLookup = target.ownerUserId ?? actor.userId;
+  const rows = await db
+    .select()
+    .from(proposalDraft)
+    .where(eq(proposalDraft.userId, ownerLookup))
+    .orderBy(desc(proposalDraft.updatedAt), asc(proposalDraft.id));
+
+  if (rows.length > 0) {
+    for (const row of rows) {
+      const decision = authorize(
+        actor,
+        "student.proposals.manage",
+        resourceFromProposalRow(row),
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
+      }
+    }
+    return { ok: true, drafts: rows };
+  }
+
+  if (target.ownerUserId && target.ownerUserId !== actor.userId) {
+    const decision = authorize(
+      actor,
+      "student.proposals.manage",
+      { kind: "user", ownerUserId: target.ownerUserId, institutionId: null },
+      now,
+    );
+    return {
+      ok: false,
+      error: decision.allowed ? "forbidden" : decision.reason,
+    };
+  }
+
+  const [ctx] = await db
+    .select({
+      userId: studentContext.userId,
+      institutionId: studentContext.institutionId,
+    })
+    .from(studentContext)
+    .where(eq(studentContext.userId, actor.userId));
+
+  if (ctx) {
+    const decision = authorize(
+      actor,
+      "student.proposals.manage",
+      {
+        kind: "user",
+        ownerUserId: ctx.userId,
+        institutionId: ctx.institutionId,
+      },
+      now,
+    );
+    if (!decision.allowed) {
+      return { ok: false, error: decision.reason };
+    }
+    return { ok: true, drafts: [] };
+  }
+
+  if (!canManageOwnEmptyProposals(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  return { ok: true, drafts: [] };
+}
+
+/**
+ * Reads a single proposal draft after authorizing `student.proposals.manage`
+ * against the `UserResource` built strictly from PostgreSQL.
+ */
+export async function getProposalDraft(
+  actor: Actor,
+  draftId: string,
+  now: Date = new Date(),
+): Promise<GetProposalDraftResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!draftIdSchema.safeParse(draftId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const [row] = await getDb()
+    .select()
+    .from(proposalDraft)
+    .where(eq(proposalDraft.id, draftId));
+
+  if (row) {
+    const decision = authorize(
+      actor,
+      "student.proposals.manage",
+      resourceFromProposalRow(row),
+      now,
+    );
+    if (!decision.allowed) {
+      return { ok: false, error: decision.reason };
+    }
+    return { ok: true, draft: row };
+  }
+
+  if (!canManageOwnEmptyProposals(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  return { ok: true, draft: null };
+}
+
+/**
+ * Creates or updates a proposal draft with optimistic concurrency control
+ * (`expectedRevision`). When `expectedRevision` does not match the stored
+ * `revision`, returns `{ ok: false, error: "conflict", currentRevision }`
+ * without overwriting the draft.
+ */
+export async function saveProposalDraft(
+  actor: Actor,
+  input: unknown,
+  options: { draftId?: string; now?: Date } = {},
+): Promise<SaveProposalDraftResult> {
+  const now = options.now ?? new Date();
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+
+  if (options.draftId !== undefined) {
+    if (!draftIdSchema.safeParse(options.draftId).success) {
+      return { ok: false, error: "invalid" };
+    }
+    const targetDraftId = options.draftId;
+
+    return getDb().transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(proposalDraft)
+        .where(eq(proposalDraft.id, targetDraftId));
+
+      if (row) {
+        const decision = authorize(
+          actor,
+          "student.proposals.manage",
+          resourceFromProposalRow(row),
+          now,
+        );
+        if (!decision.allowed) {
+          return { ok: false, error: decision.reason };
+        }
+      } else if (!canManageOwnEmptyProposals(actor, now)) {
+        return { ok: false, error: "forbidden" };
+      }
+
+      const parsed = proposalDraftUpdateInput.safeParse(input);
+      if (!parsed.success) {
+        return { ok: false, error: "invalid" };
+      }
+      if (!row) {
+        return { ok: false, error: "not_found" };
+      }
+      if (
+        parsed.data.destinationInstitutionId !== undefined &&
+        parsed.data.destinationInstitutionId !== row.destinationInstitutionId
+      ) {
+        return { ok: false, error: "invalid" };
+      }
+
+      if (
+        parsed.data.expectedRevision === undefined ||
+        parsed.data.expectedRevision !== row.revision
+      ) {
+        return {
+          ok: false,
+          error: "conflict",
+          currentRevision: row.revision,
+        };
+      }
+
+      const validRefs = await verifyDraftReferences(
+        tx,
+        row.originInstitutionId,
+        row.destinationInstitutionId,
+        parsed.data.blocks,
+      );
+      if (!validRefs) {
+        return { ok: false, error: "reference" };
+      }
+
+      const [updated] = await tx
+        .update(proposalDraft)
+        .set({
+          academicYear: parsed.data.academicYear,
+          period: parsed.data.period,
+          title: parsed.data.title,
+          revision: sql`${proposalDraft.revision} + 1`,
+          blocks: parsed.data.blocks,
+          doubts: parsed.data.doubts,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(proposalDraft.id, row.id),
+            eq(proposalDraft.revision, parsed.data.expectedRevision),
+          ),
+        )
+        .returning();
+
+      if (!updated) {
+        const [latest] = await tx
+          .select({ revision: proposalDraft.revision })
+          .from(proposalDraft)
+          .where(eq(proposalDraft.id, row.id));
+        return {
+          ok: false,
+          error: "conflict",
+          currentRevision: latest?.revision ?? row.revision,
+        };
+      }
+
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.proposal_draft_updated",
+          subjectType: "proposal_draft",
+          subjectId: updated.id,
+          metadata: { revision: updated.revision },
+        },
+        tx,
+      );
+
+      return { ok: true, draft: updated, created: false };
+    });
+  }
+
+  if (!canManageOwnEmptyProposals(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  const parsed = proposalDraftSaveInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(proposalDraft)
+        .where(
+          and(
+            eq(proposalDraft.userId, actor.userId),
+            eq(
+              proposalDraft.destinationInstitutionId,
+              parsed.data.destinationInstitutionId,
+            ),
+          ),
+        );
+
+      if (existing) {
+        const decision = authorize(
+          actor,
+          "student.proposals.manage",
+          resourceFromProposalRow(existing),
+          now,
+        );
+        if (!decision.allowed) {
+          return { ok: false, error: decision.reason };
+        }
+
+        if (
+          parsed.data.expectedRevision === undefined ||
+          parsed.data.expectedRevision !== existing.revision
+        ) {
+          return {
+            ok: false,
+            error: "conflict",
+            currentRevision: existing.revision,
+          };
+        }
+
+        const validRefs = await verifyDraftReferences(
+          tx,
+          existing.originInstitutionId,
+          existing.destinationInstitutionId,
+          parsed.data.blocks,
+        );
+        if (!validRefs) {
+          return { ok: false, error: "reference" };
+        }
+
+        const [updated] = await tx
+          .update(proposalDraft)
+          .set({
+            academicYear: parsed.data.academicYear,
+            period: parsed.data.period,
+            title: parsed.data.title,
+            revision: sql`${proposalDraft.revision} + 1`,
+            blocks: parsed.data.blocks,
+            doubts: parsed.data.doubts,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(proposalDraft.id, existing.id),
+              eq(proposalDraft.revision, parsed.data.expectedRevision),
+            ),
+          )
+          .returning();
+
+        if (!updated) {
+          const [latest] = await tx
+            .select({ revision: proposalDraft.revision })
+            .from(proposalDraft)
+            .where(eq(proposalDraft.id, existing.id));
+          return {
+            ok: false,
+            error: "conflict",
+            currentRevision: latest?.revision ?? existing.revision,
+          };
+        }
+
+        await recordAuditEvent(
+          {
+            actorUserId: actor.userId,
+            action: "mobility.proposal_draft_updated",
+            subjectType: "proposal_draft",
+            subjectId: updated.id,
+            metadata: { revision: updated.revision },
+          },
+          tx,
+        );
+
+        return { ok: true, draft: updated, created: false };
+      }
+
+      const [ctx] = await tx
+        .select({
+          userId: studentContext.userId,
+          institutionId: studentContext.institutionId,
+        })
+        .from(studentContext)
+        .where(eq(studentContext.userId, actor.userId));
+
+      if (!ctx) {
+        return { ok: false, error: "context_required" };
+      }
+
+      const decision = authorize(
+        actor,
+        "student.proposals.manage",
+        {
+          kind: "user",
+          ownerUserId: ctx.userId,
+          institutionId: ctx.institutionId,
+        },
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
+      }
+
+      if (parsed.data.expectedRevision !== undefined) {
+        return { ok: false, error: "conflict", currentRevision: 0 };
+      }
+
+      const validRefs = await verifyDraftReferences(
+        tx,
+        ctx.institutionId,
+        parsed.data.destinationInstitutionId,
+        parsed.data.blocks,
+      );
+      if (!validRefs) {
+        return { ok: false, error: "reference" };
+      }
+
+      const [created] = await tx
+        .insert(proposalDraft)
+        .values({
+          userId: actor.userId,
+          originInstitutionId: ctx.institutionId,
+          destinationInstitutionId: parsed.data.destinationInstitutionId,
+          academicYear: parsed.data.academicYear,
+          period: parsed.data.period,
+          title: parsed.data.title,
+          revision: 1,
+          blocks: parsed.data.blocks,
+          doubts: parsed.data.doubts,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      if (!created) {
+        throw new Error("proposal_draft insert returned no row");
+      }
+
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.proposal_draft_created",
+          subjectType: "proposal_draft",
+          subjectId: created.id,
+          metadata: { revision: created.revision },
+        },
+        tx,
+      );
+
+      return { ok: true, draft: created, created: true };
+    });
+  } catch (error) {
+    const code = pgErrorCode(error);
+    if (code === "23505") {
+      const [current] = await getDb()
+        .select({ revision: proposalDraft.revision })
+        .from(proposalDraft)
+        .where(
+          and(
+            eq(proposalDraft.userId, actor.userId),
+            eq(
+              proposalDraft.destinationInstitutionId,
+              parsed.data.destinationInstitutionId,
+            ),
+          ),
+        );
+      return {
+        ok: false,
+        error: "conflict",
+        currentRevision: current?.revision ?? 1,
+      };
+    }
+    if (code === "23514") {
+      return { ok: false, error: "invalid" };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Deletes a proposal draft belonging to the authenticated student without
+ * touching any immutable saved versions.
+ */
+export async function deleteProposalDraft(
+  actor: Actor,
+  draftId: string,
+  now: Date = new Date(),
+): Promise<DeleteProposalDraftResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!draftIdSchema.safeParse(draftId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  return getDb().transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(proposalDraft)
+      .where(eq(proposalDraft.id, draftId));
+
+    if (row) {
+      const decision = authorize(
+        actor,
+        "student.proposals.manage",
+        resourceFromProposalRow(row),
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
+      }
+
+      await tx.delete(proposalDraft).where(eq(proposalDraft.id, row.id));
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.proposal_draft_deleted",
+          subjectType: "proposal_draft",
+          subjectId: row.id,
+        },
+        tx,
+      );
+
+      return { ok: true, deleted: true, id: row.id };
+    }
+
+    if (!canManageOwnEmptyProposals(actor, now)) {
+      return { ok: false, error: "forbidden" };
+    }
+
+    return { ok: true, deleted: false, id: null };
+  });
+}

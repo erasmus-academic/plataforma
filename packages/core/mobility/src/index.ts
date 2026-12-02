@@ -17,6 +17,19 @@ export {
   type UpdateDestinationInterestResult,
   updateDestinationInterest,
 } from "./destination-interest.ts";
+export type { ProposalAuthError } from "./proposal-auth.ts";
+export {
+  type DeleteProposalDraftResult,
+  deleteProposalDraft,
+  type GetProposalDraftResult,
+  getProposalDraft,
+  type ListProposalDraftsResult,
+  listProposalDrafts,
+  type ProposalDraftRecord,
+  type ProposalTarget,
+  type SaveProposalDraftResult,
+  saveProposalDraft,
+} from "./proposal-drafts.ts";
 export { renderProposalPdf } from "./proposal-pdf.ts";
 export {
   PROPOSAL_RECOMMENDATION_NOTICE,
