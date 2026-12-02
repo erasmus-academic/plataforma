@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   createCourseDraft,
@@ -90,6 +90,33 @@ async function requireSavedId(
   const res = await promise;
   if (!res.ok) throw new Error(res.error);
   return res.id;
+}
+
+/** Files in the directory the HTTP routes use as their file store. */
+async function countStoredFiles(): Promise<number> {
+  try {
+    const entries = await readdir(process.env.FILES_LOCAL_DIR ?? "", {
+      recursive: true,
+      withFileTypes: true,
+    });
+    return entries.filter((entry) => entry.isFile()).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Persistent effects that exporting a version leaves behind. */
+async function exportEffectsFor(versionId: string) {
+  const { rows } = await sql().query(
+    `SELECT
+       (SELECT count(*)::int FROM mobility.proposal_export
+         WHERE version_id = $1) AS rows,
+       (SELECT count(*)::int FROM audit.event
+         WHERE action = 'mobility.proposal_exported'
+           AND metadata->>'versionId' = $1) AS "auditEvents"`,
+    [versionId],
+  );
+  return rows[0] as { rows: number; auditEvents: number };
 }
 
 function makeActor(
@@ -1136,6 +1163,28 @@ describe("proposal route handlers, negative actors and ID tampering protection (
     expect(replayPayload.created).toBe(false);
     expect(replayPayload.version.id).toBe(versionA.id);
 
+    // 5a. GET is read-only (S-17): before any POST there is no export, so it
+    // answers 404 and writes no blob, no row and no audit event.
+    const storedFilesBefore = await countStoredFiles();
+    const exportGetEarly = await getExportPdfRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/versiones/${versionA.id}/exportar`,
+        "GET",
+        headersA,
+      ),
+      { params: Promise.resolve({ versionId: versionA.id }) },
+    );
+    expect(exportGetEarly.status).toBe(404);
+    expect(exportGetEarly.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    expect(await exportGetEarly.json()).toEqual({ error: "not_found" });
+    expect(await countStoredFiles()).toBe(storedFilesBefore);
+    expect(await exportEffectsFor(versionA.id)).toEqual({
+      rows: 0,
+      auditEvents: 0,
+    });
+
     // 5. Export PDF via POST and GET -> exact security headers & valid PDF bytes.
     const exportPostRes = await postExportPdfRoute(
       makeRequest(
@@ -1171,6 +1220,10 @@ describe("proposal route handlers, negative actors and ID tampering protection (
     );
     expect(exportGetRes.status).toBe(200);
     expect(new Uint8Array(await exportGetRes.arrayBuffer())).toEqual(postBytes);
+    expect(await exportEffectsFor(versionA.id)).toEqual({
+      rows: 1,
+      auditEvents: 1,
+    });
 
     // 6. Negative actors + ID tampering MUST receive 403 on all student A resources.
     const negativeActors: Array<[string, Headers]> = [
