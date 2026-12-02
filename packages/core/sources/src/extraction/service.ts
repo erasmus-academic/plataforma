@@ -287,3 +287,37 @@ export async function listFragmentsByIds(
     .where(inArray(fragment.id, uniqueIds))
     .orderBy(asc(fragment.id));
 }
+
+/**
+ * Batch-reads PII-free citable fragments and capture provenance for a set of
+ * extractions, ordered deterministically by extraction, orderIndex and id
+ * (I2-06a).
+ */
+export async function listFragmentsForExtractions(
+  extractionIds: readonly string[],
+  executor: Executor = getDb(),
+): Promise<FragmentSnapshotRecord[]> {
+  const uniqueIds = [...new Set(extractionIds)];
+  if (uniqueIds.length === 0) return [];
+  return executor
+    .select({
+      id: fragment.id,
+      extractionId: fragment.extractionId,
+      captureId: fragment.captureId,
+      field: fragment.field,
+      orderIndex: fragment.orderIndex,
+      text: fragment.text,
+      locator: fragment.locator,
+      sourceUrl: capture.sourceUrl,
+      capturedAt: capture.capturedAt,
+      textFingerprint: capture.normalizedTextSha256,
+    })
+    .from(fragment)
+    .innerJoin(capture, eq(fragment.captureId, capture.id))
+    .where(inArray(fragment.extractionId, uniqueIds))
+    .orderBy(
+      asc(fragment.extractionId),
+      asc(fragment.orderIndex),
+      asc(fragment.id),
+    );
+}
