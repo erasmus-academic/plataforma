@@ -114,6 +114,44 @@ export {
   selectCurrentEditionsPerCourse,
 } from "./coverage.ts";
 export {
+  EvaluationDatasetError,
+  parseEvaluationSuiteJson,
+  parsePublicEvaluationCsv,
+} from "./evaluation-csv.ts";
+export { createSyntheticEvaluationFixture } from "./evaluation-fixture.ts";
+export {
+  auditAnalysisOutcomeInvariants,
+  auditBaseLayerInvariants,
+  formatEvaluationGateReport,
+  runEvaluationGate,
+} from "./evaluation-gate.ts";
+export {
+  type BaseLayerLabelThresholds,
+  type ConfusionMatrix,
+  type CriticalErrorCode,
+  type CriticalErrorFinding,
+  criticalErrorCodes,
+  DEFAULT_EVALUATION_K_VALUES,
+  DEFAULT_EVALUATION_MAX_P95_MS,
+  type EvaluationGateOptions,
+  type EvaluationGateReport,
+  type EvaluationLabel,
+  type EvaluationPairExpectation,
+  type EvaluationPredictedLabel,
+  type EvaluationPublicCsvRow,
+  type EvaluationScenarioInput,
+  evaluationLabelSchema,
+  evaluationLabels,
+  type LabelScoreMetrics,
+  type LatencySummaryMs,
+  type LayerEvaluationMetrics,
+  type LlmLayerDelta,
+  type RecallAtKMetric,
+  type RegulatoryEligibility,
+  regulatoryEligibilitySchema,
+  regulatoryEligibilityValues,
+} from "./evaluation-types.ts";
+export {
   classifyScreenedCourse,
   screenDestinations,
 } from "./screening.ts";

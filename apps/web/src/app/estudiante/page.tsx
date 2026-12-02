@@ -22,6 +22,11 @@ export default async function EstudiantePage() {
         </Link>
       </p>
       <p>
+        <Link href="/estudiante/analisis" className="underline">
+          {t("Student.analysisLink")}
+        </Link>
+      </p>
+      <p>
         <Link href="/cuenta/seguridad" className="underline">
           {t("Common.accountSecurityLink")}
         </Link>
