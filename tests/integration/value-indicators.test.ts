@@ -349,7 +349,9 @@ describe("I2-13 value indicators report against PostgreSQL (ea_app) and worker",
       .spyOn(process.stdout, "write")
       .mockImplementation((chunk: string | Uint8Array) => {
         loggedLines.push(
-          typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+          typeof chunk === "string"
+            ? chunk
+            : Buffer.from(chunk).toString("utf8"),
         );
         return true;
       });
@@ -358,7 +360,10 @@ describe("I2-13 value indicators report against PostgreSQL (ea_app) and worker",
       const payload = buildValueIndicatorsJobPayload({
         academicYear: TEST_ACADEMIC_YEAR,
       });
-      const firstQueue = await enqueue(mobilityValueIndicatorsReportJob, payload);
+      const firstQueue = await enqueue(
+        mobilityValueIndicatorsReportJob,
+        payload,
+      );
       expect(firstQueue.enqueued).toBe(true);
       if (!firstQueue.enqueued) return;
 

@@ -9,11 +9,11 @@ import type {
   ValueIndicatorContextRow,
   ValueIndicatorDoubtState,
   ValueIndicatorDraftRow,
-  ValueIndicatorVersionRow,
   ValueIndicatorsAggregationInput,
   ValueIndicatorsGroup,
   ValueIndicatorsReport,
   ValueIndicatorsReportOptions,
+  ValueIndicatorVersionRow,
 } from "./value-indicators-types.ts";
 
 const MS_PER_HOUR = 3_600_000;
@@ -48,7 +48,11 @@ function collectOpenDoubtIds(
 ): Set<string> {
   const openIds = new Set<string>();
   for (const doubt of doubts) {
-    if (!doubt.resolved && typeof doubt.id === "string" && doubt.id.length > 0) {
+    if (
+      !doubt.resolved &&
+      typeof doubt.id === "string" &&
+      doubt.id.length > 0
+    ) {
       openIds.add(doubt.id);
     }
   }
@@ -130,7 +134,10 @@ export function aggregateValueIndicators(
     if (!firstVersion || !finalVersion) continue;
 
     const context = contextByUser.get(firstVersion.userId);
-    if (!context || context.institutionId !== firstVersion.originInstitutionId) {
+    if (
+      !context ||
+      context.institutionId !== firstVersion.originInstitutionId
+    ) {
       omittedWithoutContextProposalsCount += 1;
       continue;
     }
@@ -201,7 +208,9 @@ export function aggregateValueIndicators(
     acc.openDoubtsFinalVersionTotal += finalOpenIds.size;
 
     for (const version of sortedVersions) {
-      acc.openDoubtsAllVersionsTotal += collectOpenDoubtIds(version.doubts).size;
+      acc.openDoubtsAllVersionsTotal += collectOpenDoubtIds(
+        version.doubts,
+      ).size;
     }
 
     let closedCount = 0;

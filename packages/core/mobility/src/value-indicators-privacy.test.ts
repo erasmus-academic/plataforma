@@ -20,7 +20,17 @@ describe("value indicators k-anonymity and privacy guarantees", () => {
   it("enforces hard floor minGroupSize >= 5 and rejects invalid options without echoing input", () => {
     expect(MIN_VALUE_INDICATORS_GROUP_SIZE).toBe(5);
 
-    for (const invalidSize of [-1, 0, 1, 2, 3, 4, 4.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const invalidSize of [
+      -1,
+      0,
+      1,
+      2,
+      3,
+      4,
+      4.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
       expect(() =>
         aggregateValueIndicators(
           { contexts: [], drafts: [], versions: [] },

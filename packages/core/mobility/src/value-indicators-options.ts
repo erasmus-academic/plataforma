@@ -53,10 +53,7 @@ export function resolveValueIndicatorsOptions(
   }
 
   const generatedAt = options.generatedAt ?? new Date();
-  if (
-    !(generatedAt instanceof Date) ||
-    Number.isNaN(generatedAt.getTime())
-  ) {
+  if (!(generatedAt instanceof Date) || Number.isNaN(generatedAt.getTime())) {
     throw new InvalidValueIndicatorsOptionsError(
       "generatedAt must be a valid Date",
     );

@@ -29,12 +29,12 @@ describe("parseValueIndicatorsArgs", () => {
   });
 
   it("rejects min-group-size below 5, emails, invalid academic years and unknown flags", () => {
-    expect(() =>
-      parseValueIndicatorsArgs(["--min-group-size", "4"]),
-    ).toThrow(InvalidValueIndicatorsOptionsError);
-    expect(() =>
-      parseValueIndicatorsArgs(["--min-group-size=-5"]),
-    ).toThrow(InvalidValueIndicatorsOptionsError);
+    expect(() => parseValueIndicatorsArgs(["--min-group-size", "4"])).toThrow(
+      InvalidValueIndicatorsOptionsError,
+    );
+    expect(() => parseValueIndicatorsArgs(["--min-group-size=-5"])).toThrow(
+      InvalidValueIndicatorsOptionsError,
+    );
     expect(() =>
       parseValueIndicatorsArgs(["--min-group-size", "five"]),
     ).toThrow(InvalidValueIndicatorsOptionsError);

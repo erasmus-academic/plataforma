@@ -68,7 +68,9 @@ export async function generateValueIndicatorsReport(
         destinationInstitutionId: proposalVersion.destinationInstitutionId,
         versionNumber: proposalVersion.versionNumber,
         createdAt: proposalVersion.createdAt,
-        academicYear: sql<string | null>`${proposalVersion.snapshot}->>'academicYear'`,
+        academicYear: sql<
+          string | null
+        >`${proposalVersion.snapshot}->>'academicYear'`,
         doubts: sql<unknown>`${proposalVersion.snapshot}->'doubts'`,
       })
       .from(proposalVersion),
