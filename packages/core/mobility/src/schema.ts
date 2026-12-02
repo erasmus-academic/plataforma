@@ -224,10 +224,7 @@ export const proposalVersion = mobility.table(
       "proposal_version_distinct_institutions",
       sql`${table.originInstitutionId} <> ${table.destinationInstitutionId}`,
     ),
-    check(
-      "proposal_version_number_positive",
-      sql`${table.versionNumber} >= 1`,
-    ),
+    check("proposal_version_number_positive", sql`${table.versionNumber} >= 1`),
     check(
       "proposal_version_idempotency_nonempty",
       sql`${table.idempotencyKey} ~ '[^[:space:]]' AND char_length(${table.idempotencyKey}) <= 200`,

@@ -232,8 +232,10 @@ describe("renderProposalPdf (I2-10)", () => {
   });
 
   it("paginates cleanly across multiple pages with NO OFICIAL in every page footer", () => {
+    const sampleBlock = makeSnapshot().blocks[0];
+    if (!sampleBlock) throw new Error("Expected sample block");
     const manyBlocks = Array.from({ length: 14 }, (_, i) => ({
-      ...makeSnapshot().blocks[0]!,
+      ...sampleBlock,
       id: `bloque-${i + 1}`,
       notes: `Nota detallada del bloque ${i + 1} para comprobar el salto automático de página sin desbordar márgenes.`,
     }));

@@ -272,7 +272,8 @@ describe("proposal draft and version validation (I2-10)", () => {
         citations: [
           {
             fragmentId,
-            quote: "Se estudian algoritmos voraces, grafos y programación dinámica.",
+            quote:
+              "Se estudian algoritmos voraces, grafos y programación dinámica.",
             sourceUrl: "https://destino.example.test/inf234",
             capturedAt: "2026-09-10T10:00:00Z",
             locator: "Sección 3 · Contenidos",

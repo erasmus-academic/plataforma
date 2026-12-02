@@ -154,7 +154,10 @@ function summarizeCredits(items: readonly ProposalBlockItem[]): string {
   const totals = new Map<string, bigint>();
   for (const item of items) {
     const prev = totals.get(item.creditsSystem) ?? 0n;
-    totals.set(item.creditsSystem, prev + parseScaledCredits(item.creditsValue));
+    totals.set(
+      item.creditsSystem,
+      prev + parseScaledCredits(item.creditsValue),
+    );
   }
   return [...totals.entries()]
     .map(([system, sum]) => `${formatScaledCredits(sum)} ${system}`)
@@ -329,10 +332,11 @@ function buildDocumentLines(
         { font: "F2", size: 10.5, spaceBefore: 6, spaceAfter: 2 },
       );
 
-      pushWrapped(
-        `Origen (${summarizeCredits(block.originItems)}):`,
-        { font: "F2", size: 9.5, indent: 8 },
-      );
+      pushWrapped(`Origen (${summarizeCredits(block.originItems)}):`, {
+        font: "F2",
+        size: 9.5,
+        indent: 8,
+      });
       for (const item of block.originItems) {
         const meta = [
           `${item.creditsValue} ${item.creditsSystem}`,
@@ -354,10 +358,12 @@ function buildDocumentLines(
         }
       }
 
-      pushWrapped(
-        `Destino (${summarizeCredits(block.destinationItems)}):`,
-        { font: "F2", size: 9.5, indent: 8, spaceBefore: 2 },
-      );
+      pushWrapped(`Destino (${summarizeCredits(block.destinationItems)}):`, {
+        font: "F2",
+        size: 9.5,
+        indent: 8,
+        spaceBefore: 2,
+      });
       for (const item of block.destinationItems) {
         const meta = [
           `${item.creditsValue} ${item.creditsSystem}`,
@@ -647,7 +653,12 @@ export function renderProposalPdf(
   ); // 5
 
   pages.forEach((placed, idx) => {
-    const streamBytes = buildPageStream(placed, idx, pages.length, versionNumber);
+    const streamBytes = buildPageStream(
+      placed,
+      idx,
+      pages.length,
+      versionNumber,
+    );
     const streamObjId = objectBodies.length + 1;
     objectBodies.push(
       concatBytes([
