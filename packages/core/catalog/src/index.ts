@@ -12,10 +12,12 @@ export {
   type EditionRecord,
   type EditionSnapshotRecord,
   listCurrentEditions,
+  listCurrentEditionsForInstitutions,
   listEditionHistory,
   listEditionSnapshotsByIds,
   listPlanCourses,
   listPublicEditions,
+  type ScreeningCourseEdition,
   verifyCoursesBelongToInstitution,
 } from "./queries.ts";
 export {
