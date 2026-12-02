@@ -17,6 +17,11 @@ export default async function EstudiantePage() {
       <h1 className="text-3xl font-bold">{t("Student.title")}</h1>
       <p>{t("Student.body")}</p>
       <p>
+        <Link href="/estudiante/analisis" className="underline">
+          {t("Student.analysisLink")}
+        </Link>
+      </p>
+      <p>
         <Link href="/cuenta/seguridad" className="underline">
           {t("Common.accountSecurityLink")}
         </Link>
