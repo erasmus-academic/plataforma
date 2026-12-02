@@ -152,7 +152,15 @@ export default async function StudentComparisonPage() {
       {!context ? (
         <Alert>
           <AlertTitle>{t("noContextTitle")}</AlertTitle>
-          <AlertDescription>{t("noContextBody")}</AlertDescription>
+          <AlertDescription className="space-y-2">
+            <p>{t("noContextBody")}</p>
+            <Link
+              href="/estudiante/contexto"
+              className="inline-block underline"
+            >
+              {t("configureContextLink")}
+            </Link>
+          </AlertDescription>
         </Alert>
       ) : (
         <>

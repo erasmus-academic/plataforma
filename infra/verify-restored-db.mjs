@@ -23,6 +23,11 @@ export const REQUIRED_TRIGGERS = [
     trigger: "course_edition_guard",
   },
   {
+    schema: "catalog",
+    table: "course_edition_embedding",
+    trigger: "course_edition_embedding_append_only",
+  },
+  {
     schema: "mobility",
     table: "proposal_version",
     trigger: "proposal_version_immutable",
