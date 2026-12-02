@@ -110,10 +110,10 @@ async function exportEffectsFor(versionId: string) {
   const { rows } = await sql().query(
     `SELECT
        (SELECT count(*)::int FROM mobility.proposal_export
-         WHERE version_id = $1) AS rows,
+         WHERE version_id = $1::uuid) AS rows,
        (SELECT count(*)::int FROM audit.event
          WHERE action = 'mobility.proposal_exported'
-           AND metadata->>'versionId' = $1) AS "auditEvents"`,
+           AND metadata->>'versionId' = $1::text) AS "auditEvents"`,
     [versionId],
   );
   return rows[0] as { rows: number; auditEvents: number };
