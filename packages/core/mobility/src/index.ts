@@ -78,6 +78,7 @@ export {
   deleteStudentContext,
   type GetStudentContextResult,
   getStudentContext,
+  getStudentContextByIdForOwner,
   getStudentContextForAction,
   type MobilityPeriod,
   type SaveStudentContextResult,

@@ -1,9 +1,9 @@
 import { recordAuditEvent } from "@ea/audit";
 import { verifyCoursesBelongToInstitution } from "@ea/catalog";
-import { getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
 import { resolveAcademicSelection } from "@ea/institutions";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { type MobilityPeriod, studentContext } from "./schema.ts";
 import { contextIdSchema, studentContextInput } from "./validation.ts";
 
@@ -17,7 +17,8 @@ export type StudentContextTarget = {
 
 export type StudentContextReadAction =
   | "student.context.manage"
-  | "student.screening.read";
+  | "student.screening.read"
+  | "student.analysis.manage";
 
 export type ContextAuthError = "unauthenticated" | "forbidden" | "mfa_required";
 
@@ -128,7 +129,8 @@ export async function getStudentContextForAction(
       .from(studentContext)
       .where(eq(studentContext.id, target.contextId));
     if (!row) {
-      return action === "student.screening.read"
+      return action === "student.screening.read" ||
+        action === "student.analysis.manage"
         ? { ok: false, error: "forbidden" }
         : canAuthorizeBlankOwnContext(actor, action, now)
           ? { ok: true, context: null }
@@ -433,4 +435,29 @@ export async function deleteStudentContext(
 
     return { ok: true, deleted: false, id: null };
   });
+}
+
+/**
+ * Internal core read helper for background jobs (such as `engine.analyze_destination`)
+ * that already own an authorized analysis row pointing to `(contextId, ownerUserId)`.
+ */
+export async function getStudentContextByIdForOwner(
+  contextId: string,
+  ownerUserId: string,
+  executor: Db | DbTransaction = getDb(),
+): Promise<StudentContextRecord | null> {
+  if (!contextIdSchema.safeParse(contextId).success || !ownerUserId.trim()) {
+    return null;
+  }
+  const [row] = await executor
+    .select()
+    .from(studentContext)
+    .where(
+      and(
+        eq(studentContext.id, contextId),
+        eq(studentContext.userId, ownerUserId),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
 }
