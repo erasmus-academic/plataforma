@@ -2,9 +2,13 @@ import { recordAuditEvent } from "@ea/audit";
 import { getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
 import { resolveDestinationReference } from "@ea/institutions";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { destinationInterest, studentContext } from "./schema.ts";
-import { destinationInterestAddInput, interestIdSchema } from "./validation.ts";
+import {
+  destinationInterestAddInput,
+  destinationInterestUpdateInput,
+  interestIdSchema,
+} from "./validation.ts";
 
 export type DestinationInterestRecord = typeof destinationInterest.$inferSelect;
 
@@ -36,6 +40,25 @@ export type AddDestinationInterestResult =
         | "reference"
         | "conflict";
     };
+
+export type UpdateDestinationInterestResult =
+  | { ok: true; interest: DestinationInterestRecord }
+  | {
+      ok: false;
+      error:
+        | DestinationInterestAuthError
+        | "invalid"
+        | "not_found"
+        | "reference";
+    };
+
+export type RemoveDestinationInterestResult =
+  | { ok: true; deleted: boolean; id: string | null }
+  | { ok: false; error: DestinationInterestAuthError | "invalid" };
+
+export type ClearDestinationInterestsResult =
+  | { ok: true; deletedCount: number; ids: string[] }
+  | { ok: false; error: DestinationInterestAuthError };
 
 function resourceFromRow(row: {
   userId: string;
@@ -319,4 +342,269 @@ export async function addDestinationInterest(
     if (mapped) return mapped;
     throw error;
   }
+}
+
+/**
+ * Updates mutable fields (`offerId`, `priority`, `notes`) of a shortlisted
+ * destination. Always authorizes against the PostgreSQL row before validating
+ * the payload so tampered IDs return `forbidden` without leaking existence.
+ */
+export async function updateDestinationInterest(
+  actor: Actor,
+  interestId: string,
+  input: unknown,
+  now: Date = new Date(),
+): Promise<UpdateDestinationInterestResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!interestIdSchema.safeParse(interestId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(destinationInterest)
+        .where(eq(destinationInterest.id, interestId));
+
+      if (row) {
+        const decision = authorize(
+          actor,
+          "student.destinations.manage",
+          resourceFromRow(row),
+          now,
+        );
+        if (!decision.allowed) {
+          return { ok: false, error: decision.reason };
+        }
+      } else if (!canManageOwnEmptyDestinations(actor, now)) {
+        return { ok: false, error: "forbidden" };
+      }
+
+      const parsed = destinationInterestUpdateInput.safeParse(input);
+      if (!parsed.success) {
+        return { ok: false, error: "invalid" };
+      }
+      if (!row) {
+        return { ok: false, error: "not_found" };
+      }
+
+      if (parsed.data.offerId !== undefined && parsed.data.offerId !== null) {
+        const ref = await resolveDestinationReference(
+          {
+            originInstitutionId: row.originInstitutionId,
+            destinationInstitutionId: row.destinationInstitutionId,
+            offerId: parsed.data.offerId,
+          },
+          tx,
+        );
+        if (!ref.valid) {
+          return { ok: false, error: "reference" };
+        }
+      }
+
+      const patch: Partial<
+        Pick<
+          DestinationInterestRecord,
+          "offerId" | "priority" | "notes" | "updatedAt"
+        >
+      > = {
+        updatedAt: now,
+      };
+      if (parsed.data.offerId !== undefined) {
+        patch.offerId = parsed.data.offerId;
+      }
+      if (parsed.data.priority !== undefined) {
+        patch.priority = parsed.data.priority;
+      }
+      if (parsed.data.notes !== undefined) {
+        patch.notes = parsed.data.notes;
+      }
+
+      const [updated] = await tx
+        .update(destinationInterest)
+        .set(patch)
+        .where(eq(destinationInterest.id, row.id))
+        .returning();
+      if (!updated) {
+        throw new Error("destination_interest update returned no row");
+      }
+
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.destination_updated",
+          subjectType: "destination_interest",
+          subjectId: updated.id,
+        },
+        tx,
+      );
+
+      return { ok: true, interest: updated };
+    });
+  } catch (error) {
+    const mapped = mapPgError(error);
+    if (mapped?.error === "invalid") {
+      return { ok: false, error: "invalid" };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Removes a single destination from the student's private shortlist after
+ * authorizing `student.destinations.manage` against the PostgreSQL row.
+ */
+export async function removeDestinationInterest(
+  actor: Actor,
+  interestId: string,
+  now: Date = new Date(),
+): Promise<RemoveDestinationInterestResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!interestIdSchema.safeParse(interestId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  return getDb().transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(destinationInterest)
+      .where(eq(destinationInterest.id, interestId));
+
+    if (row) {
+      const decision = authorize(
+        actor,
+        "student.destinations.manage",
+        resourceFromRow(row),
+        now,
+      );
+      if (!decision.allowed) {
+        return { ok: false, error: decision.reason };
+      }
+
+      await tx
+        .delete(destinationInterest)
+        .where(eq(destinationInterest.id, row.id));
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.destination_removed",
+          subjectType: "destination_interest",
+          subjectId: row.id,
+        },
+        tx,
+      );
+      return { ok: true, deleted: true, id: row.id };
+    }
+
+    if (!canManageOwnEmptyDestinations(actor, now)) {
+      return { ok: false, error: "forbidden" };
+    }
+
+    return { ok: true, deleted: false, id: null };
+  });
+}
+
+/**
+ * Clears all destination interests belonging to the authenticated student
+ * (self-deletion, I3-03). Every stored row is authorized before any deletion.
+ */
+export async function clearDestinationInterests(
+  actor: Actor,
+  target: DestinationInterestTarget = {},
+  now: Date = new Date(),
+): Promise<ClearDestinationInterestsResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+
+  return getDb().transaction(async (tx) => {
+    const ownerLookup = target.ownerUserId ?? actor.userId;
+    const rows = await tx
+      .select()
+      .from(destinationInterest)
+      .where(eq(destinationInterest.userId, ownerLookup))
+      .orderBy(asc(destinationInterest.id));
+
+    if (rows.length > 0) {
+      for (const row of rows) {
+        const decision = authorize(
+          actor,
+          "student.destinations.manage",
+          resourceFromRow(row),
+          now,
+        );
+        if (!decision.allowed) {
+          return { ok: false, error: decision.reason };
+        }
+      }
+
+      const ids = rows.map((row) => row.id);
+      await tx
+        .delete(destinationInterest)
+        .where(inArray(destinationInterest.id, ids));
+
+      for (const id of ids) {
+        await recordAuditEvent(
+          {
+            actorUserId: actor.userId,
+            action: "mobility.destination_removed",
+            subjectType: "destination_interest",
+            subjectId: id,
+          },
+          tx,
+        );
+      }
+
+      return { ok: true, deletedCount: ids.length, ids };
+    }
+
+    if (target.ownerUserId && target.ownerUserId !== actor.userId) {
+      const decision = authorize(
+        actor,
+        "student.destinations.manage",
+        { kind: "user", ownerUserId: target.ownerUserId, institutionId: null },
+        now,
+      );
+      return {
+        ok: false,
+        error: decision.allowed ? "forbidden" : decision.reason,
+      };
+    }
+
+    const [ctx] = await tx
+      .select({
+        userId: studentContext.userId,
+        institutionId: studentContext.institutionId,
+      })
+      .from(studentContext)
+      .where(eq(studentContext.userId, actor.userId));
+
+    if (ctx) {
+      const ctxDecision = authorize(
+        actor,
+        "student.destinations.manage",
+        {
+          kind: "user",
+          ownerUserId: ctx.userId,
+          institutionId: ctx.institutionId,
+        },
+        now,
+      );
+      if (!ctxDecision.allowed) {
+        return { ok: false, error: ctxDecision.reason };
+      }
+      return { ok: true, deletedCount: 0, ids: [] };
+    }
+
+    if (!canManageOwnEmptyDestinations(actor, now)) {
+      return { ok: false, error: "forbidden" };
+    }
+
+    return { ok: true, deletedCount: 0, ids: [] };
+  });
 }
