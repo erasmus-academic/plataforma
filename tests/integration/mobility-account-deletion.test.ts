@@ -1,0 +1,268 @@
+import { randomUUID } from "node:crypto";
+import { closeDb } from "@ea/db";
+import {
+  getAuth,
+  registerAccountDeletionCleanup,
+  runAccountDeletionCleanups,
+} from "@ea/identity";
+import {
+  purgeMutableStudentDataForUser,
+  registerMobilityAccountDeletionCleanup,
+} from "@ea/mobility";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  closeSql,
+  cookieHeaders,
+  newEmail,
+  PASSWORD,
+  sql,
+  verificationTokenFor,
+} from "./helpers.ts";
+
+const NOTE = "Nota privada ficticia sobre la preferencia de destino";
+const TITLE = "Título privado ficticio de la propuesta";
+
+let unregisterMobility: (() => void) | undefined;
+
+beforeAll(() => {
+  // The web gate does this when authentication starts (apps/web auth route).
+  unregisterMobility = registerMobilityAccountDeletionCleanup();
+});
+
+afterAll(async () => {
+  unregisterMobility?.();
+  await closeSql();
+  await closeDb();
+});
+
+async function signUpVerified() {
+  const email = newEmail();
+  const { user } = await getAuth().api.signUpEmail({
+    body: { email, password: PASSWORD, name: "" },
+  });
+  await getAuth().api.verifyEmail({
+    query: { token: verificationTokenFor(email) },
+  });
+  return { email, userId: user.id };
+}
+
+async function signInHeaders(email: string): Promise<Headers> {
+  const { headers } = await getAuth().api.signInEmail({
+    body: { email, password: PASSWORD },
+    returnHeaders: true,
+  });
+  return cookieHeaders(headers);
+}
+
+/** Synthetic mutable and immutable mobility rows for one fictitious user. */
+async function seedMobility(userId: string) {
+  const origin = randomUUID();
+  const destA = randomUUID();
+  const destB = randomUUID();
+  await sql().query(
+    `INSERT INTO mobility.student_context (user_id, institution_id, degree_id, period)
+     VALUES ($1, $2, $3, 'S1')`,
+    [userId, origin, randomUUID()],
+  );
+  await sql().query(
+    `INSERT INTO mobility.destination_interest
+       (user_id, origin_institution_id, destination_institution_id, notes)
+     VALUES ($1, $2, $3, $5), ($1, $2, $4, NULL)`,
+    [userId, origin, destA, destB, NOTE],
+  );
+  await sql().query(
+    `INSERT INTO mobility.proposal_draft
+       (user_id, origin_institution_id, destination_institution_id, period, title)
+     VALUES ($1, $2, $3, 'S1', $4)`,
+    [userId, origin, destA, TITLE],
+  );
+  const {
+    rows: [version],
+  } = await sql().query(
+    `INSERT INTO mobility.proposal_version
+       (user_id, origin_institution_id, destination_institution_id,
+        version_number, idempotency_key, snapshot)
+     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb)
+     RETURNING id`,
+    [userId, origin, destA, `key-${userId}`],
+  );
+  await sql().query(
+    `INSERT INTO mobility.proposal_export
+       (version_id, user_id, origin_institution_id, file_key, size_bytes)
+     VALUES ($1, $2, $3, $4, 10)`,
+    [version.id, userId, origin, `exports/${"a".repeat(64)}`],
+  );
+}
+
+async function countRows(table: string, userId: string): Promise<number> {
+  const { rows } = await sql().query(
+    `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,
+    [userId],
+  );
+  return rows[0].n;
+}
+
+const MUTABLE_TABLES = [
+  "mobility.student_context",
+  "mobility.destination_interest",
+  "mobility.proposal_draft",
+] as const;
+
+// Deferred to the legal consultation Q-06 (#56): the first phase of S-17 must
+// leave them exactly as they were.
+const DEFERRED_TABLES = [
+  "mobility.proposal_version",
+  "mobility.proposal_export",
+] as const;
+
+describe("account deletion removes mutable mobility data (S-07, S-17)", () => {
+  it("deletes the context, destinations and drafts of the deleted account only, keeps the Q-06 tables and leaves no personal data in audit.event", async () => {
+    const target = await signUpVerified();
+    const control = await signUpVerified();
+    await seedMobility(target.userId);
+    await seedMobility(control.userId);
+    const targetHeaders = await signInHeaders(target.email);
+
+    expect(await countRows("mobility.student_context", target.userId)).toBe(1);
+    expect(
+      await countRows("mobility.destination_interest", target.userId),
+    ).toBe(2);
+    expect(await countRows("mobility.proposal_draft", target.userId)).toBe(1);
+
+    const deleted = await getAuth().api.deleteUser({
+      body: { password: PASSWORD },
+      headers: targetHeaders,
+    });
+    expect(deleted.success).toBe(true);
+
+    for (const table of MUTABLE_TABLES) {
+      expect(await countRows(table, target.userId), table).toBe(0);
+    }
+    // Other accounts keep every row.
+    expect(await countRows("mobility.student_context", control.userId)).toBe(1);
+    expect(
+      await countRows("mobility.destination_interest", control.userId),
+    ).toBe(2);
+    expect(await countRows("mobility.proposal_draft", control.userId)).toBe(1);
+
+    // Saved versions and exports wait for Q-06: neither touched nor weakened.
+    for (const table of DEFERRED_TABLES) {
+      expect(await countRows(table, target.userId), table).toBe(1);
+    }
+    const { rows: triggers } = await sql().query(
+      `SELECT tgenabled FROM pg_trigger
+       WHERE tgname = 'proposal_version_immutable'
+         AND tgrelid = 'mobility.proposal_version'::regclass`,
+    );
+    expect(triggers).toEqual([{ tgenabled: "O" }]);
+
+    const { rows: auditRows } = await sql().query(
+      "SELECT t::text AS row FROM audit.event t",
+    );
+    const aboutTarget = auditRows.filter(({ row }) =>
+      (row as string).includes(target.userId),
+    );
+    expect(aboutTarget.length).toBeGreaterThan(0);
+    expect(aboutTarget.map(({ row }) => row).join("\n")).toContain(
+      "user.deleted",
+    );
+    for (const { row } of auditRows) {
+      expect(row).not.toContain(target.email);
+      expect(row).not.toContain(NOTE);
+      expect(row).not.toContain(TITLE);
+    }
+    for (const { row } of aboutTarget) {
+      expect(row).not.toContain("@");
+    }
+  });
+
+  it("deletes an account without any mobility data", async () => {
+    const empty = await signUpVerified();
+    const headers = await signInHeaders(empty.email);
+
+    const deleted = await getAuth().api.deleteUser({
+      body: { password: PASSWORD },
+      headers,
+    });
+
+    expect(deleted.success).toBe(true);
+    const { rows } = await sql().query(
+      "SELECT count(*)::int AS n FROM identity.user WHERE id = $1",
+      [empty.userId],
+    );
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("keeps the account when a cleanup fails, so the deletion can be retried", async () => {
+    const student = await signUpVerified();
+    await seedMobility(student.userId);
+    const headers = await signInHeaders(student.email);
+    const unregisterFailing = registerAccountDeletionCleanup(
+      "s07-failing-test",
+      async () => {
+        throw new Error("synthetic cleanup failure");
+      },
+    );
+
+    try {
+      await expect(
+        getAuth().api.deleteUser({ body: { password: PASSWORD }, headers }),
+      ).rejects.toThrow();
+    } finally {
+      unregisterFailing();
+    }
+
+    const { rows } = await sql().query(
+      "SELECT count(*)::int AS n FROM identity.user WHERE id = $1",
+      [student.userId],
+    );
+    expect(rows[0].n).toBe(1);
+
+    // Retry once the failure is gone: the cleanups are idempotent.
+    const retried = await getAuth().api.deleteUser({
+      body: { password: PASSWORD },
+      headers,
+    });
+    expect(retried.success).toBe(true);
+    for (const table of MUTABLE_TABLES) {
+      expect(await countRows(table, student.userId), table).toBe(0);
+    }
+  });
+});
+
+describe("purgeMutableStudentDataForUser (S-17)", () => {
+  it("is idempotent, counts what it deletes and rejects an empty id", async () => {
+    const student = await signUpVerified();
+    const other = await signUpVerified();
+    await seedMobility(student.userId);
+    await seedMobility(other.userId);
+
+    expect(await purgeMutableStudentDataForUser(student.userId)).toEqual({
+      studentContexts: 1,
+      destinationInterests: 2,
+      proposalDrafts: 1,
+    });
+    expect(await purgeMutableStudentDataForUser(student.userId)).toEqual({
+      studentContexts: 0,
+      destinationInterests: 0,
+      proposalDrafts: 0,
+    });
+    expect(
+      await purgeMutableStudentDataForUser(`ghost-${randomUUID()}`),
+    ).toEqual({
+      studentContexts: 0,
+      destinationInterests: 0,
+      proposalDrafts: 0,
+    });
+    expect(await countRows("mobility.proposal_draft", other.userId)).toBe(1);
+    await expect(purgeMutableStudentDataForUser("")).rejects.toThrow(
+      "needs a user id",
+    );
+
+    // The running registry reaches the same purge through the identity hook.
+    await runAccountDeletionCleanups(other.userId);
+    for (const table of MUTABLE_TABLES) {
+      expect(await countRows(table, other.userId), table).toBe(0);
+    }
+  });
+});
