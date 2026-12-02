@@ -7,6 +7,7 @@ export default defineConfig({
   schema: [
     "../audit/src/schema.ts",
     "../identity/src/schema.ts",
+    "../ai-port/src/schema.ts",
     "../../core/sources/src/schema.ts",
     "../../core/institutions/src/schema.ts",
     "../../core/catalog/src/schema.ts",

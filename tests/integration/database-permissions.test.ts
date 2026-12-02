@@ -584,6 +584,179 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("enforces SELECT/INSERT-only access, private defaults, and ai_run append-only trigger on ai_port (I2-02a)", async () => {
+    const digest = "f".repeat(64);
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [runRow],
+      } = await app.query<{ id: string; cost_micro_eur: number }>(
+        `
+        INSERT INTO ai_port.ai_run
+          (operation, provider, model, input_hash, cache_hit, status,
+           input_tokens, output_tokens, cost_micro_eur, duration_ms)
+        VALUES ('structured_generation', 'fake', 'fake-v1', $1, false, 'succeeded', 100, 40, 1250, 12)
+        RETURNING id, cost_micro_eur
+      `,
+        [digest],
+      );
+      expect(runRow).toEqual({
+        id: expect.any(String),
+        cost_micro_eur: 1250,
+      });
+
+      const { rows: selectedRuns } = await app.query<{ id: string }>(
+        "SELECT id FROM ai_port.ai_run WHERE id = $1",
+        [runRow?.id],
+      );
+      expect(selectedRuns).toEqual([{ id: runRow?.id }]);
+
+      const {
+        rows: [cacheRow],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO ai_port.ai_cache
+          (operation, provider, model, schema_version, input_hash, response_json)
+        VALUES ('structured_generation', 'fake', 'fake-v1', 'v1', $1, '{"status":"sin_evaluar"}'::jsonb)
+        RETURNING id
+      `,
+        [digest],
+      );
+      expect(cacheRow?.id).toBeTruthy();
+
+      const { rows: selectedCache } = await app.query<{ id: string }>(
+        "SELECT id FROM ai_port.ai_cache WHERE id = $1",
+        [cacheRow?.id],
+      );
+      expect(selectedCache).toEqual([{ id: cacheRow?.id }]);
+
+      // CHECK constraints reject negative costs and malformed SHA-256 hashes.
+      await app.query("SAVEPOINT ai_port_checks");
+      await expect(
+        app.query(
+          `
+          INSERT INTO ai_port.ai_run
+            (operation, provider, model, input_hash, cache_hit, status,
+             input_tokens, output_tokens, cost_micro_eur, duration_ms)
+          VALUES ('structured_generation', 'fake', 'fake-v1', $1, false, 'succeeded', 10, 5, -1, 1)
+        `,
+          [digest],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT ai_port_checks");
+
+      await expect(
+        app.query(`
+          INSERT INTO ai_port.ai_cache
+            (operation, provider, model, schema_version, input_hash, response_json)
+          VALUES ('structured_generation', 'fake', 'fake-v1', 'v1', 'not-a-sha256', '{}'::jsonb)
+        `),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT ai_port_checks");
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    for (const statement of [
+      "UPDATE ai_port.ai_run SET cost_micro_eur = 0 WHERE false",
+      "DELETE FROM ai_port.ai_run WHERE false",
+      "TRUNCATE ai_port.ai_run",
+      "ALTER TABLE ai_port.ai_run ADD COLUMN unexpected integer",
+      "UPDATE ai_port.ai_cache SET response_json = '{}'::jsonb WHERE false",
+      "DELETE FROM ai_port.ai_cache WHERE false",
+      "TRUNCATE ai_port.ai_cache",
+      "ALTER TABLE ai_port.ai_cache ADD COLUMN unexpected integer",
+      "CREATE TABLE ai_port.forbidden (id integer)",
+      "SELECT ai_port.prevent_ai_run_mutation()",
+    ]) {
+      await expect(app.query(statement), statement).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+
+    const { rows: grants } = await app.query<{
+      table_name: string;
+      privilege_type: string;
+    }>(`
+      SELECT table_name, privilege_type FROM information_schema.role_table_grants
+      WHERE grantee = current_user AND table_schema = 'ai_port'
+      ORDER BY table_name, privilege_type
+    `);
+    expect(grants).toEqual([
+      { table_name: "ai_cache", privilege_type: "INSERT" },
+      { table_name: "ai_cache", privilege_type: "SELECT" },
+      { table_name: "ai_run", privilege_type: "INSERT" },
+      { table_name: "ai_run", privilege_type: "SELECT" },
+    ]);
+
+    // Even the schema owner is blocked from updating, deleting or truncating ai_port.ai_run.
+    const adminClient = await sql().connect();
+    try {
+      await adminClient.query("BEGIN");
+      const {
+        rows: [ownedRun],
+      } = await adminClient.query<{ id: string }>(
+        `
+        INSERT INTO ai_port.ai_run
+          (operation, provider, model, input_hash, cache_hit, status,
+           input_tokens, output_tokens, cost_micro_eur, duration_ms)
+        VALUES ('embeddings', 'fake', 'fake-emb', $1, false, 'succeeded', 10, 0, 50, 2)
+        RETURNING id
+      `,
+        [digest],
+      );
+
+      for (const ownerStmt of [
+        `UPDATE ai_port.ai_run SET cost_micro_eur = 0 WHERE id = '${ownedRun?.id}'`,
+        `DELETE FROM ai_port.ai_run WHERE id = '${ownedRun?.id}'`,
+        "TRUNCATE ai_port.ai_run",
+      ]) {
+        await adminClient.query("SAVEPOINT ai_run_owner_guard");
+        await expect(
+          adminClient.query(ownerStmt),
+          ownerStmt,
+        ).rejects.toMatchObject({
+          code: "42501",
+          message: expect.stringMatching(/append-only/),
+        });
+        await adminClient.query("ROLLBACK TO SAVEPOINT ai_run_owner_guard");
+      }
+    } finally {
+      await adminClient.query("ROLLBACK");
+      adminClient.release();
+    }
+
+    // Future ungranted objects in schema ai_port must stay private to ea_app.
+    try {
+      await sql().query(`
+        ALTER DEFAULT PRIVILEGES IN SCHEMA ai_port GRANT SELECT ON TABLES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA ai_port GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA ai_port GRANT EXECUTE ON ROUTINES TO ea_app;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE ai_port.ungranted_probe (id integer);
+        CREATE SEQUENCE ai_port.ungranted_probe_seq;
+        CREATE FUNCTION ai_port.ungranted_probe_fn() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+      await expect(
+        app.query("SELECT * FROM ai_port.ungranted_probe"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT nextval('ai_port.ungranted_probe_seq')"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT ai_port.ungranted_probe_fn()"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await sql().query(`
+        DROP FUNCTION IF EXISTS ai_port.ungranted_probe_fn();
+        DROP SEQUENCE IF EXISTS ai_port.ungranted_probe_seq;
+        DROP TABLE IF EXISTS ai_port.ungranted_probe;
+      `);
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {

@@ -42,6 +42,11 @@ export default async function EquipoPage() {
             {t("ReviewCoverage.title")}
           </Link>
         </li>
+        <li>
+          <Link href="/equipo/coste" className="underline">
+            {t("AiCost.title")}
+          </Link>
+        </li>
       </ul>
       <p>
         <Link href="/cuenta/seguridad" className="underline">
