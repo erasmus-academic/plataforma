@@ -7,7 +7,11 @@ import {
 } from "@ea/sources";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { createCourseDraft, publishCourseEdition } from "./editions.ts";
+import {
+  createCourseDraft,
+  type PublishCourseEditionHooks,
+  publishCourseEdition,
+} from "./editions.ts";
 import { associatePlanCourse, resolveCourse } from "./registry.ts";
 import { planCourse } from "./schema.ts";
 import {
@@ -31,6 +35,7 @@ const publication = z.object({
 export async function publishReviewedCapture(
   input: z.input<typeof publication>,
   actorUserId: string,
+  hooks?: PublishCourseEditionHooks,
 ) {
   const values = publication.parse(input);
   return getDb().transaction(async (tx) => {
@@ -85,7 +90,7 @@ export async function publishReviewedCapture(
       actorUserId,
       tx,
     );
-    const result = await publishCourseEdition(draft.id, actorUserId, tx);
+    const result = await publishCourseEdition(draft.id, actorUserId, tx, hooks);
 
     if (values.studyPlanId) {
       const [association] = await tx
