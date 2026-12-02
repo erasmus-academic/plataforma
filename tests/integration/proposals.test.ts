@@ -9,7 +9,12 @@ import {
 } from "@ea/catalog";
 import { closeDb } from "@ea/db";
 import { fileKeyOf, localFileStore } from "@ea/files";
-import type { ActiveMembership, Actor } from "@ea/identity";
+import {
+  type ActiveMembership,
+  type Actor,
+  getAuth,
+  grantTeamRole,
+} from "@ea/identity";
 import { saveEntry, saveRule } from "@ea/institutions";
 import {
   containsForbiddenAcademicStatusTerm,
@@ -30,7 +35,33 @@ import {
   registerSource,
 } from "@ea/sources";
 import { afterAll, describe, expect, it } from "vitest";
-import { closeSql, sql } from "./helpers.ts";
+import { PUT as putContextRoute } from "../../apps/web/src/app/api/estudiante/contexto/route.ts";
+import {
+  DELETE as deleteDraftByIdRoute,
+  GET as getDraftByIdRoute,
+  PUT as putDraftByIdRoute,
+} from "../../apps/web/src/app/api/estudiante/propuestas/borradores/[draftId]/route.ts";
+import {
+  GET as listDraftsRoute,
+  PUT as saveDraftRoute,
+} from "../../apps/web/src/app/api/estudiante/propuestas/borradores/route.ts";
+import {
+  GET as getExportPdfRoute,
+  POST as postExportPdfRoute,
+} from "../../apps/web/src/app/api/estudiante/propuestas/versiones/[versionId]/exportar/route.ts";
+import { GET as getVersionByIdRoute } from "../../apps/web/src/app/api/estudiante/propuestas/versiones/[versionId]/route.ts";
+import {
+  POST as createVersionRoute,
+  GET as listVersionsRoute,
+} from "../../apps/web/src/app/api/estudiante/propuestas/versiones/route.ts";
+import {
+  closeSql,
+  cookieHeaders,
+  newEmail,
+  PASSWORD,
+  sql,
+  verificationTokenFor,
+} from "./helpers.ts";
 
 const teamActor = "synthetic-proposal-setup-team";
 const sourceMeta = {
@@ -403,7 +434,8 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
               citations: [
                 {
                   fragmentId: destEdV1.contentsFragment.id,
-                  quote: "Original host syllabus v1 covering dynamic programming.",
+                  quote:
+                    "Original host syllabus v1 covering dynamic programming.",
                   sourceUrl: `https://dest1-v1.example.test/guia-${suffix}`,
                   locator: "Sección Contenidos",
                 },
@@ -701,5 +733,557 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
     } finally {
       await rm(tempFilesDir, { recursive: true, force: true });
     }
+  });
+});
+
+async function signUpVerified(email = newEmail()) {
+  const { user } = await getAuth().api.signUpEmail({
+    body: { email, password: PASSWORD, name: "" },
+  });
+  await getAuth().api.verifyEmail({
+    query: { token: verificationTokenFor(email) },
+  });
+  return { email, userId: user.id };
+}
+
+async function signInHeaders(email: string): Promise<Headers> {
+  const { headers } = await getAuth().api.signInEmail({
+    body: { email, password: PASSWORD },
+    returnHeaders: true,
+  });
+  return cookieHeaders(headers);
+}
+
+function makeRequest(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  headers?: Headers,
+  body?: unknown,
+): Request {
+  const reqHeaders = new Headers(headers);
+  if (body !== undefined) {
+    reqHeaders.set("content-type", "application/json");
+  }
+  return new Request(`http://localhost:3000${path}`, {
+    method,
+    headers: reqHeaders,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+describe("proposal route handlers, negative actors and ID tampering protection (I2-10)", () => {
+  it("enforces UserResource auth across all actors, rejects tampering and forbidden fields, returns 409 conflicts and serves private PDFs", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const originA = await requireSavedId(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `PH-ORIG-A-${suffix}`,
+          name: "Universidad Origen Propuestas A",
+          country: "España",
+          website: "https://ph-orig-a.example.test",
+          ...sourceMeta,
+        },
+        teamActor,
+      ),
+    );
+    const degreeA = await requireSavedId(
+      saveEntry(
+        "degree",
+        null,
+        {
+          institutionId: originA,
+          name: `Grado Propuestas A ${suffix}`,
+          level: "Grado",
+          ...sourceMeta,
+        },
+        teamActor,
+      ),
+    );
+    const originB = await requireSavedId(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `PH-ORIG-B-${suffix}`,
+          name: "Universidad Origen Propuestas B",
+          country: "España",
+          website: "https://ph-orig-b.example.test",
+          ...sourceMeta,
+        },
+        teamActor,
+      ),
+    );
+    const dest1 = await requireSavedId(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `PH-DEST-1-${suffix}`,
+          name: "Universidad Destino Propuestas 1",
+          country: "Noruega",
+          website: "https://ph-dest1.example.test",
+          ...sourceMeta,
+        },
+        teamActor,
+      ),
+    );
+
+    const studentA = await signUpVerified();
+    const studentB = await signUpVerified();
+    const teamOnly = await signUpVerified();
+    await grantTeamRole({ email: teamOnly.email });
+    await sql().query(
+      "UPDATE identity.membership SET revoked_at = now() WHERE user_id = $1 AND role = 'student'",
+      [teamOnly.userId],
+    );
+    const teamAndStudent = await signUpVerified();
+    await grantTeamRole({ email: teamAndStudent.email });
+
+    const scopedWrongInst = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET revoked_at = now() WHERE user_id = $1 AND role = 'student'",
+      [scopedWrongInst.userId],
+    );
+    await sql().query(
+      `INSERT INTO identity.membership (user_id, role, scope_type, scope_id, valid_from)
+       VALUES ($1, 'student', 'institution', $2, now() - interval '1 day')`,
+      [scopedWrongInst.userId, originB],
+    );
+
+    const expiredStudent = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET valid_from = now() - interval '2 hours', valid_until = now() - interval '1 hour' WHERE user_id = $1 AND role = 'student'",
+      [expiredStudent.userId],
+    );
+    const revokedStudent = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET revoked_at = now() - interval '1 hour' WHERE user_id = $1 AND role = 'student'",
+      [revokedStudent.userId],
+    );
+    const futureStudent = await signUpVerified();
+    await sql().query(
+      "UPDATE identity.membership SET valid_from = now() + interval '1 day' WHERE user_id = $1 AND role = 'student'",
+      [futureStudent.userId],
+    );
+
+    const headersA = await signInHeaders(studentA.email);
+    const headersB = await signInHeaders(studentB.email);
+    const headersTeamOnly = await signInHeaders(teamOnly.email);
+    await sql().query(
+      'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
+      [teamOnly.userId],
+    );
+    const headersTeamAndStudent = await signInHeaders(teamAndStudent.email);
+    await sql().query(
+      'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
+      [teamAndStudent.userId],
+    );
+    const headersScopedWrong = await signInHeaders(scopedWrongInst.email);
+    const headersExpired = await signInHeaders(expiredStudent.email);
+    const headersRevoked = await signInHeaders(revokedStudent.email);
+    const headersFuture = await signInHeaders(futureStudent.email);
+
+    // 1. Visitor gets 401 + `cache-control: private, no-store` on every endpoint.
+    const randomId = randomUUID();
+    for (const res of [
+      await listDraftsRoute(
+        makeRequest("/api/estudiante/propuestas/borradores", "GET"),
+      ),
+      await saveDraftRoute(
+        makeRequest("/api/estudiante/propuestas/borradores", "PUT", undefined, {
+          destinationInstitutionId: dest1,
+          period: "S1",
+          title: "Visitante",
+        }),
+      ),
+      await getDraftByIdRoute(
+        makeRequest(`/api/estudiante/propuestas/borradores/${randomId}`, "GET"),
+        { params: Promise.resolve({ draftId: randomId }) },
+      ),
+      await putDraftByIdRoute(
+        makeRequest(
+          `/api/estudiante/propuestas/borradores/${randomId}`,
+          "PUT",
+          undefined,
+          { period: "S1", title: "Visitante", expectedRevision: 1 },
+        ),
+        { params: Promise.resolve({ draftId: randomId }) },
+      ),
+      await deleteDraftByIdRoute(
+        makeRequest(
+          `/api/estudiante/propuestas/borradores/${randomId}`,
+          "DELETE",
+        ),
+        { params: Promise.resolve({ draftId: randomId }) },
+      ),
+      await listVersionsRoute(
+        makeRequest("/api/estudiante/propuestas/versiones", "GET"),
+      ),
+      await createVersionRoute(
+        makeRequest("/api/estudiante/propuestas/versiones", "POST", undefined, {
+          draftId: randomId,
+          idempotencyKey: "visitor-key",
+        }),
+      ),
+      await getVersionByIdRoute(
+        makeRequest(`/api/estudiante/propuestas/versiones/${randomId}`, "GET"),
+        { params: Promise.resolve({ versionId: randomId }) },
+      ),
+      await postExportPdfRoute(
+        makeRequest(
+          `/api/estudiante/propuestas/versiones/${randomId}/exportar`,
+          "POST",
+        ),
+        { params: Promise.resolve({ versionId: randomId }) },
+      ),
+      await getExportPdfRoute(
+        makeRequest(
+          `/api/estudiante/propuestas/versiones/${randomId}/exportar`,
+          "GET",
+        ),
+        { params: Promise.resolve({ versionId: randomId }) },
+      ),
+    ]) {
+      expect(res.status).toBe(401);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
+
+    // 2. Student A creates context and proposal draft (201 -> revision 1).
+    const ctxRes = await putContextRoute(
+      makeRequest("/api/estudiante/contexto", "PUT", headersA, {
+        institutionId: originA,
+        degreeId: degreeA,
+        period: "S1",
+        languages: ["Inglés"],
+      }),
+    );
+    expect(ctxRes.status).toBe(201);
+
+    // Rejects forbidden upload/spoofing fields and forbidden endorsement words with 400.
+    for (const badBody of [
+      {
+        destinationInstitutionId: dest1,
+        period: "S1",
+        title: "Con archivo",
+        files: ["expediente.pdf"],
+      },
+      {
+        destinationInstitutionId: dest1,
+        period: "S1",
+        title: "Con spoofing",
+        ownerUserId: studentB.userId,
+      },
+      {
+        destinationInstitutionId: dest1,
+        period: "S1",
+        title: "Acuerdo ya aprobado",
+      },
+    ]) {
+      const badRes = await saveDraftRoute(
+        makeRequest(
+          "/api/estudiante/propuestas/borradores",
+          "PUT",
+          headersA,
+          badBody,
+        ),
+      );
+      expect(badRes.status).toBe(400);
+      expect(badRes.headers.get("cache-control")).toBe("private, no-store");
+    }
+
+    const createDraftRes = await saveDraftRoute(
+      makeRequest("/api/estudiante/propuestas/borradores", "PUT", headersA, {
+        destinationInstitutionId: dest1,
+        academicYear: "2026-27",
+        period: "S1",
+        title: "Propuesta orientativa España — Noruega",
+        blocks: [
+          {
+            id: "b1",
+            status: "condicional",
+            originItems: [
+              {
+                code: "MAT-101",
+                title: "Cálculo Numérico",
+                creditsValue: "6",
+                creditsSystem: "ECTS",
+                period: "S1",
+                sourceUrl: "https://ph-orig-a.example.test/mat101",
+                sourceDate: "2026-09-01",
+              },
+            ],
+            destinationItems: [
+              {
+                code: "MATH-201",
+                title: "Numerical Analysis",
+                creditsValue: "6",
+                creditsSystem: "ECTS",
+                period: "S1",
+                sourceUrl: "https://ph-dest1.example.test/math201",
+                sourceDate: "2026-09-02",
+              },
+            ],
+            citations: [
+              {
+                quote:
+                  "Métodos iterativos para sistemas lineales y no lineales.",
+                sourceUrl: "https://ph-dest1.example.test/math201",
+              },
+            ],
+          },
+        ],
+        doubts: [
+          {
+            id: "d1",
+            text: "¿Es compatible el horario de prácticas?",
+            resolved: false,
+          },
+        ],
+      }),
+    );
+    expect(createDraftRes.status).toBe(201);
+    expect(createDraftRes.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    const { draft: draftA } = (await createDraftRes.json()) as {
+      draft: { id: string; revision: number; title: string };
+    };
+    expect(draftA.revision).toBe(1);
+
+    // 3. Optimistic update (200 -> revision 2) and stale conflict (409 -> currentRevision: 2).
+    const updateOkRes = await putDraftByIdRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/borradores/${draftA.id}`,
+        "PUT",
+        headersA,
+        {
+          academicYear: "2026-27",
+          period: "S1",
+          title: "Propuesta orientativa v1 revisada",
+          expectedRevision: 1,
+          blocks: [],
+          doubts: [
+            {
+              id: "d1",
+              text: "¿Es compatible el horario de prácticas?",
+              resolved: false,
+            },
+          ],
+        },
+      ),
+      { params: Promise.resolve({ draftId: draftA.id }) },
+    );
+    expect(updateOkRes.status).toBe(200);
+    const { draft: draftARev2 } = (await updateOkRes.json()) as {
+      draft: { id: string; revision: number };
+    };
+    expect(draftARev2.revision).toBe(2);
+
+    const conflictRes = await putDraftByIdRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/borradores/${draftA.id}`,
+        "PUT",
+        headersA,
+        {
+          academicYear: "2026-27",
+          period: "S1",
+          title: "Intento obsoleto",
+          expectedRevision: 1,
+        },
+      ),
+      { params: Promise.resolve({ draftId: draftA.id }) },
+    );
+    expect(conflictRes.status).toBe(409);
+    expect(conflictRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await conflictRes.json()).toEqual({
+      error: "conflict",
+      currentRevision: 2,
+    });
+
+    // 4. Save immutable version (201) + idempotent replay (200).
+    const createV1Res = await createVersionRoute(
+      makeRequest("/api/estudiante/propuestas/versiones", "POST", headersA, {
+        draftId: draftA.id,
+        idempotencyKey: `http-idem-${suffix}`,
+      }),
+    );
+    expect(createV1Res.status).toBe(201);
+    expect(createV1Res.headers.get("cache-control")).toBe("private, no-store");
+    const { version: versionA, created: createdFirst } =
+      (await createV1Res.json()) as {
+        version: { id: string; versionNumber: number };
+        created: boolean;
+      };
+    expect(createdFirst).toBe(true);
+    expect(versionA.versionNumber).toBe(1);
+
+    const replayV1Res = await createVersionRoute(
+      makeRequest("/api/estudiante/propuestas/versiones", "POST", headersA, {
+        draftId: draftA.id,
+        idempotencyKey: `http-idem-${suffix}`,
+      }),
+    );
+    expect(replayV1Res.status).toBe(200);
+    const replayPayload = (await replayV1Res.json()) as {
+      version: { id: string };
+      created: boolean;
+    };
+    expect(replayPayload.created).toBe(false);
+    expect(replayPayload.version.id).toBe(versionA.id);
+
+    // 5. Export PDF via POST and GET -> exact security headers & valid PDF bytes.
+    const exportPostRes = await postExportPdfRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/versiones/${versionA.id}/exportar`,
+        "POST",
+        headersA,
+      ),
+      { params: Promise.resolve({ versionId: versionA.id }) },
+    );
+    expect(exportPostRes.status).toBe(200);
+    expect(exportPostRes.headers.get("content-type")).toBe("application/pdf");
+    expect(exportPostRes.headers.get("content-disposition")).toBe(
+      'attachment; filename="propuesta-no-oficial-v1.pdf"',
+    );
+    expect(exportPostRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(exportPostRes.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    const postBytes = new Uint8Array(await exportPostRes.arrayBuffer());
+    const postLatin1 = Buffer.from(postBytes).toString("latin1");
+    expect(postLatin1.startsWith("%PDF-1.4\n")).toBe(true);
+    expect(postLatin1.endsWith("%%EOF\n")).toBe(true);
+    expect(postLatin1).toContain("NO OFICIAL");
+    expect(containsForbiddenAcademicStatusTerm(postLatin1)).toBe(false);
+
+    const exportGetRes = await getExportPdfRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/versiones/${versionA.id}/exportar`,
+        "GET",
+        headersA,
+      ),
+      { params: Promise.resolve({ versionId: versionA.id }) },
+    );
+    expect(exportGetRes.status).toBe(200);
+    expect(new Uint8Array(await exportGetRes.arrayBuffer())).toEqual(postBytes);
+
+    // 6. Negative actors + ID tampering MUST receive 403 on all student A resources.
+    const negativeActors: Array<[string, Headers]> = [
+      ["other student B", headersB],
+      ["team-only with MFA", headersTeamOnly],
+      ["team+student with MFA", headersTeamAndStudent],
+      ["institution-scoped wrong institution", headersScopedWrong],
+      ["expired student", headersExpired],
+      ["revoked student", headersRevoked],
+      ["future student", headersFuture],
+    ];
+
+    for (const [label, negHeaders] of negativeActors) {
+      const checks = [
+        await listDraftsRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores?ownerUserId=${encodeURIComponent(studentA.userId)}`,
+            "GET",
+            negHeaders,
+          ),
+        ),
+        await getDraftByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores/${draftA.id}`,
+            "GET",
+            negHeaders,
+          ),
+          { params: Promise.resolve({ draftId: draftA.id }) },
+        ),
+        await putDraftByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores/${draftA.id}`,
+            "PUT",
+            negHeaders,
+            { period: "S1", title: "Tampered", expectedRevision: 2 },
+          ),
+          { params: Promise.resolve({ draftId: draftA.id }) },
+        ),
+        await deleteDraftByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/borradores/${draftA.id}`,
+            "DELETE",
+            negHeaders,
+          ),
+          { params: Promise.resolve({ draftId: draftA.id }) },
+        ),
+        await listVersionsRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones?ownerUserId=${encodeURIComponent(studentA.userId)}`,
+            "GET",
+            negHeaders,
+          ),
+        ),
+        await createVersionRoute(
+          makeRequest(
+            "/api/estudiante/propuestas/versiones",
+            "POST",
+            negHeaders,
+            {
+              draftId: draftA.id,
+              idempotencyKey: `tamper-${label.replace(/\s+/g, "-")}-${suffix}`,
+            },
+          ),
+        ),
+        await getVersionByIdRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones/${versionA.id}`,
+            "GET",
+            negHeaders,
+          ),
+          { params: Promise.resolve({ versionId: versionA.id }) },
+        ),
+        await postExportPdfRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones/${versionA.id}/exportar`,
+            "POST",
+            negHeaders,
+          ),
+          { params: Promise.resolve({ versionId: versionA.id }) },
+        ),
+        await getExportPdfRoute(
+          makeRequest(
+            `/api/estudiante/propuestas/versiones/${versionA.id}/exportar`,
+            "GET",
+            negHeaders,
+          ),
+          { params: Promise.resolve({ versionId: versionA.id }) },
+        ),
+      ];
+      for (const res of checks) {
+        expect(res.status, label).toBe(403);
+        expect(res.headers.get("cache-control"), label).toBe(
+          "private, no-store",
+        );
+      }
+    }
+
+    // 7. Student A deletes their draft; saved version and PDF export stay readable.
+    const deleteRes = await deleteDraftByIdRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/borradores/${draftA.id}`,
+        "DELETE",
+        headersA,
+      ),
+      { params: Promise.resolve({ draftId: draftA.id }) },
+    );
+    expect(deleteRes.status).toBe(200);
+
+    const versionStillThere = await getVersionByIdRoute(
+      makeRequest(
+        `/api/estudiante/propuestas/versiones/${versionA.id}`,
+        "GET",
+        headersA,
+      ),
+      { params: Promise.resolve({ versionId: versionA.id }) },
+    );
+    expect(versionStillThere.status).toBe(200);
   });
 });
