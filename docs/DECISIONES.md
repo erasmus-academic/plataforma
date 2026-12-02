@@ -82,7 +82,7 @@ Fase M de [PLAN.md](PLAN.md), apartado 7.2. «Erasmus Academic» sigue siendo un
 
 ### Fuentes
 
-Una línea por fuente aprobada para un conector (I1-04 y sucesivos). La evaluación completa, con citas, está en [DOMINIO.md](DOMINIO.md), apartados 5.1 y 5.2.
+Una línea por fuente aprobada para un conector (I1-04 y sucesivos). La evaluación completa, con citas, está en [DOMINIO.md](DOMINIO.md), apartados 5.1, 5.2 y 5.3.
 
 | ID | Fuente | Decisión y condiciones | Quién y cuándo |
 | --- | --- | --- | --- |
@@ -96,6 +96,7 @@ Una línea por fuente aprobada para un conector (I1-04 y sucesivos). La evaluaci
 | FU-08 | Technische Universität Dresden · `tu-dresden.de/ing/informatik/` (PDF) | **Se puede conectar en `pruebas`; producción bloqueada hasta Q-06.** Condiciones (DOMINIO 5.2):<br>- 1 petición cada 5 s;<br>- descartar metadato `Author`, `Responsible lecturer` y columna `Responsible Lecturer` de listas Erasmus;<br>- recoger módulos en alemán e inglés guardando el idioma como dato (AR-12) y conservar la nota de que solo la versión alemana es vinculante;<br>- no republicar;<br>- **cláusula sobre bases de datos del Impressum pendiente de consulta legal (Q-06)** antes de producción | Fernán y Juan, 01/12/2026 |
 | FU-09 | Politecnico di Milano · `aunicalogin.polimi.it` + `onlineservices.polimi.it` (HTML) | **Se puede conectar en `pruebas` (revisión general Q-06 antes de lanzamiento).** Condiciones (DOMINIO 5.2):<br>- 1 petición cada 5 s (respeta `Crawl-delay: 5`);<br>- nunca consultar el antiguo `www4.ceda.polimi.it`;<br>- descartar `Lecturer(s)` / `Lecturers: Titolare (Co-titolari)` y enlaces `RicercaPerDocentiPublic.do`;<br>- detectar cambios por texto normalizado sin la fecha del pie (AR-13);<br>- guardar créditos exactos en sistema `CFU`;<br>- no republicar | Fernán y Juan, 01/12/2026 |
 | FU-10 | Lodz University of Technology · `sylabus.p.lodz.pl` (HTML) | **Se puede conectar en `pruebas` (revisión general Q-06 antes de lanzamiento).** Condiciones (DOMINIO 5.2):<br>- 1 petición cada 5 s;<br>- descartar `Course coordinator` y `Course instructor(s)`;<br>- compartir conector configurable con AGH Kraków;<br>- confirmar facultad del convenio URJC (`2` o `7`);<br>- no republicar | Fernán y Juan, 01/12/2026 |
+| FU-11 | UAM · Escuela Politécnica Superior · `www.uam.es/eps/internacional/salientes-erasmus` (XLSX público de oferta 2027/28) | **Se puede conectar en `pruebas`; producción bloqueada hasta Q-06.** Condiciones (DOMINIO 5.3):<br>- descubrir el XLSX desde la portada española de movilidad EPS y comprobar el curso académico en cada hoja;<br>- 1 petición cada 5 s con revalidación condicional (`Last-Modified` / HTTP 304);<br>- extraer solo por lista blanca de columnas (`A:K`), excluyendo `docProps/core.xml` (`creator`/`lastModifiedBy`), `customXml/` y dibujos;<br>- detectar cambios por huella AR-13 de las filas académicas normalizadas;<br>- no republicar y llevar el aviso legal de la UAM a la consulta legal (Q-06) antes de producción (igual que FU-02).<br>**URJC 2027/28 (sin anexo público):** queda en curación manual vía `/equipo/instituciones` (nunca extraer de zonas con inicio de sesión) | Fernán, 02/12/2026 |
 
 ### Principios aplicados, pendientes de ratificar formalmente
 
@@ -120,7 +121,7 @@ Las decisiones que bloquean paquetes de trabajo (Q-01 a Q-08) están en [PLAN.md
 | ID | Qué no sabemos | Estado a 29/11/2026 |
 | --- | --- | --- |
 | I-01 | Calendario 2027/28 de cada piloto | Actualización del 02/12: UAM, solicitud del 1 al 17/12/2026. URJC, bases públicas por BDNS 945311 y fechas exactas sin comprobar. Fuentes y citas en [DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02) |
-| I-02 | Oferta de destinos de cada titulación piloto | Actualización del 02/12: UAM EPS, XLSX 2027/28 por titulación en la portada de movilidad. URJC, oferta del grado en Móstoles sin fuente pública localizada. Fuentes y citas en [DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02) |
+| I-02 | Oferta de destinos de cada titulación piloto | Actualización del 02/12: UAM EPS, XLSX público 2027/28 aprobado como `FU-11` (conector `uam-eps-offer-xlsx`). URJC 2027/28 sin anexo público: curación manual por `/equipo/instituciones` (nunca extraer de zonas con login). Fuentes y citas en [DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02) |
 | I-03 | Plan que sigue la cohorte de URJC Software | El plan se modificó (BOE-A-2026-5710); falta su implantación curso a curso |
 | I-04 | Formatos y campos de las guías de destino | Se resuelve en el incremento 1 |
 | I-05 | Precedentes accesibles | La UAM EPS los publica (orientativos, posible PII); la URJC no |
