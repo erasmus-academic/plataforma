@@ -2,6 +2,107 @@
 export const moduleInfo = { name: "engine", layer: "core" } as const;
 
 export {
+  buildPartialModeProposals,
+  computeLexicalSimilarity,
+  type SelectBaseLayerCandidatesInput,
+  selectBaseLayerCandidates,
+} from "./analysis-base-layer.ts";
+export {
+  type BuildDisjointBlocksInput,
+  type BuildDisjointBlocksResult,
+  buildDisjointAnalysisBlocks,
+  type EvaluateProposalMinimumLoadInput,
+  evaluateProposalMinimumLoad,
+  type ProposalRuleEvaluationResult,
+  type ResolveHonestBlockStatusInput,
+  resolveHonestBlockStatus,
+} from "./analysis-blocks.ts";
+export {
+  containsForbiddenAcademicTerm,
+  verifyLiteralCitations,
+} from "./analysis-citations.ts";
+export {
+  type CreditSystemSumResult,
+  compareExactCredits,
+  ExactCreditError,
+  formatExactDecimalUnits,
+  parseExactDecimalUnits,
+  sumEditionCredits,
+  sumExactCredits,
+} from "./analysis-credits.ts";
+export {
+  type AnalyzeDestinationJobPayload,
+  analyzeDestinationJobPayloadSchema,
+  engineAnalyzeDestinationJob,
+} from "./analysis-jobs.ts";
+export {
+  type BuildPromptDocumentsInput,
+  buildAnalysisPromptDocuments,
+  type ComputeDestinationAnalysisInput,
+  computeDestinationAnalysis,
+} from "./analysis-llm.ts";
+export {
+  AnalysisContextMissingError,
+  AnalysisNotFoundError,
+  getDestinationAnalysis,
+  listDestinationAnalyses,
+  type RequestAnalysisOptions,
+  type RunAnalysisOptions,
+  type RunAnalysisResult,
+  requestDestinationAnalysis,
+  runDestinationAnalysis,
+} from "./analysis-service.ts";
+export {
+  ANALYSIS_DISCLAIMER,
+  ANALYSIS_PARTIAL_NOTICE,
+  type AnalysisAuthError,
+  type AnalysisBlockDraft,
+  type AnalysisBlockRecord,
+  type AnalysisBlockStatus,
+  type AnalysisClaimRecord,
+  type AnalysisContextSummary,
+  type AnalysisCreditAmount,
+  type AnalysisCreditConversion,
+  type AnalysisDetailRecord,
+  type AnalysisDoubtDraft,
+  type AnalysisDoubtRecord,
+  type AnalysisEditionInput,
+  type AnalysisFragmentInput,
+  type AnalysisRuleScope,
+  type AnalysisRuleVerdict,
+  type AnalysisStatus,
+  analysisBlockStatuses,
+  analysisStatuses,
+  type BaseLayerCandidate,
+  type BaseLayerExcludedCourse,
+  type BaseLayerResult,
+  type CitationVerificationResult,
+  type ComputedAnalysisOutcome,
+  DEFAULT_ANALYSIS_TOP_K,
+  DEFAULT_LLM_MODEL_VERSION,
+  DEFAULT_PROMPT_VERSION,
+  DEFAULT_SIMILARITY_MODEL_VERSION,
+  type DiscardedClaim,
+  type DiscardedClaimReason,
+  type GetAnalysisResult,
+  type ListAnalysesResult,
+  type ProposedBlockInput,
+  type RawClaimCandidate,
+  type RequestAnalysisInput,
+  type RequestAnalysisResult,
+  type VerifiedClaim,
+} from "./analysis-types.ts";
+export {
+  analysisIdSchema,
+  type LlmAnalysisOutput,
+  llmAnalysisBlockSchema,
+  llmAnalysisClaimSchema,
+  llmAnalysisDoubtSchema,
+  llmAnalysisOutputSchema,
+  type ParsedRequestAnalysisInput,
+  requestAnalysisInputSchema,
+} from "./analysis-validation.ts";
+export {
   aggregateDimensionCompatibility,
   type EvaluateLanguageInput,
   type EvaluatePeriodInput,
