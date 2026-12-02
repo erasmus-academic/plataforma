@@ -11,6 +11,8 @@ const testEnv = {
   NODE_ENV: "test",
   EMAIL_TRANSPORT: "file",
   EMAIL_OUTBOX_FILE: join(import.meta.dirname, ".tmp", "test-outbox.jsonl"),
+  FILES_DRIVER: "local",
+  FILES_LOCAL_DIR: join(import.meta.dirname, ".tmp", "test-files"),
 };
 // Set here so globalSetup and the test workers see the same values.
 Object.assign(process.env, testEnv);
@@ -35,6 +37,7 @@ export default defineConfig({
       ).map((name) => alias("base", name)),
       alias("core", "sources"),
       alias("core", "institutions"),
+      alias("core", "catalog"),
       alias("core", "mobility"),
     ],
   },
