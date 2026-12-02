@@ -14,7 +14,8 @@
     "admin:prune-identity": "tsx --env-file-if-exists=../../.env src/commands/prune-identity.ts",
     "jobs:smoke": "tsx --env-file-if-exists=../../.env src/commands/smoke.ts",
     "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts",
-    "jobs:value-indicators": "tsx --env-file-if-exists=../../.env src/commands/value-indicators.ts"
+    "jobs:value-indicators": "tsx --env-file-if-exists=../../.env src/commands/value-indicators.ts",
+    "eval:engine": "tsx src/commands/eval-engine.ts"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
