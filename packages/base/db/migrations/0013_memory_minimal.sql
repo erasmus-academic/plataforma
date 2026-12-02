@@ -60,3 +60,78 @@ CREATE INDEX "analysis_dependency_lookup_idx" ON "memory"."analysis_dependency" 
 CREATE INDEX "analysis_memory_lookup_idx" ON "memory"."analysis_memory" USING btree ("input_fingerprint","review_status","is_partial");--> statement-breakpoint
 CREATE INDEX "analysis_memory_review_status_idx" ON "memory"."analysis_memory" USING btree ("review_status");--> statement-breakpoint
 CREATE INDEX "invalidation_event_memory_idx" ON "memory"."invalidation_event" USING btree ("analysis_memory_id");
+--> statement-breakpoint
+-- Analysis memory records only transition once from 'current' to 'needs_review';
+-- all identity, fingerprint and model-version columns stay immutable, even for the owner.
+CREATE FUNCTION memory.guard_analysis_memory()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  IF TG_OP = 'TRUNCATE' THEN
+    RAISE EXCEPTION 'memory.analysis_memory cannot be truncated' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'memory.analysis_memory is append-only (DELETE is not allowed)' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF ROW(
+      NEW.id,
+      NEW.analysis_id,
+      NEW.input_fingerprint,
+      NEW.is_partial,
+      NEW.similarity_model_version,
+      NEW.llm_model_version,
+      NEW.prompt_version,
+      NEW.created_at
+    ) IS DISTINCT FROM ROW(
+      OLD.id,
+      OLD.analysis_id,
+      OLD.input_fingerprint,
+      OLD.is_partial,
+      OLD.similarity_model_version,
+      OLD.llm_model_version,
+      OLD.prompt_version,
+      OLD.created_at
+    ) THEN
+      RAISE EXCEPTION 'immutable columns on memory.analysis_memory cannot be modified'
+        USING ERRCODE = '42501';
+    END IF;
+    IF OLD.review_status = 'needs_review' THEN
+      RAISE EXCEPTION 'analysis memory marked as needs_review is immutable'
+        USING ERRCODE = '42501';
+    END IF;
+    IF NEW.review_status <> 'needs_review' THEN
+      RAISE EXCEPTION 'analysis memory can only transition from current to needs_review'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION memory.guard_analysis_memory() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER analysis_memory_guard
+BEFORE UPDATE OR DELETE ON memory.analysis_memory
+FOR EACH ROW EXECUTE FUNCTION memory.guard_analysis_memory();
+--> statement-breakpoint
+CREATE TRIGGER analysis_memory_no_truncate
+BEFORE TRUNCATE ON memory.analysis_memory
+FOR EACH STATEMENT EXECUTE FUNCTION memory.guard_analysis_memory();
+--> statement-breakpoint
+CREATE FUNCTION memory.prevent_append_only_mutation()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  RAISE EXCEPTION 'memory.% is append-only (% is not allowed)', TG_TABLE_NAME, TG_OP
+    USING ERRCODE = '42501';
+END;
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION memory.prevent_append_only_mutation() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER analysis_dependency_append_only
+BEFORE UPDATE OR DELETE OR TRUNCATE ON memory.analysis_dependency
+FOR EACH STATEMENT EXECUTE FUNCTION memory.prevent_append_only_mutation();
+--> statement-breakpoint
+CREATE TRIGGER invalidation_event_append_only
+BEFORE UPDATE OR DELETE OR TRUNCATE ON memory.invalidation_event
+FOR EACH STATEMENT EXECUTE FUNCTION memory.prevent_append_only_mutation();
