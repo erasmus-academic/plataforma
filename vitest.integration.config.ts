@@ -33,7 +33,15 @@ export default defineConfig({
   resolve: {
     alias: [
       ...(
-        ["db", "audit", "notifications", "identity", "jobs", "files"] as const
+        [
+          "db",
+          "audit",
+          "notifications",
+          "identity",
+          "jobs",
+          "files",
+          "ai-port",
+        ] as const
       ).map((name) => alias("base", name)),
       alias("core", "sources"),
       alias("core", "institutions"),

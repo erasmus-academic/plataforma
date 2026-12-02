@@ -191,6 +191,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.6.9
         version: 2.6.9
+      '@ea/ai-port':
+        specifier: workspace:*
+        version: link:packages/base/ai-port
       '@ea/catalog':
         specifier: workspace:*
         version: link:packages/core/catalog
@@ -254,6 +257,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@ea/ai-port':
+        specifier: workspace:*
+        version: link:../../packages/base/ai-port
       '@ea/catalog':
         specifier: workspace:*
         version: link:../../packages/core/catalog
@@ -362,7 +368,17 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
-  packages/base/ai-port: {}
+  packages/base/ai-port:
+    dependencies:
+      '@ea/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.9)(pg@8.23.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/base/audit:
     dependencies:
