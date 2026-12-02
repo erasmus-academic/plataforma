@@ -2,9 +2,11 @@ import { sql } from "drizzle-orm";
 import {
   check,
   index,
+  integer,
   pgSchema,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -59,5 +61,48 @@ export const studentContext = mobility.table(
       )`,
     ),
     index("student_context_institution_idx").on(table.institutionId),
+  ],
+);
+
+/**
+ * Private list of destinations a student is considering (I3-03).
+ * One entry per student and destination institution — never creates a separate
+ * case/dossier per destination (DOMINIO lesson 5).
+ * No cross-schema foreign keys (ADR-014).
+ */
+export const destinationInterest = mobility.table(
+  "destination_interest",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    originInstitutionId: uuid("origin_institution_id").notNull(),
+    destinationInstitutionId: uuid("destination_institution_id").notNull(),
+    offerId: uuid("offer_id"),
+    priority: integer("priority"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("destination_interest_user_destination_unique").on(
+      table.userId,
+      table.destinationInstitutionId,
+    ),
+    check(
+      "destination_interest_distinct_institutions",
+      sql`${table.originInstitutionId} <> ${table.destinationInstitutionId}`,
+    ),
+    check(
+      "destination_interest_priority_positive",
+      sql`${table.priority} IS NULL OR ${table.priority} > 0`,
+    ),
+    index("destination_interest_user_idx").on(table.userId),
+    index("destination_interest_origin_institution_idx").on(
+      table.originInstitutionId,
+    ),
   ],
 );

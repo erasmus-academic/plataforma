@@ -130,3 +130,9 @@ GRANT UPDATE (
   institution_id, degree_id, study_plan_id, plan_cohort_id,
   academic_year, period, languages, origin_course_ids, updated_at
 ) ON mobility.student_context TO ea_app;
+
+-- Mobility (I3-03): students manage and self-delete only their own destination
+-- interests (enforced by authorize() over UserResource); id, user_id,
+-- origin_institution_id, destination_institution_id and created_at stay immutable.
+GRANT SELECT, INSERT, DELETE ON mobility.destination_interest TO ea_app;
+GRANT UPDATE (offer_id, priority, notes, updated_at) ON mobility.destination_interest TO ea_app;
