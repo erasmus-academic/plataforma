@@ -348,6 +348,9 @@ importers:
       '@ea/jobs':
         specifier: workspace:*
         version: link:../../packages/base/jobs
+      '@ea/mobility':
+        specifier: workspace:*
+        version: link:../../packages/core/mobility
       '@ea/sources':
         specifier: workspace:*
         version: link:../../packages/core/sources
@@ -547,6 +550,9 @@ importers:
       '@ea/institutions':
         specifier: workspace:*
         version: link:../institutions
+      '@ea/jobs':
+        specifier: workspace:*
+        version: link:../../base/jobs
       '@ea/sources':
         specifier: workspace:*
         version: link:../sources

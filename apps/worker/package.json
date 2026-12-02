@@ -13,7 +13,8 @@
     "admin:repair-memberships": "tsx --env-file-if-exists=../../.env.admin src/commands/repair-memberships.ts",
     "admin:prune-identity": "tsx --env-file-if-exists=../../.env src/commands/prune-identity.ts",
     "jobs:smoke": "tsx --env-file-if-exists=../../.env src/commands/smoke.ts",
-    "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts"
+    "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts",
+    "jobs:value-indicators": "tsx --env-file-if-exists=../../.env src/commands/value-indicators.ts"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
@@ -25,6 +26,7 @@
     "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
     "@ea/jobs": "workspace:*",
+    "@ea/mobility": "workspace:*",
     "@ea/sources": "workspace:*"
   }
 }

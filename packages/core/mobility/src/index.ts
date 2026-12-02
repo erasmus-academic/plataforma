@@ -17,6 +17,13 @@ export {
   type UpdateDestinationInterestResult,
   updateDestinationInterest,
 } from "./destination-interest.ts";
+export {
+  buildValueIndicatorsJobPayload,
+  mobilityValueIndicatorsReportJob,
+  type ValueIndicatorsJobPayload,
+  type ValueIndicatorsJobPayloadInput,
+  valueIndicatorsJobPayloadSchema,
+} from "./jobs.ts";
 export type { ProposalAuthError } from "./proposal-auth.ts";
 export {
   type DeleteProposalDraftResult,
@@ -108,3 +115,29 @@ export {
   studentContextInput,
   versionIdSchema,
 } from "./validation.ts";
+export { aggregateValueIndicators } from "./value-indicators-aggregator.ts";
+export {
+  resolveValueIndicatorsOptions,
+  valueIndicatorsAcademicYearSchema,
+} from "./value-indicators-options.ts";
+export { generateValueIndicatorsReport } from "./value-indicators-report.ts";
+export {
+  type DoubtsAllVersionsStats,
+  type DoubtsClosureStats,
+  type DoubtsCountStats,
+  type DraftToFirstVersionHoursStats,
+  InvalidValueIndicatorsOptionsError,
+  MAX_VALUE_INDICATORS_GROUP_SIZE,
+  MIN_VALUE_INDICATORS_GROUP_SIZE,
+  type ResolvedValueIndicatorsOptions,
+  type ReturnedWithChangesIndicator,
+  type ValueIndicatorContextRow,
+  type ValueIndicatorDoubtState,
+  type ValueIndicatorDraftRow,
+  type ValueIndicatorsAggregationInput,
+  type ValueIndicatorsGroup,
+  type ValueIndicatorsReport,
+  type ValueIndicatorsReportOptions,
+  type ValueIndicatorVersionRow,
+  type VersionsPerProposalStats,
+} from "./value-indicators-types.ts";

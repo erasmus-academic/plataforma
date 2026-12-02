@@ -26,7 +26,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "jobs:smoke": "pnpm --filter @ea/worker run jobs:smoke",
-    "jobs:status": "pnpm --filter @ea/worker run jobs:status"
+    "jobs:status": "pnpm --filter @ea/worker run jobs:status",
+    "jobs:value-indicators": "pnpm --filter @ea/worker run jobs:value-indicators"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
