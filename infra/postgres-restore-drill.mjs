@@ -13,6 +13,9 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const SOURCE_SERVER_PREFIX = "ea-pruebas-pg-";
 const STORAGE_ACCOUNT_PREFIX = "eapruebasst";
+const ARM_BACKUPS_API_VERSION = "2024-08-01";
+const ARM_SERVER_ID_PATTERN =
+  /^\/subscriptions\/[0-9a-f-]+\/resourceGroups\/ea-pruebas\/providers\/Microsoft\.DBforPostgreSQL\/flexibleServers\/(ea-pruebas-pg-[a-z0-9-]+)$/i;
 
 function runAzure(args) {
   const result = execFileSync(
@@ -158,7 +161,8 @@ function readBackupProperties(serverInfo) {
   };
 }
 
-function findLatestCompletedBackup(backups) {
+function findLatestCompletedBackup(response) {
+  const backups = Array.isArray(response) ? response : response?.value;
   if (!Array.isArray(backups) || backups.length === 0) {
     throw new Error("No completed PostgreSQL backups found for source server");
   }
@@ -222,15 +226,23 @@ function inspectSourceBackupPosture({
   const { backupRetentionDays, earliestRestoreDate, geoRedundantBackup } =
     readBackupProperties(serverInfo);
 
+  const serverId = serverInfo.id;
+  const serverIdMatch =
+    typeof serverId === "string" ? ARM_SERVER_ID_PATTERN.exec(serverId) : null;
+  if (
+    !serverIdMatch ||
+    serverIdMatch[1].toLowerCase() !== sourceServer.toLowerCase()
+  ) {
+    throw new Error(
+      `Unexpected Azure resource ID for PostgreSQL server ${sourceServer}`,
+    );
+  }
   const backups = az([
-    "postgres",
-    "flexible-server",
-    "backup",
-    "list",
-    "--resource-group",
-    resourceGroup,
-    "--name",
-    sourceServer,
+    "rest",
+    "--method",
+    "get",
+    "--url",
+    `https://management.azure.com${serverId}/backups?api-version=${ARM_BACKUPS_API_VERSION}`,
   ]);
   const latestBackupTime = findLatestCompletedBackup(backups);
   const window = resolveRestoreTime({
