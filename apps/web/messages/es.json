@@ -182,8 +182,8 @@
   },
   "DeleteAccount": {
     "title": "Eliminar cuenta",
-    "description": "Esta acción es irreversible. Se borrarán tu correo electrónico, tu contraseña, tus sesiones activas, tu verificación en dos pasos y tus membresías.",
-    "auditNote": "Los registros técnicos de auditoría no contienen datos personales y conservan solo identificadores internos; al borrar la cuenta se rompe definitivamente cualquier vínculo con tu identidad.",
+    "description": "Esta acción es irreversible. Se eliminarán tu cuenta (correo electrónico, contraseña, sesiones activas, verificación en dos pasos y membresías), tu contexto académico, tus destinos en estudio y tus borradores de propuesta.",
+    "auditNote": "Las versiones inmutables de propuesta que hayas guardado (y sus exportaciones) y los registros técnicos de auditoría opacos no se borran en este paso y siguen las reglas de conservación pendientes de revisión legal; al eliminar la cuenta se borran tu correo y tus credenciales, rompiendo el vínculo directo con tu identidad.",
     "formLabel": "Eliminar cuenta",
     "passwordLabel": "Contraseña actual para confirmar el borrado",
     "confirmLabel": "Entiendo que esta acción es irreversible y quiero eliminar mi cuenta.",
@@ -197,8 +197,8 @@
   "AccountDeleted": {
     "metaTitle": "Cuenta eliminada",
     "title": "Cuenta eliminada",
-    "description": "Tu cuenta y tus sesiones se han borrado de forma permanente.",
-    "body": "Ya no guardamos tu correo electrónico ni tus credenciales. Si quieres volver a usar la plataforma más adelante, podrás crear una cuenta nueva.",
+    "description": "Tu cuenta, tus sesiones, tu contexto académico, tus destinos en estudio y tus borradores de propuesta se han borrado de forma permanente.",
+    "body": "Ya no guardamos tu correo electrónico, tus credenciales ni tus datos editables de movilidad. Si quieres volver a usar la plataforma más adelante, podrás crear una cuenta nueva.",
     "homeLink": "Volver al inicio"
   },
   "Institutions": {
