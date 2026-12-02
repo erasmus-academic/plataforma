@@ -35,6 +35,9 @@ export default defineConfig({
       ).map((name) => alias("base", name)),
       alias("core", "sources"),
       alias("core", "institutions"),
+      alias("core", "catalog"),
+      alias("core", "mobility"),
+      alias("core", "engine"),
     ],
   },
   test: {
