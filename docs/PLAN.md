@@ -327,13 +327,17 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
   - un evaluador que devuelve `cumple`, `no_cumple` o `no_se_puede_comprobar`, con la cita.
 - **Hecho cuando:** hay pruebas por tipo de norma, y una norma sin fuente no se puede publicar.
 
-### I2-05 · Búsqueda de asignaturas candidatas (capa base)
-- **Módulos:** `catalog` y `engine`. **Crítico:** sí. Decisión ADR-020 (AR-12).
-- **Qué:** la capa base del motor, **reproducible y sin llamadas externas** al analizar:
+### I2-05 · Búsqueda de asignaturas candidatas (capa base; desdoblado en I2-05a e I2-05b, AR-17)
+- **Módulos:** `catalog`, `engine`, `apps/worker`. **Crítico:** sí. Decisiones ADR-020 (AR-12) y AR-17.
+- **I2-05a · Capa base híbrida multilingüe y vectores versionados agnósticos de proveedor (0 € de coste, #29):**
   - **filtros solo con norma:** periodo e idioma, y solo si el dato se conoce y una norma con fuente lo hace incompatible. **Lo desconocido no se descarta**, queda «no confirmado». Los créditos **no** filtran candidatas sueltas: el ±1 ECTS y los 2/3 se aplican al bloque N:M o a la propuesta (I2-06), porque una asignatura de 3 ECTS puede formar bloque con otra;
-  - **orden por similitud multilingüe** (pgvector), según lo que decida I2-01. Si se elige a), los vectores se calculan **al publicar cada edición** y se guardan por versión, así que la búsqueda funciona con la IA apagada;
-  - las **K** primeras candidatas pasan al análisis. K es un corte de hecho, así que se mide.
-- **Hecho cuando:** el **recall@K** en el conjunto de evaluación alcanza el umbral que se fije en I2-01.
+  - **almacenamiento inmutable y versionado por edición (`catalog.course_edition_embedding`, migración `0016`):** guarda vectores normalizados por `(course_edition_id, model_version)` con disparador de solo inserción (`course_edition_embedding_append_only`) y permisos mínimos `SELECT, INSERT` para `ea_app`, calculables al publicar cada edición mediante `@ea/ai-port` (`engine.index_edition_embedding`) para que la búsqueda funcione con la IA apagada y cero llamadas externas;
+  - **ranking híbrido multilingüe determinista (`@ea/engine`):** combina BM25 de corpus + similitud de n-gramas de caracteres (cognados ES/EN/DE/IT) con similitud coseno de los vectores guardados, degradando limpiamente a `lexical_only` si faltan vectores, y corta en las **K** primeras candidatas.
+- **I2-05b · Proveedor real de embeddings, índice `pgvector` y calibración `recall@K` (bloqueado hasta `Q-03` e `I2-03`, #29):**
+  - conectar el modelo real de *embeddings* elegido en `Q-03` (`I2-02b`), habilitar `pgvector` si la escala lo pide y verificar que `recall@K` alcanza el umbral de `I2-01` sobre el banco real de `I2-03`.
+- **Hecho cuando:**
+  - **I2-05a:** pruebas unitarias e integración contra PostgreSQL real (ranking multilingüe, fusión híbrida y degradación sin IA, inmutabilidad y permisos `ea_app`, e indexación idempotente con `FakeAiAdapter`);
+  - **I2-05b:** el **recall@K** en el conjunto real de evaluación (`I2-03`) alcanza el umbral fijado en `I2-01`.
 
 ### I2-06 · Análisis (desdoblado en I2-06a e I2-06b, AR-16)
 - **Módulos:** `engine`, `@ea/jobs`, `@ea/memory`, `@ea/ai-port`, `@ea/identity`, `apps/worker`. **Crítico:** sí (migraciones, permisos, motor de recomendación y textos de estado académico).

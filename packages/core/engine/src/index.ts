@@ -4,6 +4,7 @@ export const moduleInfo = { name: "engine", layer: "core" } as const;
 export {
   buildPartialModeProposals,
   computeLexicalSimilarity,
+  type PartialModeProposalOptions,
   type SelectBaseLayerCandidatesInput,
   selectBaseLayerCandidates,
 } from "./analysis-base-layer.ts";
@@ -105,6 +106,26 @@ export {
   type ParsedRequestAnalysisInput,
   requestAnalysisInputSchema,
 } from "./analysis-validation.ts";
+export {
+  type CandidateRankingCorpus,
+  type CandidateRankingMode,
+  type ComputePairHybridScoreInput,
+  computeCosineSimilarity,
+  computeMultilingualLexicalSimilarity,
+  computePairHybridScore,
+  computeRawCosineSimilarity,
+  computeVectorSimilarity,
+  createCandidateRankingCorpus,
+  DEFAULT_HYBRID_LEXICAL_WEIGHT,
+  DEFAULT_HYBRID_VECTOR_WEIGHT,
+  LEXICAL_BM25_WEIGHT,
+  LEXICAL_NGRAM_WEIGHT,
+  normalizeAcademicText,
+  type PairHybridScore,
+  type RankCandidateEditionsInput,
+  type RankedCandidateScore,
+  rankCandidateEditions,
+} from "./candidate-ranking.ts";
 export {
   aggregateDimensionCompatibility,
   type EvaluateLanguageInput,
