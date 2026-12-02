@@ -757,6 +757,187 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("enforces least-privilege access, column-scoped UPDATE, and private defaults on engine schema as ea_app (I2-06a)", async () => {
+    const digest = "e".repeat(64);
+    await app.query("BEGIN");
+    try {
+      const {
+        rows: [analysisRow],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO engine.analysis
+          (user_id, origin_institution_id, destination_institution_id, context_id,
+           input_fingerprint, status, is_partial, similarity_model_version,
+           llm_model_version, prompt_version, disclaimer)
+        VALUES ('synthetic-engine-perm', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+                $1, 'queued', false, 'base-lexical-v1', 'fake-analysis-v1', 'i2-06a.v1',
+                'Esto es una recomendación. Decide tu universidad.')
+        RETURNING id
+      `,
+        [digest],
+      );
+      expect(analysisRow?.id).toBeTruthy();
+
+      const {
+        rows: [blockRow],
+      } = await app.query<{ id: string }>(
+        `
+        INSERT INTO engine.analysis_block
+          (analysis_id, block_index, origin_course_edition_ids, destination_course_edition_ids,
+           status, origin_credits_total, destination_credits_total, credits_system, rule_verdicts)
+        VALUES ($1, 0, ARRAY[gen_random_uuid()], ARRAY[gen_random_uuid()],
+                'recomendada', '4.35', '4.35', 'ECTS', '[]'::jsonb)
+        RETURNING id
+      `,
+        [analysisRow?.id],
+      );
+      expect(blockRow?.id).toBeTruthy();
+
+      await app.query(
+        `
+        INSERT INTO engine.analysis_claim (block_id, fragment_id, quoted_text, rationale)
+        VALUES ($1, gen_random_uuid(), 'SQL optimization', 'Coincidencia de temario.')
+      `,
+        [blockRow?.id],
+      );
+      await app.query(
+        `
+        INSERT INTO engine.analysis_doubt (analysis_id, block_id, code, message, source_url)
+        VALUES ($1, $2, 'synthetic_doubt', 'Duda sintética.', 'https://example.test/source')
+      `,
+        [analysisRow?.id, blockRow?.id],
+      );
+
+      // Column-scoped UPDATE on engine.analysis lifecycle columns is permitted.
+      await app.query(
+        `
+        UPDATE engine.analysis
+        SET status = 'completed',
+            is_partial = true,
+            llm_model_version = NULL,
+            prompt_version = NULL,
+            rule_verdicts = '[]'::jsonb,
+            completed_at = now()
+        WHERE id = $1
+      `,
+        [analysisRow?.id],
+      );
+
+      const { rows: selected } = await app.query<{
+        status: string;
+        is_partial: boolean;
+      }>("SELECT status, is_partial FROM engine.analysis WHERE id = $1", [
+        analysisRow?.id,
+      ]);
+      expect(selected).toEqual([{ status: "completed", is_partial: true }]);
+
+      // CHECK constraints reject same origin/destination, bad fingerprint and zero credits.
+      await app.query("SAVEPOINT engine_checks");
+      const sameInst = "11111111-1111-4111-8111-111111111111";
+      await expect(
+        app.query(
+          `
+          INSERT INTO engine.analysis
+            (user_id, origin_institution_id, destination_institution_id, context_id,
+             input_fingerprint, similarity_model_version, disclaimer)
+          VALUES ('u', $1, $1, gen_random_uuid(), $2, 'base-lexical-v1',
+                  'Esto es una recomendación. Decide tu universidad.')
+        `,
+          [sameInst, digest],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT engine_checks");
+
+      await expect(
+        app.query(`
+          INSERT INTO engine.analysis
+            (user_id, origin_institution_id, destination_institution_id, context_id,
+             input_fingerprint, similarity_model_version, disclaimer)
+          VALUES ('u', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+                  'not-a-sha256', 'base-lexical-v1',
+                  'Esto es una recomendación. Decide tu universidad.')
+        `),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT engine_checks");
+
+      await expect(
+        app.query(
+          `
+          INSERT INTO engine.analysis_block
+            (analysis_id, block_index, origin_course_edition_ids, destination_course_edition_ids,
+             status, origin_credits_total, destination_credits_total, credits_system)
+          VALUES ($1, 1, ARRAY[gen_random_uuid()], ARRAY[gen_random_uuid()],
+                  'sin_evaluar', '0', '6', 'ECTS')
+        `,
+          [analysisRow?.id],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT engine_checks");
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    // Immutable columns on engine.analysis, all updates on child tables, and all DELETE/TRUNCATE/DDL are blocked.
+    for (const statement of [
+      "UPDATE engine.analysis SET id = id WHERE false",
+      "UPDATE engine.analysis SET user_id = user_id WHERE false",
+      "UPDATE engine.analysis SET origin_institution_id = origin_institution_id WHERE false",
+      "UPDATE engine.analysis SET destination_institution_id = destination_institution_id WHERE false",
+      "UPDATE engine.analysis SET context_id = context_id WHERE false",
+      "UPDATE engine.analysis SET input_fingerprint = input_fingerprint WHERE false",
+      "UPDATE engine.analysis SET similarity_model_version = similarity_model_version WHERE false",
+      "UPDATE engine.analysis SET disclaimer = disclaimer WHERE false",
+      "UPDATE engine.analysis SET created_at = created_at WHERE false",
+      "DELETE FROM engine.analysis WHERE false",
+      "TRUNCATE engine.analysis",
+      "ALTER TABLE engine.analysis ADD COLUMN unexpected integer",
+      "UPDATE engine.analysis_block SET status = 'sin_evaluar' WHERE false",
+      "DELETE FROM engine.analysis_block WHERE false",
+      "TRUNCATE engine.analysis_block",
+      "UPDATE engine.analysis_claim SET quoted_text = quoted_text WHERE false",
+      "DELETE FROM engine.analysis_claim WHERE false",
+      "TRUNCATE engine.analysis_claim",
+      "UPDATE engine.analysis_doubt SET message = message WHERE false",
+      "DELETE FROM engine.analysis_doubt WHERE false",
+      "TRUNCATE engine.analysis_doubt",
+      "CREATE TABLE engine.forbidden (id integer)",
+    ]) {
+      await expect(app.query(statement), statement).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+
+    // Future ungranted objects in schema engine must stay private to ea_app.
+    try {
+      await sql().query(`
+        ALTER DEFAULT PRIVILEGES IN SCHEMA engine GRANT SELECT ON TABLES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA engine GRANT USAGE ON SEQUENCES TO ea_app;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA engine GRANT EXECUTE ON ROUTINES TO ea_app;
+      `);
+      await grantRuntimeAccess();
+      await sql().query(`
+        CREATE TABLE engine.ungranted_probe (id integer);
+        CREATE SEQUENCE engine.ungranted_probe_seq;
+        CREATE FUNCTION engine.ungranted_probe_fn() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      `);
+      await expect(
+        app.query("SELECT * FROM engine.ungranted_probe"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT nextval('engine.ungranted_probe_seq')"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        app.query("SELECT engine.ungranted_probe_fn()"),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await sql().query(`
+        DROP FUNCTION IF EXISTS engine.ungranted_probe_fn();
+        DROP SEQUENCE IF EXISTS engine.ungranted_probe_seq;
+        DROP TABLE IF EXISTS engine.ungranted_probe;
+      `);
+    }
+  });
+
   it("can insert and read one purge mark per capture as ea_app", async () => {
     await app.query("BEGIN");
     try {
