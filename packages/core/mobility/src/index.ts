@@ -48,6 +48,8 @@ export {
   type ExportProposalVersionOptions,
   type ExportProposalVersionResult,
   exportProposalVersion,
+  type GetProposalVersionExportResult,
+  getProposalVersionExport,
   type ProposalExportRecord,
 } from "./proposal-exports.ts";
 export { renderProposalPdf } from "./proposal-pdf.ts";

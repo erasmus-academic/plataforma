@@ -30,6 +30,75 @@ export type ExportProposalVersionResult =
     }
   | { ok: false; error: ProposalAuthError | "invalid" | "not_found" };
 
+export type GetProposalVersionExportResult =
+  | {
+      ok: true;
+      exportRecord: ProposalExportRecord;
+      version: ProposalVersionRecord;
+      bytes: Uint8Array;
+    }
+  | { ok: false; error: ProposalAuthError | "invalid" | "not_found" };
+
+/**
+ * Reads the PDF export of an immutable saved version WITHOUT any persistent
+ * effect: it never renders, never writes to `@ea/files`, never inserts a row
+ * and never records an audit event (S-17). Only `exportProposalVersion` creates
+ * exports.
+ *
+ * `not_found` means "this version has no export yet" and is only returned to
+ * the version's owner. A version that does not exist and a version of another
+ * user are indistinguishable: both are `forbidden`.
+ */
+export async function getProposalVersionExport(
+  actor: Actor,
+  versionId: string,
+  options: { files?: FileStore; now?: Date } = {},
+): Promise<GetProposalVersionExportResult> {
+  const now = options.now ?? new Date();
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!versionIdSchema.safeParse(versionId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const db = getDb();
+  const [version] = await db
+    .select()
+    .from(proposalVersion)
+    .where(eq(proposalVersion.id, versionId));
+  if (!version) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  const decision = authorize(
+    actor,
+    "student.proposals.manage",
+    resourceFromProposalRow(version),
+    now,
+  );
+  if (!decision.allowed) {
+    return { ok: false, error: decision.reason };
+  }
+
+  const [existing] = await db
+    .select()
+    .from(proposalExport)
+    .where(
+      and(
+        eq(proposalExport.versionId, version.id),
+        eq(proposalExport.format, "pdf"),
+      ),
+    );
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
+
+  assertExportKey(existing.fileKey);
+  const bytes = await (options.files ?? getFileStore()).get(existing.fileKey);
+  return { ok: true, exportRecord: existing, version, bytes };
+}
+
 /**
  * Exports an immutable saved proposal version as a deterministic "NO OFICIAL"
  * PDF stored in `@ea/files` under the `exports/` space (ADR-013, D18, D19).
