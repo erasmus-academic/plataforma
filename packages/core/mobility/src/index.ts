@@ -50,6 +50,16 @@ export {
   proposalExportFormats,
 } from "./proposal-types.ts";
 export {
+  type GetProposalVersionResult,
+  getProposalVersion,
+  type ListProposalVersionsResult,
+  type ListProposalVersionsTarget,
+  listProposalVersions,
+  type ProposalVersionRecord,
+  type SaveProposalVersionResult,
+  saveProposalVersion,
+} from "./proposal-versions.ts";
+export {
   type ContextAuthError,
   type DeleteStudentContextResult,
   deleteStudentContext,
