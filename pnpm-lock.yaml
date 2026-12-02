@@ -497,21 +497,39 @@ importers:
 
   packages/core/engine:
     dependencies:
+      '@ea/ai-port':
+        specifier: workspace:*
+        version: link:../../base/ai-port
       '@ea/audit':
         specifier: workspace:*
         version: link:../../base/audit
       '@ea/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@ea/db':
+        specifier: workspace:*
+        version: link:../../base/db
       '@ea/identity':
         specifier: workspace:*
         version: link:../../base/identity
       '@ea/institutions':
         specifier: workspace:*
         version: link:../institutions
+      '@ea/jobs':
+        specifier: workspace:*
+        version: link:../../base/jobs
+      '@ea/memory':
+        specifier: workspace:*
+        version: link:../memory
       '@ea/mobility':
         specifier: workspace:*
         version: link:../mobility
+      '@ea/sources':
+        specifier: workspace:*
+        version: link:../sources
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.9)(pg@8.23.1)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
