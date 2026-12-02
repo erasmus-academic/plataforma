@@ -10,17 +10,18 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import type {
-  ProposalBlock,
-  ProposalDoubt,
-  ProposalSnapshot,
+import {
+  type MobilityPeriod,
+  mobilityPeriods,
+  type ProposalBlock,
+  type ProposalDoubt,
+  type ProposalSnapshot,
 } from "./proposal-types.ts";
 
 // Private to this module: never export from index.ts.
 export const mobility = pgSchema("mobility");
 
-export const mobilityPeriods = ["S1", "S2", "anual", "desconocido"] as const;
-export type MobilityPeriod = (typeof mobilityPeriods)[number];
+export { type MobilityPeriod, mobilityPeriods };
 
 /**
  * Private academic context selected by a student (I2-08).

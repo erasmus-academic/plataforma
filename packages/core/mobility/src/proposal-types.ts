@@ -1,4 +1,5 @@
-import type { MobilityPeriod } from "./schema.ts";
+export const mobilityPeriods = ["S1", "S2", "anual", "desconocido"] as const;
+export type MobilityPeriod = (typeof mobilityPeriods)[number];
 
 export const proposalBlockStatuses = [
   "recomendada",

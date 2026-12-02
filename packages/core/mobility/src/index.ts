@@ -30,6 +30,12 @@ export {
   type SaveProposalDraftResult,
   saveProposalDraft,
 } from "./proposal-drafts.ts";
+export {
+  type ExportProposalVersionOptions,
+  type ExportProposalVersionResult,
+  exportProposalVersion,
+  type ProposalExportRecord,
+} from "./proposal-exports.ts";
 export { renderProposalPdf } from "./proposal-pdf.ts";
 export {
   PROPOSAL_RECOMMENDATION_NOTICE,
