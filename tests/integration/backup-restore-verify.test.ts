@@ -28,7 +28,7 @@ describe("restored database verification (S-10)", () => {
       appRoleVerified: true,
       auditDeleteDenied: true,
     });
-    expect(summary.appliedMigrations).toBeGreaterThanOrEqual(16);
+    expect(summary.appliedMigrations).toBeGreaterThanOrEqual(17);
   });
 
   it("rejects mismatched database names and non-ea_app runtime URLs", async () => {
