@@ -5,7 +5,7 @@ import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
 import {
   getDegreeCentreId,
-  institutionExists,
+  listInstitutionsByIds,
   listPublishedRulesForInstitution,
   type RuleRecord,
 } from "@ea/institutions";
@@ -404,11 +404,7 @@ async function resolveAnalysisAcademicInputs(params: {
         },
         params.executor,
       ),
-      listPublishedRulesForInstitution(
-        params.originInstitutionId,
-        undefined,
-        params.executor,
-      ),
+      listPublishedRulesForInstitution(params.originInstitutionId),
     ]);
 
   const preferredYear =
@@ -495,11 +491,11 @@ export async function requestDestinationAnalysis(
     return { ok: false, error: "same_institution" };
   }
 
-  const destExists = await institutionExists(
-    parsed.data.destinationInstitutionId,
+  const [destInstitution] = await listInstitutionsByIds(
+    [parsed.data.destinationInstitutionId],
     db,
   );
-  if (!destExists) {
+  if (!destInstitution) {
     return { ok: false, error: "reference" };
   }
 
@@ -508,8 +504,7 @@ export async function requestDestinationAnalysis(
     options.similarityModelVersion?.trim() || DEFAULT_SIMILARITY_MODEL_VERSION;
   const llmModelVersion =
     options.llmModelVersion?.trim() || DEFAULT_LLM_MODEL_VERSION;
-  const promptVersion =
-    options.promptVersion?.trim() || DEFAULT_PROMPT_VERSION;
+  const promptVersion = options.promptVersion?.trim() || DEFAULT_PROMPT_VERSION;
 
   const academic = await resolveAnalysisAcademicInputs({
     originInstitutionId: context.institutionId,
@@ -702,7 +697,7 @@ export async function requestDestinationAnalysis(
       analysisId: created.id,
     });
     enqueued = queued.enqueued;
-    jobId = queued.jobId;
+    jobId = queued.enqueued ? queued.jobId : null;
   }
 
   return {
@@ -846,7 +841,10 @@ export async function runDestinationAnalysis(
         ...academic.destinationEditions.map((ed) => ed.extractionId),
       ]),
     ];
-    const fragmentRows = await listFragmentsForExtractions(allExtractionIds, db);
+    const fragmentRows = await listFragmentsForExtractions(
+      allExtractionIds,
+      db,
+    );
     const fragments: AnalysisFragmentInput[] = fragmentRows.map((row) => ({
       id: row.id,
       extractionId: row.extractionId,
@@ -1128,7 +1126,16 @@ export async function listDestinationAnalyses(
   }
 
   const details = await Promise.all(
-    authorizedRows.map((row) => hydrateAnalysisDetail(row, executor)),
+    authorizedRows.map(async (row) => {
+      const [detail, memoryRecord] = await Promise.all([
+        hydrateAnalysisDetail(row, executor),
+        getAnalysisMemory(row.id, executor),
+      ]);
+      if (memoryRecord?.reviewStatus === "needs_review") {
+        return { ...detail, status: "needs_review" as const };
+      }
+      return detail;
+    }),
   );
   return { ok: true, analyses: details };
 }
