@@ -13,4 +13,4 @@
 - [ ] Ningún dato de una institución inventado; todo dato académico lleva fuente.
 - [ ] Sin secretos ni datos personales reales.
 - [ ] ESTADO.md al día; DECISIONES, ARQUITECTURA (apartados 12–14), DOMINIO y README, si cambió lo que describen.
-- [ ] **¿Cambio crítico?** (lista en AGENTS.md) Si lo es: márcalo aquí y espera la aprobación de Fernán o de Juan.
+- [ ] **¿Cambio crítico?** (lista en AGENTS.md, D09 y PR-17) Si lo es: indica qué puntos críticos toca y confirma que pasó la auditoría D09 (en paquetes aprobados del plan, Fernán o Juan integran con autonomía simétrica; si exige una decisión humana nueva, espera a Fernán y Juan).
