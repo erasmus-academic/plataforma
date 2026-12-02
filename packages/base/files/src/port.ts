@@ -83,6 +83,12 @@ export function assertCaptureKey(key: FileKey): void {
   }
 }
 
+export function assertExportKey(key: FileKey): void {
+  if (parseFileKey(key).space !== "exports") {
+    throw new InvalidFileKeyError("expected an exports file key");
+  }
+}
+
 export function assertSize(bytes: Uint8Array): void {
   if (bytes.byteLength > MAX_FILE_BYTES) {
     throw new FileTooLargeError("file is larger than the allowed maximum");

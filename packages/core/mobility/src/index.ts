@@ -17,6 +17,54 @@ export {
   type UpdateDestinationInterestResult,
   updateDestinationInterest,
 } from "./destination-interest.ts";
+export type { ProposalAuthError } from "./proposal-auth.ts";
+export {
+  type DeleteProposalDraftResult,
+  deleteProposalDraft,
+  type GetProposalDraftResult,
+  getProposalDraft,
+  type ListProposalDraftsResult,
+  listProposalDrafts,
+  type ProposalDraftRecord,
+  type ProposalTarget,
+  type SaveProposalDraftResult,
+  saveProposalDraft,
+} from "./proposal-drafts.ts";
+export {
+  type ExportProposalVersionOptions,
+  type ExportProposalVersionResult,
+  exportProposalVersion,
+  type ProposalExportRecord,
+} from "./proposal-exports.ts";
+export { renderProposalPdf } from "./proposal-pdf.ts";
+export {
+  PROPOSAL_RECOMMENDATION_NOTICE,
+  PROPOSAL_UNOFFICIAL_MARK,
+  type ProposalBlock,
+  type ProposalBlockItem,
+  type ProposalBlockStatus,
+  type ProposalCitation,
+  type ProposalDoubt,
+  type ProposalExportFormat,
+  type ProposalSnapshot,
+  type ProposalSnapshotAnalysisRef,
+  type ProposalSnapshotEdition,
+  type ProposalSnapshotFragment,
+  type ProposalSnapshotInstitution,
+  type ProposalSnapshotRule,
+  proposalBlockStatuses,
+  proposalExportFormats,
+} from "./proposal-types.ts";
+export {
+  type GetProposalVersionResult,
+  getProposalVersion,
+  type ListProposalVersionsResult,
+  type ListProposalVersionsTarget,
+  listProposalVersions,
+  type ProposalVersionRecord,
+  type SaveProposalVersionResult,
+  saveProposalVersion,
+} from "./proposal-versions.ts";
 export {
   type ContextAuthError,
   type DeleteStudentContextResult,
@@ -32,13 +80,31 @@ export {
   saveStudentContext,
 } from "./student-context.ts";
 export {
+  containsForbiddenAcademicStatusTerm,
   type DestinationInterestAddInput,
   type DestinationInterestUpdateInput,
   destinationInterestAddInput,
   destinationInterestUpdateInput,
+  draftIdSchema,
   type ParsedDestinationInterestAddInput,
   type ParsedDestinationInterestUpdateInput,
+  type ParsedProposalDraftSaveInput,
+  type ParsedProposalDraftUpdateInput,
   type ParsedStudentContextInput,
+  type ProposalDraftSaveInput,
+  type ProposalDraftUpdateInput,
+  type ProposalVersionCreateBodyInput,
+  type ProposalVersionSaveInput,
+  proposalBlockInput,
+  proposalBlockItemInput,
+  proposalCitationInput,
+  proposalDoubtInput,
+  proposalDraftSaveInput,
+  proposalDraftUpdateInput,
+  proposalIdempotencyKeySchema,
+  proposalVersionCreateBodyInput,
+  proposalVersionSaveInput,
   type StudentContextInput,
   studentContextInput,
+  versionIdSchema,
 } from "./validation.ts";

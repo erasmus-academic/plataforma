@@ -136,3 +136,13 @@ GRANT UPDATE (
 -- origin_institution_id, destination_institution_id and created_at stay immutable.
 GRANT SELECT, INSERT, DELETE ON mobility.destination_interest TO ea_app;
 GRANT UPDATE (offer_id, priority, notes, updated_at) ON mobility.destination_interest TO ea_app;
+
+-- Mobility (I2-10): proposal drafts are privately editable and self-deletable
+-- with column-scoped UPDATE (ownership and institution keys stay immutable).
+-- Saved proposal versions and exports are strictly append-only (SELECT, INSERT);
+-- proposal_version is also protected by the `proposal_version_immutable` trigger.
+GRANT SELECT, INSERT, DELETE ON mobility.proposal_draft TO ea_app;
+GRANT UPDATE (
+  academic_year, period, title, revision, blocks, doubts, updated_at
+) ON mobility.proposal_draft TO ea_app;
+GRANT SELECT, INSERT ON mobility.proposal_version, mobility.proposal_export TO ea_app;

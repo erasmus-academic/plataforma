@@ -3,18 +3,25 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgSchema,
   text,
   timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+import {
+  type MobilityPeriod,
+  mobilityPeriods,
+  type ProposalBlock,
+  type ProposalDoubt,
+  type ProposalSnapshot,
+} from "./proposal-types.ts";
 
 // Private to this module: never export from index.ts.
 export const mobility = pgSchema("mobility");
 
-export const mobilityPeriods = ["S1", "S2", "anual", "desconocido"] as const;
-export type MobilityPeriod = (typeof mobilityPeriods)[number];
+export { type MobilityPeriod, mobilityPeriods };
 
 /**
  * Private academic context selected by a student (I2-08).
@@ -104,5 +111,169 @@ export const destinationInterest = mobility.table(
     index("destination_interest_origin_institution_idx").on(
       table.originInstitutionId,
     ),
+  ],
+);
+
+/**
+ * Private editable proposal draft per student and destination (I2-10).
+ * Optimistic concurrency via monotonically increasing `revision >= 1`.
+ * No cross-schema foreign keys (ADR-014).
+ */
+export const proposalDraft = mobility.table(
+  "proposal_draft",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    originInstitutionId: uuid("origin_institution_id").notNull(),
+    destinationInstitutionId: uuid("destination_institution_id").notNull(),
+    academicYear: text("academic_year"),
+    period: text("period", { enum: mobilityPeriods }).notNull(),
+    title: text("title").notNull(),
+    revision: integer("revision").notNull().default(1),
+    blocks: jsonb("blocks")
+      .$type<ProposalBlock[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    doubts: jsonb("doubts")
+      .$type<ProposalDoubt[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("proposal_draft_user_destination_unique").on(
+      table.userId,
+      table.destinationInstitutionId,
+    ),
+    check(
+      "proposal_draft_distinct_institutions",
+      sql`${table.originInstitutionId} <> ${table.destinationInstitutionId}`,
+    ),
+    check(
+      "proposal_draft_period",
+      sql`${table.period} IN ('S1', 'S2', 'anual', 'desconocido')`,
+    ),
+    check(
+      "proposal_draft_academic_year",
+      sql`${table.academicYear} IS NULL OR (
+        CASE
+          WHEN ${table.academicYear} ~ '^[1-9][0-9]{3}-[0-9]{2}$'
+          THEN (left(${table.academicYear}, 4)::integer + 1) % 100 = right(${table.academicYear}, 2)::integer
+          ELSE false
+        END
+      )`,
+    ),
+    check(
+      "proposal_draft_title_nonempty",
+      sql`${table.title} ~ '[^[:space:]]' AND char_length(${table.title}) <= 200`,
+    ),
+    check("proposal_draft_revision_positive", sql`${table.revision} >= 1`),
+    check(
+      "proposal_draft_blocks_array",
+      sql`jsonb_typeof(${table.blocks}) = 'array'`,
+    ),
+    check(
+      "proposal_draft_doubts_array",
+      sql`jsonb_typeof(${table.doubts}) = 'array'`,
+    ),
+    index("proposal_draft_user_idx").on(table.userId),
+    index("proposal_draft_origin_institution_idx").on(
+      table.originInstitutionId,
+    ),
+  ],
+);
+
+/**
+ * Immutable saved proposal version (I2-10).
+ * Protected against UPDATE, DELETE and TRUNCATE by the PostgreSQL trigger
+ * `proposal_version_immutable`. `draft_id` intentionally has no FK so deleting
+ * a draft never mutates an immutable saved version.
+ * No cross-schema foreign keys (ADR-014).
+ */
+export const proposalVersion = mobility.table(
+  "proposal_version",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    draftId: uuid("draft_id"),
+    userId: text("user_id").notNull(),
+    originInstitutionId: uuid("origin_institution_id").notNull(),
+    destinationInstitutionId: uuid("destination_institution_id").notNull(),
+    versionNumber: integer("version_number").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    snapshot: jsonb("snapshot").$type<ProposalSnapshot>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("proposal_version_user_idempotency_unique").on(
+      table.userId,
+      table.idempotencyKey,
+    ),
+    unique("proposal_version_user_destination_number_unique").on(
+      table.userId,
+      table.destinationInstitutionId,
+      table.versionNumber,
+    ),
+    check(
+      "proposal_version_distinct_institutions",
+      sql`${table.originInstitutionId} <> ${table.destinationInstitutionId}`,
+    ),
+    check("proposal_version_number_positive", sql`${table.versionNumber} >= 1`),
+    check(
+      "proposal_version_idempotency_nonempty",
+      sql`${table.idempotencyKey} ~ '[^[:space:]]' AND char_length(${table.idempotencyKey}) <= 200`,
+    ),
+    check(
+      "proposal_version_snapshot_object",
+      sql`jsonb_typeof(${table.snapshot}) = 'object'`,
+    ),
+    index("proposal_version_user_idx").on(table.userId),
+    index("proposal_version_user_destination_idx").on(
+      table.userId,
+      table.destinationInstitutionId,
+    ),
+  ],
+);
+
+/**
+ * Immutable record of a generated proposal export stored in `@ea/files` under
+ * the `exports/` space (ADR-013, D18, D19).
+ */
+export const proposalExport = mobility.table(
+  "proposal_export",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => proposalVersion.id, { onDelete: "restrict" }),
+    userId: text("user_id").notNull(),
+    originInstitutionId: uuid("origin_institution_id").notNull(),
+    format: text("format", { enum: ["pdf"] })
+      .notNull()
+      .default("pdf"),
+    fileKey: text("file_key").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("proposal_export_version_format_unique").on(
+      table.versionId,
+      table.format,
+    ),
+    check("proposal_export_format", sql`${table.format} = 'pdf'`),
+    check(
+      "proposal_export_file_key",
+      sql`${table.fileKey} ~ '^exports/[0-9a-f]{64}$'`,
+    ),
+    check("proposal_export_size_positive", sql`${table.sizeBytes} > 0`),
+    index("proposal_export_user_idx").on(table.userId),
   ],
 );

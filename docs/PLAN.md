@@ -506,7 +506,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | Q-04 | Herramienta de diseño | M1–M4 | **Decidida (MA-01):** Figma Education como espacio compartido de trabajo (con verificación SheerID y uso no comercial mientras seamos estudiantes) y `brand/` en Git como única fuente de verdad | Fernán y Juan, 01/12/2026 |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
 | Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
-| Q-07 | Formato de exportación | I2-10 | PDF; DOCX solo si la coordinación lo pide | Fernán o Juan |
+| Q-07 | Formato de exportación | I2-10 | **Decidida (D19):** PDF marcado «No oficial»; DOCX y XLSX solo si la coordinación lo pide | Fernán, 02/12/2026 |
 | Q-08 | Tercera persona | — | — | Equipo |
 | Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras publicar o rechazar, con un máximo de 90 desde la captura y una red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |
 

@@ -184,6 +184,79 @@ export async function verifyCoursesBelongToInstitution(
   return rows.length === uniqueIds.length;
 }
 
+export type EditionSnapshotRecord = {
+  editionId: string;
+  courseId: string;
+  institutionId: string;
+  code: string;
+  title: string;
+  academicYear: string;
+  creditsValue: string;
+  creditsSystem: string;
+  periodRaw: string | null;
+  periodNormalized: EditionRecord["periodNormalized"];
+  languages: string[];
+  extractionId: string;
+  status: EditionRecord["status"];
+  publishedAt: Date | null;
+  sourceUrl: string | null;
+  capturedAt: Date | null;
+  fieldFragmentRefs: EditionRecord["fieldFragmentRefs"];
+};
+
+/**
+ * Fetches exact course editions by ID with their course identity and public
+ * guide provenance (URL and capture timestamp) for immutable proposal
+ * snapshots (I2-10).
+ */
+export async function listEditionSnapshotsByIds(
+  editionIds: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+): Promise<EditionSnapshotRecord[]> {
+  const uniqueIds = [...new Set(editionIds)];
+  if (uniqueIds.length === 0) return [];
+  const rows = await executor
+    .select({
+      edition: courseEdition,
+      courseId: course.id,
+      institutionId: course.institutionId,
+      code: course.code,
+      courseTitle: course.title,
+    })
+    .from(courseEdition)
+    .innerJoin(course, eq(courseEdition.courseId, course.id))
+    .where(inArray(courseEdition.id, uniqueIds))
+    .orderBy(asc(courseEdition.id));
+
+  const origins = await listPublicGuideOrigins(
+    [...new Set(rows.map((r) => r.edition.extractionId))],
+    executor,
+  );
+
+  return rows.map((row) => {
+    const origin = origins.get(row.edition.extractionId);
+    return {
+      editionId: row.edition.id,
+      courseId: row.courseId,
+      institutionId: row.institutionId,
+      code: row.code,
+      title: origin?.title ?? row.courseTitle,
+      academicYear: row.edition.academicYear,
+      creditsValue: row.edition.creditsValue,
+      creditsSystem: row.edition.creditsSystem,
+      periodRaw: row.edition.periodRaw,
+      periodNormalized: row.edition.periodNormalized,
+      languages: row.edition.languages,
+      extractionId: row.edition.extractionId,
+      status: row.edition.status,
+      publishedAt: row.edition.publishedAt,
+      sourceUrl: origin?.sourceUrl ?? null,
+      capturedAt: origin?.capturedAt ?? null,
+      fieldFragmentRefs: row.edition.fieldFragmentRefs,
+    };
+  });
+}
+
 /**
  * Batch-reads current published editions (I1-08 definition: published without
  * successor) for a list of institutions using a lightweight screening

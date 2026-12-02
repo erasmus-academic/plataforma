@@ -39,8 +39,10 @@ export {
   type EntryRecord,
   getDegreeCentreId,
   getStudyPlanInstitutionId,
+  type InstitutionSnapshotRecord,
   institutionExists,
   listEntries,
+  listInstitutionsByIds,
   type ResolvedAcademicSelection,
   resolveAcademicSelection,
   type SaveResult,
@@ -50,6 +52,7 @@ export { type RuleType, ruleTypes } from "./rule-parameters.ts";
 export {
   listPublishedRulesForInstitution,
   listRules,
+  listRulesByIds,
   type RuleRecord,
   saveRule,
 } from "./rules.ts";

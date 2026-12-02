@@ -28,6 +28,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | I1-16 | Retención de las guías originales (D18, #107). Depende de I1-05 y precede a I1-09 e I1-11 | Fernán | Hecho |
 | I2-04 | Curación y evaluación de normas con vigencia, versiones y cita literal (#28) | Fernán | Hecho. Falta verificar las fuentes vigentes y curar las normas piloto en `/equipo/normas` |
 | I2-08 | Contexto académico del estudiante (`mobility.student_context`, migración `0010`), acción `student.context.manage` (`UserResource`), rutas `/api/estudiante/contexto` y autoborrado (#32) | Fernán | Hecho |
+| I2-10 | Propuesta: borrador con conflictos optimistas, versión inmutable idempotente con instantánea autocontenida (`proposal_version_immutable`, migración `0012`) y exportación PDF «NO OFICIAL» en `exports/` (Q-07/D19, `student.proposals.manage`, rutas `/api/estudiante/propuestas/*`, #34) | Fernán | Hecho |
 | I3-01 | Oferta: modelo `programme`, `call`, `agreement` y `offer` en `institutions` con plazos, fuente obligatoria, migración `0009` y permisos mínimos de `ea_app` (#37) | Fernán | Hecho (PR #124) |
 | I3-02 | Evaluación documental de la oferta UAM EPS 2027/28, sus fichas y las convocatorias UAM/URJC ([DOMINIO 5.3](DOMINIO.md#53-fuentes-de-oferta-evaluadas-i3-02), #38) | Fernán y Juan | Siguiente paso: revisar las fuentes (D09) y el alcance del conector para UAM. El anexo público de plazas URJC para Ingeniería del Software en Móstoles sigue por localizar |
 | I3-03 | Destinos en estudio del estudiante (`mobility.destination_interest`, migración `0011`), acción `student.destinations.manage` (`UserResource`), rutas `/api/estudiante/destinos` y autoborrado auditado sin PII (#39) | Fernán | Hecho |
@@ -56,7 +57,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 ## Pendiente de decidir
 
-Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q-05, Q-06, Q-07 y Q-08; Q-04 (herramienta de diseño, MA-01) se decidió el 01/12, y Q-01 (FU-01 y FU-02), Q-02 (destinos piloto) y Q-09 (D18) el 30/11.
+Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q-05, Q-06 y Q-08; Q-07 (formato de exportación PDF, D19) se decidió el 02/12, Q-04 (herramienta de diseño, MA-01) el 01/12, y Q-01 (FU-01 y FU-02), Q-02 (destinos piloto) y Q-09 (D18) el 30/11.
 
 | Qué | Propuesta | Quién |
 | --- | --- | --- |
@@ -64,6 +65,7 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
+- 02/12/2026 · I2-10 (#34) y Q-07 (D19): borradores de propuesta con concurrencia optimista (`mobility.proposal_draft`), versiones inmutables idempotentes con instantánea autocontenida y disparador `proposal_version_immutable` (`mobility.proposal_version`, migración `0012`), exportación PDF 1.4 determinista marcada «NO OFICIAL» en el espacio `exports/` de `@ea/files` (`mobility.proposal_export`), acción `UserResource` `student.proposals.manage`, rutas `/api/estudiante/propuestas/*` con `cache-control: private, no-store`, permisos mínimos de `ea_app` y pruebas de conflicto, idempotencia, inmutabilidad y actores negativos.
 - 02/12/2026 · I3-04 (#40): cribado determinista de destinos en `@ea/engine` (0 IA, 0 migraciones), acción `student.screening.read` sobre `UserResource`, helpers de solo lectura en `@ea/institutions`, `@ea/catalog` y `@ea/mobility`, ruta `GET /api/estudiante/cribado` (`private, no-store`), auditoría sin PII y pruebas unitarias e integración con casos negativos por actor.
 - 02/12/2026 · I3-03 (#39): lista privada de destinos en estudio del estudiante (`mobility.destination_interest`, migración `0011`, única entrada por destino sin crear un expediente por destino), acción `UserResource` `student.destinations.manage`, validación estricta con origen derivado de `student_context` y oferta verificada en `@ea/institutions`, rutas `/api/estudiante/destinos` y `/api/estudiante/destinos/[interestId]` con `cache-control: private, no-store`, permisos por columna de `ea_app` y pruebas contra actores negativos y manipulación de identificadores.
 - 02/12/2026 · I3-02 (#38) documenta el Excel UAM EPS 2027/28, sus fichas de destino y las convocatorias UAM y URJC. Quedan pendientes la aprobación de fuentes y el conector.
@@ -73,4 +75,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 - 01/12/2026 · I1-09 (#19, PR #122): conectores de origen URJC (`urjc-guias-pdf`, FU-01, 10 s, normalizador AR-13 sin pie de firma y sin `IX.-Profesorado`) y UAM (`uam-sigma-html`, FU-02, 5 s, listado ISO-8859-1 sin docentes, solo pestaña en español y sin `1.11. Coordinador/a`), registro tipado y manejadores `sources.fetch`/`sources.extract` en `apps/worker` con pruebas contra servidor local. Captura real en `pruebas` pendiente del alta de pilotos.
 - 01/12/2026 · I1-12 (#22, PR #121) incorpora el back-office de fuentes, revisión y cobertura, con publicación auditada y descarga autenticada de originales sujetos a retención.
 - 01/12/2026 · I1-13 (#23, PR #120) añade `/catalogo`, el permiso de lectura para visitantes y la proyección de ediciones vigentes con enlace al original.
-- 01/12/2026 · I1-08 (#18, PR #119) incorpora el esquema `catalog`, la migración `0008`, la publicación auditada desde capturas revisadas y las consultas de ediciones y planes.

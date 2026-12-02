@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  containsForbiddenAcademicStatusTerm,
   destinationInterestAddInput,
   destinationInterestUpdateInput,
+  draftIdSchema,
   interestIdSchema,
+  proposalDraftSaveInput,
+  proposalDraftUpdateInput,
+  proposalVersionCreateBodyInput,
+  proposalVersionSaveInput,
   studentContextInput,
+  versionIdSchema,
 } from "./validation.ts";
 
 const instId = "872f9363-64a8-4241-bb88-1d5891e9336b";
@@ -207,5 +214,231 @@ describe("destinationInterest validation (I3-03)", () => {
   it("validates interest IDs strictly as UUIDs", () => {
     expect(interestIdSchema.safeParse(destInstId).success).toBe(true);
     expect(interestIdSchema.safeParse("not-a-uuid").success).toBe(false);
+  });
+});
+
+describe("proposal draft and version validation (I2-10)", () => {
+  const destInstId = "55555555-6666-4777-8888-999999999999";
+  const editionOriginId = "77777777-8888-4999-8aaa-bbbbbbbbbbbb";
+  const editionDestId = "88888888-9999-4aaa-8bbb-cccccccccccc";
+  const ruleId = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
+  const analysisId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const fragmentId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
+  const sha256 = "a".repeat(64);
+
+  const validDraft = {
+    destinationInstitutionId: destInstId,
+    academicYear: "2026-27",
+    period: "S1" as const,
+    title: "Propuesta orientativa S1 — Bergen",
+    expectedRevision: 1,
+    blocks: [
+      {
+        id: "block-1",
+        status: "recomendada" as const,
+        originItems: [
+          {
+            editionId: editionOriginId,
+            code: "10234",
+            title: "Algoritmos y Estructuras",
+            creditsValue: "4.35",
+            creditsSystem: "ECTS",
+            period: "S1" as const,
+            sourceUrl: "https://origen.example.test/guia-10234",
+            sourceDate: "2026-09-01",
+          },
+          {
+            code: "10235",
+            title: "Laboratorio de Algoritmos",
+            creditsValue: "1.1",
+            creditsSystem: "ECTS",
+            period: "S1" as const,
+          },
+        ],
+        destinationItems: [
+          {
+            editionId: editionDestId,
+            code: "INF234",
+            title: "Algorithms",
+            creditsValue: "6",
+            creditsSystem: "ECTS",
+            period: "S1" as const,
+            sourceUrl: "https://destino.example.test/inf234",
+            sourceDate: "2026-09-10",
+          },
+        ],
+        analysisId,
+        ruleIds: [ruleId, ruleId],
+        citations: [
+          {
+            fragmentId,
+            quote:
+              "Se estudian algoritmos voraces, grafos y programación dinámica.",
+            sourceUrl: "https://destino.example.test/inf234",
+            capturedAt: "2026-09-10T10:00:00Z",
+            locator: "Sección 3 · Contenidos",
+            textFingerprint: sha256,
+          },
+        ],
+        notes: "Bloque 2:1 pendiente de confirmar prácticas en inglés.",
+      },
+    ],
+    doubts: [
+      {
+        id: "doubt-1",
+        text: "¿El laboratorio requiere matrícula separada en destino?",
+        resolved: false,
+        blockId: "block-1",
+        sourceUrl: "https://destino.example.test/inf234",
+      },
+    ],
+  };
+
+  it("accepts a valid N:M proposal draft preserving exact decimal credits and deduplicating ruleIds", () => {
+    const parsed = proposalDraftSaveInput.parse(validDraft);
+    expect(parsed.blocks[0]?.originItems[0]?.creditsValue).toBe("4.35");
+    expect(parsed.blocks[0]?.originItems[1]?.creditsValue).toBe("1.1");
+    expect(parsed.blocks[0]?.ruleIds).toEqual([ruleId]);
+    expect(parsed.doubts).toHaveLength(1);
+  });
+
+  it("rejects unknown, uploaded-file, transcript, grade and ownership-spoofing fields", () => {
+    for (const extra of [
+      { files: ["expediente.pdf"] },
+      { file: "base64..." },
+      { transcript: "notas.pdf" },
+      { grades: [8.5] },
+      { expediente: "documento" },
+      { ownerUserId: "victim-user" },
+      { userId: "victim-user" },
+      { originInstitutionId: instId },
+      { revision: 99 },
+      { id: destInstId },
+    ]) {
+      expect(
+        proposalDraftSaveInput.safeParse({ ...validDraft, ...extra }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("rejects forbidden academic endorsement terms in block statuses, titles, notes and doubts", () => {
+    for (const word of [
+      "aprobado",
+      "aprobada",
+      "APROBADOS",
+      "convalidado",
+      "convalidadas",
+      "reconocido",
+      "reconocida",
+    ]) {
+      expect(containsForbiddenAcademicStatusTerm(`Bloque ${word}`)).toBe(true);
+      expect(
+        proposalDraftSaveInput.safeParse({
+          ...validDraft,
+          title: `Acuerdo ${word}`,
+        }).success,
+      ).toBe(false);
+      expect(
+        proposalDraftSaveInput.safeParse({
+          ...validDraft,
+          blocks: [{ ...validDraft.blocks[0], status: word }],
+        }).success,
+      ).toBe(false);
+      expect(
+        proposalDraftSaveInput.safeParse({
+          ...validDraft,
+          blocks: [{ ...validDraft.blocks[0], notes: `Ya ${word}` }],
+        }).success,
+      ).toBe(false);
+      expect(
+        proposalDraftSaveInput.safeParse({
+          ...validDraft,
+          doubts: [{ ...validDraft.doubts[0], text: `Está ${word}` }],
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      containsForbiddenAcademicStatusTerm(
+        "Propuesta orientativa recomendada en revisión de coordinación",
+      ),
+    ).toBe(false);
+  });
+
+  it("rejects float, zero, negative or malformed credits and duplicate block/doubt IDs", () => {
+    for (const badCredits of [0, 6, -3, "0", "0.00", "-4.5", "6,5", "abc"]) {
+      expect(
+        proposalDraftSaveInput.safeParse({
+          ...validDraft,
+          blocks: [
+            {
+              ...validDraft.blocks[0],
+              originItems: [
+                {
+                  ...validDraft.blocks[0]?.originItems[0],
+                  creditsValue: badCredits,
+                },
+              ],
+            },
+          ],
+        }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      proposalDraftSaveInput.safeParse({
+        ...validDraft,
+        blocks: [validDraft.blocks[0], validDraft.blocks[0]],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      proposalDraftSaveInput.safeParse({
+        ...validDraft,
+        doubts: [validDraft.doubts[0], validDraft.doubts[0]],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("allows omitting destinationInstitutionId on draft updates while staying strict", () => {
+    const { destinationInstitutionId: _ignored, ...updateBody } = validDraft;
+    expect(proposalDraftUpdateInput.safeParse(updateBody).success).toBe(true);
+    expect(
+      proposalDraftUpdateInput.safeParse({
+        ...updateBody,
+        ownerUserId: "spoof",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates version creation inputs, UUIDs and strict idempotency keys", () => {
+    expect(
+      proposalVersionSaveInput.parse({ idempotencyKey: "save-v1-abc" }),
+    ).toEqual({ idempotencyKey: "save-v1-abc" });
+    expect(
+      proposalVersionSaveInput.safeParse({
+        idempotencyKey: "has space",
+      }).success,
+    ).toBe(false);
+    expect(
+      proposalVersionSaveInput.safeParse({
+        idempotencyKey: "save-v1",
+        extra: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      proposalVersionCreateBodyInput.safeParse({
+        draftId: destInstId,
+        idempotencyKey: "key-1",
+      }).success,
+    ).toBe(true);
+    expect(
+      proposalVersionCreateBodyInput.safeParse({
+        draftId: "not-a-uuid",
+        idempotencyKey: "key-1",
+      }).success,
+    ).toBe(false);
+    expect(draftIdSchema.safeParse(destInstId).success).toBe(true);
+    expect(versionIdSchema.safeParse("bad").success).toBe(false);
   });
 });

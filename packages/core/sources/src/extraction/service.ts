@@ -1,7 +1,7 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type FileStore, getFileStore } from "@ea/files";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { lockCaptureOriginal } from "../capture-lock.ts";
 import {
   CaptureNotFoundError,
@@ -244,4 +244,46 @@ export async function listFragmentsForExtraction(
     .from(fragment)
     .where(eq(fragment.extractionId, extractionId))
     .orderBy(asc(fragment.orderIndex));
+}
+
+export type FragmentSnapshotRecord = {
+  id: string;
+  extractionId: string;
+  captureId: string;
+  field: FragmentRecord["field"];
+  orderIndex: number;
+  text: string;
+  locator: FragmentRecord["locator"];
+  sourceUrl: string;
+  capturedAt: Date;
+  textFingerprint: string | null;
+};
+
+/**
+ * Resolves PII-free citable fragments and their capture provenance (D18: clean
+ * fragment + capture text fingerprint) for immutable proposal snapshots.
+ */
+export async function listFragmentsByIds(
+  fragmentIds: readonly string[],
+  executor: Executor = getDb(),
+): Promise<FragmentSnapshotRecord[]> {
+  const uniqueIds = [...new Set(fragmentIds)];
+  if (uniqueIds.length === 0) return [];
+  return executor
+    .select({
+      id: fragment.id,
+      extractionId: fragment.extractionId,
+      captureId: fragment.captureId,
+      field: fragment.field,
+      orderIndex: fragment.orderIndex,
+      text: fragment.text,
+      locator: fragment.locator,
+      sourceUrl: capture.sourceUrl,
+      capturedAt: capture.capturedAt,
+      textFingerprint: capture.normalizedTextSha256,
+    })
+    .from(fragment)
+    .innerJoin(capture, eq(fragment.captureId, capture.id))
+    .where(inArray(fragment.id, uniqueIds))
+    .orderBy(asc(fragment.id));
 }

@@ -1,0 +1,99 @@
+import { getActor } from "@ea/identity";
+import { listProposalVersions, saveProposalVersion } from "@ea/mobility";
+
+const PRIVATE_HEADERS = {
+  "cache-control": "private, no-store",
+} as const;
+
+function jsonError(error: string, status: number): Response {
+  return Response.json({ error }, { status, headers: PRIVATE_HEADERS });
+}
+
+function statusForError(
+  error:
+    | "unauthenticated"
+    | "forbidden"
+    | "mfa_required"
+    | "invalid"
+    | "not_found"
+    | "reference"
+    | "conflict",
+): number {
+  switch (error) {
+    case "unauthenticated":
+      return 401;
+    case "forbidden":
+    case "mfa_required":
+      return 403;
+    case "not_found":
+      return 404;
+    case "conflict":
+      return 409;
+    case "invalid":
+    case "reference":
+      return 400;
+  }
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const url = new URL(request.url);
+  const ownerUserId = url.searchParams.get("ownerUserId") ?? undefined;
+  const destinationInstitutionId =
+    url.searchParams.get("destinationInstitutionId") ?? undefined;
+  const result = await listProposalVersions(actor, {
+    ownerUserId,
+    destinationInstitutionId,
+  });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { versions: result.versions },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const actor = await getActor(request.headers);
+  if (actor.kind !== "user") {
+    return jsonError("unauthenticated", 401);
+  }
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("invalid", 400);
+  }
+
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return jsonError("invalid", 400);
+  }
+  const record = body as Record<string, unknown>;
+  if (typeof record.draftId !== "string") {
+    return jsonError("invalid", 400);
+  }
+
+  const { draftId, ...rest } = record;
+  const headerKey = request.headers.get("idempotency-key")?.trim();
+  if (headerKey) {
+    if (
+      rest.idempotencyKey !== undefined &&
+      rest.idempotencyKey !== headerKey
+    ) {
+      return jsonError("invalid", 400);
+    }
+    if (rest.idempotencyKey === undefined) {
+      rest.idempotencyKey = headerKey;
+    }
+  }
+
+  const result = await saveProposalVersion(actor, draftId, rest);
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { version: result.version, created: result.created },
+    { status: result.created ? 201 : 200, headers: PRIVATE_HEADERS },
+  );
+}

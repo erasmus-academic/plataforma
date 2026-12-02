@@ -1,0 +1,170 @@
+import { recordAuditEvent } from "@ea/audit";
+import { getDb } from "@ea/db";
+import { assertExportKey, type FileStore, getFileStore } from "@ea/files";
+import { type Actor, authorize } from "@ea/identity";
+import { and, eq } from "drizzle-orm";
+import {
+  canManageOwnEmptyProposals,
+  type ProposalAuthError,
+  resourceFromProposalRow,
+} from "./proposal-auth.ts";
+import { renderProposalPdf } from "./proposal-pdf.ts";
+import type { ProposalVersionRecord } from "./proposal-versions.ts";
+import { proposalExport, proposalVersion } from "./schema.ts";
+import { versionIdSchema } from "./validation.ts";
+
+export type ProposalExportRecord = typeof proposalExport.$inferSelect;
+
+export type ExportProposalVersionOptions = {
+  files?: FileStore;
+  now?: Date;
+};
+
+export type ExportProposalVersionResult =
+  | {
+      ok: true;
+      exportRecord: ProposalExportRecord;
+      version: ProposalVersionRecord;
+      bytes: Uint8Array;
+      created: boolean;
+    }
+  | { ok: false; error: ProposalAuthError | "invalid" | "not_found" };
+
+/**
+ * Exports an immutable saved proposal version as a deterministic "NO OFICIAL"
+ * PDF stored in `@ea/files` under the `exports/` space (ADR-013, D18, D19).
+ *
+ * Idempotent per `(versionId, "pdf")`: repeated exports return the stored
+ * record and integrity-verified bytes from `@ea/files`.
+ */
+export async function exportProposalVersion(
+  actor: Actor,
+  versionId: string,
+  options: ExportProposalVersionOptions = {},
+): Promise<ExportProposalVersionResult> {
+  const now = options.now ?? new Date();
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (!versionIdSchema.safeParse(versionId).success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const db = getDb();
+  const [version] = await db
+    .select()
+    .from(proposalVersion)
+    .where(eq(proposalVersion.id, versionId));
+
+  if (version) {
+    const decision = authorize(
+      actor,
+      "student.proposals.manage",
+      resourceFromProposalRow(version),
+      now,
+    );
+    if (!decision.allowed) {
+      return { ok: false, error: decision.reason };
+    }
+  } else {
+    if (!canManageOwnEmptyProposals(actor, now)) {
+      return { ok: false, error: "forbidden" };
+    }
+    return { ok: false, error: "not_found" };
+  }
+
+  const files = options.files ?? getFileStore();
+
+  const [existing] = await db
+    .select()
+    .from(proposalExport)
+    .where(
+      and(
+        eq(proposalExport.versionId, version.id),
+        eq(proposalExport.format, "pdf"),
+      ),
+    );
+
+  if (existing) {
+    assertExportKey(existing.fileKey);
+    const bytes = await files.get(existing.fileKey);
+    return {
+      ok: true,
+      exportRecord: existing,
+      version,
+      bytes,
+      created: false,
+    };
+  }
+
+  // Render strictly from the immutable snapshot so source edits never alter exports.
+  const pdfBytes = renderProposalPdf(version.snapshot, version.versionNumber);
+  const fileKey = await files.put(pdfBytes, { space: "exports" });
+  assertExportKey(fileKey);
+
+  return db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(proposalExport)
+      .values({
+        versionId: version.id,
+        userId: version.userId,
+        originInstitutionId: version.originInstitutionId,
+        format: "pdf",
+        fileKey,
+        sizeBytes: pdfBytes.byteLength,
+        createdAt: now,
+      })
+      .onConflictDoNothing({
+        target: [proposalExport.versionId, proposalExport.format],
+      })
+      .returning();
+
+    if (inserted) {
+      await recordAuditEvent(
+        {
+          actorUserId: actor.userId,
+          action: "mobility.proposal_exported",
+          subjectType: "proposal_export",
+          subjectId: inserted.id,
+          metadata: {
+            versionId: version.id,
+            format: inserted.format,
+            sizeBytes: inserted.sizeBytes,
+          },
+        },
+        tx,
+      );
+
+      return {
+        ok: true,
+        exportRecord: inserted,
+        version,
+        bytes: pdfBytes,
+        created: true,
+      };
+    }
+
+    const [concurrent] = await tx
+      .select()
+      .from(proposalExport)
+      .where(
+        and(
+          eq(proposalExport.versionId, version.id),
+          eq(proposalExport.format, "pdf"),
+        ),
+      );
+    if (!concurrent) {
+      throw new Error("proposal_export missing after conflict");
+    }
+
+    assertExportKey(concurrent.fileKey);
+    const bytes = await files.get(concurrent.fileKey);
+    return {
+      ok: true,
+      exportRecord: concurrent,
+      version,
+      bytes,
+      created: false,
+    };
+  });
+}
