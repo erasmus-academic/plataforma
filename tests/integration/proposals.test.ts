@@ -289,6 +289,9 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
       );
 
       // Seed published origin and destination editions + a published rule.
+      // Use recent capture dates so shared-DB retention tests (originals-retention.test.ts)
+      // do not classify these synthetic captures as >90 days expired.
+      const dayMs = 86_400_000;
       const originEdV1 = await seedPublishedEdition({
         institutionId: originId,
         code: `ALG-${suffix}`,
@@ -296,7 +299,7 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
         credits: "4.35 ECTS",
         contents: "Contenidos originales v1 sobre grafos y optimización.",
         sourceUrl: `https://orig-v1.example.test/guia-${suffix}`,
-        capturedAt: new Date("2026-09-01T08:00:00.000Z"),
+        capturedAt: new Date(Date.now() - 2 * dayMs),
       });
       const destEdV1 = await seedPublishedEdition({
         institutionId: dest1Id,
@@ -305,7 +308,7 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
         credits: "6 ECTS",
         contents: "Original host syllabus v1 covering dynamic programming.",
         sourceUrl: `https://dest1-v1.example.test/guia-${suffix}`,
-        capturedAt: new Date("2026-09-05T09:00:00.000Z"),
+        capturedAt: new Date(Date.now() - dayMs),
       });
       const ruleV1Id = await requireSavedId(
         saveRule(
@@ -604,7 +607,7 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
         contents: "Contenidos modificados v2.",
         sourceUrl: `https://orig-v1.example.test/guia-${suffix}`,
         sourceId: originEdV1.sourceId,
-        capturedAt: new Date("2026-10-20T08:00:00.000Z"),
+        capturedAt: new Date(),
       });
 
       // Create successor version of the rule with different quote and params.

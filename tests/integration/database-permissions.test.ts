@@ -401,7 +401,7 @@ describe("application database login (S-02)", () => {
       for (const ownerStmt of [
         `UPDATE mobility.proposal_version SET snapshot = '{"tampered":true}'::jsonb WHERE id = '${ownedVersion?.id}'`,
         `DELETE FROM mobility.proposal_version WHERE id = '${ownedVersion?.id}'`,
-        "TRUNCATE mobility.proposal_version",
+        "TRUNCATE mobility.proposal_version, mobility.proposal_export",
       ]) {
         await adminClient.query("SAVEPOINT owner_guard");
         await expect(
@@ -413,8 +413,8 @@ describe("application database login (S-02)", () => {
         });
         await adminClient.query("ROLLBACK TO SAVEPOINT owner_guard");
       }
-      await adminClient.query("ROLLBACK");
     } finally {
+      await adminClient.query("ROLLBACK");
       adminClient.release();
     }
   });
