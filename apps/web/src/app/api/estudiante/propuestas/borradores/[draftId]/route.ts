@@ -30,7 +30,6 @@ function statusForError(
     | "forbidden"
     | "mfa_required"
     | "invalid"
-    | "not_found"
     | "context_required"
     | "reference"
     | "conflict",
@@ -41,8 +40,6 @@ function statusForError(
     case "forbidden":
     case "mfa_required":
       return 403;
-    case "not_found":
-      return 404;
     case "context_required":
     case "conflict":
       return 409;
@@ -61,9 +58,6 @@ export async function GET(
   const result = await getProposalDraft(actor, draftId);
   if (!result.ok) {
     return jsonError(result.error, statusForError(result.error));
-  }
-  if (!result.draft) {
-    return jsonError("not_found", 404);
   }
   return Response.json(
     { draft: result.draft },
@@ -110,9 +104,6 @@ export async function DELETE(
   const result = await deleteProposalDraft(actor, draftId);
   if (!result.ok) {
     return jsonError(result.error, statusForError(result.error));
-  }
-  if (!result.deleted) {
-    return jsonError("not_found", 404);
   }
   return Response.json(
     { deleted: result.deleted, id: result.id },
