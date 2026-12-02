@@ -38,7 +38,8 @@ function makeOffer(overrides: Partial<OfferDetail> = {}): OfferDetail {
         startsAt: "2026-11-01",
         endsAt: "2026-12-15",
         sourceUrl: "https://origin.example.test/convocatoria",
-        sourceQuote: "Plazo de solicitud del 1 de noviembre al 15 de diciembre.",
+        sourceQuote:
+          "Plazo de solicitud del 1 de noviembre al 15 de diciembre.",
       },
     ],
     callSourceUrl: "https://origin.example.test/convocatoria",
@@ -97,12 +98,15 @@ function makeRule(overrides: Partial<RuleRecord>): RuleRecord {
     studyPlanId: null,
     previousId: null,
     type: "period",
-    params: { compatible: { S1: ["S1"], S2: ["S2"], anual: ["S1", "S2", "anual"] } },
+    params: {
+      compatible: { S1: ["S1"], S2: ["S2"], anual: ["S1", "S2", "anual"] },
+    },
     status: "published",
     validFrom: "2026-09-01",
     validUntil: null,
     sourceUrl: "https://origin.example.test/norma-periodo",
-    sourceQuote: "Las estancias de primer cuatrimestre solo admiten asignaturas S1.",
+    sourceQuote:
+      "Las estancias de primer cuatrimestre solo admiten asignaturas S1.",
     ...overrides,
   };
 }
@@ -429,8 +433,12 @@ describe("screenDestinations (I3-04 & AR-12 invariants)", () => {
       "BILAT",
       "KA131",
     ]);
-    expect(dest?.offers[0]?.sourceUrl).toBe("https://origin.example.test/oferta-2");
-    expect(dest?.offers[1]?.sourceUrl).toBe("https://origin.example.test/oferta-1");
+    expect(dest?.offers[0]?.sourceUrl).toBe(
+      "https://origin.example.test/oferta-2",
+    );
+    expect(dest?.offers[1]?.sourceUrl).toBe(
+      "https://origin.example.test/oferta-1",
+    );
     expect(dest?.offers[1]?.callDeadlines).toHaveLength(1);
     expect(dest?.offers[1]?.agreementSourceUrl).toBe(
       "https://origin.example.test/convenios",
@@ -473,14 +481,14 @@ describe("screeningQuerySchema", () => {
     ).toBe(true);
 
     expect(screeningQuerySchema.safeParse({ callId: "" }).success).toBe(false);
-    expect(screeningQuerySchema.safeParse({ callId: "not-a-uuid" }).success).toBe(
+    expect(
+      screeningQuerySchema.safeParse({ callId: "not-a-uuid" }).success,
+    ).toBe(false);
+    expect(screeningQuerySchema.safeParse({ programmeId: "bad" }).success).toBe(
       false,
     );
-    expect(
-      screeningQuerySchema.safeParse({ programmeId: "bad" }).success,
-    ).toBe(false);
-    expect(
-      screeningQuerySchema.safeParse({ unknownField: "x" }).success,
-    ).toBe(false);
+    expect(screeningQuerySchema.safeParse({ unknownField: "x" }).success).toBe(
+      false,
+    );
   });
 });

@@ -24,7 +24,9 @@ function makeRule(overrides: Partial<RuleRecord>): RuleRecord {
     studyPlanId: null,
     previousId: null,
     type: "period",
-    params: { compatible: { S1: ["S1"], S2: ["S2"], anual: ["S1", "S2", "anual"] } },
+    params: {
+      compatible: { S1: ["S1"], S2: ["S2"], anual: ["S1", "S2", "anual"] },
+    },
     status: "published",
     validFrom: "2026-09-01",
     validUntil: null,
@@ -172,7 +174,8 @@ describe("evaluateLanguageCompatibility", () => {
     type: "language",
     params: { evidence: "declared_or_accredited", match: "any" },
     sourceUrl: "https://origin.example.test/idioma",
-    sourceQuote: "El estudiante puede cursar asignaturas en sus idiomas declarados.",
+    sourceQuote:
+      "El estudiante puede cursar asignaturas en sus idiomas declarados.",
   });
 
   const accreditedRule = makeRule({
@@ -297,14 +300,20 @@ describe("aggregateDimensionCompatibility", () => {
 
   it("prioritizes compatible > desconocido > no_se_puede_comprobar > no_compatible and deduplicates citations", () => {
     const compat = aggregateDimensionCompatibility([
-      { status: "no_compatible", citations: [{ ...citation, verdict: "no_cumple" }] },
+      {
+        status: "no_compatible",
+        citations: [{ ...citation, verdict: "no_cumple" }],
+      },
       { status: "compatible", citations: [citation] },
     ]);
     expect(compat.status).toBe("compatible");
     expect(compat.citations).toEqual([{ ...citation, verdict: "cumple" }]);
 
     const unknown = aggregateDimensionCompatibility([
-      { status: "no_compatible", citations: [{ ...citation, verdict: "no_cumple" }] },
+      {
+        status: "no_compatible",
+        citations: [{ ...citation, verdict: "no_cumple" }],
+      },
       {
         status: "desconocido",
         reason: "missing_data",
@@ -315,7 +324,10 @@ describe("aggregateDimensionCompatibility", () => {
     expect(unknown.reason).toBe("missing_data");
 
     const allIncompatible = aggregateDimensionCompatibility([
-      { status: "no_compatible", citations: [{ ...citation, verdict: "no_cumple" }] },
+      {
+        status: "no_compatible",
+        citations: [{ ...citation, verdict: "no_cumple" }],
+      },
     ]);
     expect(allIncompatible.status).toBe("no_compatible");
     expect(allIncompatible.citations).toEqual([

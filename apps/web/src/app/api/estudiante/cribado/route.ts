@@ -1,7 +1,4 @@
-import {
-  type ScreeningError,
-  screenDestinationsForStudent,
-} from "@ea/engine";
+import { type ScreeningError, screenDestinationsForStudent } from "@ea/engine";
 import { getActor } from "@ea/identity";
 
 const PRIVATE_HEADERS = {

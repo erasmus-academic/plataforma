@@ -58,7 +58,9 @@ describe("selectCurrentEditionsPerCourse", () => {
       "2025-26",
     );
 
-    expect(selected.map((e) => ({ code: e.code, editionId: e.editionId }))).toEqual([
+    expect(
+      selected.map((e) => ({ code: e.code, editionId: e.editionId })),
+    ).toEqual([
       { code: "CS-100", editionId: "ed-2025-c2" },
       { code: "CS-200", editionId: "ed-2025" },
     ]);
@@ -66,14 +68,26 @@ describe("selectCurrentEditionsPerCourse", () => {
 
   it("falls back to the most recent academic year when preferred year is absent or null", () => {
     const editions = [
-      makeEdition({ editionId: "ed-1", courseId: "c-1", academicYear: "2024-25" }),
-      makeEdition({ editionId: "ed-2", courseId: "c-1", academicYear: "2026-27" }),
-      makeEdition({ editionId: "ed-3", courseId: "c-1", academicYear: "2025-26" }),
+      makeEdition({
+        editionId: "ed-1",
+        courseId: "c-1",
+        academicYear: "2024-25",
+      }),
+      makeEdition({
+        editionId: "ed-2",
+        courseId: "c-1",
+        academicYear: "2026-27",
+      }),
+      makeEdition({
+        editionId: "ed-3",
+        courseId: "c-1",
+        academicYear: "2025-26",
+      }),
     ];
 
-    expect(selectCurrentEditionsPerCourse(editions, "2027-28")[0]?.editionId).toBe(
-      "ed-2",
-    );
+    expect(
+      selectCurrentEditionsPerCourse(editions, "2027-28")[0]?.editionId,
+    ).toBe("ed-2");
     expect(selectCurrentEditionsPerCourse(editions, null)[0]?.editionId).toBe(
       "ed-2",
     );
@@ -93,9 +107,21 @@ describe("computeGuideCoverage", () => {
 
   it("reports disponible when every current edition has contents or learning outcomes", () => {
     const coverage = computeGuideCoverage([
-      makeEdition({ editionId: "e1", hasContents: true, hasLearningOutcomes: false }),
-      makeEdition({ editionId: "e2", hasContents: false, hasLearningOutcomes: true }),
-      makeEdition({ editionId: "e3", hasContents: true, hasLearningOutcomes: true }),
+      makeEdition({
+        editionId: "e1",
+        hasContents: true,
+        hasLearningOutcomes: false,
+      }),
+      makeEdition({
+        editionId: "e2",
+        hasContents: false,
+        hasLearningOutcomes: true,
+      }),
+      makeEdition({
+        editionId: "e3",
+        hasContents: true,
+        hasLearningOutcomes: true,
+      }),
     ]);
 
     expect(coverage).toEqual({
@@ -109,8 +135,16 @@ describe("computeGuideCoverage", () => {
 
   it("reports parcial when some or all editions lack contents and learning outcomes", () => {
     const partial = computeGuideCoverage([
-      makeEdition({ editionId: "e1", hasContents: true, hasLearningOutcomes: false }),
-      makeEdition({ editionId: "e2", hasContents: false, hasLearningOutcomes: false }),
+      makeEdition({
+        editionId: "e1",
+        hasContents: true,
+        hasLearningOutcomes: false,
+      }),
+      makeEdition({
+        editionId: "e2",
+        hasContents: false,
+        hasLearningOutcomes: false,
+      }),
     ]);
     expect(partial).toEqual({
       status: "parcial",
@@ -121,7 +155,11 @@ describe("computeGuideCoverage", () => {
     });
 
     const metadataOnly = computeGuideCoverage([
-      makeEdition({ editionId: "e1", hasContents: false, hasLearningOutcomes: false }),
+      makeEdition({
+        editionId: "e1",
+        hasContents: false,
+        hasLearningOutcomes: false,
+      }),
     ]);
     expect(metadataOnly).toEqual({
       status: "parcial",

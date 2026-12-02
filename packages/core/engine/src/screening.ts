@@ -53,7 +53,10 @@ export function classifyScreenedCourse(
   period: ScreenedCourse["period"],
   language: ScreenedCourse["language"],
 ): CourseScreeningStatus {
-  if (period.status === "no_compatible" || language.status === "no_compatible") {
+  if (
+    period.status === "no_compatible" ||
+    language.status === "no_compatible"
+  ) {
     return "excluida_por_norma";
   }
   if (period.status === "compatible" && language.status === "compatible") {

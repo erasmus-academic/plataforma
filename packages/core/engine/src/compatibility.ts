@@ -192,7 +192,9 @@ export function evaluateLanguageCompatibility(
   );
   const declaredByRuleId = new Map(
     declaredVerdicts
-      .filter((v): v is Extract<RuleVerdict, { ruleId: string }> => v.ruleId !== null)
+      .filter(
+        (v): v is Extract<RuleVerdict, { ruleId: string }> => v.ruleId !== null,
+      )
       .map((v) => [v.ruleId, v]),
   );
 
