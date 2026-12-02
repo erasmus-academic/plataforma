@@ -42,19 +42,14 @@ export type ListProposalVersionsResult =
   | { ok: false; error: ProposalAuthError | "invalid" };
 
 export type GetProposalVersionResult =
-  | { ok: true; version: ProposalVersionRecord | null }
+  | { ok: true; version: ProposalVersionRecord }
   | { ok: false; error: ProposalAuthError | "invalid" };
 
 export type SaveProposalVersionResult =
   | { ok: true; version: ProposalVersionRecord; created: boolean }
   | {
       ok: false;
-      error:
-        | ProposalAuthError
-        | "invalid"
-        | "not_found"
-        | "reference"
-        | "conflict";
+      error: ProposalAuthError | "invalid" | "reference" | "conflict";
     };
 
 function toSnapshotInstitution(row: {
@@ -184,7 +179,8 @@ export async function listProposalVersions(
 /**
  * Reads a single immutable saved proposal version directly from its stored
  * snapshot without recalculating anything. Authorizes `student.proposals.manage`
- * against the PostgreSQL row.
+ * against the PostgreSQL row. An unknown id is `forbidden`, exactly like another
+ * user's id, so a UUID cannot be probed.
  */
 export async function getProposalVersion(
   actor: Actor,
@@ -216,11 +212,7 @@ export async function getProposalVersion(
     return { ok: true, version: row };
   }
 
-  if (!canManageOwnEmptyProposals(actor, now)) {
-    return { ok: false, error: "forbidden" };
-  }
-
-  return { ok: true, version: null };
+  return { ok: false, error: "forbidden" };
 }
 
 /**
@@ -267,7 +259,9 @@ export async function saveProposalVersion(
 
       const parsed = proposalVersionSaveInput.safeParse(input);
       if (!parsed.success) {
-        return { ok: false, error: "invalid" };
+        // An unknown draft id must look like another user's id, so the body is
+        // not even reported as invalid until the draft is known to be the actor's.
+        return { ok: false, error: draft ? "invalid" : "forbidden" };
       }
       const { idempotencyKey } = parsed.data;
 
@@ -301,7 +295,9 @@ export async function saveProposalVersion(
       }
 
       if (!draft) {
-        return { ok: false, error: "not_found" };
+        // Unknown draft id (and no replay of an own version): same answer as
+        // another user's draft id, never a distinguishable "not found".
+        return { ok: false, error: "forbidden" };
       }
 
       // Serialize version numbering and idempotency per (user, destination).

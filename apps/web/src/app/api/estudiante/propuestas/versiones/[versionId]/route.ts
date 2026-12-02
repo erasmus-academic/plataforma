@@ -37,9 +37,6 @@ export async function GET(
   if (!result.ok) {
     return jsonError(result.error, statusForError(result.error));
   }
-  if (!result.version) {
-    return jsonError("not_found", 404);
-  }
   return Response.json(
     { version: result.version },
     { status: 200, headers: PRIVATE_HEADERS },

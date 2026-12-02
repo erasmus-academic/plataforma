@@ -5,6 +5,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
+import { runAccountDeletionCleanups } from "./account-deletion.ts";
 import { readIdentityEnv } from "./env.ts";
 import { ensureInitialStudentMembership } from "./memberships.ts";
 import { deletePendingVerificationsForUser } from "./retention.ts";
@@ -147,6 +148,11 @@ function createAuth() {
         enabled: true,
         async beforeDelete(user) {
           await deletePendingVerificationsForUser(user.id, user.email);
+          // Data other layers keep for this user (such as mobility, ADR-014)
+          // is removed before the account. If a cleanup fails the deletion is
+          // aborted and can be retried, so nothing is left behind an account
+          // that no longer exists.
+          await runAccountDeletionCleanups(user.id);
         },
         async afterDelete(user) {
           // Audit with opaque user id only: once identity.user is deleted,

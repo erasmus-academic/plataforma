@@ -1,6 +1,11 @@
 /** Accounts, sessions, memberships and the central authorization decision. */
 export const moduleInfo = { name: "identity", layer: "base" } as const;
 
+export {
+  type AccountDeletionCleanup,
+  registerAccountDeletionCleanup,
+  runAccountDeletionCleanups,
+} from "./account-deletion.ts";
 export { getActor } from "./actor.ts";
 export {
   EmailNotVerifiedError,

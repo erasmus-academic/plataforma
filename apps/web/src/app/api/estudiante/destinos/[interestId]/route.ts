@@ -23,7 +23,6 @@ function statusForError(
     | "forbidden"
     | "mfa_required"
     | "invalid"
-    | "not_found"
     | "reference",
 ): number {
   switch (error) {
@@ -32,8 +31,6 @@ function statusForError(
     case "forbidden":
     case "mfa_required":
       return 403;
-    case "not_found":
-      return 404;
     case "invalid":
     case "reference":
       return 400;
@@ -49,9 +46,6 @@ export async function GET(
   const result = await getDestinationInterest(actor, interestId);
   if (!result.ok) {
     return jsonError(result.error, statusForError(result.error));
-  }
-  if (!result.interest) {
-    return jsonError("not_found", 404);
   }
   return Response.json(
     { interest: result.interest },
@@ -93,9 +87,6 @@ export async function DELETE(
   const result = await removeDestinationInterest(actor, interestId);
   if (!result.ok) {
     return jsonError(result.error, statusForError(result.error));
-  }
-  if (!result.deleted) {
-    return jsonError("not_found", 404);
   }
   return Response.json(
     { deleted: result.deleted, id: result.id },
