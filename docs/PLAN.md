@@ -18,9 +18,9 @@ Este documento solo cambia cuando cambia el alcance, nunca por cada avance. El e
 - **Si algo no está en el plan, no lo programes.** Abre una issue «Propuesta: …» con el problema, la opción que recomiendas y su porqué. Fernán y Juan deciden. Si se aprueba, primero se añade a este plan en una PR de documentación y después se programa.
 - **Si el paquete es ambiguo, no inventes:** pregunta en la issue. Solo si la duda es menor y reversible, elige la opción más conservadora y explícalo en la PR.
 - **Nunca inventes datos de una institución**: créditos, plazos, normas, vocabulario, asignaturas, destinos. Todo dato académico sale de una fuente con URL y cita. Sin fuente, el dato es «no se puede comprobar».
-- **Cambios críticos** (lista en AGENTS.md): la PR los marca como tales y espera la aprobación de Fernán o de Juan.
+- **Cambios críticos** (lista en AGENTS.md, D09 y PR-17): la PR marca qué puntos críticos toca y pasa una auditoría D09 estricta antes de integrarse. Si el paquete ya está aprobado en este plan, Fernán o Juan pueden validarlo e integrarlo con autonomía simétrica y CI en verde (sin esperar aprobación cruzada); solo se frena si exige una decisión humana nueva (alcance fuera de plan, fuente sin aprobar, coste, marca, duda legal o producción).
 - **Migraciones:** antes de integrar una PR con migración, actualiza la rama con `main` y vuelve a generar la migración si alguien integró otra mientras tanto. Nunca dos migraciones con el mismo número.
-- **Recursos:** los PCs del equipo son modestos. No ejecutes en paralelo agentes, compilaciones ni suites pesadas; cierra los servidores al terminar. La CI de GitHub hace las comprobaciones pesadas.
+- **Recursos:** si trabajas con varios worktrees o agentes en paralelo, evita lanzar a la vez compilaciones pesadas o contenedores Docker locales en el puerto 5432, y no generes dos migraciones en paralelo; cierra servidores y limpia worktrees al terminar. La CI de GitHub hace las comprobaciones pesadas.
 
 **Hecho cuando** (además de los criterios propios de cada paquete):
 - CI en verde, con pruebas nuevas, y **casos negativos por actor** si toca permisos;
