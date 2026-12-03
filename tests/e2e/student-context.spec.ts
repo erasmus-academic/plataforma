@@ -17,7 +17,13 @@ import {
 } from "@ea/sources";
 import { expect, type Page } from "@playwright/test";
 import pg from "pg";
-import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+import {
+  attachRandomAuthIp,
+  expectPath,
+  newEmail,
+  signUpAndVerify,
+  test,
+} from "./helpers.ts";
 
 const CONTEXT_PATH = "/estudiante/contexto";
 const REGISTRY_URL = "https://example.test/i2-08-context-ui";
@@ -234,6 +240,7 @@ test.describe("student academic context UI (I2-08)", () => {
 
       // Negative isolation: a second student cannot access or delete this context.
       const otherBrowserContext = await browser.newContext();
+      await attachRandomAuthIp(otherBrowserContext);
       const otherPage = await otherBrowserContext.newPage();
       try {
         await signUpAndVerify(

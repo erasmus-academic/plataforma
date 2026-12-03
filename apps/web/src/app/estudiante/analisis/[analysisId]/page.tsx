@@ -117,6 +117,17 @@ export default async function StudentAnalysisDetailPage({
         <AlertDescription>{t("disclaimer")}</AlertDescription>
       </Alert>
 
+      {analysis.status === "completed" ? (
+        <p>
+          <Link
+            href={`/estudiante/propuestas?analysisId=${analysis.id}`}
+            className="underline"
+          >
+            {t("proposalFromAnalysisLink")}
+          </Link>
+        </p>
+      ) : null}
+
       <AnalysisProgressWatcher
         analysisId={analysis.id}
         initialStatus={analysis.status}
