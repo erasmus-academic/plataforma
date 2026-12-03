@@ -52,6 +52,8 @@ export function createSylabusPlExtractionProfile(
     /^lecturer(?:s)?$/i,
     /^course\s+instructor(?:\(s\)|s)?$/i,
     /^instructor(?:\(s\)|s)?$/i,
+    /^academic\s+teacher(?:s)?$/i,
+    /^person\s+responsible\b/i,
     ...(options.extraPiiLabels ?? []),
   ];
 
@@ -120,10 +122,11 @@ export function createSylabusPlExtractionProfile(
       contents: [
         {
           sectionHeadingPattern:
-            /^(?:program(?:me)?\s+contents?|course\s+contents?|goals)\b/i,
+            /^(?:program(?:me)?\s+contents?|course\s+contents?|contents?\s*[-–—]\s*detailed\s+selection|detailed\s+(?:syllabus|contents?)|goals)\b/i,
         },
         {
-          labelPattern: /^(?:program(?:me)?\s+contents?|course\s+contents?)$/i,
+          labelPattern:
+            /^(?:program(?:me)?\s+contents?|course\s+contents?|contents?\s*[-–—]\s*detailed\s+selection|detailed\s+(?:syllabus|contents?))$/i,
         },
       ],
     },

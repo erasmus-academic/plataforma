@@ -22,9 +22,9 @@ export const URJC_LEGAL_NOTICE_URL = "https://www.urjc.es/aviso-legal-urjc";
 export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.0.0";
 
 const URJC_SIGNATURE_LINE_PATTERN =
-  /^Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
+  /^(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
 const URJC_SIGNATURE_INLINE_PATTERN =
-  /\bFecha\s+firma\s*:[^\n]*(?:\|\s*Hash\s*:[^\n]*)?/gi;
+  /(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?\bFecha\s+firma\s*:[^\n]*(?:\|\s*Hash\s*:[^\n]*)?/gi;
 const URJC_HASH_LINE_PATTERN = /^Hash\s*:\s*[0-9a-f]{8,}$/i;
 const URJC_PAGE_NUMBER_PATTERN = /^P[aá]gina\s+\d+\s+de\s+\d+$/i;
 
@@ -70,7 +70,7 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     title: [
       { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
       { labelPattern: /^denominaci[oó]n$/i },
-      { labelPattern: /^t[ií]tulo$/i },
+      { labelPattern: /^t[ií]tulo\s+de\s+la\s+asignatura$/i },
     ],
     credits: [
       {
@@ -81,15 +81,28 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
         labelPattern: /^cr[eé]ditos(?:\s+ects)?$/i,
         defaultCreditSystem: "ECTS",
       },
+      {
+        labelPattern: /^n\.?[º°o.]?\s*(?:de\s+)?cr[eé]ditos(?:\s+ects)?\s+\d/i,
+        valuePattern: /(\d+(?:[.,]\d+)?(?:\s*ects)?)$/i,
+        defaultCreditSystem: "ECTS",
+      },
     ],
     period: [
       { labelPattern: /^per[ií]odo\s+de\s+impartici[oó]n$/i },
       { labelPattern: /^per[ií]odo$/i },
       { labelPattern: /^(?:cuatrimestre|semestre)$/i },
+      {
+        labelPattern: /^per[ií]odo\s+de\s+impartici[oó]n\s+\S/i,
+        valuePattern: /^per[ií]odo\s+de\s+impartici[oó]n\s+(.+)$/i,
+      },
     ],
     languages: [
       { labelPattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte$/i },
       { labelPattern: /^idioma(?:s)?$/i },
+      {
+        labelPattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte\s+\S/i,
+        valuePattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte\s+(.+)$/i,
+      },
     ],
     learningOutcomes: [
       {

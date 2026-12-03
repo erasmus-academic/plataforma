@@ -101,12 +101,24 @@ export const brnoFitExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     learningOutcomes: [
-      { sectionHeadingPattern: /^learning\s+(?:objectives|outcomes)\b/i },
-      { labelPattern: /^learning\s+(?:objectives|outcomes)$/i },
+      {
+        sectionHeadingPattern:
+          /^(?:learning\s+(?:objectives|outcomes)|objectives?|aims\s+of\s+the\s+course)\b/i,
+      },
+      {
+        labelPattern:
+          /^(?:learning\s+(?:objectives|outcomes)|objectives?|aims\s+of\s+the\s+course)$/i,
+      },
     ],
     contents: [
-      { sectionHeadingPattern: /^(?:syllabus|content|annotation|summary)\b/i },
-      { labelPattern: /^(?:syllabus|content|annotation|summary)$/i },
+      {
+        sectionHeadingPattern:
+          /^(?:syllabus(?:\s+of\s+lectures)?|contents?(?:\s+of\s+lectures)?|course\s+contents?|brief\s+description|annotation|summary)\b/i,
+      },
+      {
+        labelPattern:
+          /^(?:syllabus(?:\s+of\s+lectures)?|contents?(?:\s+of\s+lectures)?|course\s+contents?|brief\s+description|annotation|summary)$/i,
+      },
     ],
   },
   criticalFields: ["code", "title", "credits", "contents"],
@@ -214,12 +226,19 @@ export function parseBrnoFitListingHtml(
       .querySelectorAll("td")
       .map((cell) => scrubPiiText(normalizeLine(cell.text)).text);
     const title = scrubPiiText(normalizeLine(link.text)).text;
+    const semesterPattern = /^(?:winter|summer|both|ws|ss|w|s|w\s*\/\s*s)$/i;
+    const completionPattern = /^(?:cr|ex|clcr|cr\+ex|clcr\+ex|z|zk|kz)$/i;
     const code =
-      cells.find((c) => /^[A-Za-z][A-Za-z0-9_-]{1,15}$/.test(c)) ??
+      cells.find(
+        (c) =>
+          c !== title &&
+          !semesterPattern.test(c) &&
+          !completionPattern.test(c) &&
+          /^[A-Za-z][A-Za-z0-9_-]{1,15}$/.test(c),
+      ) ??
       cells[0] ??
       "";
-    const semester =
-      cells.find((c) => /^(?:winter|summer|both|ws|ss)$/i.test(c)) ?? null;
+    const semester = cells.find((c) => semesterPattern.test(c)) ?? null;
     const credits =
       cells.find((c) =>
         /^\d+(?:[.,]\d+)?(?:\s*(?:credits?|ects))?$/i.test(c),
