@@ -223,6 +223,68 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     }
   });
 
+  it("parses live-shaped UAM SIGMA shared-form listing with 'Grupos de la asignatura e idioma' header and suffixed hidden inputs (FU-02)", () => {
+    const liveShapedHtml = `<!DOCTYPE html>
+    <html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi" action="look[conpub]MostrarPubGuiaDocAs" method="post">
+        <input type="hidden" name="_anoAcademico" value="2026" />
+      </form>
+      <input type="hidden" id="_numGrupos19958" value="1" />
+      <input type="hidden" id="_centroDesc19958" value="Escuela Politécnica Superior" />
+      <input type="hidden" id="_estudioDesc19958" value="Grado en Ciencia e Ingeniería de Datos" />
+      <input type="hidden" id="_codigoPlan19958" value="771" />
+      <input type="hidden" id="_codigoCurso19958" value="4" />
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Centro</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>4</td>
+            <td>EPS</td>
+            <td>19958</td>
+            <td><a href="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','19958')">CIBERSEGURIDAD FICTICIA</a></td>
+            <td>6.0</td>
+            <td>Segundo semestre</td>
+            <td>Grupo 411 · Español</td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(liveShapedHtml, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026",
+      planCode: "771",
+    });
+
+    expect(parsed.guides).toHaveLength(1);
+    expect(parsed.guides[0]).toMatchObject({
+      code: "19958",
+      title: "CIBERSEGURIDAD FICTICIA",
+      courseYear: "4",
+      credits: "6.0",
+      period: "Segundo semestre",
+      formFields: {
+        _anoAcademico: "2026",
+        _centroDesc: "Escuela Politécnica Superior",
+        _codAsignatura: "19958",
+        _codigoCurso: "4",
+        _codigoPlan: "771",
+        _estudioDesc: "Grado en Ciencia e Ingeniería de Datos",
+        _numGrupos: "1",
+      },
+    });
+  });
+
   it("extracts ONLY the Spanish tab in ISO-8859-1, preserves 6.0 ECTS and strips 1.11 Coordinador/a and paginas-blancas (FU-02)", async () => {
     const bytes = buildFictitiousUamGuideHtml();
     const output = await extractDocument(

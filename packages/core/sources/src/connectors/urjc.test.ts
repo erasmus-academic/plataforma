@@ -239,6 +239,44 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
     expect(output.pii.breakdown.emails).toBeGreaterThanOrEqual(1);
     expect(output.pii.breakdown.phones).toBeGreaterThanOrEqual(1);
   });
+
+  it("extracts space-separated URJC PDF I.-Identificación fields, strips glued signature stamp and ignores bibliography 'Título' lines (FU-01)", async () => {
+    const liveShapedPdf = buildSyntheticPdf({
+      pages: [
+        [
+          "I.-Identificación de la Asignatura",
+          "Código: 2034014",
+          "Nombre de la asignatura: BASES DE DATOS FICTICIA",
+          "Tipo OBLIGATORIA",
+          "Período de impartición 2 curso, 1Q semestre",
+          "Nº de créditos 6",
+          "Idioma en el que se imparte Castellano",
+          "Q2803011B UNIVERSIDAD REY JUAN CARLOSFecha firma: 03/12/2026 10:23 | Hash: 615737c54f3ee12b10aad589461a66e8.",
+          "IV.-Contenidos",
+          "Tema 1: Modelo relacional y consultas SQL.",
+          "VII.-Bibliografía",
+          "Título: Libro de Referencia Que No Es La Asignatura",
+        ],
+      ],
+    });
+
+    const output = await extractDocument(
+      { bytes: liveShapedPdf, contentType: "application/pdf" },
+      urjcExtractionProfile,
+    );
+
+    expect(output.fields.title).toBe("BASES DE DATOS FICTICIA");
+    expect(output.fields.credits).toEqual({
+      value: "6",
+      system: "ECTS",
+      raw: "6",
+    });
+    expect(output.fields.period).toBe("2 curso, 1Q semestre");
+    expect(output.fields.languages).toEqual(["Castellano"]);
+    expect(output.fields.contents).toContain("Modelo relacional");
+    expect(JSON.stringify(output.document)).not.toContain("615737c54f3ee12b");
+    expect(JSON.stringify(output.document)).not.toContain("Fecha firma");
+  });
 });
 
 describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () => {

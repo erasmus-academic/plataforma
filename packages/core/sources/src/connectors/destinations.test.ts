@@ -251,6 +251,66 @@ describe("FU-03 · Brno FIT connector (brno-fit-html)", () => {
     expect(serialized).not.toContain("SurnameHiddenNovak");
     expect(serialized).not.toContain("/person/12345");
   });
+
+  it("parses live Brno FIT single-letter semester tokens (W/S) without confusing completion codes (Cr/Ex) with course abbreviations", async () => {
+    const liveListing = parseBrnoFitListingHtml(`
+      <table>
+        <tr>
+          <td><a href="/study/course/302516/.en">Database Systems (in English)</a></td>
+          <td>IDSe</td>
+          <td>S</td>
+          <td>5</td>
+          <td>Cr+Ex</td>
+          <td>UIFS</td>
+        </tr>
+        <tr>
+          <td><a href="/study/course/302454/.en">Information System Security</a></td>
+          <td>BIS</td>
+          <td>W</td>
+          <td>5</td>
+          <td>Cr</td>
+          <td>UITS</td>
+        </tr>
+      </table>
+    `);
+    expect(liveListing).toEqual([
+      {
+        code: "IDSe",
+        title: "Database Systems (in English)",
+        semester: "S",
+        credits: "5",
+        guideUrl: "https://www.fit.vut.cz/study/course/302516/.en",
+      },
+      {
+        code: "BIS",
+        title: "Information System Security",
+        semester: "W",
+        credits: "5",
+        guideUrl: "https://www.fit.vut.cz/study/course/302454/.en",
+      },
+    ]);
+
+    const lectureHtml = `<!doctype html><html><body><main>
+      <h1>Database Systems (in English)</h1>
+      <table>
+        <tr><th>Abbreviation</th><td>IDSe</td></tr>
+        <tr><th>Credits</th><td>5</td></tr>
+        <tr><th>Time span</th><td>Summer</td></tr>
+        <tr><th>Language of instruction</th><td>English</td></tr>
+      </table>
+      <h2>Objectives</h2>
+      <p>Design conceptual and relational database schemas.</p>
+      <h2>Content of lectures</h2>
+      <p>ER modeling, relational algebra, normalization and SQL.</p>
+    </main></body></html>`;
+
+    const extracted = await extractDocument(
+      { bytes: utf8(lectureHtml), contentType: "text/html; charset=utf-8" },
+      brnoFitExtractionProfile,
+    );
+    expect(extracted.fields.learningOutcomes).toContain("conceptual");
+    expect(extracted.fields.contents).toContain("normalization");
+  });
 });
 
 describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
@@ -597,6 +657,30 @@ describe("FU-07 & FU-10 · Shared Polish syllabus connector (AGH & Lodz)", () =>
     expect(lodzText).not.toContain("Hidden Lodz Coordinator");
     expect(lodzText).not.toContain("Hidden Lodz One");
     expect(lodzText).not.toContain("Hidden Lodz Two");
+
+    // Live Lodz layout: "Contents - detailed selection" heading + Academic teacher PII label.
+    const lodzLiveHtml = `<html><body><main>
+      <h1>Databases</h1>
+      <table>
+        <tr><td>Course code</td><td>W02-CSC-1SO-04032-00</td></tr>
+        <tr><td>Total ECTS points</td><td>4</td></tr>
+        <tr><td>Period</td><td>Semester 3</td></tr>
+        <tr><td>Language of instruction</td><td>English</td></tr>
+        <tr><td>Academic teacher</td><td>Dr. Hidden Academic Teacher</td></tr>
+      </table>
+      <h2>Contents - detailed selection</h2>
+      <p>SQL queries, joins, filtering, grouping and aggregate functions.</p>
+    </main></body></html>`;
+
+    const lodzLiveRes = await extractDocument(
+      { bytes: utf8(lodzLiveHtml), contentType: "text/html; charset=utf-8" },
+      lodzExtractionProfile,
+    );
+    expect(lodzLiveRes.qualityReport.needsReview).toBe(false);
+    expect(lodzLiveRes.fields.contents).toContain("SQL queries");
+    expect(allExtractedText(lodzLiveRes)).not.toContain(
+      "Hidden Academic Teacher",
+    );
   });
 });
 

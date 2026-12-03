@@ -333,6 +333,33 @@ function readHiddenInputs(container: HTMLElement): Record<string, string> {
   return fields;
 }
 
+const UAM_LIVE_SUFFIXED_HIDDEN_FIELDS = [
+  "_numGrupos",
+  "_centroDesc",
+  "_estudioDesc",
+  "_codigoPlan",
+  "_codigoCurso",
+] as const;
+
+/**
+ * Reads SIGMA's per-course hidden inputs (`id="_numGrupos<code>"`, etc.) used by
+ * live `lanzarUrl('look[conpub]MostrarPubGuiaDocAs', ...)` shared-form tables.
+ */
+function readSuffixedHiddenInputs(
+  root: HTMLElement,
+  code: string,
+): Record<string, string> {
+  if (!/^[A-Za-z0-9_-]+$/.test(code)) return {};
+  const fields: Record<string, string> = {};
+  for (const fieldName of UAM_LIVE_SUFFIXED_HIDDEN_FIELDS) {
+    const input = root.querySelector(`#${fieldName}${code}`);
+    if (!input) continue;
+    const value = input.getAttribute("value") ?? "";
+    if (value) fields[fieldName] = value;
+  }
+  return fields;
+}
+
 function stripTeacherColumnsFromListing(root: HTMLElement): number {
   let droppedCells = 0;
 
@@ -428,23 +455,39 @@ export function parseUamListingHtml(
       if (isHeaderRow) {
         cells.forEach((cell, idx) => {
           const header = normalizeLookupKey(cell.text);
-          if (header.includes("curso")) courseYearCol = idx;
-          else if (header.includes("codigo") || header === "cod") codeCol = idx;
-          else if (
-            header.includes("asignatura") ||
-            header.includes("nombre") ||
-            header.includes("denominacion")
+          if (header.includes("curso") && courseYearCol < 0) {
+            courseYearCol = idx;
+          } else if (
+            (header.includes("codigo") || header === "cod") &&
+            codeCol < 0
+          ) {
+            codeCol = idx;
+          } else if (
+            titleCol < 0 &&
+            !header.includes("codigo") &&
+            !header.includes("grupo") &&
+            (header.includes("asignatura") ||
+              header.includes("nombre") ||
+              header.includes("denominacion"))
           ) {
             titleCol = idx;
-          } else if (header.includes("credito") || header.includes("ects")) {
+          } else if (
+            (header.includes("credito") || header.includes("ects")) &&
+            creditsCol < 0
+          ) {
             creditsCol = idx;
           } else if (
-            header.includes("semestre") ||
-            header.includes("cuatrimestre") ||
-            header.includes("periodo")
+            (header.includes("semestre") ||
+              header.includes("cuatrimestre") ||
+              header.includes("periodo")) &&
+            periodCol < 0
           ) {
             periodCol = idx;
-          } else if (header.includes("idioma") || header.includes("lengua")) {
+          } else if (
+            (header.includes("idioma") || header.includes("lengua")) &&
+            !header.includes("grupo") &&
+            languageCol < 0
+          ) {
             languageCol = idx;
           }
         });
@@ -480,6 +523,7 @@ export function parseUamListingHtml(
 
       const mergedFields: Record<string, string> = {
         ...sharedFormFields,
+        ...readSuffixedHiddenInputs(root, code),
         ...rowFormFields,
         _codAsignatura: code,
       };
