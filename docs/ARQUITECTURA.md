@@ -408,6 +408,7 @@ La prueba de restauración de copias (`S-10`, RPO de 24 h) se ejecuta de forma m
   - Claves en camelCase según su función: `title`, `description`, `submit` y `submitting`, `metaTitle` (título de la pestaña) y errores con nombre descriptivo (`passwordTooShort`).
   - En el servidor se usa `getTranslations`; en el cliente, `useTranslations`.
   - Las claves se comprueban al compilar (`src/i18n/types.d.ts`). La prueba `no-hardcoded-text` falla si un `.tsx` escribe texto visible: texto JSX, cadenas como hijos y `aria-label`, `alt`, `title` o `placeholder`.
+- **Estilo y marco** (MA-03, M6-02): las pantallas usan solo los tokens de `apps/web/src/app/globals.css` (copia de `brand/tokens.json`), que tienen valor claro y oscuro con `light-dark()`; nunca colores fijos. El tema sigue al sistema y la persona puede fijarlo (`lib/theme.ts`, guardado solo en su navegador). El área `/estudiante` tiene su propio marco en `app/estudiante/layout.tsx` (barra lateral, cajón en el móvil y su `<main>`); el resto de páginas usa la cabecera simple de `components/site-chrome.tsx`.
   - El nombre temporal (PR-07) está en `Common.appName`; al cambiarlo (M1) solo se toca el catálogo.
 
 ## 13. Modelo de datos por módulo
@@ -493,6 +494,7 @@ La escritura del original, la revisión y la purga se serializan con el mismo bl
 2. La página solo muestra datos y pide acciones; las reglas viven en el núcleo.
 3. Los textos van en `apps/web/messages/es.json`, con la convención del apartado 12.7 (ADR-016).
 4. Añade una prueba de extremo a extremo con el acceso permitido y el denegado.
+5. Si es del estudiante, queda dentro del marco automáticamente; añádela a la barra (`app/estudiante/shell/navigation.ts`) solo cuando tenga datos reales.
 
 **Un texto de interfaz**
 1. Añádelo a `apps/web/messages/es.json`, en el espacio de la pantalla o en `Common` si se repite.
