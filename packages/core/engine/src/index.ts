@@ -55,6 +55,7 @@ export {
   type RunAnalysisResult,
   requestDestinationAnalysis,
   runDestinationAnalysis,
+  selectOneCurrentEditionPerCourse,
 } from "./analysis-service.ts";
 export {
   ANALYSIS_DISCLAIMER,
