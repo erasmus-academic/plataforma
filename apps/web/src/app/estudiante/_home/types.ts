@@ -1,0 +1,190 @@
+import type { AnalysisBlockStatus, AnalysisStatus } from "@ea/engine";
+import type { MobilityPeriod } from "@ea/mobility";
+
+/**
+ * Data contract of the student home (M6-03, PLAN.md section 7.3).
+ *
+ * Credits are exact decimal strings (never floats). The model carries rules
+ * and data only: every visible text comes from messages/es.json in the UI.
+ */
+export type Decimal = string;
+
+export type HomeState =
+  | "sin_contexto"
+  | "sin_asignaturas"
+  | "sin_destinos"
+  | "en_marcha";
+
+export type OriginCourse = {
+  courseId: string;
+  editionId: string | null;
+  code: string;
+  title: string;
+  credits: Decimal | null;
+  creditsSystem: string | null;
+};
+
+export type HomeDestinationAnalysis = {
+  id: string;
+  status: AnalysisStatus;
+  isPartial: boolean;
+  completedAt: string | null;
+};
+
+export type HomeDestinationTotals = {
+  recomendada: Decimal;
+  condicional: Decimal;
+  sinEvaluar: Decimal;
+  /** Origin credits of courses that are in no block. */
+  sinBloque: Decimal;
+  destino: Decimal;
+  system: string;
+};
+
+export type HomeDestination = {
+  institutionId: string;
+  code: string;
+  name: string;
+  country: string;
+  coverage: "disponible" | "parcial" | "sin_guias" | null;
+  analysis: HomeDestinationAnalysis | null;
+  /** Only when the latest analysis is completed or needs review. */
+  totals: HomeDestinationTotals | null;
+};
+
+export type HomeDestinationCourse = {
+  editionId: string;
+  code: string;
+  title: string;
+  credits: Decimal;
+  creditsSystem: string;
+};
+
+export type MatrixCell =
+  | { kind: "sin_analisis"; destinationId: string }
+  | { kind: "analizando"; destinationId: string; analysisId: string }
+  | { kind: "fallido"; destinationId: string; analysisId: string }
+  | { kind: "sin_bloque"; destinationId: string; analysisId: string }
+  | {
+      kind: "bloque";
+      destinationId: string;
+      analysisId: string;
+      blockId: string;
+      blockIndex: number;
+      status: AnalysisBlockStatus;
+      isPartial: boolean;
+      needsReview: boolean;
+      destinationCourses: HomeDestinationCourse[];
+      /** Other origin courses of the same block (N:M). */
+      siblingCourseIds: string[];
+      doubtCount: number;
+      inProposal: boolean;
+    };
+
+export type MatrixRow = { course: OriginCourse; cells: MatrixCell[] };
+
+export type EvidenceCitation = {
+  n: number;
+  side: "origen" | "destino" | null;
+  quotedText: string;
+  rationale: string;
+  sourceUrl: string | null;
+};
+
+export type EvidenceRule = {
+  type: string;
+  verdict: "cumple" | "no_cumple" | "no_se_puede_comprobar";
+  reason: string | null;
+  sourceUrl: string | null;
+  sourceQuote: string | null;
+};
+
+export type EvidencePanel = {
+  destinationId: string;
+  courseId: string;
+  cell: MatrixCell["kind"];
+  blockId: string | null;
+  blockIndex: number | null;
+  status: AnalysisBlockStatus | null;
+  isPartial: boolean;
+  needsReview: boolean;
+  origin: HomeDestinationCourse[];
+  destination: HomeDestinationCourse[];
+  originCredits: Decimal | null;
+  destinationCredits: Decimal | null;
+  creditsSystem: string | null;
+  citations: EvidenceCitation[];
+  rules: EvidenceRule[];
+  doubts: { code: string; message: string; sourceUrl: string | null }[];
+  inProposal: boolean;
+  /** Another block of the draft already uses one of these origin courses. */
+  proposalConflict: { blockIndex: number } | null;
+  hasDraft: boolean;
+};
+
+export type HomeProposal = {
+  draftId: string;
+  title: string;
+  updatedAt: string;
+  blockCount: number;
+  hasUnversionedChanges: boolean;
+  versions: { id: string; versionNumber: number; createdAt: string }[];
+};
+
+export type SourcedDeadline = {
+  key: string;
+  label: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  daysLeft: number | null;
+  sourceUrl: string;
+  sourceQuote: string;
+};
+
+export type HomeAlert =
+  | { kind: "plazo"; deadline: SourcedDeadline }
+  | { kind: "guia_cambiada"; destinationId: string; analysisId: string }
+  | {
+      kind: "guias_incompletas";
+      destinationId: string;
+      coverage: "parcial" | "sin_guias";
+    };
+
+/** The first rule that applies, in this order (ficha, section 5.2). */
+export type NextStep =
+  | { rule: "completar_contexto" }
+  | { rule: "elegir_asignaturas" }
+  | { rule: "anadir_destinos" }
+  | { rule: "plazo_cercano"; deadline: SourcedDeadline }
+  | { rule: "revisar_guia_cambiada"; destinationId: string; analysisId: string }
+  | { rule: "analizar_destino"; destinationId: string }
+  | { rule: "reintentar_analisis"; destinationId: string; analysisId: string }
+  | { rule: "resolver_condicional"; destinationId: string; courseId: string }
+  | { rule: "buscar_alternativa"; destinationId: string; courseId: string }
+  | { rule: "crear_borrador"; destinationId: string }
+  | { rule: "guardar_version"; destinationId: string; draftId: string }
+  | { rule: "propuesta_al_dia"; destinationId: string; draftId: string }
+  | { rule: "esperar_analisis"; destinationId: string };
+
+export type StudentHome = {
+  asOf: string;
+  state: HomeState;
+  context: {
+    academicYear: string | null;
+    period: MobilityPeriod;
+    languages: string[];
+  } | null;
+  origin: {
+    courses: OriginCourse[];
+    creditsTotal: Decimal;
+    creditsSystem: string | null;
+  } | null;
+  nextStep: NextStep;
+  alerts: HomeAlert[];
+  destinations: HomeDestination[];
+  focus: { destinationId: string | null; courseId: string | null };
+  matrix: MatrixRow[];
+  evidence: EvidencePanel | null;
+  proposal: HomeProposal | null;
+  deadlines: SourcedDeadline[];
+};
