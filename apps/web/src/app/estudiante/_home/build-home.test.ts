@@ -1,0 +1,624 @@
+import type { AnalysisDetailRecord } from "@ea/engine";
+import type { ProposalBlock } from "@ea/mobility";
+import { describe, expect, it } from "vitest";
+import {
+  buildStudentHome,
+  type HomeSources,
+  madridDate,
+  upcomingDeadlines,
+} from "./build-home";
+
+// Synthetic data only (no real students or institutions' records).
+const NOW = new Date("2026-12-04T10:00:00Z");
+const ORIGIN = ["est", "red", "so", "is", "ia"] as const;
+
+const edition = (
+  id: string,
+  courseId: string,
+  code: string,
+  credits = "6",
+) => ({
+  editionId: id,
+  courseId,
+  code,
+  title: `Asignatura ${code}`,
+  creditsValue: credits,
+  creditsSystem: "ECTS",
+  extractionId: `x-${id}`,
+});
+const originEditions = ORIGIN.map((c, i) => edition(`o-${c}`, c, `1849${i}`));
+const destEditions = [
+  edition("d-bo1", "c-bo1", "BO-1", "12"),
+  edition("d-bo2", "c-bo2", "BO-2"),
+  edition("d-bo3", "c-bo3", "BO-3"),
+  edition("d-br1", "c-br1", "BR-1", "5"),
+];
+
+type Block = AnalysisDetailRecord["blocks"][number];
+const block = (
+  id: string,
+  index: number,
+  status: Block["status"],
+  origin: string[],
+  dest: string[],
+  originCredits: string,
+  destCredits: string,
+  extra: Partial<Block> = {},
+): Block => ({
+  id,
+  analysisId: "",
+  blockIndex: index,
+  originCourseEditionIds: origin,
+  destinationCourseEditionIds: dest,
+  status,
+  originCreditsTotal: originCredits,
+  destinationCreditsTotal: destCredits,
+  creditsSystem: "ECTS",
+  ruleVerdicts: [],
+  claims: [],
+  doubts: [],
+  ...extra,
+});
+
+const analysis = (
+  id: string,
+  destination: string,
+  status: AnalysisDetailRecord["status"],
+  blocks: Block[],
+  at: string,
+  isPartial = false,
+): AnalysisDetailRecord => ({
+  id,
+  userId: "u",
+  originInstitutionId: "uam",
+  destinationInstitutionId: destination,
+  contextId: "ctx",
+  inputFingerprint: "f",
+  status,
+  isPartial,
+  similarityModelVersion: "s",
+  llmModelVersion: null,
+  promptVersion: null,
+  ruleVerdicts: [],
+  disclaimer: "Esto es una recomendación. Decide tu universidad.",
+  createdAt: new Date(at),
+  completedAt:
+    status === "completed" || status === "needs_review" ? new Date(at) : null,
+  blocks: blocks.map((b) => ({ ...b, analysisId: id })),
+  doubts: [],
+});
+
+const boBlocks = [
+  block("bo1", 1, "recomendada", ["o-est", "o-ia"], ["d-bo1"], "12", "12", {
+    claims: [
+      {
+        id: "c1",
+        blockId: "bo1",
+        fragmentId: "f-origin",
+        quotedText: "Inferencia estadística",
+        rationale: "r",
+      },
+      {
+        id: "c2",
+        blockId: "bo1",
+        fragmentId: "f-dest",
+        quotedText: "Statistical inference",
+        rationale: "r",
+      },
+    ],
+  }),
+  block("bo2", 2, "condicional", ["o-red"], ["d-bo2"], "6", "6", {
+    doubts: [
+      {
+        id: "q",
+        analysisId: "a-bo",
+        blockId: "bo2",
+        code: "LAB",
+        message: "Sin laboratorio",
+        sourceUrl: null,
+      },
+    ],
+  }),
+  block("bo3", 3, "recomendada", ["o-so"], ["d-bo3"], "6", "6"),
+];
+
+const proposalBlock = (
+  analysisId: string,
+  editionIds: string[],
+  courseIds: string[],
+): ProposalBlock =>
+  ({
+    id: `pb-${editionIds.join("-")}`,
+    status: "recomendada",
+    originItems: editionIds.map((editionId, i) => ({
+      editionId,
+      courseId: courseIds[i] ?? null,
+    })),
+    destinationItems: [],
+    analysisId,
+    ruleIds: [],
+    citations: [],
+    notes: null,
+  }) as unknown as ProposalBlock;
+
+function sources(overrides: Partial<HomeSources> = {}): HomeSources {
+  return {
+    now: NOW,
+    query: {},
+    context: {
+      academicYear: "2026-27",
+      period: "S2",
+      languages: ["Inglés B2"],
+      originCourseIds: [...ORIGIN],
+    },
+    originEditions,
+    interests: [
+      {
+        destinationInstitutionId: "bo",
+        priority: 1,
+        createdAt: new Date("2026-11-01"),
+      },
+      {
+        destinationInstitutionId: "br",
+        priority: 2,
+        createdAt: new Date("2026-11-02"),
+      },
+      {
+        destinationInstitutionId: "lo",
+        priority: null,
+        createdAt: new Date("2026-11-03"),
+      },
+      {
+        destinationInstitutionId: "dr",
+        priority: null,
+        createdAt: new Date("2026-11-04"),
+      },
+    ],
+    institutions: [
+      { id: "bo", code: "UNIBO", name: "Università di Bologna", country: "IT" },
+      { id: "br", code: "VUT", name: "VUT Brno", country: "CZ" },
+      { id: "lo", code: "TUL", name: "Politechnika Łódzka", country: "PL" },
+      { id: "dr", code: "TUD", name: "TU Dresden", country: "DE" },
+    ],
+    screening: [
+      {
+        destinationInstitutionId: "bo",
+        coverage: { status: "disponible" },
+        offers: [
+          {
+            callId: "call",
+            callDeadlines: [
+              {
+                key: "la",
+                label: "Learning Agreement",
+                startsAt: null,
+                endsAt: "2026-12-13",
+                sourceUrl: "https://example.test/c",
+                sourceQuote: "q",
+              },
+              {
+                key: "old",
+                label: "Pasado",
+                startsAt: null,
+                endsAt: "2026-11-01",
+                sourceUrl: "https://example.test/c",
+                sourceQuote: "q",
+              },
+              {
+                key: "nodate",
+                label: "Alojamiento",
+                startsAt: null,
+                endsAt: null,
+                sourceUrl: "https://example.test/c",
+                sourceQuote: "q",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        destinationInstitutionId: "dr",
+        coverage: { status: "parcial" },
+        offers: [],
+      },
+    ],
+    analyses: [
+      analysis("a-bo", "bo", "completed", boBlocks, "2026-12-02T10:00:00Z"),
+      analysis("a-br-old", "br", "completed", [], "2026-11-20T10:00:00Z"),
+      analysis(
+        "a-br",
+        "br",
+        "needs_review",
+        [block("br1", 1, "condicional", ["o-est"], ["d-br1"], "6", "5")],
+        "2026-12-01T10:00:00Z",
+      ),
+      analysis("a-lo", "lo", "running", [], "2026-12-03T10:00:00Z"),
+    ],
+    editions: destEditions,
+    fragments: [
+      {
+        id: "f-origin",
+        extractionId: "x-o-est",
+        sourceUrl: "https://example.test/o",
+      },
+      {
+        id: "f-dest",
+        extractionId: "x-d-bo1",
+        sourceUrl: "https://example.test/d",
+      },
+    ],
+    drafts: [],
+    versions: [],
+    ...overrides,
+  };
+}
+
+describe("student home: state and next step", () => {
+  it("asks for the context, then the courses, then destinations", () => {
+    expect(buildStudentHome(sources({ context: null })).nextStep).toEqual({
+      rule: "completar_contexto",
+    });
+    const noCourses = buildStudentHome(
+      sources({
+        context: {
+          academicYear: null,
+          period: "S1",
+          languages: [],
+          originCourseIds: [],
+        },
+      }),
+    );
+    expect(noCourses.state).toBe("sin_asignaturas");
+    expect(noCourses.nextStep).toEqual({ rule: "elegir_asignaturas" });
+    const noDestinations = buildStudentHome(sources({ interests: [] }));
+    expect(noDestinations.state).toBe("sin_destinos");
+    expect(noDestinations.nextStep).toEqual({ rule: "anadir_destinos" });
+  });
+
+  it("puts a deadline within 14 days first", () => {
+    const home = buildStudentHome(sources());
+    expect(home.nextStep).toMatchObject({
+      rule: "plazo_cercano",
+      deadline: { label: "Learning Agreement", daysLeft: 9 },
+    });
+  });
+
+  it("then a changed guide, then a destination without analysis, then a failed one", () => {
+    const noUrgent = { screening: [] };
+    expect(buildStudentHome(sources(noUrgent)).nextStep).toEqual({
+      rule: "revisar_guia_cambiada",
+      destinationId: "br",
+      analysisId: "a-br",
+    });
+    const withoutReview = sources(noUrgent);
+    withoutReview.analyses = withoutReview.analyses.filter(
+      (a) => a.id !== "a-br",
+    );
+    expect(buildStudentHome(withoutReview).nextStep).toEqual({
+      rule: "analizar_destino",
+      destinationId: "dr",
+    });
+
+    const failed = sources({
+      screening: [],
+      interests: [
+        {
+          destinationInstitutionId: "bo",
+          priority: 1,
+          createdAt: new Date("2026-11-01"),
+        },
+        {
+          destinationInstitutionId: "lo",
+          priority: 2,
+          createdAt: new Date("2026-11-02"),
+        },
+      ],
+      analyses: [
+        analysis("a-bo", "bo", "completed", boBlocks, "2026-12-02T10:00:00Z"),
+        analysis("a-lo", "lo", "failed", [], "2026-12-03T10:00:00Z"),
+      ],
+    });
+    expect(buildStudentHome(failed).nextStep).toEqual({
+      rule: "reintentar_analisis",
+      destinationId: "lo",
+      analysisId: "a-lo",
+    });
+  });
+
+  it("then works on the focus destination: conditional, uncovered, draft, version", () => {
+    const only = (extra: Partial<HomeSources> = {}) =>
+      sources({
+        screening: [],
+        interests: [
+          {
+            destinationInstitutionId: "bo",
+            priority: 1,
+            createdAt: new Date("2026-11-01"),
+          },
+        ],
+        analyses: [
+          analysis("a-bo", "bo", "completed", boBlocks, "2026-12-02T10:00:00Z"),
+        ],
+        ...extra,
+      });
+    expect(buildStudentHome(only()).nextStep).toEqual({
+      rule: "resolver_condicional",
+      destinationId: "bo",
+      courseId: "red",
+    });
+
+    const noConditional = only({
+      analyses: [
+        analysis(
+          "a-bo",
+          "bo",
+          "completed",
+          boBlocks.filter((b) => b.id !== "bo2"),
+          "2026-12-02T10:00:00Z",
+        ),
+      ],
+    });
+    expect(buildStudentHome(noConditional).nextStep).toMatchObject({
+      rule: "buscar_alternativa",
+      destinationId: "bo",
+    });
+
+    const allCovered = [
+      ...boBlocks.filter((b) => b.id !== "bo2"),
+      block("bo4", 4, "recomendada", ["o-red", "o-is"], ["d-bo2"], "12", "12"),
+    ];
+    const covered = only({
+      analyses: [
+        analysis("a-bo", "bo", "completed", allCovered, "2026-12-02T10:00:00Z"),
+      ],
+    });
+    expect(buildStudentHome(covered).nextStep).toEqual({
+      rule: "crear_borrador",
+      destinationId: "bo",
+    });
+
+    const draft = {
+      id: "dr1",
+      destinationInstitutionId: "bo",
+      title: "Bolonia",
+      blocks: [proposalBlock("a-bo", ["o-so"], ["so"])],
+      updatedAt: new Date("2026-12-03T10:00:00Z"),
+    };
+    const withDraft = only({ analyses: covered.analyses, drafts: [draft] });
+    expect(buildStudentHome(withDraft).nextStep).toEqual({
+      rule: "guardar_version",
+      destinationId: "bo",
+      draftId: "dr1",
+    });
+
+    const versioned = only({
+      analyses: covered.analyses,
+      drafts: [draft],
+      versions: [
+        {
+          id: "v1",
+          draftId: "dr1",
+          versionNumber: 1,
+          createdAt: new Date("2026-12-03T11:00:00Z"),
+        },
+      ],
+    });
+    expect(buildStudentHome(versioned).nextStep).toEqual({
+      rule: "propuesta_al_dia",
+      destinationId: "bo",
+      draftId: "dr1",
+    });
+  });
+
+  it("with AI off, does not ask to resolve or replace blocks that are only 'sin evaluar'", () => {
+    const partialBlocks = boBlocks.map((b) => ({
+      ...b,
+      status: "sin_evaluar" as const,
+    }));
+    const home = buildStudentHome(
+      sources({
+        screening: [],
+        interests: [
+          {
+            destinationInstitutionId: "bo",
+            priority: 1,
+            createdAt: new Date("2026-11-01"),
+          },
+        ],
+        analyses: [
+          analysis(
+            "a-bo",
+            "bo",
+            "completed",
+            partialBlocks,
+            "2026-12-02T10:00:00Z",
+            true,
+          ),
+        ],
+      }),
+    );
+    expect(home.nextStep).toEqual({
+      rule: "crear_borrador",
+      destinationId: "bo",
+    });
+    expect(home.destinations[0]?.totals).toMatchObject({
+      recomendada: "0",
+      sinEvaluar: "24",
+    });
+  });
+
+  it("waits while the focus analysis is running", () => {
+    const home = buildStudentHome(
+      sources({
+        screening: [],
+        query: { destinationId: "lo" },
+        interests: [
+          {
+            destinationInstitutionId: "lo",
+            priority: 1,
+            createdAt: new Date("2026-11-01"),
+          },
+        ],
+        analyses: [
+          analysis("a-lo", "lo", "running", [], "2026-12-03T10:00:00Z"),
+        ],
+      }),
+    );
+    expect(home.nextStep).toEqual({
+      rule: "esperar_analisis",
+      destinationId: "lo",
+    });
+  });
+});
+
+describe("student home: destinations, totals and matrix", () => {
+  const home = buildStudentHome(sources());
+
+  it("orders destinations by priority and uses the latest analysis of each", () => {
+    expect(home.destinations.map((d) => d.institutionId)).toEqual([
+      "bo",
+      "br",
+      "lo",
+      "dr",
+    ]);
+    expect(home.destinations.map((d) => d.analysis?.status ?? null)).toEqual([
+      "completed",
+      "needs_review",
+      "running",
+      null,
+    ]);
+  });
+
+  it("counts only recommended credits as recommended; conditional and uncovered apart", () => {
+    expect(home.origin?.creditsTotal).toBe("30");
+    expect(home.destinations[0]?.totals).toEqual({
+      recomendada: "18",
+      condicional: "6",
+      sinEvaluar: "0",
+      sinBloque: "6",
+      destino: "24",
+      system: "ECTS",
+    });
+    expect(home.destinations[2]?.totals).toBeNull();
+  });
+
+  it("builds N:M cells with their sibling courses and the special states", () => {
+    const row = (courseId: string) =>
+      home.matrix.find((r) => r.course.courseId === courseId);
+    expect(row("est")?.cells[0]).toMatchObject({
+      kind: "bloque",
+      blockIndex: 1,
+      siblingCourseIds: ["ia"],
+      status: "recomendada",
+    });
+    expect(row("ia")?.cells[0]).toMatchObject({
+      kind: "bloque",
+      blockIndex: 1,
+      siblingCourseIds: ["est"],
+    });
+    expect(row("is")?.cells[0]).toMatchObject({ kind: "sin_bloque" });
+    expect(row("est")?.cells[1]).toMatchObject({
+      kind: "bloque",
+      needsReview: true,
+    });
+    expect(row("est")?.cells[2]).toMatchObject({ kind: "analizando" });
+    expect(row("est")?.cells[3]).toMatchObject({ kind: "sin_analisis" });
+  });
+
+  it("focuses the most recently completed destination and its conditional course", () => {
+    expect(home.focus).toEqual({ destinationId: "bo", courseId: "red" });
+    const chosen = buildStudentHome(
+      sources({ query: { destinationId: "br", courseId: "est" } }),
+    );
+    expect(chosen.focus).toEqual({ destinationId: "br", courseId: "est" });
+    const foreign = buildStudentHome(
+      sources({ query: { destinationId: "not-mine", courseId: "not-mine" } }),
+    );
+    expect(foreign.focus).toEqual({ destinationId: "bo", courseId: "red" });
+  });
+});
+
+describe("student home: evidence and proposal", () => {
+  it("tells which side each citation comes from", () => {
+    const home = buildStudentHome(
+      sources({ query: { destinationId: "bo", courseId: "est" } }),
+    );
+    expect(
+      home.evidence?.citations.map((c) => [c.n, c.side, c.sourceUrl]),
+    ).toEqual([
+      [1, "origen", "https://example.test/o"],
+      [2, "destino", "https://example.test/d"],
+    ]);
+    expect(home.evidence?.origin.map((c) => c.editionId)).toEqual([
+      "o-est",
+      "o-ia",
+    ]);
+  });
+
+  it("marks blocks already in the draft and detects a course used by another block", () => {
+    const draft = {
+      id: "dr1",
+      destinationInstitutionId: "bo",
+      title: "Bolonia",
+      blocks: [
+        proposalBlock("a-bo", ["o-est", "o-ia"], ["est", "ia"]),
+        proposalBlock("a-old", ["o-red"], ["red"]),
+      ],
+      updatedAt: new Date("2026-12-03T10:00:00Z"),
+    };
+    const home = buildStudentHome(
+      sources({
+        drafts: [draft],
+        query: { destinationId: "bo", courseId: "red" },
+      }),
+    );
+    expect(
+      home.matrix.find((r) => r.course.courseId === "est")?.cells[0],
+    ).toMatchObject({ inProposal: true });
+    expect(home.evidence).toMatchObject({
+      blockId: "bo2",
+      inProposal: false,
+      proposalConflict: { blockIndex: 2 },
+      hasDraft: true,
+    });
+    expect(home.proposal).toMatchObject({
+      draftId: "dr1",
+      blockCount: 2,
+      hasUnversionedChanges: true,
+      versions: [],
+    });
+  });
+});
+
+describe("student home: deadlines and alerts", () => {
+  it("skips past deadlines, sorts by date and leaves undated ones last", () => {
+    const items = upcomingDeadlines(
+      sources().screening,
+      new Set(["bo"]),
+      "2026-12-04",
+    );
+    expect(items.map((d) => [d.label, d.daysLeft])).toEqual([
+      ["Learning Agreement", 9],
+      ["Alojamiento", null],
+    ]);
+  });
+
+  it("orders alerts: deadline, changed guide, incomplete guides; at most three", () => {
+    const home = buildStudentHome(sources());
+    expect(home.alerts.map((a) => a.kind)).toEqual([
+      "plazo",
+      "guia_cambiada",
+      "guias_incompletas",
+    ]);
+    expect(home.alerts[2]).toEqual({
+      kind: "guias_incompletas",
+      destinationId: "dr",
+      coverage: "parcial",
+    });
+  });
+
+  it("uses the calendar date in Madrid", () => {
+    expect(madridDate(new Date("2026-12-04T23:30:00Z"))).toBe("2026-12-05");
+    expect(madridDate(new Date("2026-07-01T21:59:00Z"))).toBe("2026-07-01");
+  });
+});
