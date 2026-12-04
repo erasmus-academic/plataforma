@@ -76,11 +76,12 @@ D01–D10 salen de la sesión 1 de visión; el texto entre comillas es literal.
 
 ### Marca
 
-Fase M de [PLAN.md](PLAN.md), apartado 7.2. «Erasmus Academic» sigue siendo un nombre temporal (PR-07) y la interfaz usa el estilo neutro de shadcn/ui hasta que M4 y M6 entreguen e integren la identidad visual.
+Fase M de [PLAN.md](PLAN.md), apartado 7.2. «Erasmus Academic» sigue siendo un nombre temporal (PR-07) hasta cerrar M1. La identidad visual y los tokens están aprobados (MA-03) y se integran en la web sección a sección (PLAN.md, apartado 7.3).
 
 | ID | Decisión | Quién y cuándo |
 | --- | --- | --- |
 | MA-01 | **Organización de la fase de marca (#57, M0, Q-04):** **Figma Education** como herramienta compartida de diseño (asumiendo verificación anual por SheerID y uso estrictamente no comercial mientras seamos estudiantes, con salida limpia a plan de pago o Penpot si cambia el contexto), organizada en 3 proyectos (`00 · Base y tokens`, `01 · Identidad` y `02 · Flujos y pantallas`, archivos `M<n>-<tema>` con páginas `Exploración` y `Aprobado`). **`brand/` en Git** es la única fuente de verdad (índice en `brand/README.md`, futuros `brand/logo/` y `brand/tokens.json`). Las decisiones de marca las toman Fernán y Juan por consenso; los agentes no deciden marca ni inventan valores visuales. No se publican enlaces de invitación ni credenciales en el repositorio (PR-11) | Fernán y Juan, 01/12/2026 |
+| MA-03 | **Identidad visual y tokens (M3 y M4, #60 y #61):**<br>- **Logotipo** «erasmust» (Space Grotesk 400/700, barra dorada sobre «must») e **isotipo** de marcapáginas burdeos con esquina dorada y «e» blanca, **con birrete** (variante A) desde 24 px; por debajo, y siempre en el favicon, el isotipo sin birrete. SVG trazados en `brand/logo/`.<br>- **Paleta:** Alabastro `#F7F4EE` (fondo), Superficie `#FFFDF9`, Piedra `#EFECE4`, Borde `#E2DDD2`, Carbón `#161618`, Tinta secundaria `#585450`; Burdeos Oxford `#6B1D2F` como color principal; Oro `#B58943` solo decorativo (nunca texto), `#7C5715` para texto dorado y `#C9A256` para acentos.<br>- **Tipos** (licencia OFL): Vollkorn en titulares, Lexend en la interfaz, JetBrains Mono en códigos y créditos; Space Grotesk solo en el logo.<br>- **Estados académicos** con color apagado, icono y texto, nunca solo color; «No confirmado» en gris, porque lo desconocido no es incompatible.<br>- **Sistema:** 6 tamaños de letra (mínimo 12 px), 3 radios (6, 10 y 14 px), espaciado de 4 px y bordes en lugar de sombras. Sin modo oscuro por ahora.<br>- Contrastes AA comprobados en `brand/README.md`; tokens en `brand/tokens.json`.<br>- El nombre del producto (M1, Q-05) sigue pendiente de la consulta legal (Q-06); «erasmust» es la palabra del logotipo | Juan, 04/12/2026 |
 
 ### Fuentes
 
