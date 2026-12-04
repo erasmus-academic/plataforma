@@ -1,61 +1,91 @@
 @import "tailwindcss";
 
 /*
- * erasmust brand tokens (MA-03). Source of truth: brand/tokens.json.
- * The shadcn/ui variable names are kept so existing components keep working;
- * brand and academic-status tokens are added on top.
+ * erasmust brand tokens (MA-03), light and dark.
+ * Source of truth: brand/tokens.json (values taken from the approved prototype).
+ * Generated from that file: change both together.
+ *
+ * Theme: follows the operating system by default; `data-theme="light"` or
+ * `data-theme="dark"` on <html> forces one mode.
  */
 :root {
+  color-scheme: light dark;
+
   /* Neutrals */
-  --alabaster: #f7f4ee;
-  --surface: #fffdf9;
-  --stone: #efece4;
-  --charcoal: #161618;
-  --ink-2: #3c3935;
-  --ink-muted: #585450;
+  --brand-background: light-dark(#f7f4ee, #161618);
+  --surface: light-dark(#fffdf9, #1f1f22);
+  --stone: light-dark(#efece4, #2a2a2e);
+  --brand-border: light-dark(#e2ddd2, #3a3a3e);
+  --border-strong: light-dark(#d5cfc2, #585450);
+  --border-control: light-dark(#8f897e, #8f897e);
+  --brand-foreground: light-dark(#161618, #f7f4ee);
+  --ink-2: light-dark(#3c3935, #d9d4ca);
+  --ink-quote: light-dark(#2a2826, #e2ddd2);
+  --ink-muted: light-dark(#585450, #bdb7ac);
 
   /* Brand */
-  --burgundy: #6b1d2f;
-  --burgundy-hover: #561726;
-  --burgundy-soft: #f3e6e8;
-  --gold: #b58943; /* decorative only, never text (2.89:1) */
-  --gold-text: #7c5715;
-  --gold-accent: #c9a256;
-
-  /* shadcn/ui semantic variables mapped to the brand */
-  --background: var(--alabaster);
-  --foreground: var(--charcoal);
-  --card: var(--surface);
-  --card-foreground: var(--charcoal);
-  --primary: var(--burgundy);
-  --primary-foreground: var(--surface);
-  --secondary: var(--stone);
-  --secondary-foreground: var(--charcoal);
-  --muted: var(--stone);
-  --muted-foreground: var(--ink-muted);
-  --destructive: #b3261e;
-  --border: #e2ddd2;
-  --input: #8f897e; /* 3.42:1 on surface, meets WCAG 1.4.11 for controls */
-  --ring: var(--burgundy);
+  --burgundy: light-dark(#6b1d2f, #6b1d2f);
+  --burgundy-hover: light-dark(#561726, #8e2a40);
+  --on-burgundy: light-dark(#fffdf9, #fffdf9);
+  --burgundy-soft: light-dark(#f3e6e8, #4e1422);
+  --accent-text: light-dark(#6b1d2f, #e6cf9e);
+  --accent-hover: light-dark(#4e1422, #f4e7c9);
+  --focus: light-dark(#6b1d2f, #c9a256);
+  --gold: light-dark(#b58943, #c9a256);
+  --gold-text: light-dark(#7c5715, #c9a256);
+  --gold-accent: light-dark(#c9a256, #c9a256);
+  --logo-cap: light-dark(#161618, #f7f4ee);
+  --logo-gold: light-dark(#b58943, #c9a256);
 
   /* Academic statuses: always paired with an icon and a text label */
-  --status-recommended-text: #2f5d46;
-  --status-recommended-bg: #eaf1ec;
-  --status-recommended-border: #c9dacf;
-  --status-recommended-bar: #5a8a6e;
-  --status-conditional-text: #7a5310;
-  --status-conditional-bg: #f8efdc;
-  --status-conditional-border: #e6d2a6;
-  --status-conditional-bar: #a57627;
-  --status-not-evaluated-text: #57534c;
-  --status-not-evaluated-bg: #f1eee7;
-  --status-not-evaluated-border: #dad5ca;
-  --status-not-evaluated-bar: #857f74;
-  --status-needs-review-text: #2b4c7e;
-  --status-needs-review-bg: #eef2f9;
-  --status-needs-review-border: #c7d3e8;
-  --status-unconfirmed-text: #57534c;
-  --status-unconfirmed-border: #a39c8e;
+  --status-recommended-text: light-dark(#1e5a3a, #8ccfa6);
+  --status-recommended-bg: light-dark(#e4f0e8, #1c2e24);
+  --status-recommended-border: light-dark(#bfd9c8, #2e7d4f);
+  --status-recommended-bar: light-dark(#2e7d4f, #2e7d4f);
+  --status-conditional-text: light-dark(#7a4d00, #e6c27a);
+  --status-conditional-bg: light-dark(#faefd7, #33280f);
+  --status-conditional-border: light-dark(#ebd3a2, #7a4d00);
+  --status-conditional-bar: light-dark(#b07a12, #b07a12);
+  --status-not-evaluated-text: light-dark(#4e4a43, #cfc9be);
+  --status-not-evaluated-bg: light-dark(#f3f0e9, #26262a);
+  --status-not-evaluated-border: light-dark(#dad5ca, #4e4a43);
+  --status-not-evaluated-bar: light-dark(#8f897e, #8f897e);
+  --status-needs-review-text: light-dark(#1f3f78, #9db8e8);
+  --status-needs-review-bg: light-dark(#e5ecf7, #1a2438);
+  --status-needs-review-border: light-dark(#c3d1ea, #1f3f78);
+  --status-needs-review-bar: light-dark(#3563b0, #9db8e8);
+  --status-unconfirmed-text: light-dark(#7e1f2d, #f0a3b1);
+  --status-unconfirmed-bg: light-dark(#f8e5e8, #34161d);
+  --status-unconfirmed-border: light-dark(#ebc3ca, #7e1f2d);
+  --status-unconfirmed-bar: light-dark(#a83246, #f0a3b1);
+
+  /* Feedback */
+  --error: light-dark(#7e1f2d, #f0a3b1);
+
+  /* shadcn/ui semantic variables mapped to the brand */
+  --background: var(--brand-background);
+  --foreground: var(--brand-foreground);
+  --card: var(--surface);
+  --card-foreground: var(--brand-foreground);
+  --primary: var(--burgundy);
+  --primary-foreground: var(--on-burgundy);
+  --secondary: var(--stone);
+  --secondary-foreground: var(--brand-foreground);
+  --muted: var(--stone);
+  --muted-foreground: var(--ink-muted);
+  --destructive: var(--error);
+  --destructive-foreground: light-dark(#fffdf9, #161618);
+  --border: var(--brand-border);
+  --input: var(--border-control);
+  --ring: var(--focus);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -70,19 +100,27 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
   --color-surface: var(--surface);
   --color-stone: var(--stone);
+  --color-border-strong: var(--border-strong);
   --color-ink-2: var(--ink-2);
+  --color-ink-quote: var(--ink-quote);
   --color-burgundy: var(--burgundy);
   --color-burgundy-hover: var(--burgundy-hover);
+  --color-on-burgundy: var(--on-burgundy);
   --color-burgundy-soft: var(--burgundy-soft);
+  --color-accent-text: var(--accent-text);
+  --color-accent-hover: var(--accent-hover);
   --color-gold: var(--gold);
   --color-gold-text: var(--gold-text);
   --color-gold-accent: var(--gold-accent);
+  --color-logo-cap: var(--logo-cap);
+  --color-logo-gold: var(--logo-gold);
 
   --color-status-recommended: var(--status-recommended-text);
   --color-status-recommended-bg: var(--status-recommended-bg);
@@ -99,8 +137,11 @@
   --color-status-needs-review: var(--status-needs-review-text);
   --color-status-needs-review-bg: var(--status-needs-review-bg);
   --color-status-needs-review-border: var(--status-needs-review-border);
+  --color-status-needs-review-bar: var(--status-needs-review-bar);
   --color-status-unconfirmed: var(--status-unconfirmed-text);
+  --color-status-unconfirmed-bg: var(--status-unconfirmed-bg);
   --color-status-unconfirmed-border: var(--status-unconfirmed-border);
+  --color-status-unconfirmed-bar: var(--status-unconfirmed-bar);
 
   /* Fonts are loaded with next/font in app/layout.tsx */
   --font-sans: var(--font-lexend), system-ui, sans-serif;
