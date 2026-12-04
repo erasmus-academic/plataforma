@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { SignOutButton } from "../../components/sign-out-button";
 import { requireAccess } from "../../lib/access";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -36,14 +35,6 @@ export default async function EstudiantePage() {
           {t("Student.proposalsLink")}
         </Link>
       </p>
-      <p>
-        <Link href="/cuenta/seguridad" className="underline">
-          {t("Common.accountSecurityLink")}
-        </Link>
-      </p>
-      <div>
-        <SignOutButton />
-      </div>
     </div>
   );
 }

@@ -1,0 +1,43 @@
+/**
+ * Student area navigation (M6-02). Only sections with real data are listed;
+ * new ones are added here when their package in PLAN.md is done.
+ */
+export type StudentNavKey = "home" | "explorer" | "engine" | "proposals";
+export type StudentNavGroup = "prepare" | "process";
+
+export type StudentNavItem = {
+  key: StudentNavKey;
+  href: string;
+  group: StudentNavGroup;
+};
+
+export const STUDENT_HOME_PATH = "/estudiante";
+export const STUDENT_CONTEXT_PATH = "/estudiante/contexto";
+
+export const STUDENT_NAV: readonly StudentNavItem[] = [
+  { key: "home", href: STUDENT_HOME_PATH, group: "prepare" },
+  { key: "explorer", href: "/estudiante/comparar", group: "prepare" },
+  { key: "engine", href: "/estudiante/analisis", group: "prepare" },
+  { key: "proposals", href: "/estudiante/propuestas", group: "process" },
+];
+
+export const STUDENT_NAV_GROUPS: readonly StudentNavGroup[] = [
+  "prepare",
+  "process",
+];
+
+function normalize(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+}
+
+/** Home is active only on its own path; other items also on their subpages. */
+export function isNavItemActive(pathname: string, href: string): boolean {
+  const path = normalize(pathname);
+  if (href === STUDENT_HOME_PATH) return path === STUDENT_HOME_PATH;
+  return path === href || path.startsWith(`${href}/`);
+}
+
+/** The home page is a wide dashboard; the other student pages keep a reading width. */
+export function isWideStudentPage(pathname: string): boolean {
+  return normalize(pathname) === STUDENT_HOME_PATH;
+}

@@ -1,0 +1,48 @@
+import { getActor } from "@ea/identity";
+import { listEntries, listInstitutionsByIds } from "@ea/institutions";
+import { getStudentContext } from "@ea/mobility";
+import { headers } from "next/headers";
+import type { ReactNode } from "react";
+import {
+  type StudentContextSummary,
+  summarizeStudentContext,
+} from "./shell/context-summary";
+import { StudentMain } from "./shell/student-main";
+import { StudentSidebar } from "./shell/student-sidebar";
+
+/**
+ * Reads the context shown in the sidebar. Access to each page is still
+ * decided by `requireAccess` in its page.tsx (layouts do not re-run on
+ * client navigation); here a visitor or a user without permission simply
+ * gets no summary.
+ */
+async function loadContextSummary(): Promise<StudentContextSummary | null> {
+  const actor = await getActor(await headers());
+  if (actor.kind !== "user") return null;
+  const result = await getStudentContext(actor);
+  if (!result.ok || !result.context) return null;
+  const { context } = result;
+  const [institutions, degrees] = await Promise.all([
+    listInstitutionsByIds([context.institutionId]),
+    listEntries("degree"),
+  ]);
+  return summarizeStudentContext(
+    context,
+    institutions[0],
+    degrees.find((row) => row.id === context.degreeId),
+  );
+}
+
+export default async function StudentLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const context = await loadContextSummary();
+  return (
+    <div className="min-h-screen lg:flex">
+      <StudentSidebar context={context} />
+      <StudentMain>{children}</StudentMain>
+    </div>
+  );
+}
