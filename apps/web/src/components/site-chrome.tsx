@@ -5,8 +5,9 @@ import type { ReactNode } from "react";
 
 /**
  * Public and team pages keep the simple header and a centred column. The
- * student area brings its own frame (app/estudiante/layout.tsx) with the
- * sidebar and its own <main>, so it renders without this chrome.
+ * public landing (/) and the student area (app/estudiante/layout.tsx) bring
+ * their own editorial/app frames with their own <main>, so they render
+ * without this chrome.
  */
 export function SiteChrome({
   header,
@@ -17,7 +18,9 @@ export function SiteChrome({
 }) {
   const pathname = usePathname();
   const ownFrame =
-    pathname === "/estudiante" || pathname.startsWith("/estudiante/");
+    pathname === "/" ||
+    pathname === "/estudiante" ||
+    pathname.startsWith("/estudiante/");
   if (ownFrame) return children;
   return (
     <>
