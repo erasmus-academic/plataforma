@@ -688,7 +688,13 @@ export function decideNextStep(input: {
       };
   }
 
-  if (!input.focusProposal) return { rule: "crear_borrador", destinationId };
+  // An empty draft is not "up to date": it still has to be filled.
+  if (!input.focusProposal || input.focusProposal.blockCount === 0)
+    return {
+      rule: "crear_borrador",
+      destinationId,
+      draftId: input.focusProposal?.draftId ?? null,
+    };
   if (input.focusProposal.hasUnversionedChanges)
     return {
       rule: "guardar_version",

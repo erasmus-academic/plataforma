@@ -375,6 +375,7 @@ describe("student home: state and next step", () => {
     expect(buildStudentHome(covered).nextStep).toEqual({
       rule: "crear_borrador",
       destinationId: "bo",
+      draftId: null,
     });
 
     const draft = {
@@ -384,6 +385,16 @@ describe("student home: state and next step", () => {
       blocks: [proposalBlock("a-bo", ["o-so"], ["so"])],
       updatedAt: new Date("2026-12-03T10:00:00Z"),
     };
+    const emptyDraft = only({
+      analyses: covered.analyses,
+      drafts: [{ ...draft, blocks: [] }],
+    });
+    expect(buildStudentHome(emptyDraft).nextStep).toEqual({
+      rule: "crear_borrador",
+      destinationId: "bo",
+      draftId: "dr1",
+    });
+
     const withDraft = only({ analyses: covered.analyses, drafts: [draft] });
     expect(buildStudentHome(withDraft).nextStep).toEqual({
       rule: "guardar_version",
@@ -440,6 +451,7 @@ describe("student home: state and next step", () => {
     expect(home.nextStep).toEqual({
       rule: "crear_borrador",
       destinationId: "bo",
+      draftId: null,
     });
     expect(home.destinations[0]?.totals).toMatchObject({
       recomendada: "0",

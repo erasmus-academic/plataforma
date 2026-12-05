@@ -161,7 +161,8 @@ export type NextStep =
   | { rule: "reintentar_analisis"; destinationId: string; analysisId: string }
   | { rule: "resolver_condicional"; destinationId: string; courseId: string }
   | { rule: "buscar_alternativa"; destinationId: string; courseId: string }
-  | { rule: "crear_borrador"; destinationId: string }
+  /** No draft, or an empty one (`draftId` set): there is nothing to version yet. */
+  | { rule: "crear_borrador"; destinationId: string; draftId: string | null }
   | { rule: "guardar_version"; destinationId: string; draftId: string }
   | { rule: "propuesta_al_dia"; destinationId: string; draftId: string }
   | { rule: "esperar_analisis"; destinationId: string };
