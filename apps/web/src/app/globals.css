@@ -10,7 +10,18 @@
  */
 :root {
   color-scheme: light dark;
+}
 
+:root[data-theme="light"],
+:root:not([data-theme="dark"]):has(.landing-light-canvas) {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root {
   /* Neutrals */
   --brand-background: light-dark(#f7f4ee, #161618);
   --surface: light-dark(#fffdf9, #1f1f22);
@@ -78,14 +89,6 @@
   --border: var(--brand-border);
   --input: var(--border-control);
   --ring: var(--focus);
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 @theme inline {
@@ -186,5 +189,150 @@
   }
   :focus-visible {
     outline-color: var(--ring);
+  }
+}
+
+/* Editorial landing interactions (M6-06): GPU-only, 1px borders, zero shadows/gradients */
+.landing-nav-group:hover .landing-nav-link:not(:hover):not(:focus-visible) {
+  opacity: 0.35;
+}
+
+.landing-editorial-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.landing-editorial-btn__circle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 4px solid currentColor;
+  background-color: transparent;
+  transform: scale(0.26);
+  transform-origin: left center;
+  transition:
+    transform 700ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 400ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-width 400ms cubic-bezier(0.23, 1, 0.32, 1);
+  overflow: hidden;
+}
+
+.landing-editorial-btn__arrow {
+  width: 12px;
+  height: 12px;
+  transform: translateX(-140%);
+  opacity: 0;
+  transition:
+    transform 700ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 350ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.landing-editorial-btn__label {
+  position: relative;
+  display: inline-block;
+  transform: translateX(-19px);
+  padding-bottom: 2px;
+  transition: transform 700ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.landing-editorial-btn__underline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background-color: currentColor;
+  transform: scaleX(1);
+  transform-origin: right center;
+  transition: transform 700ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.landing-editorial-btn:hover .landing-editorial-btn__circle,
+.landing-editorial-btn:focus-visible .landing-editorial-btn__circle {
+  transform: scale(1);
+  border-width: 1px;
+  background-color: currentColor;
+}
+
+.landing-editorial-btn:hover .landing-editorial-btn__arrow,
+.landing-editorial-btn:focus-visible .landing-editorial-btn__arrow {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+.landing-editorial-btn:hover .landing-editorial-btn__label,
+.landing-editorial-btn:focus-visible .landing-editorial-btn__label {
+  transform: translateX(0);
+}
+
+.landing-editorial-btn:hover .landing-editorial-btn__underline,
+.landing-editorial-btn:focus-visible .landing-editorial-btn__underline {
+  transform: scaleX(0);
+}
+
+.landing-reveal-line {
+  display: block;
+  transform: translateY(110%);
+  transition: transform 1000ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.landing-reveal-line[data-revealed="true"] {
+  transform: translateY(0%);
+}
+
+@keyframes landing-hero-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.landing-hero-progress-bar {
+  transform-origin: left center;
+  animation-name: landing-hero-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-editorial-btn__circle,
+  .landing-editorial-btn__arrow,
+  .landing-editorial-btn__label,
+  .landing-editorial-btn__underline,
+  .landing-reveal-line {
+    transition-duration: 0.01ms;
+  }
+
+  .landing-editorial-btn__circle {
+    transform: scale(1);
+    border-width: 1px;
+    background-color: currentColor;
+  }
+
+  .landing-editorial-btn__arrow {
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  .landing-editorial-btn__label {
+    transform: translateX(0);
+  }
+
+  .landing-reveal-line {
+    transform: translateY(0%);
+  }
+
+  .landing-hero-progress-bar {
+    animation: none;
+    transform: scaleX(1);
   }
 }
