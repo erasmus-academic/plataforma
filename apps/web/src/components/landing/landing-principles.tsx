@@ -51,7 +51,7 @@ export function LandingPrinciples() {
   return (
     <section
       id="principios"
-      className="relative z-20 border-t border-border bg-background py-24 sm:py-32 lg:py-36"
+      className="relative z-20 bg-background py-24 text-foreground sm:py-32 lg:py-36"
     >
       <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-8">
@@ -86,7 +86,7 @@ export function LandingPrinciples() {
                   type="button"
                   onClick={showPrevious}
                   aria-label={t("principlesPrev")}
-                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-foreground hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -108,7 +108,7 @@ export function LandingPrinciples() {
                   type="button"
                   onClick={showNext}
                   aria-label={t("principlesNext")}
-                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-foreground hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -141,7 +141,7 @@ export function LandingPrinciples() {
               </p>
             </div>
 
-            {/* 1px progress rule */}
+            {/* 1px burgundy progress rule */}
             <div
               role="progressbar"
               aria-label={t("principlesProgressLabel")}
@@ -151,7 +151,7 @@ export function LandingPrinciples() {
               className="h-px w-full bg-border"
             >
               <div
-                className="h-px w-full origin-left bg-accent-text transition-transform duration-500 ease-out"
+                className="h-px w-full origin-left bg-burgundy transition-transform duration-500 ease-out"
                 style={{ transform: `scaleX(${progressFraction})` }}
               />
             </div>

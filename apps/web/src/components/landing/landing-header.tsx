@@ -27,7 +27,7 @@ export function LandingHeader() {
   const isDesktop = useIsEditorialDesktop();
   const reducedMotion = usePrefersReducedMotion();
 
-  const [overDark, setOverDark] = useState(true);
+  const [scrolled, setScrolled] = useState(false);
   const [minified, setMinified] = useState(false);
   const [hiddenByFooter, setHiddenByFooter] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -38,19 +38,7 @@ export function LandingHeader() {
   const wasOpenRef = useRef(false);
 
   const syncHeaderState = useCallback(() => {
-    const sampleY = LANDING_MOTION.headerSampleY;
-    const darkSections = document.querySelectorAll<HTMLElement>(
-      "[data-dark-section]",
-    );
-    let insideDark = false;
-    for (const section of darkSections) {
-      const rect = section.getBoundingClientRect();
-      if (rect.top <= sampleY && rect.bottom > sampleY) {
-        insideDark = true;
-        break;
-      }
-    }
-    setOverDark(insideDark);
+    setScrolled(window.scrollY > LANDING_MOTION.headerScrolledY);
 
     const isWide = window.innerWidth >= LANDING_MOTION.desktopMinWidthPx;
     setMinified(isWide && window.scrollY > LANDING_MOTION.headerMinifyScrollY);
@@ -94,7 +82,6 @@ export function LandingHeader() {
     }
   }, [drawerOpen]);
 
-  const useDarkTokens = drawerOpen || overDark;
   const hideHeader = hiddenByFooter && !drawerOpen;
   const showMenuPill = !isDesktop || minified || drawerOpen;
 
@@ -102,21 +89,25 @@ export function LandingHeader() {
     <>
       <header
         className={cn(
-          "pointer-events-none fixed inset-x-0 top-0 z-30 h-[70px] transition-[transform,color] duration-300 ease-out",
-          useDarkTokens && "landing-dark-tokens",
+          "fixed inset-x-0 top-0 z-30 h-[70px] border-b transition-[transform,background-color,border-color] duration-300 ease-out",
+          drawerOpen
+            ? "border-border bg-background"
+            : scrolled
+              ? "border-border bg-background/95"
+              : "border-transparent bg-transparent",
           hideHeader ? "-translate-y-full" : "translate-y-0",
         )}
       >
-        <div className="mx-auto flex h-full w-full items-center justify-between px-5 sm:px-8 lg:px-10">
+        <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-10">
           <Link
             href="/"
             onClick={() => setDrawerOpen(false)}
-            className="pointer-events-auto inline-flex items-center rounded-sm text-foreground transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            className="inline-flex items-center rounded-sm text-foreground transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             <Logotipo label={t("logoLabel")} className="h-8 w-auto" />
           </Link>
 
-          <div className="pointer-events-auto flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <nav
               aria-label={t("headerNavLabel")}
               className={cn(
@@ -142,7 +133,7 @@ export function LandingHeader() {
             <Link
               href="/registro"
               onClick={() => setDrawerOpen(false)}
-              className="inline-flex h-[35px] items-center justify-center rounded-full border border-border-strong bg-burgundy px-4 text-xs font-medium text-on-burgundy transition-colors duration-300 hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              className="inline-flex h-[35px] items-center justify-center rounded-full border border-burgundy bg-burgundy px-4 text-xs font-medium text-on-burgundy transition-colors duration-300 hover:border-burgundy-hover hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               {t("navSignUp")}
             </Link>
@@ -155,7 +146,7 @@ export function LandingHeader() {
               aria-label={drawerOpen ? t("closeMenu") : t("openMenu")}
               onClick={() => setDrawerOpen((open) => !open)}
               className={cn(
-                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background/85 text-foreground transition-all duration-300 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-all duration-300 hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
                 showMenuPill
                   ? "scale-100 opacity-100"
                   : "xl:pointer-events-none xl:w-0 xl:scale-75 xl:overflow-hidden xl:border-0 xl:px-0 xl:opacity-0",
@@ -191,7 +182,7 @@ export function LandingHeader() {
         aria-hidden={!drawerOpen}
         inert={!drawerOpen ? true : undefined}
         className={cn(
-          "landing-dark-band fixed inset-0 z-20 h-[100svh] w-full overflow-y-auto border-b border-border",
+          "fixed inset-0 z-20 h-[100svh] w-full overflow-y-auto border-b border-border bg-background text-foreground",
           reducedMotion
             ? "transition-none"
             : "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
@@ -204,7 +195,7 @@ export function LandingHeader() {
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
                 {t("drawerEyebrow")}
               </p>
-              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border bg-surface">
+              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border bg-stone">
                 {DRAWER_LINKS.map((item, idx) => (
                   <div
                     key={item.id}
@@ -219,6 +210,7 @@ export function LandingHeader() {
                       src={item.media.src}
                       alt={t(item.media.altKey)}
                       variant={item.media.variant}
+                      objectPosition={item.media.objectPosition}
                       decorative
                     />
                   </div>
@@ -254,7 +246,7 @@ export function LandingHeader() {
                       </span>
                       <span
                         aria-hidden="true"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
                       >
                         <svg
                           xmlns="http://www.w3.org/2000/svg"

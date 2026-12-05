@@ -36,6 +36,7 @@ export function LandingMediaFrame({
           alt={decorative ? "" : alt}
           aria-hidden={decorative || undefined}
           loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
           decoding="async"
           className={cn("h-full w-full object-cover", imgClassName)}
           style={objectPosition ? { objectPosition } : undefined}

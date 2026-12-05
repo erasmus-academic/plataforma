@@ -63,7 +63,7 @@ function DirectionalGuideRow({
         onPointerLeave={handlePointerLeave}
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
-        className="group grid grid-cols-1 items-center gap-5 py-7 transition-colors hover:bg-surface/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:py-8 lg:grid-cols-12 lg:gap-6"
+        className="group grid grid-cols-1 items-center gap-5 px-2 py-7 transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3 sm:py-8 lg:grid-cols-12 lg:gap-6"
       >
         <div className="lg:col-span-2">
           <span className="inline-flex rounded-sm border border-border bg-stone px-2.5 py-1 font-mono text-xs uppercase tracking-[0.06em] text-ink-2">
@@ -79,10 +79,10 @@ function DirectionalGuideRow({
 
         {/* Directional aspect-[1.77] shutter reveal on desktop; always visible inline on mobile or reduced-motion */}
         <div className="lg:col-span-2">
-          <div className="relative aspect-[1.77] w-full max-w-[220px] overflow-hidden border border-border bg-surface lg:border-transparent lg:bg-transparent">
+          <div className="relative aspect-[1.77] w-full max-w-[220px] overflow-hidden border border-border bg-stone lg:border-transparent lg:bg-transparent">
             <div
               className={cn(
-                "h-full w-full overflow-hidden border border-border bg-surface",
+                "h-full w-full overflow-hidden border border-border bg-stone",
                 !reducedMotion &&
                   "lg:transition-transform lg:duration-500 lg:ease-[cubic-bezier(0.23,1,0.32,1)]",
               )}
@@ -130,6 +130,7 @@ function DirectionalGuideRow({
                     src={row.src}
                     alt={t(row.altKey)}
                     variant={row.variant}
+                    objectPosition={row.objectPosition}
                     decorative
                   />
                 </div>
@@ -139,6 +140,7 @@ function DirectionalGuideRow({
                   src={row.src}
                   alt={t(row.altKey)}
                   variant={row.variant}
+                  objectPosition={row.objectPosition}
                   decorative
                 />
               </div>
@@ -152,7 +154,7 @@ function DirectionalGuideRow({
           </span>
           <span
             aria-hidden="true"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-strong text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -181,7 +183,7 @@ export function LandingGuides() {
   const reducedMotion = usePrefersReducedMotion();
 
   return (
-    <section className="relative z-20 border-t border-border bg-background py-24 sm:py-32">
+    <section className="relative z-20 border-t border-border bg-surface py-24 text-foreground sm:py-32">
       <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* Featured upper editorial block */}
         <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12 lg:gap-8">
@@ -210,11 +212,12 @@ export function LandingGuides() {
           </div>
 
           <div className="lg:col-span-7">
-            <div className="group aspect-[1.24] w-full overflow-hidden border border-border bg-surface">
+            <div className="group aspect-[1.24] w-full overflow-hidden border border-border bg-stone">
               <LandingMediaFrame
                 src={GUIDE_FEATURED_MEDIA.src}
                 alt={t(GUIDE_FEATURED_MEDIA.altKey)}
                 variant={GUIDE_FEATURED_MEDIA.variant}
+                objectPosition={GUIDE_FEATURED_MEDIA.objectPosition}
                 imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
               />
             </div>

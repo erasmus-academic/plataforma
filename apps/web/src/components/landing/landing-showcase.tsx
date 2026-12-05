@@ -99,7 +99,6 @@ export function LandingShowcase() {
         for (const media of cardMediaRefs.current) {
           if (media) media.style.transform = "translate3d(0, 0, 0)";
         }
-        gallery.style.opacity = "1";
         return;
       }
 
@@ -143,13 +142,6 @@ export function LandingShowcase() {
       }
 
       setActiveIndex((prev) => (prev === closestIdx ? prev : closestIdx));
-
-      // Phase D: gentle exit easing as bottom of gallery leaves viewport
-      const exitProgress = clamp01(
-        (ctx.viewportHeight * 0.35 - galleryRect.bottom) /
-          Math.max(ctx.viewportHeight * 0.45, 1),
-      );
-      gallery.style.opacity = lerp(1, 0.72, exitProgress).toFixed(3);
     },
     [],
   );
@@ -162,15 +154,15 @@ export function LandingShowcase() {
   return (
     <section
       id="recorrido"
-      className="relative z-20 border-t border-border bg-background"
+      className="relative z-20 border-t border-border bg-surface text-foreground"
     >
-      {/* Desktop sticky intro (Phases A & B) */}
+      {/* Desktop sticky intro (Phases A & B) with natural daylight photo & cream editorial plate */}
       {useChoreography ? (
         <div ref={introContainerRef} className="relative h-[180svh]">
-          <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-background">
+          <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-surface">
             <div
               ref={introFrameRef}
-              className="relative h-full w-full overflow-hidden will-change-[clip-path]"
+              className="relative h-full w-full overflow-hidden border border-border bg-stone will-change-[clip-path]"
               style={{ clipPath: "inset(20px)" }}
             >
               <div
@@ -181,37 +173,36 @@ export function LandingShowcase() {
                   src={SHOWCASE_INTRO_MEDIA.src}
                   alt={t(SHOWCASE_INTRO_MEDIA.altKey)}
                   variant={SHOWCASE_INTRO_MEDIA.variant}
+                  objectPosition={SHOWCASE_INTRO_MEDIA.objectPosition}
                 />
               </div>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-background/55"
-              />
             </div>
 
             <div
               ref={introTitleRef}
-              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-10 text-center will-change-[transform,opacity]"
+              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center will-change-[transform,opacity]"
             >
-              <p className="mb-4 font-mono text-xs uppercase tracking-[0.14em] text-gold-text">
-                {t("showcaseIntroLabel")}
-              </p>
-              <h2 className="max-w-4xl font-serif text-[clamp(34px,4.2vw,58px)] font-normal leading-[1.06] tracking-[-0.02em] text-foreground">
-                {t("showcaseIntroTitle")}
-              </h2>
+              <div className="max-w-3xl border border-border bg-background/95 px-7 py-5 text-foreground md:px-10 md:py-7">
+                <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
+                  {t("showcaseIntroLabel")}
+                </p>
+                <h2 className="font-serif text-[clamp(30px,3.8vw,52px)] font-normal leading-[1.08] tracking-[-0.02em] text-foreground">
+                  {t("showcaseIntroTitle")}
+                </h2>
+              </div>
             </div>
 
             <div
               ref={introLineRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-1/2 h-px origin-left bg-border-strong will-change-transform"
+              className="pointer-events-none absolute inset-x-10 top-1/2 h-px origin-left bg-burgundy will-change-transform"
               style={{ transform: "scaleX(0)" }}
             />
           </div>
         </div>
       ) : (
         <div className="mx-auto max-w-[1440px] px-5 pt-20 pb-12 sm:px-8 lg:px-10">
-          <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-gold-text">
+          <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
             {t("showcaseIntroLabel")}
           </p>
           <h2 className="max-w-3xl font-serif text-[clamp(30px,4vw,48px)] font-normal leading-[1.1] tracking-[-0.02em] text-foreground">
@@ -220,34 +211,35 @@ export function LandingShowcase() {
         </div>
       )}
 
-      {/* Asymmetric 12-column editorial gallery (Phase C & D) */}
+      {/* Asymmetric 12-column editorial gallery (Phase C) */}
       <div
         ref={galleryRef}
         className="relative mx-auto w-full max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-10 xl:pb-36"
       >
-        {/* Sticky center rule + active title & progress bar on desktop */}
+        {/* Sticky center cream metadata strip + 1px burgundy progress rule on desktop */}
         {useChoreography && (
           <div className="pointer-events-none sticky top-1/2 z-20 -translate-y-1/2">
-            <div className="relative h-px w-full bg-border">
-              <div
-                ref={progressBarRef}
-                aria-hidden="true"
-                className="h-px w-full origin-left bg-accent-text will-change-transform"
-                style={{ transform: "scaleX(0)" }}
-              />
-            </div>
-
-            <div className="mt-3 flex items-center justify-between gap-4">
-              <div className="inline-flex items-center gap-4 border border-border bg-background/95 px-4 py-2.5">
-                <span className="font-mono text-xs tracking-[0.12em] text-gold-text">
+            <div className="border-y border-border bg-background/95 px-4 py-3 md:px-5">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <span className="rounded-sm border border-border bg-stone px-2.5 py-0.5 font-mono text-xs text-ink-2">
+                    {t(activeScene.tagKey)}
+                  </span>
+                  <span className="font-serif text-lg text-foreground">
+                    {t(activeScene.titleKey)}
+                  </span>
+                </div>
+                <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
                   {activeScene.index} / 04
                 </span>
-                <span className="rounded-sm border border-border bg-stone px-2 py-0.5 font-mono text-xs text-ink-2">
-                  {t(activeScene.tagKey)}
-                </span>
-                <span className="font-serif text-lg text-foreground">
-                  {t(activeScene.titleKey)}
-                </span>
+              </div>
+              <div className="mt-2.5 h-px w-full bg-border">
+                <div
+                  ref={progressBarRef}
+                  aria-hidden="true"
+                  className="h-px w-full origin-left bg-burgundy will-change-transform"
+                  style={{ transform: "scaleX(0)" }}
+                />
               </div>
             </div>
           </div>
@@ -266,7 +258,7 @@ export function LandingShowcase() {
                 useChoreography && idx === 0 && "xl:-mt-16",
               )}
             >
-              <div className="relative aspect-[4/3] w-full overflow-hidden border border-border bg-surface sm:aspect-[0.87] xl:max-h-[calc(100svh-40px)]">
+              <div className="relative aspect-[4/3] w-full overflow-hidden border border-border bg-stone sm:aspect-[0.87] xl:max-h-[calc(100svh-40px)]">
                 <div
                   ref={(el) => {
                     cardMediaRefs.current[idx] = el;
@@ -280,6 +272,7 @@ export function LandingShowcase() {
                     src={scene.src}
                     alt={t(scene.altKey)}
                     variant={scene.variant}
+                    objectPosition={scene.objectPosition}
                     imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                   />
                 </div>
@@ -288,7 +281,7 @@ export function LandingShowcase() {
               <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-baseline sm:justify-between">
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs text-gold-text">
+                    <span className="font-mono text-xs text-accent-text">
                       {scene.index}
                     </span>
                     <span className="font-mono text-xs uppercase tracking-[0.08em] text-ink-muted">

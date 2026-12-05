@@ -17,7 +17,7 @@ export function LandingPlatform() {
   const t = useTranslations("Home");
   const reducedMotion = usePrefersReducedMotion();
 
-  const darkSectionRef = useRef<HTMLDivElement>(null);
+  const capabilitiesSectionRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -52,14 +52,14 @@ export function LandingPlatform() {
     [],
   );
 
-  useScrollScrub(darkSectionRef, onCapabilitiesScroll);
+  useScrollScrub(capabilitiesSectionRef, onCapabilitiesScroll);
 
   const currentIdx = hoveredIndex ?? activeIndex;
   const activeCapability = CAPABILITY_ITEMS[currentIdx] ?? CAPABILITY_ITEMS[0];
 
   return (
     <section id="plataforma" className="relative z-20">
-      {/* Part A: light editorial workspace showcase */}
+      {/* Part A: light cream editorial workspace showcase */}
       <div className="border-t border-border bg-background py-24 sm:py-32">
         <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end">
@@ -86,11 +86,10 @@ export function LandingPlatform() {
         </div>
       </div>
 
-      {/* Part B: dark editorial sticky-preview capabilities list (S3 of pda.archi/en) */}
+      {/* Part B: warm academic stone sticky-preview capabilities list */}
       <div
-        ref={darkSectionRef}
-        data-dark-section="true"
-        className="landing-dark-band border-t border-border py-24 sm:py-32 lg:py-40"
+        ref={capabilitiesSectionRef}
+        className="border-y border-border bg-stone py-24 text-foreground sm:py-32 lg:py-36"
       >
         <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -109,7 +108,7 @@ export function LandingPlatform() {
           </div>
 
           <div className="mt-16 grid grid-cols-1 items-start gap-12 lg:mt-24 lg:grid-cols-12 lg:gap-8">
-            {/* Left sticky aspect-[0.9] preview frame */}
+            {/* Left sticky aspect-[0.9] photographic preview frame */}
             <div className="lg:sticky lg:bottom-6 lg:col-span-3 lg:self-end">
               <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border bg-surface">
                 {CAPABILITY_ITEMS.map((item, idx) => (
@@ -129,6 +128,7 @@ export function LandingPlatform() {
                       src={item.src}
                       alt={t(item.altKey)}
                       variant={item.variant}
+                      objectPosition={item.objectPosition}
                       decorative={idx !== currentIdx}
                     />
                   </div>
@@ -153,7 +153,7 @@ export function LandingPlatform() {
                       rowRefs.current[idx] = el;
                     }}
                     onMouseEnter={() => setHoveredIndex(idx)}
-                    className="border-t border-border last:border-b"
+                    className="border-t border-border-strong last:border-b"
                   >
                     <button
                       type="button"
@@ -163,23 +163,32 @@ export function LandingPlatform() {
                       }}
                       onFocus={() => setHoveredIndex(idx)}
                       aria-current={isActive ? "step" : undefined}
-                      className={cn(
-                        "group flex w-full cursor-pointer items-start justify-between gap-6 py-8 text-left transition-opacity duration-500 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:py-10",
-                        reducedMotion
-                          ? "opacity-100"
-                          : isActive
-                            ? "opacity-100"
-                            : "opacity-60 hover:opacity-100",
-                      )}
+                      className="group flex w-full cursor-pointer items-start justify-between gap-6 py-8 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:py-10"
                     >
                       <div className="flex flex-col gap-3">
                         <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
                           {item.index}
                         </span>
-                        <span className="font-serif text-[clamp(26px,3.2vw,44px)] font-normal leading-[1.08] tracking-[-0.015em] text-foreground">
+                        <span
+                          className={cn(
+                            "font-serif text-[clamp(26px,3.2vw,44px)] font-normal leading-[1.08] tracking-[-0.015em] text-foreground transition-opacity duration-500 group-hover:opacity-100 group-focus-visible:opacity-100",
+                            reducedMotion
+                              ? "opacity-100"
+                              : isActive
+                                ? "opacity-100"
+                                : "opacity-60",
+                          )}
+                        >
                           {t(item.titleKey)}
                         </span>
-                        <p className="max-w-xl text-sm leading-relaxed text-ink-2">
+                        <p
+                          className={cn(
+                            "max-w-xl text-sm leading-relaxed transition-colors duration-300 group-hover:text-ink-2",
+                            isActive || reducedMotion
+                              ? "text-ink-2"
+                              : "text-ink-muted",
+                          )}
+                        >
                           {t(item.bodyKey)}
                         </p>
                       </div>
@@ -189,8 +198,8 @@ export function LandingPlatform() {
                         className={cn(
                           "mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-all duration-500 ease-out",
                           isActive
-                            ? "scale-100 border-accent-text bg-accent-text text-background"
-                            : "scale-90 border-border-strong bg-transparent text-foreground",
+                            ? "scale-100 border-burgundy bg-burgundy text-on-burgundy"
+                            : "scale-90 border-border-strong bg-surface text-foreground group-hover:border-burgundy group-hover:text-accent-text",
                         )}
                       >
                         <svg

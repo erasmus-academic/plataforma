@@ -12,7 +12,8 @@
   color-scheme: light dark;
 }
 
-:root[data-theme="light"] {
+:root[data-theme="light"],
+:root:not([data-theme="dark"]):has(.landing-light-canvas) {
   color-scheme: light;
 }
 
@@ -20,19 +21,7 @@
   color-scheme: dark;
 }
 
-.landing-dark-tokens,
-.landing-dark-band {
-  color-scheme: dark;
-}
-
-.landing-dark-band {
-  background-color: var(--background);
-  color: var(--foreground);
-}
-
-:root,
-.landing-dark-tokens,
-.landing-dark-band {
+:root {
   /* Neutrals */
   --brand-background: light-dark(#f7f4ee, #161618);
   --surface: light-dark(#fffdf9, #1f1f22);

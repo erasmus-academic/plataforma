@@ -78,7 +78,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
       <div
         className={
           compact
-            ? "inline-grid grid-cols-3 gap-1 rounded-md border border-border bg-stone p-1"
+            ? "inline-grid grid-cols-3 gap-1 rounded-md border border-border-strong bg-background p-1"
             : "grid grid-cols-3 gap-1 rounded-md bg-stone p-1"
         }
       >

@@ -30,19 +30,16 @@ export function LandingManifesto() {
       const isDesktop = ctx.viewportWidth >= LANDING_MOTION.desktopMinWidthPx;
       if (ctx.reducedMotion || !isDesktop || ctx.viewportHeight <= 0) {
         content.style.transform = "translate3d(0, 0, 0) scale(1)";
-        content.style.opacity = "1";
         return;
       }
 
       const rect = section.getBoundingClientRect();
-      // Scrub exit as S1 scrolls above the top edge while S2 rises over it.
-      const exitProgress = clamp01(-rect.top / Math.max(rect.height * 0.85, 1));
-      const translateYPercent = lerp(0, 35, exitProgress);
-      const scale = lerp(1, 0.985, exitProgress);
-      const opacity = lerp(1, 0.15, exitProgress);
+      // Gentle spatial exit scrub while keeping full contrast and legibility.
+      const exitProgress = clamp01(-rect.top / Math.max(rect.height * 0.9, 1));
+      const translateYPercent = lerp(0, 14, exitProgress);
+      const scale = lerp(1, 0.99, exitProgress);
 
-      content.style.transform = `translate3d(0, ${translateYPercent}%, 0) scale(${scale.toFixed(4)})`;
-      content.style.opacity = opacity.toFixed(3);
+      content.style.transform = `translate3d(0, ${translateYPercent.toFixed(2)}%, 0) scale(${scale.toFixed(4)})`;
     },
     [],
   );
@@ -52,18 +49,19 @@ export function LandingManifesto() {
   return (
     <section
       ref={sectionRef}
-      className="relative z-10 flex min-h-[85svh] items-center overflow-x-clip bg-background py-24 sm:py-32 lg:py-40"
+      className="relative z-10 flex min-h-[78svh] items-center overflow-x-clip border-t border-border bg-background py-24 sm:py-32 lg:py-36"
     >
       <div
         ref={contentRef}
-        className="mx-auto w-full max-w-[1440px] px-5 will-change-[transform,opacity] sm:px-8 lg:px-10"
+        className="mx-auto w-full max-w-[1440px] px-5 will-change-transform sm:px-8 lg:px-10"
       >
         <div className="clearfix">
-          <div className="mb-6 aspect-[1.72] w-full overflow-hidden border border-border bg-surface md:float-left md:mr-8 md:mb-3 md:h-[103px] md:w-auto">
+          <div className="mb-6 aspect-[1.72] w-full overflow-hidden border border-border bg-stone md:float-left md:mr-8 md:mb-3 md:h-[108px] md:w-auto">
             <LandingMediaFrame
               src={MANIFESTO_MEDIA.src}
               alt={t(MANIFESTO_MEDIA.altKey)}
               variant={MANIFESTO_MEDIA.variant}
+              objectPosition={MANIFESTO_MEDIA.objectPosition}
             />
           </div>
 
@@ -81,7 +79,7 @@ export function LandingManifesto() {
           </h2>
         </div>
 
-        <div className="mt-16 grid grid-cols-1 gap-8 border-t border-border pt-8 clear-both lg:mt-24 lg:grid-cols-12 lg:gap-6">
+        <div className="clear-both mt-16 grid grid-cols-1 gap-8 border-t border-border pt-8 lg:mt-24 lg:grid-cols-12 lg:gap-6">
           <div className="lg:col-span-3">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
               {t("manifestoLabel")}

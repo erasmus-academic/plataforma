@@ -3,9 +3,9 @@ import type messages from "../../../messages/es.json";
 export type HomeMessageKey = keyof typeof messages.Home;
 
 /**
- * Architectural/editorial SVG plate variants rendered while `src` is `null`.
- * Replace any `src: null` below with a path under `apps/web/public/images/landing/`
- * (for example `"/images/landing/hero-01.webp"`) to switch that slot to real photography.
+ * Architectural/editorial SVG plate variants rendered only as fallback if
+ * `src` is `null`. All 17 landing slots below point to curated local `.webp`
+ * photography under `apps/web/public/images/landing/`.
  */
 export type LandingMediaVariant =
   | "cloister-arches"
@@ -71,9 +71,9 @@ export interface DrawerLinkConfig {
 export const LANDING_MOTION = {
   heroAutoAdvanceMs: 10_000,
   heroTransitionMs: 1_000,
+  headerScrolledY: 32,
   headerMinifyScrollY: 100,
   headerFooterHideOffsetPx: 70,
-  headerSampleY: 35,
   desktopMinWidthPx: 1280,
   revealRootMargin: "0px 0px -10% 0px",
 } as const;
@@ -82,7 +82,8 @@ export const HERO_SLIDES = [
   {
     id: "hero-01",
     index: "01",
-    src: null,
+    src: "/images/landing/hero-01.webp",
+    objectPosition: "50% 42%",
     variant: "cloister-arches",
     altKey: "heroSlide1Alt",
     titleKey: "heroSlide1Title",
@@ -91,7 +92,8 @@ export const HERO_SLIDES = [
   {
     id: "hero-02",
     index: "02",
-    src: null,
+    src: "/images/landing/hero-02.webp",
+    objectPosition: "50% 38%",
     variant: "campus-courtyard",
     altKey: "heroSlide2Alt",
     titleKey: "heroSlide2Title",
@@ -100,7 +102,8 @@ export const HERO_SLIDES = [
   {
     id: "hero-03",
     index: "03",
-    src: null,
+    src: "/images/landing/hero-03.webp",
+    objectPosition: "50% 45%",
     variant: "reading-room",
     altKey: "heroSlide3Alt",
     titleKey: "heroSlide3Title",
@@ -110,14 +113,16 @@ export const HERO_SLIDES = [
 
 export const MANIFESTO_MEDIA: LandingMediaSlot = {
   id: "manifesto-01",
-  src: null,
+  src: "/images/landing/manifesto-01.webp",
+  objectPosition: "50% 45%",
   variant: "desk-blueprint",
   altKey: "manifestoMediaAlt",
 };
 
 export const SHOWCASE_INTRO_MEDIA: LandingMediaSlot = {
   id: "showcase-intro",
-  src: null,
+  src: "/images/landing/showcase-intro.webp",
+  objectPosition: "50% 40%",
   variant: "editorial-atlas",
   altKey: "showcaseIntroAlt",
 };
@@ -126,7 +131,8 @@ export const SHOWCASE_SCENES = [
   {
     id: "showcase-01",
     index: "01",
-    src: null,
+    src: "/images/landing/showcase-01.webp",
+    objectPosition: "50% 48%",
     variant: "study-grid",
     altKey: "showcaseScene1Alt",
     tagKey: "showcaseScene1Tag",
@@ -137,7 +143,8 @@ export const SHOWCASE_SCENES = [
   {
     id: "showcase-02",
     index: "02",
-    src: null,
+    src: "/images/landing/showcase-02.webp",
+    objectPosition: "50% 42%",
     variant: "corridor-perspective",
     altKey: "showcaseScene2Alt",
     tagKey: "showcaseScene2Tag",
@@ -148,7 +155,8 @@ export const SHOWCASE_SCENES = [
   {
     id: "showcase-03",
     index: "03",
-    src: null,
+    src: "/images/landing/showcase-03.webp",
+    objectPosition: "50% 42%",
     variant: "syllabus-columns",
     altKey: "showcaseScene3Alt",
     tagKey: "showcaseScene3Tag",
@@ -159,7 +167,8 @@ export const SHOWCASE_SCENES = [
   {
     id: "showcase-04",
     index: "04",
-    src: null,
+    src: "/images/landing/showcase-04.webp",
+    objectPosition: "50% 45%",
     variant: "faculty-facade",
     altKey: "showcaseScene4Alt",
     tagKey: "showcaseScene4Tag",
@@ -173,7 +182,8 @@ export const CAPABILITY_ITEMS = [
   {
     id: "capability-01",
     index: "01",
-    src: null,
+    src: "/images/landing/capability-01.webp",
+    objectPosition: "50% 45%",
     variant: "archive-foliage",
     altKey: "capability1Alt",
     titleKey: "capability1Title",
@@ -183,7 +193,8 @@ export const CAPABILITY_ITEMS = [
   {
     id: "capability-02",
     index: "02",
-    src: null,
+    src: "/images/landing/capability-02.webp",
+    objectPosition: "50% 45%",
     variant: "syllabus-columns",
     altKey: "capability2Alt",
     titleKey: "capability2Title",
@@ -193,7 +204,8 @@ export const CAPABILITY_ITEMS = [
   {
     id: "capability-03",
     index: "03",
-    src: null,
+    src: "/images/landing/capability-03.webp",
+    objectPosition: "50% 45%",
     variant: "study-grid",
     altKey: "capability3Alt",
     titleKey: "capability3Title",
@@ -203,7 +215,8 @@ export const CAPABILITY_ITEMS = [
   {
     id: "capability-04",
     index: "04",
-    src: null,
+    src: "/images/landing/capability-04.webp",
+    objectPosition: "50% 52%",
     variant: "seminar-hall",
     altKey: "capability4Alt",
     titleKey: "capability4Title",
@@ -214,7 +227,8 @@ export const CAPABILITY_ITEMS = [
 
 export const GUIDE_FEATURED_MEDIA: LandingMediaSlot = {
   id: "guides-featured",
-  src: null,
+  src: "/images/landing/guide-featured.webp",
+  objectPosition: "50% 35%",
   variant: "library-stacks",
   altKey: "guidesFeaturedAlt",
 };
@@ -223,7 +237,8 @@ export const GUIDE_ROWS: readonly GuideRowConfig[] = [
   {
     id: "guide-row-01",
     href: "/catalogo",
-    src: null,
+    src: "/images/landing/guide-01.webp",
+    objectPosition: "50% 48%",
     variant: "archive-foliage",
     altKey: "guideRow1Alt",
     tagKey: "guideRow1Tag",
@@ -233,7 +248,8 @@ export const GUIDE_ROWS: readonly GuideRowConfig[] = [
   {
     id: "guide-row-02",
     href: "#plataforma",
-    src: null,
+    src: "/images/landing/guide-02.webp",
+    objectPosition: "50% 42%",
     variant: "desk-blueprint",
     altKey: "guideRow2Alt",
     tagKey: "guideRow2Tag",
@@ -243,7 +259,8 @@ export const GUIDE_ROWS: readonly GuideRowConfig[] = [
   {
     id: "guide-row-03",
     href: "/registro",
-    src: null,
+    src: "/images/landing/guide-03.webp",
+    objectPosition: "50% 48%",
     variant: "seminar-hall",
     altKey: "guideRow3Alt",
     tagKey: "guideRow3Tag",
@@ -260,7 +277,8 @@ export const DRAWER_LINKS: readonly DrawerLinkConfig[] = [
     labelKey: "navPlatform",
     media: {
       id: "drawer-media-platform",
-      src: null,
+      src: "/images/landing/manifesto-01.webp",
+      objectPosition: "50% 45%",
       variant: "desk-blueprint",
       altKey: "manifestoMediaAlt",
     },
