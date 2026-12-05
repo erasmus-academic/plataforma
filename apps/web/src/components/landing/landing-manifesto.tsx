@@ -49,14 +49,14 @@ export function LandingManifesto() {
   return (
     <section
       ref={sectionRef}
-      className="relative z-10 flex min-h-[78svh] items-center overflow-x-clip border-t border-border bg-background py-24 sm:py-32 lg:py-36"
+      className="relative z-10 flex min-h-[85svh] items-center overflow-x-clip border-t border-border-strong bg-stone py-24 sm:py-32 lg:py-40"
     >
       <div
         ref={contentRef}
         className="mx-auto w-full max-w-[1440px] px-5 will-change-transform sm:px-8 lg:px-10"
       >
         <div className="clearfix">
-          <div className="mb-6 aspect-[1.72] w-full overflow-hidden border border-border bg-stone md:float-left md:mr-8 md:mb-3 md:h-[108px] md:w-auto">
+          <div className="mb-6 aspect-[1.72] w-full overflow-hidden border border-border-strong bg-background md:float-left md:mr-8 md:mb-3 md:h-[103px] md:w-auto">
             <LandingMediaFrame
               src={MANIFESTO_MEDIA.src}
               alt={t(MANIFESTO_MEDIA.altKey)}
@@ -79,7 +79,7 @@ export function LandingManifesto() {
           </h2>
         </div>
 
-        <div className="clear-both mt-16 grid grid-cols-1 gap-8 border-t border-border pt-8 lg:mt-24 lg:grid-cols-12 lg:gap-6">
+        <div className="clear-both mt-16 grid grid-cols-1 gap-8 border-t border-border-strong pt-8 lg:mt-24 lg:grid-cols-12 lg:gap-6">
           <div className="lg:col-span-3">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
               {t("manifestoLabel")}
@@ -87,7 +87,7 @@ export function LandingManifesto() {
           </div>
 
           <div className="lg:col-span-3">
-            <p className="text-sm leading-relaxed text-ink-muted">
+            <p className="text-sm leading-relaxed text-muted-foreground">
               {t("manifestoScope")}
             </p>
           </div>

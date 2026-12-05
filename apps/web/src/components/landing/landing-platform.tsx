@@ -59,8 +59,8 @@ export function LandingPlatform() {
 
   return (
     <section id="plataforma" className="relative z-20">
-      {/* Part A: light cream editorial workspace showcase */}
-      <div className="border-t border-border bg-background py-24 sm:py-32">
+      {/* Part A: warm academic stone editorial workspace showcase */}
+      <div className="border-t border-border-strong bg-stone py-24 sm:py-32">
         <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end">
             <div className="lg:col-span-5">
@@ -86,10 +86,10 @@ export function LandingPlatform() {
         </div>
       </div>
 
-      {/* Part B: warm academic stone sticky-preview capabilities list */}
+      {/* Part B: cream alabaster sticky-preview capabilities list */}
       <div
         ref={capabilitiesSectionRef}
-        className="border-y border-border bg-stone py-24 text-foreground sm:py-32 lg:py-36"
+        className="border-y border-border-strong bg-background py-24 text-foreground sm:py-32 lg:py-36"
       >
         <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -110,7 +110,7 @@ export function LandingPlatform() {
           <div className="mt-16 grid grid-cols-1 items-start gap-12 lg:mt-24 lg:grid-cols-12 lg:gap-8">
             {/* Left sticky aspect-[0.9] photographic preview frame */}
             <div className="lg:sticky lg:bottom-6 lg:col-span-3 lg:self-end">
-              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border bg-surface">
+              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border-strong bg-stone">
                 {CAPABILITY_ITEMS.map((item, idx) => (
                   <div
                     key={item.id}
@@ -134,7 +134,7 @@ export function LandingPlatform() {
                   </div>
                 ))}
               </div>
-              <p className="mt-3 max-w-[340px] text-xs leading-relaxed text-ink-muted">
+              <p className="mt-3 max-w-[340px] text-xs leading-relaxed text-muted-foreground">
                 {t(activeCapability.captionKey)}
               </p>
             </div>
@@ -171,22 +171,20 @@ export function LandingPlatform() {
                         </span>
                         <span
                           className={cn(
-                            "font-serif text-[clamp(26px,3.2vw,44px)] font-normal leading-[1.08] tracking-[-0.015em] text-foreground transition-opacity duration-500 group-hover:opacity-100 group-focus-visible:opacity-100",
-                            reducedMotion
-                              ? "opacity-100"
-                              : isActive
-                                ? "opacity-100"
-                                : "opacity-60",
+                            "font-serif text-[clamp(26px,3.2vw,44px)] font-normal leading-[1.08] tracking-[-0.015em] transition-colors duration-300 group-hover:text-foreground group-focus-visible:text-foreground",
+                            isActive || reducedMotion
+                              ? "text-foreground"
+                              : "text-muted-foreground",
                           )}
                         >
                           {t(item.titleKey)}
                         </span>
                         <p
                           className={cn(
-                            "max-w-xl text-sm leading-relaxed transition-colors duration-300 group-hover:text-ink-2",
+                            "max-w-xl text-sm leading-relaxed transition-colors duration-300 group-hover:text-ink-2 group-focus-visible:text-ink-2",
                             isActive || reducedMotion
                               ? "text-ink-2"
-                              : "text-ink-muted",
+                              : "text-muted-foreground",
                           )}
                         >
                           {t(item.bodyKey)}
@@ -199,7 +197,7 @@ export function LandingPlatform() {
                           "mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-all duration-500 ease-out",
                           isActive
                             ? "scale-100 border-burgundy bg-burgundy text-on-burgundy"
-                            : "scale-90 border-border-strong bg-surface text-foreground group-hover:border-burgundy group-hover:text-accent-text",
+                            : "scale-90 border-border-strong bg-stone text-foreground group-hover:border-burgundy group-hover:text-accent-text",
                         )}
                       >
                         <svg

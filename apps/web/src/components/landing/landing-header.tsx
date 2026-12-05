@@ -91,14 +91,14 @@ export function LandingHeader() {
         className={cn(
           "fixed inset-x-0 top-0 z-30 h-[70px] border-b transition-[transform,background-color,border-color] duration-300 ease-out",
           drawerOpen
-            ? "border-border bg-background"
+            ? "border-border-strong bg-stone"
             : scrolled
-              ? "border-border bg-background/95"
-              : "border-transparent bg-transparent",
+              ? "border-border-strong bg-stone/96"
+              : "border-border bg-stone/88",
           hideHeader ? "-translate-y-full" : "translate-y-0",
         )}
       >
-        <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-10">
+        <div className="flex h-full w-full items-center justify-between px-4 md:px-5">
           <Link
             href="/"
             onClick={() => setDrawerOpen(false)}
@@ -146,7 +146,7 @@ export function LandingHeader() {
               aria-label={drawerOpen ? t("closeMenu") : t("openMenu")}
               onClick={() => setDrawerOpen((open) => !open)}
               className={cn(
-                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-all duration-300 hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-all duration-300 hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
                 showMenuPill
                   ? "scale-100 opacity-100"
                   : "xl:pointer-events-none xl:w-0 xl:scale-75 xl:overflow-hidden xl:border-0 xl:px-0 xl:opacity-0",
@@ -182,7 +182,7 @@ export function LandingHeader() {
         aria-hidden={!drawerOpen}
         inert={!drawerOpen ? true : undefined}
         className={cn(
-          "fixed inset-0 z-20 h-[100svh] w-full overflow-y-auto border-b border-border bg-background text-foreground",
+          "fixed inset-0 z-20 h-[100svh] w-full overflow-y-auto border-b border-border-strong bg-stone text-foreground",
           reducedMotion
             ? "transition-none"
             : "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
@@ -195,7 +195,7 @@ export function LandingHeader() {
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
                 {t("drawerEyebrow")}
               </p>
-              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border bg-stone">
+              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border-strong bg-background">
                 {DRAWER_LINKS.map((item, idx) => (
                   <div
                     key={item.id}
@@ -216,7 +216,7 @@ export function LandingHeader() {
                   </div>
                 ))}
               </div>
-              <p className="max-w-[340px] text-xs leading-relaxed text-ink-muted">
+              <p className="max-w-[340px] text-xs leading-relaxed text-muted-foreground">
                 {t("drawerNote")}
               </p>
             </div>
@@ -225,9 +225,9 @@ export function LandingHeader() {
               aria-label={t("drawerNavLabel")}
               className="lg:col-span-7 lg:col-start-6"
             >
-              <ul className="border-t border-border">
+              <ul className="border-t border-border-strong">
                 {DRAWER_LINKS.map((item, idx) => (
-                  <li key={item.id} className="border-b border-border">
+                  <li key={item.id} className="border-b border-border-strong">
                     <Link
                       ref={idx === 0 ? firstDrawerLinkRef : undefined}
                       href={item.href}
@@ -246,7 +246,7 @@ export function LandingHeader() {
                       </span>
                       <span
                         aria-hidden="true"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
                       >
                         <svg
                           xmlns="http://www.w3.org/2000/svg"
@@ -271,7 +271,7 @@ export function LandingHeader() {
             </nav>
           </div>
 
-          <div className="mt-10 flex flex-col gap-6 border-t border-border pt-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="mt-10 flex flex-col gap-6 border-t border-border-strong pt-6 sm:flex-row sm:items-end sm:justify-between">
             <p className="max-w-md text-xs text-ink-2">{t("disclaimer")}</p>
             <ThemeToggle compact />
           </div>

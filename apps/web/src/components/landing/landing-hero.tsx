@@ -27,7 +27,6 @@ export function LandingHero() {
   const reducedMotion = usePrefersReducedMotion();
 
   const sectionRef = useRef<HTMLElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
   const parallaxRef = useRef<HTMLDivElement>(null);
 
   const [slideState, setSlideState] = useState<SlideTransitionState>({
@@ -110,8 +109,8 @@ export function LandingHero() {
     return () => window.clearTimeout(timer);
   }, [autoplayPaused, selectSlide, slideState.currentIndex]);
 
-  const onStageScroll = useCallback(
-    (stage: HTMLDivElement, ctx: ScrollScrubContext) => {
+  const onHeroScroll = useCallback(
+    (_element: HTMLElement, ctx: ScrollScrubContext) => {
       const parallaxEl = parallaxRef.current;
       if (!parallaxEl) return;
 
@@ -120,18 +119,14 @@ export function LandingHero() {
         return;
       }
 
-      const rect = stage.getBoundingClientRect();
-      const progress = clamp01(
-        (ctx.viewportHeight - rect.top) /
-          Math.max(ctx.viewportHeight + rect.height, 1),
-      );
-      const mediaShiftPercent = lerp(-10, 10, progress);
+      const progress = clamp01(ctx.scrollY / ctx.viewportHeight);
+      const mediaShiftPercent = lerp(-12.5, 12.5, progress);
       parallaxEl.style.transform = `translate3d(0, ${mediaShiftPercent.toFixed(2)}%, 0)`;
     },
     [],
   );
 
-  useScrollScrub(stageRef, onStageScroll);
+  useScrollScrub(sectionRef, onHeroScroll);
 
   const activeSlide = HERO_SLIDES[slideState.currentIndex] ?? HERO_SLIDES[0];
   const previousSlide =
@@ -142,29 +137,196 @@ export function LandingHero() {
   return (
     <section
       ref={sectionRef}
-      className="relative w-full bg-background text-foreground"
+      className="relative flex h-auto min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-stone text-foreground lg:h-[100svh] lg:min-h-[680px]"
     >
-      {/* Upper luminous editorial typography block on cream paper */}
-      <div className="mx-auto w-full max-w-[1440px] px-5 pt-[104px] pb-8 sm:px-8 md:pt-[116px] md:pb-10 lg:px-10">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end lg:gap-8">
-          <div className="lg:col-span-8">
-            <p className="font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
-              {t("heroMicroLabel")}
-            </p>
-            <h1 className="mt-4 font-serif text-[clamp(38px,4.8vw,64px)] font-normal leading-[1.03] tracking-[-0.02em] text-foreground">
-              {t("heroHeadingLead")}{" "}
-              <em className="italic text-accent-text">
-                {t("heroHeadingAccent")}
-              </em>
-            </h1>
+      {/* Full-bleed scrubbed photographic canvas (natural daylight, zero dark veil) */}
+      <div
+        ref={parallaxRef}
+        className="pointer-events-none absolute inset-x-0 -top-[12.5%] h-[125%] will-change-transform"
+        aria-hidden="true"
+      >
+        {previousSlide && !reducedMotion && (
+          <div
+            className="absolute inset-0 overflow-hidden transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
+            style={{
+              transform: inTransition
+                ? "translate3d(0, 0, 0)"
+                : `translate3d(0, ${slideState.direction === 1 ? "-18%" : "18%"}, 0)`,
+            }}
+          >
+            <LandingMediaFrame
+              src={previousSlide.src}
+              alt={t(previousSlide.altKey)}
+              variant={previousSlide.variant}
+              objectPosition={previousSlide.objectPosition}
+              decorative
+            />
           </div>
+        )}
 
-          <div className="flex flex-col items-start gap-5 lg:col-span-4 lg:pb-1">
-            <p className="text-base leading-relaxed text-ink-2">
-              {t("heroSubtitle")}
+        <div
+          key={activeSlide.id}
+          className={cn(
+            "absolute inset-0 overflow-hidden",
+            !reducedMotion &&
+              "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
+          )}
+          style={{
+            transform:
+              inTransition && !reducedMotion
+                ? `translate3d(0, ${slideState.direction === 1 ? "100%" : "-100%"}, 0)`
+                : "translate3d(0, 0, 0)",
+          }}
+        >
+          <div
+            className={cn(
+              "h-full w-full",
+              !reducedMotion &&
+                "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
+            )}
+            style={{
+              transform:
+                inTransition && !reducedMotion
+                  ? `translate3d(0, ${slideState.direction === 1 ? "-30%" : "30%"}, 0) scale(1.06)`
+                  : "translate3d(0, 0, 0) scale(1)",
+            }}
+          >
+            <LandingMediaFrame
+              src={activeSlide.src}
+              alt={t(activeSlide.altKey)}
+              variant={activeSlide.variant}
+              objectPosition={activeSlide.objectPosition}
+              priority={activeSlide.id === "hero-01"}
+              decorative
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Click-to-advance backdrop target (non-interactive for keyboard; controls below handle keyboard) */}
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={() => selectSlide(slideState.currentIndex + 1)}
+        className="absolute inset-0 z-[1] cursor-pointer border-0 bg-transparent p-0"
+      />
+
+      {/* Editorial content layer matching v1 vertical rhythm on warm cream plates */}
+      <div className="pointer-events-none relative z-10 flex w-full flex-1 flex-col justify-between pt-[70px]">
+        {/* Top spacer keeps photographic breathing room beneath fixed 70px header */}
+        <div className="h-16 lg:h-4" />
+
+        {/* Mid-height 12-col eyebrow ribbon on clean warm cream */}
+        <div className="my-12 w-full border-y border-border-strong bg-stone/90 px-4 py-2.5 text-foreground md:px-5 lg:my-0">
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12 sm:gap-4">
+            <p className="font-mono text-xs uppercase tracking-[0.14em] text-foreground sm:col-span-4">
+              {t("heroEyebrow1")}
             </p>
+            <p className="font-mono text-xs uppercase tracking-[0.14em] text-foreground sm:col-span-4 sm:text-center">
+              {t("heroEyebrow2")}
+            </p>
+            <p className="font-mono text-xs uppercase tracking-[0.14em] text-foreground sm:col-span-4 sm:text-right">
+              {t("heroEyebrow3")}
+            </p>
+          </div>
+        </div>
 
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        {/* Bottom 12-col editorial band (3 | 6 | 3) on clean warm cream plate */}
+        <div className="pointer-events-auto w-full border-t border-border-strong bg-stone/95 px-4 pt-5 pb-6 text-foreground md:px-5 md:pt-6 md:pb-7">
+          <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12 lg:gap-6">
+            {/* Left (3 cols): index + pause button + 3 aspect-[1.4] scene mini-selectors + caption */}
+            <div className="flex flex-col gap-3 lg:col-span-3">
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
+                  {activeSlide.index} / 03
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPausedManually((value) => !value)}
+                  aria-label={
+                    pausedManually
+                      ? t("heroResumeAutoplay")
+                      : t("heroPauseAutoplay")
+                  }
+                  aria-pressed={pausedManually}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {pausedManually ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 12 12"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="h-3 w-3"
+                    >
+                      <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 12 12"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="h-3 w-3"
+                    >
+                      <rect x="2.5" y="2.25" width="2.2" height="7.5" />
+                      <rect x="7.3" y="2.25" width="2.2" height="7.5" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid max-w-[260px] grid-cols-3 gap-2">
+                {HERO_SLIDES.map((slide, idx) => {
+                  const isActive = idx === slideState.currentIndex;
+                  return (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      aria-label={t("heroSelectorLabel", {
+                        number: slide.index,
+                        title: t(slide.titleKey),
+                      })}
+                      onClick={() => selectSlide(idx)}
+                      className={cn(
+                        "group relative aspect-[1.4] cursor-pointer overflow-hidden border bg-background transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                        isActive
+                          ? "border-burgundy opacity-100"
+                          : "border-border-strong opacity-65 hover:opacity-100",
+                      )}
+                    >
+                      <LandingMediaFrame
+                        src={slide.src}
+                        alt={t(slide.altKey)}
+                        variant={slide.variant}
+                        objectPosition={slide.objectPosition}
+                        decorative
+                        imgClassName="transition-transform duration-500 group-hover:scale-105"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="text-xs leading-relaxed text-ink-2">
+                {t(activeSlide.captionKey)}
+              </p>
+            </div>
+
+            {/* Center (6 cols): unique H1 of `/` in Vollkorn */}
+            <div className="lg:col-span-6">
+              <h1 className="font-serif text-[clamp(32px,4vw,54px)] font-normal leading-[1.04] tracking-[-0.02em] text-foreground">
+                {t("heroHeadingLead")}{" "}
+                <em className="italic text-accent-text">
+                  {t("heroHeadingAccent")}
+                </em>
+              </h1>
+            </div>
+
+            {/* Right (3 cols): EditorialButton CTA + secondary anchor + mandatory academic disclaimer */}
+            <div className="flex flex-col items-start gap-3.5 lg:col-span-3 lg:items-end lg:text-right">
               <EditorialButton
                 href="/registro"
                 label={t("heroPrimaryCta")}
@@ -176,204 +338,25 @@ export function LandingHero() {
               >
                 {t("heroSecondaryCta")}
               </Link>
+              <p className="text-xs text-muted-foreground">{t("disclaimer")}</p>
             </div>
-
-            <p className="text-xs text-muted-foreground">{t("disclaimer")}</p>
           </div>
         </div>
       </div>
 
-      {/* Protagonist full-brightness photographic stage (zero dark veil) */}
-      <div className="mx-auto w-full max-w-[1480px] px-4 md:px-5">
+      {/* Bottom 3px burgundy progress bar */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[3px] bg-border-strong/70"
+      >
         <div
-          ref={stageRef}
-          className="relative h-[62svh] min-h-[420px] max-h-[760px] w-full overflow-hidden border border-border bg-stone md:h-[72svh]"
-        >
-          <div
-            ref={parallaxRef}
-            className="pointer-events-none absolute inset-x-0 -top-[10%] h-[120%] will-change-transform"
-          >
-            {previousSlide && !reducedMotion && (
-              <div
-                className="absolute inset-0 overflow-hidden transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
-                style={{
-                  transform: inTransition
-                    ? "translate3d(0, 0, 0)"
-                    : `translate3d(0, ${slideState.direction === 1 ? "-18%" : "18%"}, 0)`,
-                }}
-              >
-                <LandingMediaFrame
-                  src={previousSlide.src}
-                  alt={t(previousSlide.altKey)}
-                  variant={previousSlide.variant}
-                  objectPosition={previousSlide.objectPosition}
-                  decorative
-                />
-              </div>
-            )}
-
-            <div
-              key={activeSlide.id}
-              className={cn(
-                "absolute inset-0 overflow-hidden",
-                !reducedMotion &&
-                  "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
-              )}
-              style={{
-                transform:
-                  inTransition && !reducedMotion
-                    ? `translate3d(0, ${slideState.direction === 1 ? "100%" : "-100%"}, 0)`
-                    : "translate3d(0, 0, 0)",
-              }}
-            >
-              <div
-                className={cn(
-                  "h-full w-full",
-                  !reducedMotion &&
-                    "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
-                )}
-                style={{
-                  transform:
-                    inTransition && !reducedMotion
-                      ? `translate3d(0, ${slideState.direction === 1 ? "-30%" : "30%"}, 0) scale(1.06)`
-                      : "translate3d(0, 0, 0) scale(1)",
-                }}
-              >
-                <LandingMediaFrame
-                  src={activeSlide.src}
-                  alt={t(activeSlide.altKey)}
-                  variant={activeSlide.variant}
-                  objectPosition={activeSlide.objectPosition}
-                  priority={activeSlide.id === "hero-01"}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Click-to-advance backdrop (keyboard users use the scene selectors below) */}
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            onClick={() => selectSlide(slideState.currentIndex + 1)}
-            className="absolute inset-0 z-[1] cursor-pointer border-0 bg-transparent p-0"
-          />
-
-          {/* Bottom 3px burgundy progress bar */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[3px] bg-background/60"
-          >
-            <div
-              key={`${slideState.transitionKey}-${autoplayPaused ? "p" : "r"}`}
-              className="landing-hero-progress-bar h-full w-full bg-burgundy"
-              style={{
-                animationDuration: `${LANDING_MOTION.heroAutoAdvanceMs}ms`,
-                animationPlayState: autoplayPaused ? "paused" : "running",
-              }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Lower clean editorial strip on cream paper */}
-      <div className="mx-auto w-full max-w-[1440px] px-5 pt-4 pb-8 sm:px-8 lg:px-10">
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:items-center lg:gap-6">
-          {/* Left: 3 real photo mini-selectors */}
-          <div className="flex items-center gap-4 lg:col-span-4">
-            <span className="shrink-0 font-mono text-xs tracking-[0.12em] text-accent-text">
-              {activeSlide.index} / 03
-            </span>
-            <div className="grid w-full max-w-[236px] grid-cols-3 gap-2">
-              {HERO_SLIDES.map((slide, idx) => {
-                const isActive = idx === slideState.currentIndex;
-                return (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    aria-pressed={isActive}
-                    aria-label={t("heroSelectorLabel", {
-                      number: slide.index,
-                      title: t(slide.titleKey),
-                    })}
-                    onClick={() => selectSlide(idx)}
-                    className={cn(
-                      "group relative aspect-[1.4] cursor-pointer overflow-hidden border bg-stone transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                      isActive
-                        ? "border-burgundy opacity-100"
-                        : "border-border opacity-60 hover:opacity-100",
-                    )}
-                  >
-                    <LandingMediaFrame
-                      src={slide.src}
-                      alt={t(slide.altKey)}
-                      variant={slide.variant}
-                      objectPosition={slide.objectPosition}
-                      decorative
-                      imgClassName="transition-transform duration-500 group-hover:scale-105"
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Center: editorial caption for active scene */}
-          <div className="flex flex-col gap-0.5 lg:col-span-4">
-            <p className="text-xs font-medium text-foreground">
-              {t(activeSlide.titleKey)}
-            </p>
-            <p className="text-xs leading-relaxed text-ink-2">
-              {t(activeSlide.captionKey)}
-            </p>
-          </div>
-
-          {/* Right: discreet pause/resume control + 3 academic micro-fragments */}
-          <div className="flex flex-wrap items-center justify-between gap-4 lg:col-span-4 lg:justify-end">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground lg:justify-end">
-              <span>{t("heroEyebrow1")}</span>
-              <span aria-hidden="true">·</span>
-              <span>{t("heroEyebrow2")}</span>
-              <span aria-hidden="true">·</span>
-              <span>{t("heroEyebrow3")}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setPausedManually((value) => !value)}
-              aria-label={
-                pausedManually
-                  ? t("heroResumeAutoplay")
-                  : t("heroPauseAutoplay")
-              }
-              aria-pressed={pausedManually}
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-burgundy hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {pausedManually ? (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 12 12"
-                  fill="currentColor"
-                  aria-hidden="true"
-                  className="h-3 w-3"
-                >
-                  <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
-                </svg>
-              ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 12 12"
-                  fill="currentColor"
-                  aria-hidden="true"
-                  className="h-3 w-3"
-                >
-                  <rect x="2.5" y="2.25" width="2.2" height="7.5" />
-                  <rect x="7.3" y="2.25" width="2.2" height="7.5" />
-                </svg>
-              )}
-            </button>
-          </div>
-        </div>
+          key={`${slideState.transitionKey}-${autoplayPaused ? "p" : "r"}`}
+          className="landing-hero-progress-bar h-full w-full bg-burgundy"
+          style={{
+            animationDuration: `${LANDING_MOTION.heroAutoAdvanceMs}ms`,
+            animationPlayState: autoplayPaused ? "paused" : "running",
+          }}
+        />
       </div>
     </section>
   );

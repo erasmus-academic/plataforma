@@ -212,12 +212,12 @@ export function DashboardPreview() {
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-surface">
+    <div className="overflow-hidden rounded-lg border border-border-strong bg-background">
       <div className="grid grid-cols-1 lg:grid-cols-[228px_1fr]">
         {/* Sidebar */}
-        <div className="flex flex-col justify-between gap-6 border-b border-border bg-background p-4 lg:border-r lg:border-b-0">
+        <div className="flex flex-col justify-between gap-6 border-b border-border-strong bg-stone p-4 lg:border-r lg:border-b-0">
           <div className="flex flex-col gap-5">
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-4">
+            <div className="flex items-center justify-between gap-2 border-b border-border-strong pb-4">
               <Logotipo
                 label={t("logoLabel")}
                 aria-hidden="true"
@@ -249,8 +249,8 @@ export function DashboardPreview() {
                     className={cn(
                       "flex min-h-9 cursor-pointer items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                       selected
-                        ? "border-border-strong bg-surface font-medium text-foreground"
-                        : "border-transparent text-ink-2 hover:bg-stone hover:text-foreground",
+                        ? "border-border-strong bg-background font-medium text-foreground"
+                        : "border-transparent text-ink-2 hover:bg-background/70 hover:text-foreground",
                     )}
                   >
                     <span>{t(tab.labelKey)}</span>
@@ -267,14 +267,14 @@ export function DashboardPreview() {
           </div>
 
           {/* Illustrative generic context box */}
-          <div className="rounded-md border border-border bg-surface p-3">
+          <div className="rounded-md border border-border bg-background p-3">
             <p className="font-mono text-xs uppercase tracking-[0.06em] text-gold-text">
               {t("previewContextOrigin")}
             </p>
             <p className="mt-1 text-xs font-medium text-foreground">
               {t("previewContextDegree")}
             </p>
-            <p className="mt-1 font-mono text-xs text-ink-muted">
+            <p className="mt-1 font-mono text-xs text-muted-foreground">
               {t("previewContextMeta")}
             </p>
           </div>
@@ -285,7 +285,7 @@ export function DashboardPreview() {
           id={panelId}
           role="tabpanel"
           aria-labelledby={activeTabId}
-          className="flex flex-col justify-between gap-6 p-5 sm:p-7"
+          className="flex flex-col justify-between gap-6 bg-background p-5 sm:p-7"
         >
           <div className="flex flex-col gap-6">
             {/* Dynamic panel header */}
@@ -317,10 +317,10 @@ export function DashboardPreview() {
                     className={cn(
                       "rounded-sm border px-3 py-2 font-mono text-xs",
                       isCurrent
-                        ? "border-border-strong bg-background font-medium text-foreground"
+                        ? "border-burgundy bg-background font-medium text-foreground"
                         : isDone
-                          ? "border-border bg-stone text-ink-2"
-                          : "border-border bg-surface text-ink-muted",
+                          ? "border-border-strong bg-stone text-ink-2"
+                          : "border-border bg-stone text-muted-foreground",
                     )}
                   >
                     {t(stepKey)}
@@ -330,20 +330,25 @@ export function DashboardPreview() {
             </ol>
 
             {/* Clean 3-row illustrative table */}
-            <div className="overflow-x-auto rounded-md border border-border">
+            <section
+              aria-label={t(activeTab.titleKey)}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region requires keyboard access on narrow viewports (WCAG scrollable-region-focusable)
+              tabIndex={0}
+              className="overflow-x-auto rounded-md border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
               <table className="w-full min-w-[540px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-border bg-background">
-                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-ink-muted">
+                  <tr className="border-b border-border bg-stone">
+                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
                       {t("previewColOrigin")}
                     </th>
-                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-ink-muted">
+                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
                       {t("previewColDestination")}
                     </th>
-                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-ink-muted">
+                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
                       {t("previewColCredits")}
                     </th>
-                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-ink-muted">
+                    <th className="px-4 py-3 font-mono text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
                       {t("previewColStatus")}
                     </th>
                   </tr>
@@ -360,7 +365,7 @@ export function DashboardPreview() {
                       <td className="px-4 py-3.5 text-sm text-ink-2">
                         {t(row.destKey)}
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-ink-muted">
+                      <td className="px-4 py-3.5 font-mono text-xs text-muted-foreground">
                         {t(row.creditsKey)}
                       </td>
                       <td className="px-4 py-3.5">
@@ -372,7 +377,7 @@ export function DashboardPreview() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </section>
           </div>
 
           {/* Fixed footer with exact mandatory disclaimer + PDF «NO OFICIAL» badge */}

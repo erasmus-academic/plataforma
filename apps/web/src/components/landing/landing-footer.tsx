@@ -13,9 +13,9 @@ import {
   useScrollScrub,
 } from "./use-scroll-motion";
 
-const PRODUCT_LINKS = [
-  { href: "#plataforma", labelKey: "navPlatform" },
+const EXPLORE_LINKS = [
   { href: "#recorrido", labelKey: "navJourney" },
+  { href: "#plataforma", labelKey: "navPlatform" },
   { href: "#principios", labelKey: "navPrinciples" },
 ] as const;
 
@@ -60,11 +60,11 @@ export function LandingFooter() {
     <footer
       ref={footerRef}
       data-landing-footer="true"
-      className="relative z-20 flex min-h-[76svh] flex-col justify-between overflow-hidden border-t border-border-strong bg-stone text-foreground"
+      className="relative z-20 flex min-h-[85svh] flex-col justify-between overflow-hidden border-t border-border-strong bg-stone text-foreground"
     >
       <div
         ref={innerRef}
-        className="mx-auto flex min-h-[76svh] w-full max-w-[1440px] flex-col justify-between px-5 pt-20 pb-10 will-change-transform sm:px-8 sm:pt-24 lg:px-10"
+        className="mx-auto flex min-h-[85svh] w-full max-w-[1440px] flex-col justify-between px-5 pt-20 pb-10 will-change-transform sm:px-8 sm:pt-28 lg:px-10"
       >
         {/* Top editorial band: logotipo + large CTA with double diagonal arrow circle */}
         <div>
@@ -124,14 +124,14 @@ export function LandingFooter() {
           </div>
         </div>
 
-        {/* Middle 4 clean columns: Producto | Acceso | Rigor académico | Tema */}
+        {/* Middle 3 columns matching v1 (4 + 4 + 4): Explorar | Acceso | Tema */}
         <div className="mt-16 grid grid-cols-1 gap-10 border-t border-border-strong py-12 sm:grid-cols-2 lg:grid-cols-12">
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-4">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
-              {t("footerColProduct")}
+              {t("footerColExplore")}
             </p>
             <ul className="mt-4 flex flex-col gap-3">
-              {PRODUCT_LINKS.map((item) => (
+              {EXPLORE_LINKS.map((item) => (
                 <li key={item.href}>
                   <Link
                     href={item.href}
@@ -144,7 +144,7 @@ export function LandingFooter() {
             </ul>
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-4">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
               {t("footerColAccess")}
             </p>
@@ -162,29 +162,25 @@ export function LandingFooter() {
             </ul>
           </div>
 
-          <div className="lg:col-span-3">
-            <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
-              {t("footerColRigor")}
-            </p>
-            <p className="mt-4 text-sm font-medium text-foreground">
-              {t("disclaimer")}
-            </p>
-            <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-              {t("footerRigorNote")}
-            </p>
-          </div>
-
-          <div className="lg:col-span-3 lg:flex lg:justify-end">
+          <div className="sm:col-span-2 lg:col-span-4 lg:flex lg:flex-col lg:items-end">
             <ThemeToggle compact />
+            <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted-foreground lg:text-right">
+              {t("footerThemeNote")}
+            </p>
           </div>
         </div>
 
-        {/* Bottom legal & open-archive architectural photography notice */}
-        <div className="flex flex-col justify-between gap-3 border-t border-border-strong pt-6 sm:flex-row sm:items-center">
+        {/* Bottom legal bar: copyright + mandatory academic notice + open-archive photo credit */}
+        <div className="flex flex-col justify-between gap-3 border-t border-border-strong pt-6 lg:flex-row lg:items-center">
           <p className="text-xs text-ink-2">
-            {tCommon("appName")} · {t("footerProductNote")}
+            © 2026 {tCommon("appName")} · {t("footerProductNote")}
           </p>
-          <p className="text-xs text-ink-muted">{t("footerPhotoCredit")}</p>
+          <p className="text-xs font-medium text-foreground">
+            {t("disclaimer")}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t("footerPhotoCredit")}
+          </p>
         </div>
       </div>
     </footer>

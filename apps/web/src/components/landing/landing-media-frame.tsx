@@ -48,7 +48,7 @@ export function LandingMediaFrame({
   return (
     <div
       className={cn(
-        "relative h-full w-full overflow-hidden bg-surface",
+        "relative h-full w-full overflow-hidden bg-stone",
         className,
       )}
     >

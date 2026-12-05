@@ -63,7 +63,7 @@ function DirectionalGuideRow({
         onPointerLeave={handlePointerLeave}
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
-        className="group grid grid-cols-1 items-center gap-5 px-2 py-7 transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3 sm:py-8 lg:grid-cols-12 lg:gap-6"
+        className="group grid grid-cols-1 items-center gap-5 px-2 py-7 transition-colors hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3 sm:py-8 lg:grid-cols-12 lg:gap-6"
       >
         <div className="lg:col-span-2">
           <span className="inline-flex rounded-sm border border-border bg-stone px-2.5 py-1 font-mono text-xs uppercase tracking-[0.06em] text-ink-2">
@@ -149,12 +149,12 @@ function DirectionalGuideRow({
         </div>
 
         <div className="flex items-center justify-between gap-3 lg:col-span-2 lg:justify-end">
-          <span className="font-mono text-xs text-ink-muted">
+          <span className="font-mono text-xs text-muted-foreground">
             {t(row.metaKey)}
           </span>
           <span
             aria-hidden="true"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-stone text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -183,7 +183,7 @@ export function LandingGuides() {
   const reducedMotion = usePrefersReducedMotion();
 
   return (
-    <section className="relative z-20 border-t border-border bg-surface py-24 text-foreground sm:py-32">
+    <section className="relative z-20 border-t border-border-strong bg-background py-24 text-foreground sm:py-32">
       <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
         {/* Featured upper editorial block */}
         <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12 lg:gap-8">

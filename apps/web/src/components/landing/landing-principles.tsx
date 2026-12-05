@@ -51,7 +51,7 @@ export function LandingPrinciples() {
   return (
     <section
       id="principios"
-      className="relative z-20 bg-background py-24 text-foreground sm:py-32 lg:py-36"
+      className="relative z-20 bg-stone py-24 text-foreground sm:py-32 lg:py-36"
     >
       <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-8">
@@ -61,7 +61,7 @@ export function LandingPrinciples() {
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
                 {t("principlesLabel")}
               </p>
-              <p className="text-sm leading-relaxed text-ink-muted">
+              <p className="text-sm leading-relaxed text-muted-foreground">
                 {t("principlesIntro")}
               </p>
             </div>
@@ -76,8 +76,8 @@ export function LandingPrinciples() {
 
           {/* Right column: animated 01 — 03 editorial index */}
           <div className="flex flex-col gap-8 lg:col-span-8 lg:col-start-5">
-            <div className="flex items-center justify-between gap-4 border-b border-border pb-5">
-              <p className="font-mono text-xs tracking-[0.14em] text-ink-muted">
+            <div className="flex items-center justify-between gap-4 border-b border-border-strong pb-5">
+              <p className="font-mono text-xs tracking-[0.14em] text-muted-foreground">
                 <span className="text-foreground">{current.index}</span> — 03
               </p>
 
@@ -86,7 +86,7 @@ export function LandingPrinciples() {
                   type="button"
                   onClick={showPrevious}
                   aria-label={t("principlesPrev")}
-                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -108,7 +108,7 @@ export function LandingPrinciples() {
                   type="button"
                   onClick={showNext}
                   aria-label={t("principlesNext")}
-                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface text-foreground transition-colors hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -148,7 +148,7 @@ export function LandingPrinciples() {
               aria-valuemin={1}
               aria-valuemax={PRINCIPLES.length}
               aria-valuenow={activeIndex + 1}
-              className="h-px w-full bg-border"
+              className="h-px w-full bg-border-strong"
             >
               <div
                 className="h-px w-full origin-left bg-burgundy transition-transform duration-500 ease-out"
@@ -160,7 +160,7 @@ export function LandingPrinciples() {
               <p className="text-xs font-medium text-ink-2">
                 {t("disclaimer")}
               </p>
-              <span className="font-mono text-xs text-ink-muted">
+              <span className="font-mono text-xs text-muted-foreground">
                 {t("unofficialMark")}
               </span>
             </div>

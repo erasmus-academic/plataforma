@@ -154,15 +154,15 @@ export function LandingShowcase() {
   return (
     <section
       id="recorrido"
-      className="relative z-20 border-t border-border bg-surface text-foreground"
+      className="relative z-20 border-t border-border-strong bg-background text-foreground"
     >
-      {/* Desktop sticky intro (Phases A & B) with natural daylight photo & cream editorial plate */}
+      {/* Desktop sticky intro (Phases A & B) with natural daylight photo & warm cream editorial plate */}
       {useChoreography ? (
         <div ref={introContainerRef} className="relative h-[180svh]">
-          <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-surface">
+          <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-background">
             <div
               ref={introFrameRef}
-              className="relative h-full w-full overflow-hidden border border-border bg-stone will-change-[clip-path]"
+              className="relative h-full w-full overflow-hidden border border-border-strong bg-stone will-change-[clip-path]"
               style={{ clipPath: "inset(20px)" }}
             >
               <div
@@ -182,7 +182,7 @@ export function LandingShowcase() {
               ref={introTitleRef}
               className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center will-change-[transform,opacity]"
             >
-              <div className="max-w-3xl border border-border bg-background/95 px-7 py-5 text-foreground md:px-10 md:py-7">
+              <div className="max-w-3xl border border-border-strong bg-stone/95 px-7 py-5 text-foreground md:px-10 md:py-7">
                 <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
                   {t("showcaseIntroLabel")}
                 </p>
@@ -216,30 +216,29 @@ export function LandingShowcase() {
         ref={galleryRef}
         className="relative mx-auto w-full max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-10 xl:pb-36"
       >
-        {/* Sticky center cream metadata strip + 1px burgundy progress rule on desktop */}
+        {/* Sticky center rule + compact pill overlay matching v1 on desktop */}
         {useChoreography && (
           <div className="pointer-events-none sticky top-1/2 z-20 -translate-y-1/2">
-            <div className="border-y border-border bg-background/95 px-4 py-3 md:px-5">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <span className="rounded-sm border border-border bg-stone px-2.5 py-0.5 font-mono text-xs text-ink-2">
-                    {t(activeScene.tagKey)}
-                  </span>
-                  <span className="font-serif text-lg text-foreground">
-                    {t(activeScene.titleKey)}
-                  </span>
-                </div>
+            <div className="relative h-px w-full bg-border-strong">
+              <div
+                ref={progressBarRef}
+                aria-hidden="true"
+                className="h-px w-full origin-left bg-burgundy will-change-transform"
+                style={{ transform: "scaleX(0)" }}
+              />
+            </div>
+
+            <div className="mt-3 flex items-center justify-between gap-4">
+              <div className="inline-flex items-center gap-4 border border-border-strong bg-stone/95 px-4 py-2.5 text-foreground">
                 <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
                   {activeScene.index} / 04
                 </span>
-              </div>
-              <div className="mt-2.5 h-px w-full bg-border">
-                <div
-                  ref={progressBarRef}
-                  aria-hidden="true"
-                  className="h-px w-full origin-left bg-burgundy will-change-transform"
-                  style={{ transform: "scaleX(0)" }}
-                />
+                <span className="rounded-sm border border-border-strong bg-background px-2 py-0.5 font-mono text-xs text-ink-2">
+                  {t(activeScene.tagKey)}
+                </span>
+                <span className="font-serif text-lg text-foreground">
+                  {t(activeScene.titleKey)}
+                </span>
               </div>
             </div>
           </div>
@@ -284,7 +283,7 @@ export function LandingShowcase() {
                     <span className="font-mono text-xs text-accent-text">
                       {scene.index}
                     </span>
-                    <span className="font-mono text-xs uppercase tracking-[0.08em] text-ink-muted">
+                    <span className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
                       {t(scene.tagKey)}
                     </span>
                   </div>

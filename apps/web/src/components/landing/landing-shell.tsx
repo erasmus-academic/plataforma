@@ -13,7 +13,7 @@ import { LandingShowcase } from "./landing-showcase";
  */
 export function LandingShell() {
   return (
-    <div className="landing-light-canvas min-h-screen bg-background text-foreground">
+    <div className="landing-light-canvas min-h-screen bg-stone text-foreground">
       <LandingHeader />
       <main id="contenido" tabIndex={-1} className="focus:outline-none">
         <LandingHero />
