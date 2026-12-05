@@ -222,6 +222,18 @@ jobs:
             exit 1
           fi
 
+          # Verify the standalone image serves static public assets (landing hero).
+          asset_url="$URL/images/landing/hero-01.webp"
+          asset_meta=$(curl -sS --max-time 30 --output /dev/null \
+            --write-out '%{http_code} %{content_type}' "$asset_url")
+          asset_status=${asset_meta%% *}
+          asset_type=${asset_meta#* }
+          asset_type=${asset_type%%;*}
+          if [ "$asset_status" != "200" ] || [ "$asset_type" != "image/webp" ]; then
+            echo "::error::$asset_url returned HTTP $asset_status with content-type '$asset_type' (expected 200 image/webp)"
+            exit 1
+          fi
+
           # A sign-in for a nonexistent account has to query PostgreSQL.
           # The reserved domain and random address avoid using any real account.
           email="$(node -e 'process.stdout.write(crypto.randomUUID())')@example.test"
