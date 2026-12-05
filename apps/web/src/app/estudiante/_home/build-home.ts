@@ -1,0 +1,709 @@
+import type { AnalysisDetailRecord } from "@ea/engine";
+import { sumExactCredits } from "@ea/engine";
+import type { CallDeadline } from "@ea/institutions";
+import type { MobilityPeriod, ProposalBlock } from "@ea/mobility";
+import type {
+  Decimal,
+  EvidencePanel,
+  HomeAlert,
+  HomeDestination,
+  HomeDestinationCourse,
+  HomeProposal,
+  HomeState,
+  MatrixCell,
+  MatrixRow,
+  NextStep,
+  OriginCourse,
+  SourcedDeadline,
+  StudentHome,
+} from "./types";
+
+/** Everything the home needs, already authorised and read by the loader. */
+export type HomeSources = {
+  now: Date;
+  query: { destinationId?: string | null; courseId?: string | null };
+  context: {
+    academicYear: string | null;
+    period: MobilityPeriod;
+    languages: readonly string[];
+    originCourseIds: readonly string[];
+  } | null;
+  /** One current edition per origin course (same choice as the analysis). */
+  originEditions: readonly EditionInput[];
+  interests: readonly {
+    destinationInstitutionId: string;
+    priority: number | null;
+    createdAt: Date;
+  }[];
+  institutions: readonly {
+    id: string;
+    code: string;
+    name: string;
+    country: string;
+  }[];
+  screening: readonly {
+    destinationInstitutionId: string;
+    coverage: { status: "disponible" | "parcial" | "sin_guias" };
+    offers: readonly {
+      callId: string;
+      callDeadlines: readonly CallDeadline[];
+    }[];
+  }[];
+  analyses: readonly AnalysisDetailRecord[];
+  /** Editions referenced by the blocks of the analyses. */
+  editions: readonly EditionInput[];
+  fragments: readonly {
+    id: string;
+    extractionId: string;
+    sourceUrl: string | null;
+  }[];
+  drafts: readonly {
+    id: string;
+    destinationInstitutionId: string;
+    title: string;
+    blocks: readonly ProposalBlock[];
+    updatedAt: Date;
+  }[];
+  versions: readonly {
+    id: string;
+    draftId: string | null;
+    versionNumber: number;
+    createdAt: Date;
+  }[];
+};
+
+type EditionInput = {
+  editionId: string;
+  courseId: string;
+  code: string;
+  title: string;
+  creditsValue: string;
+  creditsSystem: string;
+  extractionId: string;
+};
+
+type Analysis = AnalysisDetailRecord;
+type Block = Analysis["blocks"][number];
+
+const DEADLINE_ALERT_DAYS = 14;
+const MAX_ALERTS = 3;
+const MAX_DEADLINES = 3;
+const DAY_MS = 86_400_000;
+
+/** Calendar date in Madrid (ARQUITECTURA: presentation in Europe/Madrid). */
+export function madridDate(now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+function daysBetween(fromIsoDate: string, toIso: string): number {
+  const from = Date.parse(`${fromIsoDate}T00:00:00Z`);
+  const to = Date.parse(`${toIso.slice(0, 10)}T00:00:00Z`);
+  return Math.round((to - from) / DAY_MS);
+}
+
+function sum(values: readonly string[]): Decimal {
+  return values.length === 0 ? "0" : sumExactCredits(values);
+}
+
+function sameSet(left: readonly (string | null)[], right: readonly string[]) {
+  const a = new Set(left.filter((v): v is string => v !== null));
+  return a.size === right.length && right.every((v) => a.has(v));
+}
+
+function latestAnalysis(
+  analyses: readonly Analysis[],
+  destinationId: string,
+): Analysis | null {
+  let best: Analysis | null = null;
+  for (const item of analyses) {
+    if (item.destinationInstitutionId !== destinationId) continue;
+    if (
+      !best ||
+      item.createdAt > best.createdAt ||
+      (item.createdAt.getTime() === best.createdAt.getTime() &&
+        item.id > best.id)
+    ) {
+      best = item;
+    }
+  }
+  return best;
+}
+
+function isReadable(analysis: Analysis | null): analysis is Analysis {
+  return (
+    analysis !== null &&
+    (analysis.status === "completed" || analysis.status === "needs_review")
+  );
+}
+
+/** Upcoming deadlines of the destinations in study, each with its source. */
+export function upcomingDeadlines(
+  screening: HomeSources["screening"],
+  destinationIds: ReadonlySet<string>,
+  today: string,
+): SourcedDeadline[] {
+  const seen = new Set<string>();
+  const items: SourcedDeadline[] = [];
+  for (const item of screening) {
+    if (!destinationIds.has(item.destinationInstitutionId)) continue;
+    for (const offer of item.offers) {
+      for (const deadline of offer.callDeadlines) {
+        const key = `${offer.callId}:${deadline.key}:${deadline.startsAt ?? ""}:${deadline.endsAt ?? ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const daysLeft = deadline.endsAt
+          ? daysBetween(today, deadline.endsAt)
+          : null;
+        if (daysLeft !== null && daysLeft < 0) continue;
+        items.push({
+          key,
+          label: deadline.label,
+          startsAt: deadline.startsAt,
+          endsAt: deadline.endsAt,
+          daysLeft,
+          sourceUrl: deadline.sourceUrl,
+          sourceQuote: deadline.sourceQuote,
+        });
+      }
+    }
+  }
+  items.sort((a, b) => {
+    if (a.daysLeft === null && b.daysLeft === null)
+      return a.key.localeCompare(b.key);
+    if (a.daysLeft === null) return 1;
+    if (b.daysLeft === null) return -1;
+    return a.daysLeft - b.daysLeft || a.key.localeCompare(b.key);
+  });
+  return items.slice(0, MAX_DEADLINES);
+}
+
+function proposalFor(
+  drafts: HomeSources["drafts"],
+  versions: HomeSources["versions"],
+  destinationId: string,
+): (HomeProposal & { blocks: readonly ProposalBlock[] }) | null {
+  const draft = [...drafts]
+    .filter((d) => d.destinationInstitutionId === destinationId)
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
+  if (!draft) return null;
+  const own = versions
+    .filter((v) => v.draftId === draft.id)
+    .sort((a, b) => a.versionNumber - b.versionNumber);
+  const last = own.at(-1);
+  return {
+    draftId: draft.id,
+    title: draft.title,
+    updatedAt: draft.updatedAt.toISOString(),
+    blockCount: draft.blocks.length,
+    hasUnversionedChanges: last
+      ? draft.updatedAt > last.createdAt
+      : draft.blocks.length > 0,
+    versions: own.map((v) => ({
+      id: v.id,
+      versionNumber: v.versionNumber,
+      createdAt: v.createdAt.toISOString(),
+    })),
+    blocks: draft.blocks,
+  };
+}
+
+export function buildStudentHome(sources: HomeSources): StudentHome {
+  const today = madridDate(sources.now);
+  const context = sources.context;
+
+  // --- origin courses, in code order
+  const originByCourse = new Map(
+    sources.originEditions.map((e) => [e.courseId, e]),
+  );
+  const editionById = new Map<string, EditionInput>();
+  for (const e of [...sources.originEditions, ...sources.editions])
+    editionById.set(e.editionId, e);
+  const originCourses: OriginCourse[] = (context?.originCourseIds ?? [])
+    .map((courseId) => {
+      const e = originByCourse.get(courseId);
+      return {
+        courseId,
+        editionId: e?.editionId ?? null,
+        code: e?.code ?? "",
+        title: e?.title ?? "",
+        credits: e?.creditsValue ?? null,
+        creditsSystem: e?.creditsSystem ?? null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.code.localeCompare(b.code) || a.courseId.localeCompare(b.courseId),
+    );
+  const systems = new Set(
+    originCourses.map((c) => c.creditsSystem).filter((s) => s !== null),
+  );
+  const originSystem: string | null =
+    systems.size === 1 ? ([...systems][0] ?? null) : null;
+  const creditsOf = (courseId: string) =>
+    originByCourse.get(courseId)?.creditsValue ?? null;
+
+  // --- destinations in study, by priority then date added
+  const interests = [...sources.interests].sort(
+    (a, b) =>
+      (a.priority ?? Number.MAX_SAFE_INTEGER) -
+        (b.priority ?? Number.MAX_SAFE_INTEGER) ||
+      a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+  const institutionById = new Map(sources.institutions.map((i) => [i.id, i]));
+  const screeningById = new Map(
+    sources.screening.map((s) => [s.destinationInstitutionId, s]),
+  );
+  const latest = new Map(
+    interests.map((i) => [
+      i.destinationInstitutionId,
+      latestAnalysis(sources.analyses, i.destinationInstitutionId),
+    ]),
+  );
+
+  const courseIdsOfBlock = (block: Block) =>
+    block.originCourseEditionIds
+      .map((id) => editionById.get(id)?.courseId)
+      .filter((id): id is string => id !== undefined);
+  const blockForCourse = (analysis: Analysis, courseId: string) =>
+    analysis.blocks.find((b) => courseIdsOfBlock(b).includes(courseId)) ?? null;
+
+  const destinations: HomeDestination[] = interests.map((interest) => {
+    const id = interest.destinationInstitutionId;
+    const inst = institutionById.get(id);
+    const analysis = latest.get(id) ?? null;
+    let totals: HomeDestination["totals"] = null;
+    if (isReadable(analysis)) {
+      const byStatus = (status: Block["status"]) =>
+        sum(
+          analysis.blocks
+            .filter((b) => b.status === status)
+            .map((b) => b.originCreditsTotal),
+        );
+      const covered = new Set(analysis.blocks.flatMap(courseIdsOfBlock));
+      totals = {
+        recomendada: byStatus("recomendada"),
+        condicional: byStatus("condicional"),
+        sinEvaluar: byStatus("sin_evaluar"),
+        sinBloque: sum(
+          originCourses
+            .filter((c) => !covered.has(c.courseId) && c.credits !== null)
+            .map((c) => c.credits as string),
+        ),
+        destino: sum(analysis.blocks.map((b) => b.destinationCreditsTotal)),
+        system: originSystem ?? analysis.blocks[0]?.creditsSystem ?? "",
+      };
+    }
+    return {
+      institutionId: id,
+      code: inst?.code ?? "",
+      name: inst?.name ?? "",
+      country: inst?.country ?? "",
+      coverage: screeningById.get(id)?.coverage.status ?? null,
+      analysis: analysis
+        ? {
+            id: analysis.id,
+            status: analysis.status,
+            isPartial: analysis.isPartial,
+            completedAt: analysis.completedAt?.toISOString() ?? null,
+          }
+        : null,
+      totals,
+    };
+  });
+
+  // --- focus
+  const interestIds = new Set(interests.map((i) => i.destinationInstitutionId));
+  let focusDestination: string | null = null;
+  if (
+    sources.query.destinationId &&
+    interestIds.has(sources.query.destinationId)
+  ) {
+    focusDestination = sources.query.destinationId;
+  } else {
+    let bestAt = -1;
+    for (const interest of interests) {
+      const a = latest.get(interest.destinationInstitutionId) ?? null;
+      const at = isReadable(a) ? (a.completedAt?.getTime() ?? 0) : -1;
+      if (at > bestAt) {
+        bestAt = at;
+        focusDestination = interest.destinationInstitutionId;
+      }
+    }
+    focusDestination ??= interests[0]?.destinationInstitutionId ?? null;
+  }
+  const focusAnalysis = focusDestination
+    ? (latest.get(focusDestination) ?? null)
+    : null;
+  const focusProposal = focusDestination
+    ? proposalFor(sources.drafts, sources.versions, focusDestination)
+    : null;
+  const draftByDestination = new Map(
+    interests.map((i) => [
+      i.destinationInstitutionId,
+      proposalFor(sources.drafts, sources.versions, i.destinationInstitutionId),
+    ]),
+  );
+
+  const inProposal = (
+    destinationId: string,
+    analysis: Analysis,
+    block: Block,
+  ) =>
+    (draftByDestination.get(destinationId)?.blocks ?? []).some(
+      (pb) =>
+        pb.analysisId === analysis.id &&
+        sameSet(
+          pb.originItems.map((item) => item.editionId),
+          block.originCourseEditionIds,
+        ),
+    );
+
+  // --- matrix
+  const toCourse = (editionId: string): HomeDestinationCourse => {
+    const e = editionById.get(editionId);
+    return {
+      editionId,
+      code: e?.code ?? "",
+      title: e?.title ?? "",
+      credits: e?.creditsValue ?? "0",
+      creditsSystem: e?.creditsSystem ?? "",
+    };
+  };
+  const cellFor = (destinationId: string, courseId: string): MatrixCell => {
+    const analysis = latest.get(destinationId) ?? null;
+    if (!analysis) return { kind: "sin_analisis", destinationId };
+    if (analysis.status === "queued" || analysis.status === "running")
+      return { kind: "analizando", destinationId, analysisId: analysis.id };
+    if (analysis.status === "failed")
+      return { kind: "fallido", destinationId, analysisId: analysis.id };
+    const block = blockForCourse(analysis, courseId);
+    if (!block)
+      return { kind: "sin_bloque", destinationId, analysisId: analysis.id };
+    return {
+      kind: "bloque",
+      destinationId,
+      analysisId: analysis.id,
+      blockId: block.id,
+      blockIndex: block.blockIndex,
+      status: block.status,
+      isPartial: analysis.isPartial,
+      needsReview: analysis.status === "needs_review",
+      destinationCourses: block.destinationCourseEditionIds.map(toCourse),
+      siblingCourseIds: courseIdsOfBlock(block).filter((id) => id !== courseId),
+      doubtCount: block.doubts.length,
+      inProposal: inProposal(destinationId, analysis, block),
+    };
+  };
+  const matrix: MatrixRow[] = originCourses.map((course) => ({
+    course,
+    cells: interests.map((i) =>
+      cellFor(i.destinationInstitutionId, course.courseId),
+    ),
+  }));
+
+  // --- focus course and evidence
+  const focusCells = focusDestination
+    ? originCourses.map((c) => ({
+        course: c,
+        cell: cellFor(focusDestination, c.courseId),
+      }))
+    : [];
+  let focusCourse: string | null = null;
+  if (
+    sources.query.courseId &&
+    originCourses.some((c) => c.courseId === sources.query.courseId)
+  ) {
+    focusCourse = sources.query.courseId;
+  } else {
+    focusCourse =
+      focusCells.find(
+        ({ cell }) =>
+          cell.kind === "bloque" &&
+          !cell.isPartial &&
+          cell.status === "condicional",
+      )?.course.courseId ??
+      originCourses[0]?.courseId ??
+      null;
+  }
+
+  let evidence: EvidencePanel | null = null;
+  if (focusDestination && focusCourse) {
+    const cell = cellFor(focusDestination, focusCourse);
+    const base: EvidencePanel = {
+      destinationId: focusDestination,
+      courseId: focusCourse,
+      cell: cell.kind,
+      blockId: null,
+      blockIndex: null,
+      status: null,
+      isPartial: focusAnalysis?.isPartial ?? false,
+      needsReview: focusAnalysis?.status === "needs_review",
+      origin: [],
+      destination: [],
+      originCredits: null,
+      destinationCredits: null,
+      creditsSystem: null,
+      citations: [],
+      rules: [],
+      doubts: [],
+      inProposal: false,
+      proposalConflict: null,
+      hasDraft: focusProposal !== null,
+    };
+    const block =
+      cell.kind === "bloque" && focusAnalysis
+        ? (focusAnalysis.blocks.find((b) => b.id === cell.blockId) ?? null)
+        : null;
+    if (block && focusAnalysis && cell.kind === "bloque") {
+      const originExtractions = new Set(
+        block.originCourseEditionIds
+          .map((id) => editionById.get(id)?.extractionId)
+          .filter(Boolean),
+      );
+      const destExtractions = new Set(
+        block.destinationCourseEditionIds
+          .map((id) => editionById.get(id)?.extractionId)
+          .filter(Boolean),
+      );
+      const fragmentById = new Map(sources.fragments.map((f) => [f.id, f]));
+      const blockCourseIds = new Set(courseIdsOfBlock(block));
+      const conflictIndex = (focusProposal?.blocks ?? []).findIndex(
+        (pb) =>
+          !(
+            pb.analysisId === focusAnalysis.id &&
+            sameSet(
+              pb.originItems.map((item) => item.editionId),
+              block.originCourseEditionIds,
+            )
+          ) &&
+          pb.originItems.some(
+            (item) =>
+              (item.courseId !== null && blockCourseIds.has(item.courseId)) ||
+              (item.editionId !== null &&
+                block.originCourseEditionIds.includes(item.editionId)),
+          ),
+      );
+      evidence = {
+        ...base,
+        blockId: block.id,
+        blockIndex: block.blockIndex,
+        status: block.status,
+        origin: block.originCourseEditionIds.map(toCourse),
+        destination: block.destinationCourseEditionIds.map(toCourse),
+        originCredits: block.originCreditsTotal,
+        destinationCredits: block.destinationCreditsTotal,
+        creditsSystem: block.creditsSystem,
+        citations: block.claims.map((claim, index) => {
+          const fragment = fragmentById.get(claim.fragmentId);
+          const side = fragment
+            ? originExtractions.has(fragment.extractionId)
+              ? "origen"
+              : destExtractions.has(fragment.extractionId)
+                ? "destino"
+                : null
+            : null;
+          return {
+            n: index + 1,
+            side,
+            quotedText: claim.quotedText,
+            rationale: claim.rationale,
+            sourceUrl: fragment?.sourceUrl ?? null,
+          };
+        }),
+        rules: block.ruleVerdicts.map((r) => ({
+          type: r.type,
+          verdict: r.verdict,
+          reason: r.reason ?? null,
+          sourceUrl: r.sourceUrl,
+          sourceQuote: r.sourceQuote,
+        })),
+        doubts: block.doubts.map((d) => ({
+          code: d.code,
+          message: d.message,
+          sourceUrl: d.sourceUrl,
+        })),
+        inProposal: cell.inProposal,
+        proposalConflict:
+          conflictIndex >= 0 ? { blockIndex: conflictIndex + 1 } : null,
+      };
+    } else {
+      evidence = base;
+    }
+  }
+
+  // --- deadlines and alerts
+  const deadlines = upcomingDeadlines(sources.screening, interestIds, today);
+  const alerts: HomeAlert[] = [];
+  const urgent = deadlines.find(
+    (d) => d.daysLeft !== null && d.daysLeft <= DEADLINE_ALERT_DAYS,
+  );
+  if (urgent) alerts.push({ kind: "plazo", deadline: urgent });
+  for (const interest of interests) {
+    const a = latest.get(interest.destinationInstitutionId);
+    if (a?.status === "needs_review")
+      alerts.push({
+        kind: "guia_cambiada",
+        destinationId: interest.destinationInstitutionId,
+        analysisId: a.id,
+      });
+  }
+  for (const interest of interests) {
+    const coverage = screeningById.get(interest.destinationInstitutionId)
+      ?.coverage.status;
+    if (coverage === "parcial" || coverage === "sin_guias")
+      alerts.push({
+        kind: "guias_incompletas",
+        destinationId: interest.destinationInstitutionId,
+        coverage,
+      });
+  }
+
+  // --- state and next step
+  let state: HomeState;
+  if (!context) state = "sin_contexto";
+  else if (context.originCourseIds.length === 0) state = "sin_asignaturas";
+  else if (interests.length === 0) state = "sin_destinos";
+  else state = "en_marcha";
+
+  const nextStep = decideNextStep({
+    state,
+    urgent: urgent ?? null,
+    interests: interests.map((i) => ({
+      id: i.destinationInstitutionId,
+      analysis: latest.get(i.destinationInstitutionId) ?? null,
+    })),
+    focusDestination,
+    focusAnalysis,
+    focusCells,
+    focusProposal,
+  });
+
+  return {
+    asOf: today,
+    state,
+    context: context
+      ? {
+          academicYear: context.academicYear,
+          period: context.period,
+          languages: [...context.languages],
+        }
+      : null,
+    origin: context
+      ? {
+          courses: originCourses,
+          creditsTotal: sum(
+            originCourses
+              .map((c) => creditsOf(c.courseId))
+              .filter((v): v is string => v !== null),
+          ),
+          creditsSystem: originSystem,
+        }
+      : null,
+    nextStep,
+    alerts: alerts.slice(0, MAX_ALERTS),
+    destinations,
+    focus: { destinationId: focusDestination, courseId: focusCourse },
+    matrix,
+    evidence,
+    proposal: focusProposal
+      ? {
+          draftId: focusProposal.draftId,
+          title: focusProposal.title,
+          updatedAt: focusProposal.updatedAt,
+          blockCount: focusProposal.blockCount,
+          hasUnversionedChanges: focusProposal.hasUnversionedChanges,
+          versions: focusProposal.versions,
+        }
+      : null,
+    deadlines,
+  };
+}
+
+/** The first rule that applies, in a fixed order (ficha, section 5.2). */
+export function decideNextStep(input: {
+  state: HomeState;
+  urgent: SourcedDeadline | null;
+  interests: { id: string; analysis: Analysis | null }[];
+  focusDestination: string | null;
+  focusAnalysis: Analysis | null;
+  focusCells: { course: OriginCourse; cell: MatrixCell }[];
+  focusProposal: HomeProposal | null;
+}): NextStep {
+  if (input.state === "sin_contexto") return { rule: "completar_contexto" };
+  if (input.state === "sin_asignaturas") return { rule: "elegir_asignaturas" };
+  if (input.state === "sin_destinos" || !input.focusDestination)
+    return { rule: "anadir_destinos" };
+  if (input.urgent) return { rule: "plazo_cercano", deadline: input.urgent };
+
+  const changed = input.interests.find(
+    (i) => i.analysis?.status === "needs_review",
+  );
+  if (changed?.analysis)
+    return {
+      rule: "revisar_guia_cambiada",
+      destinationId: changed.id,
+      analysisId: changed.analysis.id,
+    };
+  const pending = input.interests.find((i) => i.analysis === null);
+  if (pending) return { rule: "analizar_destino", destinationId: pending.id };
+  const failed = input.interests.find((i) => i.analysis?.status === "failed");
+  if (failed?.analysis)
+    return {
+      rule: "reintentar_analisis",
+      destinationId: failed.id,
+      analysisId: failed.analysis.id,
+    };
+
+  const destinationId = input.focusDestination;
+  if (!isReadable(input.focusAnalysis))
+    return { rule: "esperar_analisis", destinationId };
+
+  // With AI off every block is "sin evaluar": asking to resolve or replace
+  // them would be noise, so those two rules only apply to full analyses.
+  if (!input.focusAnalysis.isPartial) {
+    const conditional = input.focusCells.find(
+      ({ cell }) => cell.kind === "bloque" && cell.status === "condicional",
+    );
+    if (conditional)
+      return {
+        rule: "resolver_condicional",
+        destinationId,
+        courseId: conditional.course.courseId,
+      };
+    const uncovered = input.focusCells.find(
+      ({ cell }) =>
+        cell.kind === "sin_bloque" ||
+        (cell.kind === "bloque" && cell.status === "sin_evaluar"),
+    );
+    if (uncovered)
+      return {
+        rule: "buscar_alternativa",
+        destinationId,
+        courseId: uncovered.course.courseId,
+      };
+  }
+
+  // An empty draft is not "up to date": it still has to be filled.
+  if (!input.focusProposal || input.focusProposal.blockCount === 0)
+    return {
+      rule: "crear_borrador",
+      destinationId,
+      draftId: input.focusProposal?.draftId ?? null,
+    };
+  if (input.focusProposal.hasUnversionedChanges)
+    return {
+      rule: "guardar_version",
+      destinationId,
+      draftId: input.focusProposal.draftId,
+    };
+  return {
+    rule: "propuesta_al_dia",
+    destinationId,
+    draftId: input.focusProposal.draftId,
+  };
+}

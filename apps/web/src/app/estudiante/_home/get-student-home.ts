@@ -1,0 +1,131 @@
+import {
+  listCurrentAnalysisEditions,
+  listEditionSnapshotsByIds,
+} from "@ea/catalog";
+import {
+  listDestinationAnalyses,
+  screenDestinationsForStudent,
+  selectOneCurrentEditionPerCourse,
+} from "@ea/engine";
+import type { Actor } from "@ea/identity";
+import { listInstitutionsByIds } from "@ea/institutions";
+import {
+  getStudentContext,
+  listDestinationInterests,
+  listProposalDrafts,
+  listProposalVersions,
+} from "@ea/mobility";
+import { listFragmentsByIds } from "@ea/sources";
+import { buildStudentHome, madridDate } from "./build-home";
+import type { StudentHome } from "./types";
+
+type SignedInActor = Extract<Actor, { kind: "user" }>;
+
+export class StudentHomeLoadError extends Error {
+  constructor(readonly source: string) {
+    super(`Could not load the student home (${source})`);
+    this.name = "StudentHomeLoadError";
+  }
+}
+
+function unwrap<T extends { ok: boolean }>(
+  source: string,
+  result: T,
+): Extract<T, { ok: true }> {
+  if (!result.ok) throw new StudentHomeLoadError(source);
+  return result as Extract<T, { ok: true }>;
+}
+
+/**
+ * Reads everything the student home shows (M6-03). Every read goes through
+ * the owning module, which authorises the actor itself; nothing here decides
+ * permissions. The page must still call `requireAccess` first.
+ *
+ * `query` comes from the URL (`?destino=&asignatura=`); it only selects among
+ * the student's own destinations and courses, never widens what is read.
+ */
+export async function getStudentHome(
+  actor: SignedInActor,
+  query: { destinationId?: string | null; courseId?: string | null } = {},
+  now: Date = new Date(),
+): Promise<StudentHome> {
+  const [
+    contextResult,
+    interestsResult,
+    analysesResult,
+    draftsResult,
+    versionsResult,
+  ] = await Promise.all([
+    getStudentContext(actor),
+    listDestinationInterests(actor),
+    listDestinationAnalyses(actor),
+    listProposalDrafts(actor),
+    listProposalVersions(actor),
+  ]);
+  const context = unwrap("context", contextResult).context;
+  const interests = unwrap("interests", interestsResult).interests;
+  const analyses = unwrap("analyses", analysesResult).analyses;
+  const drafts = unwrap("drafts", draftsResult).drafts;
+  const versions = unwrap("versions", versionsResult).versions;
+
+  const destinationIds = [
+    ...new Set(interests.map((i) => i.destinationInstitutionId)),
+  ];
+  const latestBlocks = analyses
+    .filter((a) => destinationIds.includes(a.destinationInstitutionId))
+    .flatMap((a) => a.blocks);
+
+  const [
+    rawOriginEditions,
+    screeningResult,
+    institutions,
+    editions,
+    fragments,
+  ] = await Promise.all([
+    context && context.originCourseIds.length > 0
+      ? listCurrentAnalysisEditions({
+          institutionId: context.institutionId,
+          courseIds: context.originCourseIds,
+        })
+      : Promise.resolve([]),
+    context && destinationIds.length > 0
+      ? screenDestinationsForStudent(actor, { asOf: madridDate(now) }, now)
+      : Promise.resolve({ ok: true as const, screening: null }),
+    listInstitutionsByIds(destinationIds),
+    listEditionSnapshotsByIds(
+      latestBlocks.flatMap((b) => [
+        ...b.originCourseEditionIds,
+        ...b.destinationCourseEditionIds,
+      ]),
+    ),
+    listFragmentsByIds(
+      latestBlocks.flatMap((b) => b.claims.map((c) => c.fragmentId)),
+    ),
+  ]);
+  const screening = unwrap("screening", screeningResult).screening;
+
+  return buildStudentHome({
+    now,
+    query,
+    context: context
+      ? {
+          academicYear: context.academicYear,
+          period: context.period,
+          languages: context.languages,
+          originCourseIds: context.originCourseIds,
+        }
+      : null,
+    originEditions: selectOneCurrentEditionPerCourse(
+      rawOriginEditions,
+      context?.academicYear ?? null,
+    ),
+    interests,
+    institutions,
+    screening: screening?.destinations ?? [],
+    analyses,
+    editions,
+    fragments,
+    drafts,
+    versions,
+  });
+}

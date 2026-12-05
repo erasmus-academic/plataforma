@@ -139,7 +139,13 @@ function resolveAcademicYear(
   return deriveAcademicYearFromIsoDate(asOf);
 }
 
-function selectOneCurrentEditionPerCourse(
+/**
+ * Picks one current edition per course: the one of the preferred academic
+ * year when there is one, otherwise the most recent (ties broken by id).
+ * Exported so other readers (the student home) choose exactly the same
+ * editions as the analysis.
+ */
+export function selectOneCurrentEditionPerCourse(
   editions: readonly AnalysisEditionInput[],
   preferredAcademicYear: string | null,
 ): AnalysisEditionInput[] {
