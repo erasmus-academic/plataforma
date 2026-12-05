@@ -1,9 +1,31 @@
 import type { Metadata } from "next";
+import { JetBrains_Mono, Lexend, Vollkorn } from "next/font/google";
 import Link from "next/link";
 import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import "./globals.css";
+
+// Brand typefaces (MA-03), self-hosted by next/font at build time.
+const lexend = Lexend({
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600"],
+  variable: "--font-lexend",
+  display: "swap",
+});
+const vollkorn = Vollkorn({
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600"],
+  style: ["normal", "italic"],
+  variable: "--font-vollkorn",
+  display: "swap",
+});
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
@@ -23,7 +45,10 @@ export default async function RootLayout({
 }) {
   const t = await getTranslations();
   return (
-    <html lang="es">
+    <html
+      lang="es"
+      className={`${lexend.variable} ${vollkorn.variable} ${jetbrainsMono.variable}`}
+    >
       <body className="min-h-screen bg-background text-foreground antialiased">
         <NextIntlClientProvider>
           <a
