@@ -1,0 +1,290 @@
+"use client";
+
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cn } from "../../lib/utils";
+import { Logotipo } from "../brand/logotipo";
+import { ThemeToggle } from "../theme-toggle";
+import { DRAWER_LINKS, LANDING_MOTION } from "./landing-media";
+import { LandingMediaFrame } from "./landing-media-frame";
+import {
+  subscribeScrollFrame,
+  useIsEditorialDesktop,
+  usePrefersReducedMotion,
+} from "./use-scroll-motion";
+
+const DESKTOP_LINKS = [
+  { href: "#plataforma", labelKey: "navPlatform" },
+  { href: "#recorrido", labelKey: "navJourney" },
+  { href: "#principios", labelKey: "navPrinciples" },
+  { href: "/catalogo", labelKey: "navCatalog" },
+  { href: "/entrar", labelKey: "navSignIn" },
+] as const;
+
+export function LandingHeader() {
+  const t = useTranslations("Home");
+  const isDesktop = useIsEditorialDesktop();
+  const reducedMotion = usePrefersReducedMotion();
+
+  const [overDark, setOverDark] = useState(true);
+  const [minified, setMinified] = useState(false);
+  const [hiddenByFooter, setHiddenByFooter] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activePreviewIndex, setActivePreviewIndex] = useState(0);
+
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const firstDrawerLinkRef = useRef<HTMLAnchorElement>(null);
+  const wasOpenRef = useRef(false);
+
+  const syncHeaderState = useCallback(() => {
+    const sampleY = LANDING_MOTION.headerSampleY;
+    const darkSections = document.querySelectorAll<HTMLElement>(
+      "[data-dark-section]",
+    );
+    let insideDark = false;
+    for (const section of darkSections) {
+      const rect = section.getBoundingClientRect();
+      if (rect.top <= sampleY && rect.bottom > sampleY) {
+        insideDark = true;
+        break;
+      }
+    }
+    setOverDark(insideDark);
+
+    const isWide = window.innerWidth >= LANDING_MOTION.desktopMinWidthPx;
+    setMinified(isWide && window.scrollY > LANDING_MOTION.headerMinifyScrollY);
+
+    const footer = document.querySelector<HTMLElement>("[data-landing-footer]");
+    if (footer) {
+      const footerTop = footer.getBoundingClientRect().top;
+      setHiddenByFooter(footerTop <= LANDING_MOTION.headerFooterHideOffsetPx);
+    } else {
+      setHiddenByFooter(false);
+    }
+  }, []);
+
+  useEffect(() => subscribeScrollFrame(syncHeaderState), [syncHeaderState]);
+
+  useEffect(() => {
+    if (drawerOpen) {
+      wasOpenRef.current = true;
+      const previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      const focusTimer = window.setTimeout(() => {
+        firstDrawerLinkRef.current?.focus();
+      }, 60);
+
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          setDrawerOpen(false);
+        }
+      };
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.clearTimeout(focusTimer);
+        window.removeEventListener("keydown", handleKeyDown);
+        document.body.style.overflow = previousOverflow;
+      };
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      menuButtonRef.current?.focus();
+    }
+  }, [drawerOpen]);
+
+  const useDarkTokens = drawerOpen || overDark;
+  const hideHeader = hiddenByFooter && !drawerOpen;
+  const showMenuPill = !isDesktop || minified || drawerOpen;
+
+  return (
+    <>
+      <header
+        className={cn(
+          "pointer-events-none fixed inset-x-0 top-0 z-30 h-[70px] transition-[transform,color] duration-300 ease-out",
+          useDarkTokens && "landing-dark-tokens",
+          hideHeader ? "-translate-y-full" : "translate-y-0",
+        )}
+      >
+        <div className="mx-auto flex h-full w-full items-center justify-between px-5 sm:px-8 lg:px-10">
+          <Link
+            href="/"
+            onClick={() => setDrawerOpen(false)}
+            className="pointer-events-auto inline-flex items-center rounded-sm text-foreground transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          >
+            <Logotipo label={t("logoLabel")} className="h-8 w-auto" />
+          </Link>
+
+          <div className="pointer-events-auto flex items-center gap-3">
+            <nav
+              aria-label={t("headerNavLabel")}
+              className={cn(
+                "landing-nav-group hidden items-center gap-6 transition-all duration-500 ease-out xl:flex",
+                minified || drawerOpen
+                  ? "pointer-events-none -translate-y-[120%] opacity-0"
+                  : "translate-y-0 opacity-100",
+              )}
+              aria-hidden={minified || drawerOpen || undefined}
+            >
+              {DESKTOP_LINKS.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  tabIndex={minified || drawerOpen ? -1 : undefined}
+                  className="landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground transition-opacity duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                >
+                  {t(item.labelKey)}
+                </Link>
+              ))}
+            </nav>
+
+            <Link
+              href="/registro"
+              onClick={() => setDrawerOpen(false)}
+              className="inline-flex h-[35px] items-center justify-center rounded-full border border-border-strong bg-burgundy px-4 text-xs font-medium text-on-burgundy transition-colors duration-300 hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            >
+              {t("navSignUp")}
+            </Link>
+
+            <button
+              ref={menuButtonRef}
+              type="button"
+              aria-expanded={drawerOpen}
+              aria-controls="landing-drawer"
+              aria-label={drawerOpen ? t("closeMenu") : t("openMenu")}
+              onClick={() => setDrawerOpen((open) => !open)}
+              className={cn(
+                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background/85 text-foreground transition-all duration-300 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                showMenuPill
+                  ? "scale-100 opacity-100"
+                  : "xl:pointer-events-none xl:w-0 xl:scale-75 xl:overflow-hidden xl:border-0 xl:px-0 xl:opacity-0",
+              )}
+              aria-hidden={!showMenuPill || undefined}
+              tabIndex={showMenuPill ? 0 : -1}
+            >
+              <span className="relative block h-3 w-5" aria-hidden="true">
+                <span
+                  className={cn(
+                    "absolute left-0 block h-[1.5px] w-5 bg-current transition-transform duration-300 ease-out",
+                    drawerOpen
+                      ? "top-1/2 -translate-y-1/2 rotate-45"
+                      : "top-[2px] rotate-0",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "absolute left-0 block h-[1.5px] w-5 bg-current transition-transform duration-300 ease-out",
+                    drawerOpen
+                      ? "top-1/2 -translate-y-1/2 -rotate-45"
+                      : "bottom-[2px] rotate-0",
+                  )}
+                />
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div
+        id="landing-drawer"
+        aria-hidden={!drawerOpen}
+        inert={!drawerOpen ? true : undefined}
+        className={cn(
+          "landing-dark-band fixed inset-0 z-20 h-[100svh] w-full overflow-y-auto border-b border-border",
+          reducedMotion
+            ? "transition-none"
+            : "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
+          drawerOpen ? "translate-y-0" : "-translate-y-full",
+        )}
+      >
+        <div className="mx-auto flex min-h-[100svh] w-full max-w-[1440px] flex-col justify-between px-5 pt-24 pb-10 sm:px-8 lg:px-10">
+          <div className="grid flex-1 grid-cols-1 items-center gap-12 lg:grid-cols-12">
+            <div className="hidden lg:col-span-4 lg:flex lg:flex-col lg:gap-4">
+              <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
+                {t("drawerEyebrow")}
+              </p>
+              <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border bg-surface">
+                {DRAWER_LINKS.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={cn(
+                      "absolute inset-0 transition-opacity duration-500 ease-out",
+                      idx === activePreviewIndex
+                        ? "opacity-100"
+                        : "pointer-events-none opacity-0",
+                    )}
+                  >
+                    <LandingMediaFrame
+                      src={item.media.src}
+                      alt={t(item.media.altKey)}
+                      variant={item.media.variant}
+                      decorative
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="max-w-[340px] text-xs leading-relaxed text-ink-muted">
+                {t("drawerNote")}
+              </p>
+            </div>
+
+            <nav
+              aria-label={t("drawerNavLabel")}
+              className="lg:col-span-7 lg:col-start-6"
+            >
+              <ul className="border-t border-border">
+                {DRAWER_LINKS.map((item, idx) => (
+                  <li key={item.id} className="border-b border-border">
+                    <Link
+                      ref={idx === 0 ? firstDrawerLinkRef : undefined}
+                      href={item.href}
+                      onMouseEnter={() => setActivePreviewIndex(idx)}
+                      onFocus={() => setActivePreviewIndex(idx)}
+                      onClick={() => setDrawerOpen(false)}
+                      className="group flex items-baseline justify-between gap-4 py-4 transition-colors duration-300 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:py-5"
+                    >
+                      <span className="flex items-baseline gap-4">
+                        <span className="font-mono text-xs text-gold-text">
+                          {item.index}
+                        </span>
+                        <span className="font-serif text-[clamp(28px,3.6vw,48px)] leading-[1.08] tracking-[-0.015em] text-foreground transition-colors duration-300 group-hover:text-accent-text">
+                          {t(item.labelKey)}
+                        </span>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 14 14"
+                          fill="none"
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5"
+                        >
+                          <path
+                            d="M2.5 7H11.5M11.5 7L7.5 3M11.5 7L7.5 11"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
+
+          <div className="mt-10 flex flex-col gap-6 border-t border-border pt-6 sm:flex-row sm:items-end sm:justify-between">
+            <p className="max-w-md text-xs text-ink-2">{t("disclaimer")}</p>
+            <ThemeToggle compact />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
