@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import type { HomeMessageKey } from "./landing-media";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cn } from "../../lib/utils";
+import { type HomeMessageKey, LANDING_MOTION } from "./landing-media";
+import { RevealLine } from "./reveal-line";
+import { usePrefersReducedMotion, useRevealOnce } from "./use-scroll-motion";
 
 const PRINCIPLES = [
   {
@@ -31,25 +34,86 @@ const PRINCIPLES = [
   bodyKey: HomeMessageKey;
 }[];
 
+interface PrincipleState {
+  activeIndex: number;
+  direction: 1 | -1;
+  switchCount: number;
+}
+
 export function LandingPrinciples() {
   const t = useTranslations("Home");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const reducedMotion = usePrefersReducedMotion();
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRevealed = useRevealOnce(sectionRef);
 
-  const current = PRINCIPLES[activeIndex] ?? PRINCIPLES[0];
-  const progressFraction = (activeIndex + 1) / PRINCIPLES.length;
+  const [state, setState] = useState<PrincipleState>({
+    activeIndex: 0,
+    direction: 1,
+    switchCount: 0,
+  });
+  const [pausedByInteraction, setPausedByInteraction] = useState(false);
 
-  function showPrevious() {
-    setActiveIndex(
-      (prev) => (prev - 1 + PRINCIPLES.length) % PRINCIPLES.length,
-    );
-  }
+  const showPrevious = useCallback(() => {
+    setState((prev) => ({
+      activeIndex:
+        (prev.activeIndex - 1 + PRINCIPLES.length) % PRINCIPLES.length,
+      direction: -1,
+      switchCount: prev.switchCount + 1,
+    }));
+  }, []);
 
-  function showNext() {
-    setActiveIndex((prev) => (prev + 1) % PRINCIPLES.length);
-  }
+  const showNext = useCallback(() => {
+    setState((prev) => ({
+      activeIndex: (prev.activeIndex + 1) % PRINCIPLES.length,
+      direction: 1,
+      switchCount: prev.switchCount + 1,
+    }));
+  }, []);
+
+  const autoplayPaused = reducedMotion || pausedByInteraction;
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const pause = () => setPausedByInteraction(true);
+    const resume = () => setPausedByInteraction(false);
+    section.addEventListener("mouseenter", pause);
+    section.addEventListener("mouseleave", resume);
+    section.addEventListener("focusin", pause);
+    section.addEventListener("focusout", resume);
+    return () => {
+      section.removeEventListener("mouseenter", pause);
+      section.removeEventListener("mouseleave", resume);
+      section.removeEventListener("focusin", pause);
+      section.removeEventListener("focusout", resume);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (autoplayPaused) return;
+    const nextIndex = (state.activeIndex + 1) % PRINCIPLES.length;
+    const timer = window.setTimeout(() => {
+      setState((prev) => ({
+        activeIndex: nextIndex,
+        direction: 1,
+        switchCount: prev.switchCount + 1,
+      }));
+    }, LANDING_MOTION.principlesAutoAdvanceMs);
+    return () => window.clearTimeout(timer);
+  }, [autoplayPaused, state.activeIndex]);
+
+  const current = PRINCIPLES[state.activeIndex] ?? PRINCIPLES[0];
+  const progressFraction = (state.activeIndex + 1) / PRINCIPLES.length;
+  const enterAnimClass =
+    state.switchCount > 0 && !reducedMotion
+      ? state.direction === 1
+        ? "landing-principle-enter-up"
+        : "landing-principle-enter-down"
+      : undefined;
 
   return (
     <section
+      ref={sectionRef}
       id="principios"
       className="relative z-20 bg-stone py-24 text-foreground sm:py-32 lg:py-36"
     >
@@ -59,7 +123,9 @@ export function LandingPrinciples() {
           <div className="flex flex-col justify-between gap-6 lg:col-span-3">
             <div className="flex flex-col gap-4">
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
-                {t("principlesLabel")}
+                <RevealLine revealed={headingRevealed} delayMs={0}>
+                  {t("principlesLabel")}
+                </RevealLine>
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {t("principlesIntro")}
@@ -78,7 +144,18 @@ export function LandingPrinciples() {
           <div className="flex flex-col gap-8 lg:col-span-8 lg:col-start-5">
             <div className="flex items-center justify-between gap-4 border-b border-border-strong pb-5">
               <p className="font-mono text-xs tracking-[0.14em] text-muted-foreground">
-                <span className="text-foreground">{current.index}</span> — 03
+                <span className="inline-block overflow-hidden align-bottom">
+                  <span
+                    key={`idx-${current.index}-${state.switchCount}`}
+                    className={cn(
+                      "inline-block text-foreground",
+                      enterAnimClass,
+                    )}
+                  >
+                    {current.index}
+                  </span>
+                </span>{" "}
+                — 03
               </p>
 
               <div className="flex items-center gap-2">
@@ -129,31 +206,56 @@ export function LandingPrinciples() {
               </div>
             </div>
 
-            <div aria-live="polite" className="min-h-[210px] sm:min-h-[190px]">
-              <p className="font-mono text-xs uppercase tracking-[0.1em] text-gold-text">
-                {t(current.tagKey)}
-              </p>
-              <h2 className="mt-4 font-serif text-[clamp(26px,2.8vw,36px)] font-normal leading-[1.2] tracking-[-0.015em] text-foreground">
-                {t(current.titleKey)}
-              </h2>
-              <p className="mt-5 max-w-2xl text-md leading-relaxed text-ink-2">
-                {t(current.bodyKey)}
-              </p>
+            <div
+              aria-live="polite"
+              className="min-h-[210px] overflow-hidden sm:min-h-[190px]"
+            >
+              <div
+                key={`body-${current.index}-${state.switchCount}`}
+                className={enterAnimClass}
+              >
+                <p className="font-mono text-xs uppercase tracking-[0.1em] text-gold-text">
+                  {t(current.tagKey)}
+                </p>
+                <h2 className="mt-4 font-serif text-[clamp(26px,2.8vw,36px)] font-normal leading-[1.2] tracking-[-0.015em] text-foreground">
+                  {state.switchCount === 0 ? (
+                    <RevealLine revealed={headingRevealed} delayMs={90}>
+                      {t(current.titleKey)}
+                    </RevealLine>
+                  ) : (
+                    t(current.titleKey)
+                  )}
+                </h2>
+                <p className="mt-5 max-w-2xl text-md leading-relaxed text-ink-2">
+                  {t(current.bodyKey)}
+                </p>
+              </div>
             </div>
 
-            {/* 1px burgundy progress rule */}
+            {/* 1px fluid burgundy progress rule */}
             <div
               role="progressbar"
               aria-label={t("principlesProgressLabel")}
               aria-valuemin={1}
               aria-valuemax={PRINCIPLES.length}
-              aria-valuenow={activeIndex + 1}
-              className="h-px w-full bg-border-strong"
+              aria-valuenow={state.activeIndex + 1}
+              className="h-px w-full overflow-hidden bg-border-strong"
             >
-              <div
-                className="h-px w-full origin-left bg-burgundy transition-transform duration-500 ease-out"
-                style={{ transform: `scaleX(${progressFraction})` }}
-              />
+              {reducedMotion ? (
+                <div
+                  className="h-px w-full origin-left bg-burgundy"
+                  style={{ transform: `scaleX(${progressFraction})` }}
+                />
+              ) : (
+                <div
+                  key={`${state.activeIndex}-${state.switchCount}-${autoplayPaused ? "p" : "r"}`}
+                  className="landing-hero-progress-bar h-px w-full bg-burgundy"
+                  style={{
+                    animationDuration: `${LANDING_MOTION.principlesAutoAdvanceMs}ms`,
+                    animationPlayState: autoplayPaused ? "paused" : "running",
+                  }}
+                />
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
