@@ -339,6 +339,12 @@ importers:
 
   apps/worker:
     dependencies:
+      '@ea/ai-port':
+        specifier: workspace:*
+        version: link:../../packages/base/ai-port
+      '@ea/catalog':
+        specifier: workspace:*
+        version: link:../../packages/core/catalog
       '@ea/db':
         specifier: workspace:*
         version: link:../../packages/base/db
@@ -354,9 +360,15 @@ importers:
       '@ea/identity':
         specifier: workspace:*
         version: link:../../packages/base/identity
+      '@ea/institutions':
+        specifier: workspace:*
+        version: link:../../packages/core/institutions
       '@ea/jobs':
         specifier: workspace:*
         version: link:../../packages/base/jobs
+      '@ea/memory':
+        specifier: workspace:*
+        version: link:../../packages/core/memory
       '@ea/mobility':
         specifier: workspace:*
         version: link:../../packages/core/mobility
