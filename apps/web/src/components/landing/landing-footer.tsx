@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useCallback, useRef, useState } from "react";
-import { cn } from "../../lib/utils";
 import { Logotipo } from "../brand/logotipo";
 import { ThemeToggle } from "../theme-toggle";
 import { LANDING_MOTION } from "./landing-media";
@@ -57,28 +56,17 @@ export function LandingFooter() {
         return;
       }
 
-      const mainEl = document.querySelector<HTMLElement>("[data-landing-main]");
+      const rect = footer.getBoundingClientRect();
       const footerHeight = Math.max(
         Math.min(footer.offsetHeight, ctx.viewportHeight),
         1,
       );
-
-      let entryProgress: number;
-      if (mainEl) {
-        const mainBottom =
-          mainEl.getBoundingClientRect().bottom + ctx.scrollDelta;
-        entryProgress = clamp01(
-          (ctx.viewportHeight - mainBottom) / footerHeight,
-        );
-      } else {
-        const rect = footer.getBoundingClientRect();
-        entryProgress = clamp01(
-          (ctx.viewportHeight - (rect.top + ctx.scrollDelta)) / footerHeight,
-        );
-      }
+      const entryProgress = clamp01(
+        (ctx.viewportHeight - (rect.top + ctx.scrollDelta)) / footerHeight,
+      );
 
       // Dramatic curtain reveal keeping opacity strictly 1 for WCAG AA axe-core compliance.
-      const translateY = lerp(-18, 0, entryProgress);
+      const translateY = lerp(-26, 0, entryProgress);
       const scale = lerp(0.96, 1, entryProgress);
       inner.style.transform = `translate3d(0, ${translateY.toFixed(2)}%, 0) scale(${scale.toFixed(4)})`;
 
@@ -103,16 +91,11 @@ export function LandingFooter() {
     <footer
       ref={footerRef}
       data-landing-footer="true"
-      className={cn(
-        "flex flex-col justify-between overflow-hidden border-t border-border-strong bg-stone text-foreground",
-        reducedMotion
-          ? "relative z-20 min-h-[85svh]"
-          : "relative z-20 min-h-[85svh] lg:sticky lg:bottom-0 lg:z-10 lg:min-h-[92svh]",
-      )}
+      className="relative z-20 flex min-h-[92svh] flex-col justify-between overflow-hidden border-t border-border-strong bg-stone text-foreground"
     >
       <div
         ref={innerRef}
-        className="mx-auto flex min-h-[85svh] w-full max-w-[1440px] flex-col justify-between px-5 pt-20 pb-10 will-change-transform sm:px-8 sm:pt-28 lg:min-h-[92svh] lg:px-10"
+        className="mx-auto flex min-h-[92svh] w-full max-w-[1440px] flex-col justify-between px-5 pt-20 pb-10 will-change-transform sm:px-8 sm:pt-28 lg:px-10"
       >
         {/* Top editorial band: logotipo + large CTA with double diagonal arrow circle */}
         <div>
