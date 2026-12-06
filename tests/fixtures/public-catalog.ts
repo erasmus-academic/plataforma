@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   associatePlanCourse,
   createCourseDraft,
@@ -159,7 +159,8 @@ export async function seedPublicCatalog() {
           captureId,
           source.id,
           guide.sourceUrl,
-          `captures/${randomUUID()}`,
+          // A valid content key: the retention purge parses it.
+          `captures/${createHash("sha256").update(randomUUID()).digest("hex")}`,
           guide.capturedAt,
         ],
       );

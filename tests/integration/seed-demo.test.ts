@@ -1,0 +1,104 @@
+import { closeDb } from "@ea/db";
+import { getAuth, loadUserActorByEmail } from "@ea/identity";
+import { closeJobs } from "@ea/jobs";
+import { afterAll, describe, expect, it } from "vitest";
+import { getStudentHome } from "../../apps/web/src/app/estudiante/_home/get-student-home.ts";
+import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
+import {
+  closeSql,
+  newEmail,
+  PASSWORD,
+  verificationTokenFor,
+} from "./helpers.ts";
+
+// The local demo seed (M6-03b) builds the prototype scenario of the student
+// home for a fictitious account; nothing here is real.
+
+async function verifiedAccount(): Promise<string> {
+  const email = newEmail();
+  await getAuth().api.signUpEmail({
+    body: { email, password: PASSWORD, name: "" },
+  });
+  await getAuth().api.verifyEmail({
+    query: { token: verificationTokenFor(email) },
+  });
+  return email;
+}
+
+afterAll(async () => {
+  await closeJobs();
+  await closeDb();
+  await closeSql();
+});
+
+describe("seed:demo (M6-03b)", () => {
+  it("builds the prototype scenario of the student home", async () => {
+    const email = await verifiedAccount();
+    const seeded = await seedDemo(email, new Date());
+    const [bo, br, lo, dr] = seeded.destinations;
+
+    const home = await getStudentHome(await loadUserActorByEmail(email));
+    expect(home.state).toBe("en_marcha");
+    expect(home.origin?.courses).toHaveLength(5);
+    expect(home.origin?.creditsTotal).toBe("30");
+    expect(home.destinations.map((d) => d.institutionId)).toEqual([
+      bo,
+      br,
+      lo,
+      dr,
+    ]);
+    expect(home.destinations.map((d) => d.analysis?.status ?? null)).toEqual([
+      "completed",
+      "needs_review",
+      "queued",
+      null,
+    ]);
+
+    // Bologna: N:M block, a conditional block and a course without a block.
+    const bologna = home.destinations[0]?.totals;
+    expect(bologna).toMatchObject({
+      recomendada: "18",
+      condicional: "6",
+      sinBloque: "6",
+    });
+    const nm = home.matrix
+      .flatMap((row) => row.cells)
+      .find((cell) => cell.kind === "bloque" && cell.siblingCourseIds.length);
+    expect(nm).toBeDefined();
+    // Brno: 5 ECTS against 6 is conditional under the credits rule.
+    expect(home.destinations[1]?.totals?.condicional).toBe("6");
+
+    // Deadline nine days ahead with its source, and the guide change.
+    expect(home.deadlines[0]).toMatchObject({
+      label: "Learning Agreement",
+      daysLeft: 9,
+    });
+    expect(home.alerts.map((a) => a.kind)).toEqual(
+      expect.arrayContaining(["plazo", "guia_cambiada"]),
+    );
+    expect(home.nextStep.rule).toBe("plazo_cercano");
+
+    // Focus on the last completed analysis: Bologna, with its proposal.
+    expect(home.focus.destinationId).toBe(bo);
+    expect(home.proposal).toMatchObject({
+      blockCount: 2,
+      hasUnversionedChanges: true,
+    });
+    expect(home.proposal?.versions).toHaveLength(1);
+    expect(home.evidence?.status).toBe("condicional");
+    expect(home.evidence?.doubts.length).toBeGreaterThan(0);
+  });
+
+  it("refuses an account that already has a context, and remote databases", async () => {
+    const email = await verifiedAccount();
+    await seedDemo(email, new Date());
+    await expect(seedDemo(email, new Date())).rejects.toThrow(
+      /already has an academic context/,
+    );
+    await expect(
+      seedDemo(email, new Date(), {
+        DATABASE_URL: "postgres://u:p@ea.postgres.database.azure.com/ea",
+      }),
+    ).rejects.toThrow(/remote_database/);
+  });
+});
