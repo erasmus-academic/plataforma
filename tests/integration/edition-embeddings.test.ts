@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
   buildEditionEmbeddingText,
@@ -93,7 +93,14 @@ async function createEditionFixture({
   await sql().query(
     `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
      VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, $5)`,
-    [captureId, source.id, source.url, `captures/${captureId}`, new Date()],
+    // A valid content key: the retention purge parses it.
+    [
+      captureId,
+      source.id,
+      source.url,
+      `captures/${createHash("sha256").update(captureId).digest("hex")}`,
+      new Date(),
+    ],
   );
   const extracted = await extractCapture({
     captureId,
