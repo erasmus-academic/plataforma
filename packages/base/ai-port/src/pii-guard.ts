@@ -112,6 +112,12 @@ function normalizeKey(key: string): string {
   return key.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+// Canonical UUIDs (the ids of editions, fragments and rules in prompts). A
+// segment such as "-0012-3456" would otherwise read as a "00"-prefixed
+// international number, failing about one prompt in five at random.
+const UUID_PATTERN =
+  /(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])/gi;
+
 function scanString(
   text: string,
   path: string,
@@ -120,10 +126,12 @@ function scanString(
   if (EMAIL_PATTERNS.some((pattern) => pattern.test(text))) {
     violations.push({ kind: "email", path });
   }
-  if (PHONE_PATTERNS.some((pattern) => pattern.test(text))) {
+  // Each UUID becomes a word, so digits around it never join into a number.
+  const withoutIds = text.replace(UUID_PATTERN, " uuid ");
+  if (PHONE_PATTERNS.some((pattern) => pattern.test(withoutIds))) {
     violations.push({ kind: "phone", path });
   }
-  if (NATIONAL_ID_PATTERN.test(text)) {
+  if (NATIONAL_ID_PATTERN.test(withoutIds)) {
     violations.push({ kind: "national_id", path });
   }
 }
