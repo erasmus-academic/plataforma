@@ -69,13 +69,14 @@ export interface DrawerLinkConfig {
 
 /** Centralized motion timings and thresholds for the public landing. */
 export const LANDING_MOTION = {
-  heroAutoAdvanceMs: 10_000,
+  heroAutoAdvanceMs: 6_500,
   heroTransitionMs: 1_000,
+  principlesAutoAdvanceMs: 7_500,
   headerScrolledY: 32,
-  headerMinifyScrollY: 100,
-  headerFooterHideOffsetPx: 70,
-  desktopMinWidthPx: 1280,
-  revealRootMargin: "0px 0px -10% 0px",
+  headerMinifyScrollY: 80,
+  headerFooterHideOffsetPx: 140,
+  desktopMinWidthPx: 1024,
+  revealRootMargin: "0px 0px -6% 0px",
 } as const;
 
 export const HERO_SLIDES = [
@@ -138,7 +139,7 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene1Tag",
     titleKey: "showcaseScene1Title",
     captionKey: "showcaseScene1Caption",
-    gridClassName: "xl:col-start-2 xl:col-span-6",
+    gridClassName: "lg:col-start-2 lg:col-span-6",
   },
   {
     id: "showcase-02",
@@ -150,7 +151,7 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene2Tag",
     titleKey: "showcaseScene2Title",
     captionKey: "showcaseScene2Caption",
-    gridClassName: "xl:col-start-6 xl:col-span-6",
+    gridClassName: "lg:col-start-6 lg:col-span-6",
   },
   {
     id: "showcase-03",
@@ -162,7 +163,7 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene3Tag",
     titleKey: "showcaseScene3Title",
     captionKey: "showcaseScene3Caption",
-    gridClassName: "xl:col-start-1 xl:col-span-6",
+    gridClassName: "lg:col-start-1 lg:col-span-6",
   },
   {
     id: "showcase-04",
@@ -174,7 +175,7 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene4Tag",
     titleKey: "showcaseScene4Title",
     captionKey: "showcaseScene4Caption",
-    gridClassName: "xl:col-start-5 xl:col-span-7",
+    gridClassName: "lg:col-start-5 lg:col-span-7",
   },
 ] as const satisfies readonly ShowcaseSceneConfig[];
 

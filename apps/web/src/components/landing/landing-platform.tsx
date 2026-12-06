@@ -1,15 +1,17 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { DashboardPreview } from "./dashboard-preview";
 import { EditorialButton } from "./editorial-button";
 import { CAPABILITY_ITEMS, LANDING_MOTION } from "./landing-media";
 import { LandingMediaFrame } from "./landing-media-frame";
+import { RevealLine } from "./reveal-line";
 import {
   type ScrollScrubContext,
   usePrefersReducedMotion,
+  useRevealOnce,
   useScrollScrub,
 } from "./use-scroll-motion";
 
@@ -17,10 +19,34 @@ export function LandingPlatform() {
   const t = useTranslations("Home");
   const reducedMotion = usePrefersReducedMotion();
 
+  const platformHeadingRef = useRef<HTMLHeadingElement>(null);
+  const capabilitiesHeadingRef = useRef<HTMLHeadingElement>(null);
   const capabilitiesSectionRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLLIElement | null)[]>([]);
+
+  const platformRevealed = useRevealOnce(platformHeadingRef);
+  const capabilitiesRevealed = useRevealOnce(capabilitiesHeadingRef);
+
   const [activeIndex, setActiveIndex] = useState(0);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+
+  const currentIdx = hoveredIndex ?? activeIndex;
+  const [mediaTransition, setMediaTransition] = useState({
+    displayed: 0,
+    previous: 0,
+    changeCount: 0,
+  });
+
+  useEffect(() => {
+    setMediaTransition((prev) => {
+      if (prev.displayed === currentIdx) return prev;
+      return {
+        displayed: currentIdx,
+        previous: prev.displayed,
+        changeCount: prev.changeCount + 1,
+      };
+    });
+  }, [currentIdx]);
 
   const onCapabilitiesScroll = useCallback(
     (_element: HTMLDivElement, ctx: ScrollScrubContext) => {
@@ -39,7 +65,7 @@ export function LandingPlatform() {
         const row = rowRefs.current[idx];
         if (!row) continue;
         const rect = row.getBoundingClientRect();
-        const rowCenter = rect.top + rect.height * 0.5;
+        const rowCenter = rect.top + ctx.scrollDelta + rect.height * 0.5;
         const distance = Math.abs(rowCenter - center);
         if (distance < closestDistance) {
           closestDistance = distance;
@@ -54,8 +80,11 @@ export function LandingPlatform() {
 
   useScrollScrub(capabilitiesSectionRef, onCapabilitiesScroll);
 
-  const currentIdx = hoveredIndex ?? activeIndex;
-  const activeCapability = CAPABILITY_ITEMS[currentIdx] ?? CAPABILITY_ITEMS[0];
+  const activeCapability =
+    CAPABILITY_ITEMS[mediaTransition.displayed] ?? CAPABILITY_ITEMS[0];
+  const previousCapability =
+    CAPABILITY_ITEMS[mediaTransition.previous] ?? CAPABILITY_ITEMS[0];
+  const animateCurtain = !reducedMotion && mediaTransition.changeCount > 0;
 
   return (
     <section id="plataforma" className="relative z-20">
@@ -65,10 +94,17 @@ export function LandingPlatform() {
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end">
             <div className="lg:col-span-5">
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-gold-text">
-                {t("platformLabel")}
+                <RevealLine revealed={platformRevealed} delayMs={0}>
+                  {t("platformLabel")}
+                </RevealLine>
               </p>
-              <h2 className="mt-3 font-serif text-[clamp(30px,3.6vw,48px)] font-normal leading-[1.08] tracking-[-0.02em] text-foreground">
-                {t("platformHeading")}
+              <h2
+                ref={platformHeadingRef}
+                className="mt-3 font-serif text-[clamp(30px,3.6vw,48px)] font-normal leading-[1.08] tracking-[-0.02em] text-foreground"
+              >
+                <RevealLine revealed={platformRevealed} delayMs={90}>
+                  {t("platformHeading")}
+                </RevealLine>
               </h2>
             </div>
 
@@ -95,44 +131,83 @@ export function LandingPlatform() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="lg:col-span-10 lg:col-start-2">
               <p className="mb-4 font-mono text-xs uppercase tracking-[0.14em] text-gold-text">
-                {t("capabilitiesEyebrow")}
+                <RevealLine revealed={capabilitiesRevealed} delayMs={0}>
+                  {t("capabilitiesEyebrow")}
+                </RevealLine>
               </p>
-              <h2 className="font-serif text-[clamp(30px,3.6vw,50px)] font-normal leading-[1.1] tracking-[-0.02em] text-foreground">
-                {t("capabilitiesHeadingStart")}{" "}
-                <em className="italic text-accent-text">
-                  {t("capabilitiesHeadingAccent")}
-                </em>{" "}
-                {t("capabilitiesHeadingEnd")}
+              <h2
+                ref={capabilitiesHeadingRef}
+                className="font-serif text-[clamp(30px,3.6vw,50px)] font-normal leading-[1.1] tracking-[-0.02em] text-foreground"
+              >
+                <RevealLine
+                  as="span"
+                  revealed={capabilitiesRevealed}
+                  delayMs={90}
+                  className="max-w-full"
+                >
+                  {t("capabilitiesHeadingStart")}
+                </RevealLine>{" "}
+                <RevealLine
+                  as="span"
+                  revealed={capabilitiesRevealed}
+                  delayMs={180}
+                  className="max-w-full"
+                >
+                  <em className="italic text-accent-text">
+                    {t("capabilitiesHeadingAccent")}
+                  </em>
+                </RevealLine>{" "}
+                <RevealLine
+                  as="span"
+                  revealed={capabilitiesRevealed}
+                  delayMs={270}
+                  className="max-w-full"
+                >
+                  {t("capabilitiesHeadingEnd")}
+                </RevealLine>
               </h2>
             </div>
           </div>
 
           <div className="mt-16 grid grid-cols-1 items-start gap-12 lg:mt-24 lg:grid-cols-12 lg:gap-8">
-            {/* Left sticky aspect-[0.9] photographic preview frame */}
-            <div className="lg:sticky lg:bottom-6 lg:col-span-3 lg:self-end">
+            {/* Left sticky aspect-[0.9] photographic preview frame (visible from row 01 through row 04) */}
+            <div className="lg:sticky lg:top-28 lg:col-span-3 lg:self-start">
               <div className="relative aspect-[0.9] w-full max-w-[340px] overflow-hidden border border-border-strong bg-stone">
-                {CAPABILITY_ITEMS.map((item, idx) => (
+                {/* Base previous layer prevents blank flashes during curtain reveal */}
+                {animateCurtain && (
+                  <div className="absolute inset-0" aria-hidden="true">
+                    <LandingMediaFrame
+                      src={previousCapability.src}
+                      alt={t(previousCapability.altKey)}
+                      variant={previousCapability.variant}
+                      objectPosition={previousCapability.objectPosition}
+                      decorative
+                    />
+                  </div>
+                )}
+
+                {/* Active photo curtain reveal + zoom-out */}
+                <div
+                  key={`${activeCapability.id}-${mediaTransition.changeCount}`}
+                  className={cn(
+                    "absolute inset-0 overflow-hidden",
+                    animateCurtain && "landing-cap-curtain",
+                  )}
+                >
                   <div
-                    key={item.id}
                     className={cn(
-                      "absolute inset-0",
-                      reducedMotion
-                        ? "transition-none"
-                        : "transition-opacity duration-500 ease-out",
-                      idx === currentIdx
-                        ? "opacity-100"
-                        : "pointer-events-none opacity-0",
+                      "h-full w-full",
+                      animateCurtain && "landing-cap-zoom",
                     )}
                   >
                     <LandingMediaFrame
-                      src={item.src}
-                      alt={t(item.altKey)}
-                      variant={item.variant}
-                      objectPosition={item.objectPosition}
-                      decorative={idx !== currentIdx}
+                      src={activeCapability.src}
+                      alt={t(activeCapability.altKey)}
+                      variant={activeCapability.variant}
+                      objectPosition={activeCapability.objectPosition}
                     />
                   </div>
-                ))}
+                </div>
               </div>
               <p className="mt-3 max-w-[340px] text-xs leading-relaxed text-muted-foreground">
                 {t(activeCapability.captionKey)}
@@ -165,7 +240,14 @@ export function LandingPlatform() {
                       aria-current={isActive ? "step" : undefined}
                       className="group flex w-full cursor-pointer items-start justify-between gap-6 py-8 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:py-10"
                     >
-                      <div className="flex flex-col gap-3">
+                      <div
+                        className={cn(
+                          "flex flex-col gap-3",
+                          !reducedMotion &&
+                            "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                          isActive && !reducedMotion && "translate-x-2",
+                        )}
+                      >
                         <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
                           {item.index}
                         </span>
@@ -192,11 +274,17 @@ export function LandingPlatform() {
                       </div>
 
                       <span
+                        key={`${item.id}-badge-${isActive ? "active" : "idle"}`}
                         aria-hidden="true"
                         className={cn(
-                          "mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-all duration-500 ease-out",
+                          "mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors duration-300",
                           isActive
-                            ? "scale-100 border-burgundy bg-burgundy text-on-burgundy"
+                            ? cn(
+                                "border-burgundy bg-burgundy text-on-burgundy",
+                                !reducedMotion &&
+                                  mediaTransition.changeCount > 0 &&
+                                  "landing-cap-badge-pop",
+                              )
                             : "scale-90 border-border-strong bg-stone text-foreground group-hover:border-burgundy group-hover:text-accent-text",
                         )}
                       >

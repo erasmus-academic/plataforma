@@ -29,17 +29,28 @@ export function LandingManifesto() {
 
       const isDesktop = ctx.viewportWidth >= LANDING_MOTION.desktopMinWidthPx;
       if (ctx.reducedMotion || !isDesktop || ctx.viewportHeight <= 0) {
-        content.style.transform = "translate3d(0, 0, 0) scale(1)";
+        content.style.transform = "none";
+        content.style.opacity = "1";
         return;
       }
 
       const rect = section.getBoundingClientRect();
-      // Gentle spatial exit scrub while keeping full contrast and legibility.
-      const exitProgress = clamp01(-rect.top / Math.max(rect.height * 0.9, 1));
-      const translateYPercent = lerp(0, 14, exitProgress);
-      const scale = lerp(1, 0.99, exitProgress);
+      const smoothTop = rect.top + ctx.scrollDelta;
+
+      // At scrollY = 0 and before Manifesto starts exiting upward, keep strictly opacity: 1 and transform: none.
+      if (ctx.scrollY <= 1 || smoothTop >= 0) {
+        content.style.transform = "none";
+        content.style.opacity = "1";
+        return;
+      }
+
+      const exitProgress = clamp01(-smoothTop / Math.max(rect.height * 0.9, 1));
+      const translateYPercent = lerp(0, 22, exitProgress);
+      const scale = lerp(1, 0.94, exitProgress);
+      const opacity = lerp(1, 0.35, exitProgress);
 
       content.style.transform = `translate3d(0, ${translateYPercent.toFixed(2)}%, 0) scale(${scale.toFixed(4)})`;
+      content.style.opacity = opacity.toFixed(3);
     },
     [],
   );
@@ -53,27 +64,51 @@ export function LandingManifesto() {
     >
       <div
         ref={contentRef}
-        className="mx-auto w-full max-w-[1440px] px-5 will-change-transform sm:px-8 lg:px-10"
+        className="mx-auto w-full max-w-[1440px] px-5 will-change-[transform,opacity] sm:px-8 lg:px-10"
       >
         <div className="clearfix">
-          <div className="mb-6 aspect-[1.72] w-full overflow-hidden border border-border-strong bg-background md:float-left md:mr-8 md:mb-3 md:h-[103px] md:w-auto">
-            <LandingMediaFrame
-              src={MANIFESTO_MEDIA.src}
-              alt={t(MANIFESTO_MEDIA.altKey)}
-              variant={MANIFESTO_MEDIA.variant}
-              objectPosition={MANIFESTO_MEDIA.objectPosition}
-            />
+          <div
+            data-revealed={headingRevealed ? "true" : "false"}
+            className="landing-media-curtain mb-6 aspect-[1.72] w-full overflow-hidden border border-border-strong bg-background md:float-left md:mr-8 md:mb-3 md:h-[103px] md:w-auto"
+          >
+            <div className="landing-media-curtain__inner h-full w-full">
+              <LandingMediaFrame
+                src={MANIFESTO_MEDIA.src}
+                alt={t(MANIFESTO_MEDIA.altKey)}
+                variant={MANIFESTO_MEDIA.variant}
+                objectPosition={MANIFESTO_MEDIA.objectPosition}
+              />
+            </div>
           </div>
 
           <h2
             ref={headingRef}
             className="font-serif text-[clamp(34px,4vw,56px)] font-normal leading-[1.08] tracking-[-0.02em] text-foreground"
           >
-            <RevealLine revealed={headingRevealed} className="inline">
-              {t("manifestoHeadingStart")}{" "}
+            <RevealLine
+              as="span"
+              revealed={headingRevealed}
+              delayMs={0}
+              className="max-w-full"
+            >
+              {t("manifestoHeadingStart")}
+            </RevealLine>{" "}
+            <RevealLine
+              as="span"
+              revealed={headingRevealed}
+              delayMs={90}
+              className="max-w-full"
+            >
               <em className="italic text-accent-text">
                 {t("manifestoHeadingAccent")}
-              </em>{" "}
+              </em>
+            </RevealLine>{" "}
+            <RevealLine
+              as="span"
+              revealed={headingRevealed}
+              delayMs={180}
+              className="max-w-full"
+            >
               {t("manifestoHeadingEnd")}
             </RevealLine>
           </h2>

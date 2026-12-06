@@ -186,7 +186,13 @@ export function DashboardPreview() {
   const t = useTranslations("Home");
   const baseId = useId();
   const [activeIndex, setActiveIndex] = useState(3);
+  const [hasSwitched, setHasSwitched] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const selectTab = (idx: number) => {
+    setHasSwitched(true);
+    setActiveIndex(idx);
+  };
 
   const activeTab = PREVIEW_TABS[activeIndex] ?? PREVIEW_TABS[0];
   const panelId = `${baseId}-panel`;
@@ -206,7 +212,7 @@ export function DashboardPreview() {
 
     if (nextIndex !== null) {
       event.preventDefault();
-      setActiveIndex(nextIndex);
+      selectTab(nextIndex);
       tabRefs.current[nextIndex]?.focus();
     }
   }
@@ -244,7 +250,7 @@ export function DashboardPreview() {
                     aria-selected={selected}
                     aria-controls={panelId}
                     tabIndex={selected ? 0 : -1}
-                    onClick={() => setActiveIndex(idx)}
+                    onClick={() => selectTab(idx)}
                     onKeyDown={(event) => onTabKeyDown(event, idx)}
                     className={cn(
                       "flex min-h-9 cursor-pointer items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -287,7 +293,13 @@ export function DashboardPreview() {
           aria-labelledby={activeTabId}
           className="flex flex-col justify-between gap-6 bg-background p-5 sm:p-7"
         >
-          <div className="flex flex-col gap-6">
+          <div
+            key={activeTab.id}
+            className={cn(
+              "flex flex-col gap-6",
+              hasSwitched && "landing-tab-enter",
+            )}
+          >
             {/* Dynamic panel header */}
             <div className="flex flex-col gap-3 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between">
               <div>

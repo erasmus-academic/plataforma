@@ -22,7 +22,15 @@ const DESKTOP_LINKS = [
   { href: "/entrar", labelKey: "navSignIn" },
 ] as const;
 
-export function LandingHeader() {
+interface LandingHeaderProps {
+  drawerOpen?: boolean;
+  onDrawerOpenChange?: (open: boolean) => void;
+}
+
+export function LandingHeader({
+  drawerOpen: controlledOpen,
+  onDrawerOpenChange,
+}: LandingHeaderProps = {}) {
   const t = useTranslations("Home");
   const isDesktop = useIsEditorialDesktop();
   const reducedMotion = usePrefersReducedMotion();
@@ -30,23 +38,48 @@ export function LandingHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [minified, setMinified] = useState(false);
   const [hiddenByFooter, setHiddenByFooter] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
+
+  const drawerOpen = controlledOpen ?? internalOpen;
+  const setDrawerOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const resolved = typeof next === "function" ? next(drawerOpen) : next;
+      if (onDrawerOpenChange) {
+        onDrawerOpenChange(resolved);
+      } else {
+        setInternalOpen(resolved);
+      }
+    },
+    [drawerOpen, onDrawerOpenChange],
+  );
 
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const firstDrawerLinkRef = useRef<HTMLAnchorElement>(null);
   const wasOpenRef = useRef(false);
 
   const syncHeaderState = useCallback(() => {
-    setScrolled(window.scrollY > LANDING_MOTION.headerScrolledY);
+    const rawY = window.scrollY;
+    setScrolled(rawY > LANDING_MOTION.headerScrolledY);
 
     const isWide = window.innerWidth >= LANDING_MOTION.desktopMinWidthPx;
-    setMinified(isWide && window.scrollY > LANDING_MOTION.headerMinifyScrollY);
+    setMinified(isWide && rawY > LANDING_MOTION.headerMinifyScrollY);
+
+    const hideThreshold = Math.max(
+      LANDING_MOTION.headerFooterHideOffsetPx,
+      window.innerHeight * 0.35,
+    );
+    const mainEl = document.querySelector<HTMLElement>("[data-landing-main]");
+    if (mainEl) {
+      const mainBottom = mainEl.getBoundingClientRect().bottom;
+      setHiddenByFooter(mainBottom <= hideThreshold);
+      return;
+    }
 
     const footer = document.querySelector<HTMLElement>("[data-landing-footer]");
     if (footer) {
       const footerTop = footer.getBoundingClientRect().top;
-      setHiddenByFooter(footerTop <= LANDING_MOTION.headerFooterHideOffsetPx);
+      setHiddenByFooter(footerTop <= hideThreshold);
     } else {
       setHiddenByFooter(false);
     }
@@ -80,7 +113,7 @@ export function LandingHeader() {
       wasOpenRef.current = false;
       menuButtonRef.current?.focus();
     }
-  }, [drawerOpen]);
+  }, [drawerOpen, setDrawerOpen]);
 
   const hideHeader = hiddenByFooter && !drawerOpen;
   const showMenuPill = !isDesktop || minified || drawerOpen;
@@ -89,7 +122,11 @@ export function LandingHeader() {
     <>
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-30 h-[70px] border-b transition-[transform,background-color,border-color] duration-300 ease-out",
+          "fixed inset-x-0 top-0 h-[70px] border-b",
+          drawerOpen ? "z-[60]" : "z-40",
+          reducedMotion
+            ? "transition-none"
+            : "transition-[transform,translate,background-color,border-color] duration-[600ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
           drawerOpen
             ? "border-border-strong bg-stone"
             : scrolled
@@ -111,19 +148,30 @@ export function LandingHeader() {
             <nav
               aria-label={t("headerNavLabel")}
               className={cn(
-                "landing-nav-group hidden items-center gap-6 transition-all duration-500 ease-out xl:flex",
-                minified || drawerOpen
-                  ? "pointer-events-none -translate-y-[120%] opacity-0"
-                  : "translate-y-0 opacity-100",
+                "landing-nav-group hidden items-center gap-6 overflow-hidden lg:flex",
+                minified || drawerOpen ? "pointer-events-none" : undefined,
               )}
               aria-hidden={minified || drawerOpen || undefined}
             >
-              {DESKTOP_LINKS.map((item) => (
+              {DESKTOP_LINKS.map((item, idx) => (
                 <Link
                   key={item.href}
                   href={item.href}
                   tabIndex={minified || drawerOpen ? -1 : undefined}
-                  className="landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground transition-opacity duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                  style={
+                    !reducedMotion
+                      ? { transitionDelay: `${idx * 35}ms` }
+                      : undefined
+                  }
+                  className={cn(
+                    "landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                    reducedMotion
+                      ? "transition-none"
+                      : "transition-[transform,translate,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                    minified || drawerOpen
+                      ? "-translate-y-[120%] opacity-0"
+                      : "translate-y-0 opacity-100",
+                  )}
                 >
                   {t(item.labelKey)}
                 </Link>
@@ -133,7 +181,12 @@ export function LandingHeader() {
             <Link
               href="/registro"
               onClick={() => setDrawerOpen(false)}
-              className="inline-flex h-[35px] items-center justify-center rounded-full border border-burgundy bg-burgundy px-4 text-xs font-medium text-on-burgundy transition-colors duration-300 hover:border-burgundy-hover hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              className={cn(
+                "inline-flex h-[35px] items-center justify-center rounded-full border border-burgundy bg-burgundy px-4 text-xs font-medium text-on-burgundy hover:border-burgundy-hover hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                reducedMotion
+                  ? "transition-none"
+                  : "transition-[transform,translate,color,background-color,border-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+              )}
             >
               {t("navSignUp")}
             </Link>
@@ -146,10 +199,13 @@ export function LandingHeader() {
               aria-label={drawerOpen ? t("closeMenu") : t("openMenu")}
               onClick={() => setDrawerOpen((open) => !open)}
               className={cn(
-                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-all duration-300 hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                reducedMotion
+                  ? "transition-none"
+                  : "transition-[transform,translate,scale,opacity,width,border-color,background-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
                 showMenuPill
                   ? "scale-100 opacity-100"
-                  : "xl:pointer-events-none xl:w-0 xl:scale-75 xl:overflow-hidden xl:border-0 xl:px-0 xl:opacity-0",
+                  : "lg:pointer-events-none lg:-ml-3 lg:w-0 lg:scale-[0.4] lg:overflow-hidden lg:border-0 lg:px-0 lg:opacity-0",
               )}
               aria-hidden={!showMenuPill || undefined}
               tabIndex={showMenuPill ? 0 : -1}
@@ -182,7 +238,7 @@ export function LandingHeader() {
         aria-hidden={!drawerOpen}
         inert={!drawerOpen ? true : undefined}
         className={cn(
-          "fixed inset-0 z-20 h-[100svh] w-full overflow-y-auto border-b border-border-strong bg-stone text-foreground",
+          "fixed inset-0 z-50 h-[100svh] w-full overflow-y-auto border-b border-border-strong bg-stone text-foreground",
           reducedMotion
             ? "transition-none"
             : "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
