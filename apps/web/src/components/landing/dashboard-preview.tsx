@@ -253,7 +253,7 @@ export function DashboardPreview() {
                     onClick={() => selectTab(idx)}
                     onKeyDown={(event) => onTabKeyDown(event, idx)}
                     className={cn(
-                      "flex min-h-9 cursor-pointer items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      "flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                       selected
                         ? "border-border-strong bg-background font-medium text-foreground"
                         : "border-transparent text-ink-2 hover:bg-background/70 hover:text-foreground",
@@ -341,12 +341,45 @@ export function DashboardPreview() {
               })}
             </ol>
 
-            {/* Clean 3-row illustrative table */}
+            {/* Mobile-tailored academic cards (< sm): 100% readable without horizontal scroll */}
+            <ul className="flex flex-col gap-3 sm:hidden">
+              {PREVIEW_ROWS.map((row, rowIdx) => (
+                <li
+                  key={row.id}
+                  className="flex flex-col gap-2.5 rounded-md border border-border bg-stone p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm font-medium leading-snug text-foreground">
+                      {t(row.originKey)}
+                    </p>
+                    <span className="shrink-0 rounded-sm border border-border-strong bg-background px-2 py-0.5 font-mono text-xs text-ink-2">
+                      {t(row.creditsKey)}
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-ink-2">
+                    <span
+                      className="font-mono text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      {"→ "}
+                    </span>
+                    {t(row.destKey)}
+                  </p>
+                  <div>
+                    <StatusPill
+                      status={activeTab.statuses[rowIdx] ?? "not_evaluated"}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {/* Clean 3-row illustrative table (>= sm) */}
             <section
               aria-label={t(activeTab.titleKey)}
               // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable table region requires keyboard access on narrow viewports (WCAG scrollable-region-focusable)
               tabIndex={0}
-              className="overflow-x-auto rounded-md border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="hidden overflow-x-auto rounded-md border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:block"
             >
               <table className="w-full min-w-[540px] border-collapse text-left">
                 <thead>

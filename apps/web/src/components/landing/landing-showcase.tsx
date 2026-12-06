@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
+import { EditorialButton } from "./editorial-button";
 import {
   LANDING_MOTION,
   SHOWCASE_INTRO_MEDIA,
@@ -16,7 +17,6 @@ import {
   lerp,
   type ScrollScrubContext,
   useIsEditorialDesktop,
-  usePrefersReducedMotion,
   useRevealOnce,
   useScrollScrub,
 } from "./use-scroll-motion";
@@ -24,16 +24,16 @@ import {
 function ShowcaseCard({
   scene,
   idx,
-  useChoreography,
-  reducedMotion,
+  isDesktop,
   setArticleRef,
+  setFrameRef,
   setMediaRef,
 }: {
   scene: ShowcaseSceneConfig;
   idx: number;
-  useChoreography: boolean;
-  reducedMotion: boolean;
+  isDesktop: boolean;
   setArticleRef: (el: HTMLElement | null) => void;
+  setFrameRef?: (el: HTMLDivElement | null) => void;
   setMediaRef: (el: HTMLDivElement | null) => void;
 }) {
   const t = useTranslations("Home");
@@ -54,28 +54,23 @@ function ShowcaseCard({
       className={cn(
         "group flex flex-col gap-4",
         scene.gridClassName,
-        useChoreography && idx === 0 && "lg:pt-8",
+        isDesktop && idx === 0 && "lg:pt-4",
       )}
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden border border-border bg-stone sm:aspect-[0.87] lg:max-h-[calc(100svh-40px)]">
+      <div
+        ref={setFrameRef}
+        className="relative aspect-[4/3] w-full overflow-hidden border border-border bg-stone md:max-h-[52svh] lg:aspect-[0.9] lg:max-h-[56svh]"
+      >
         <div
           ref={setMediaRef}
           className={cn(
             "absolute inset-x-0 will-change-transform",
-            useChoreography ? "-top-[14%] h-[128%]" : "inset-0 h-full",
+            isDesktop ? "-top-[14%] h-[128%]" : "inset-0 h-full",
           )}
         >
           <div
-            className={cn(
-              "h-full w-full will-change-transform",
-              !reducedMotion &&
-                "transition-transform duration-[900ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
-            )}
-            style={
-              reducedMotion
-                ? undefined
-                : { transform: revealed ? "scale(1)" : "scale(1.06)" }
-            }
+            className="h-full w-full transition-transform duration-[900ms] ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
+            style={{ transform: revealed ? "scale(1)" : "scale(1.06)" }}
           >
             <LandingMediaFrame
               src={scene.src}
@@ -88,21 +83,21 @@ function ShowcaseCard({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-baseline sm:justify-between">
+      <div className="flex flex-col gap-2 border-t border-border pt-3.5">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-accent-text">
-              {scene.index}
+            <span className="shrink-0 whitespace-nowrap font-mono text-xs text-accent-text">
+              {scene.index} / 04
             </span>
             <span className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
               {t(scene.tagKey)}
             </span>
           </div>
-          <h3 className="font-serif text-[clamp(22px,2.2vw,30px)] font-normal leading-[1.15] text-foreground">
+          <h3 className="font-serif text-[clamp(22px,2.1vw,28px)] font-normal leading-[1.15] text-foreground">
             {t(scene.titleKey)}
           </h3>
         </div>
-        <p className="max-w-md text-sm leading-relaxed text-ink-2">
+        <p className="max-w-lg text-sm leading-relaxed text-ink-2">
           {t(scene.captionKey)}
         </p>
       </div>
@@ -113,8 +108,6 @@ function ShowcaseCard({
 export function LandingShowcase() {
   const t = useTranslations("Home");
   const isDesktop = useIsEditorialDesktop();
-  const reducedMotion = usePrefersReducedMotion();
-  const useChoreography = isDesktop && !reducedMotion;
 
   const sectionRef = useRef<HTMLElement>(null);
   const introSentinelRef = useRef<HTMLDivElement>(null);
@@ -126,6 +119,7 @@ export function LandingShowcase() {
 
   const galleryRef = useRef<HTMLDivElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
+  const firstCardFrameRef = useRef<HTMLDivElement | null>(null);
   const cardMediaRefs = useRef<(HTMLDivElement | null)[]>([]);
   const cardArticleRefs = useRef<(HTMLElement | null)[]>([]);
 
@@ -143,11 +137,8 @@ export function LandingShowcase() {
       const line = introLineRef.current;
       if (!frame || !inner || !title || !line) return;
 
-      if (
-        ctx.reducedMotion ||
-        ctx.viewportWidth < LANDING_MOTION.desktopMinWidthPx
-      ) {
-        frame.style.clipPath = "inset(0%)";
+      if (ctx.viewportWidth < LANDING_MOTION.desktopMinWidthPx) {
+        frame.style.clipPath = "inset(0px)";
         inner.style.transform = "scale(1)";
         title.style.opacity = "1";
         title.style.transform = "none";
@@ -160,30 +151,54 @@ export function LandingShowcase() {
       const travel = Math.max(container.offsetHeight - ctx.viewportHeight, 1);
       const progress = clamp01(-smoothTop / travel);
 
-      // Phase A (0 -> 0.42): inset(14% 12% 14% 12%) -> inset(0%) + scale(1.14 -> 1.0) + title rise
+      // Phase A (0 -> 0.42): inset(24px) -> inset(0px) + scale(1.12 -> 1.0)
       const phaseA = clamp01(progress / 0.42);
-      // Phase B (0.42 -> 1.0): morph clip-path toward asymmetric gallery + lift/fade title + center rule unfold
+      // Phase B (0.42 -> 1.0): morph clip-path to exact measured Card 0 rect + lift/fade title + 12-col rule unfold
       const phaseB = clamp01((progress - 0.42) / 0.58);
 
       if (progress <= 0.42) {
-        const verticalInset = lerp(14, 0, phaseA);
-        const horizontalInset = lerp(12, 0, phaseA);
-        frame.style.clipPath = `inset(${verticalInset.toFixed(2)}% ${horizontalInset.toFixed(2)}% ${verticalInset.toFixed(2)}% ${horizontalInset.toFixed(2)}%)`;
-        inner.style.transform = `scale(${lerp(1.14, 1, phaseA).toFixed(4)})`;
+        const padPx = lerp(24, 0, phaseA);
+        frame.style.clipPath = `inset(${padPx.toFixed(1)}px ${padPx.toFixed(1)}px ${padPx.toFixed(1)}px ${padPx.toFixed(1)}px)`;
+        inner.style.transform = `scale(${lerp(1.12, 1, phaseA).toFixed(4)})`;
         title.style.opacity = "1";
-        title.style.transform = `translate3d(0, ${lerp(32, 0, phaseA).toFixed(1)}px, 0)`;
+        title.style.transform = `translate3d(0, ${lerp(28, 0, phaseA).toFixed(1)}px, 0)`;
         line.style.transform = "scaleX(0)";
-      } else {
-        const topInset = lerp(0, 8, phaseB);
-        const rightInset = lerp(0, 38, phaseB);
-        const bottomInset = lerp(0, 8, phaseB);
-        const leftInset = lerp(0, 6, phaseB);
-        frame.style.clipPath = `inset(${topInset.toFixed(2)}% ${rightInset.toFixed(2)}% ${bottomInset.toFixed(2)}% ${leftInset.toFixed(2)}%)`;
-        inner.style.transform = `scale(${lerp(1, 1.05, phaseB).toFixed(4)})`;
-        title.style.opacity = lerp(1, 0, clamp01(phaseB * 1.45)).toFixed(3);
-        title.style.transform = `translate3d(0, ${lerp(0, -48, phaseB).toFixed(1)}px, 0)`;
-        line.style.transform = `scaleX(${phaseB.toFixed(3)})`;
+        return;
       }
+
+      const cardFrame = firstCardFrameRef.current;
+      let targetLeft = ctx.viewportWidth * 0.333;
+      let targetRight = ctx.viewportWidth * 0.333;
+      let targetTop = ctx.viewportHeight * 0.16;
+      let targetBottom = ctx.viewportHeight * 0.16;
+
+      if (cardFrame) {
+        const cardRect = cardFrame.getBoundingClientRect();
+        if (cardRect.width > 0 && cardRect.height > 0) {
+          targetLeft = Math.max(0, cardRect.left);
+          targetRight = Math.max(0, ctx.viewportWidth - cardRect.right);
+          const clampedHeight = Math.min(
+            cardRect.height,
+            ctx.viewportHeight * 0.72,
+          );
+          targetTop = Math.max(48, (ctx.viewportHeight - clampedHeight) * 0.5);
+          targetBottom = Math.max(
+            48,
+            ctx.viewportHeight - targetTop - clampedHeight,
+          );
+        }
+      }
+
+      const topPx = lerp(0, targetTop, phaseB);
+      const rightPx = lerp(0, targetRight, phaseB);
+      const bottomPx = lerp(0, targetBottom, phaseB);
+      const leftPx = lerp(0, targetLeft, phaseB);
+
+      frame.style.clipPath = `inset(${topPx.toFixed(1)}px ${rightPx.toFixed(1)}px ${bottomPx.toFixed(1)}px ${leftPx.toFixed(1)}px)`;
+      inner.style.transform = `scale(${lerp(1, 1.04, phaseB).toFixed(4)})`;
+      title.style.opacity = lerp(1, 0, clamp01(phaseB * 1.5)).toFixed(3);
+      title.style.transform = `translate3d(0, ${lerp(0, -48, phaseB).toFixed(1)}px, 0)`;
+      line.style.transform = `scaleX(${phaseB.toFixed(3)})`;
     },
     [],
   );
@@ -192,10 +207,7 @@ export function LandingShowcase() {
     (gallery: HTMLDivElement, ctx: ScrollScrubContext) => {
       const progressBar = progressBarRef.current;
 
-      if (
-        ctx.reducedMotion ||
-        ctx.viewportWidth < LANDING_MOTION.desktopMinWidthPx
-      ) {
+      if (ctx.viewportWidth < LANDING_MOTION.desktopMinWidthPx) {
         if (progressBar) progressBar.style.transform = "scaleX(1)";
         for (const media of cardMediaRefs.current) {
           if (media) media.style.transform = "translate3d(0, 0, 0)";
@@ -253,8 +265,8 @@ export function LandingShowcase() {
     [],
   );
 
-  useScrollScrub(introContainerRef, onIntroScroll, useChoreography);
-  useScrollScrub(galleryRef, onGalleryScroll, useChoreography);
+  useScrollScrub(introContainerRef, onIntroScroll, isDesktop);
+  useScrollScrub(galleryRef, onGalleryScroll, isDesktop);
 
   const activeScene =
     SHOWCASE_SCENES[pillState.activeIndex] ?? SHOWCASE_SCENES[0];
@@ -270,127 +282,141 @@ export function LandingShowcase() {
         aria-hidden="true"
         className="pointer-events-none h-px w-full"
       />
-      {/* Desktop sticky intro (Phases A & B) with natural daylight photo & warm cream editorial plate */}
-      {useChoreography ? (
-        <div ref={introContainerRef} className="relative h-[240svh]">
-          <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-background">
-            <div
-              ref={introFrameRef}
-              className="relative h-full w-full overflow-hidden border border-border-strong bg-stone will-change-[clip-path]"
-              style={{ clipPath: "inset(14% 12% 14% 12%)" }}
-            >
-              <div
-                ref={introMediaInnerRef}
-                className="h-full w-full will-change-transform"
-                style={{ transform: "scale(1.14)" }}
-              >
-                <LandingMediaFrame
-                  src={SHOWCASE_INTRO_MEDIA.src}
-                  alt={t(SHOWCASE_INTRO_MEDIA.altKey)}
-                  variant={SHOWCASE_INTRO_MEDIA.variant}
-                  objectPosition={SHOWCASE_INTRO_MEDIA.objectPosition}
-                />
-              </div>
-            </div>
 
+      {/* Desktop 200svh sticky morph intro (Phases A & B) */}
+      <div
+        ref={introContainerRef}
+        className="relative hidden h-[200svh] lg:block"
+      >
+        <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-background">
+          <div
+            ref={introFrameRef}
+            className="relative h-full w-full overflow-hidden border border-border-strong bg-stone will-change-[clip-path]"
+            style={{ clipPath: "inset(24px 24px 24px 24px)" }}
+          >
             <div
-              ref={introTitleRef}
-              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center will-change-[transform,opacity]"
+              ref={introMediaInnerRef}
+              className="h-full w-full will-change-transform"
+              style={{ transform: "scale(1.12)" }}
             >
-              <div className="max-w-3xl border border-border-strong bg-stone/95 px-7 py-5 text-foreground md:px-10 md:py-7">
-                <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
-                  <RevealLine revealed={introRevealed} delayMs={0}>
-                    {t("showcaseIntroLabel")}
-                  </RevealLine>
-                </p>
-                <h2 className="font-serif text-[clamp(30px,3.8vw,52px)] font-normal leading-[1.08] tracking-[-0.02em] text-foreground">
-                  <RevealLine revealed={introRevealed} delayMs={90}>
-                    {t("showcaseIntroTitle")}
-                  </RevealLine>
-                </h2>
-              </div>
+              <LandingMediaFrame
+                src={SHOWCASE_INTRO_MEDIA.src}
+                alt={t(SHOWCASE_INTRO_MEDIA.altKey)}
+                variant={SHOWCASE_INTRO_MEDIA.variant}
+                objectPosition={SHOWCASE_INTRO_MEDIA.objectPosition}
+              />
             </div>
+          </div>
 
+          <div
+            ref={introTitleRef}
+            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center will-change-[transform,opacity]"
+          >
+            <div className="max-w-3xl border border-border-strong bg-stone/95 px-7 py-5 text-foreground md:px-10 md:py-7">
+              <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
+                <RevealLine revealed={introRevealed} delayMs={0}>
+                  {t("showcaseIntroLabel")}
+                </RevealLine>
+              </p>
+              <h2 className="font-serif text-[clamp(30px,3.8vw,52px)] font-normal leading-[1.08] tracking-[-0.02em] text-foreground">
+                <RevealLine revealed={introRevealed} delayMs={90}>
+                  {t("showcaseIntroTitle")}
+                </RevealLine>
+              </h2>
+            </div>
+          </div>
+
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-full max-w-[1440px] px-10">
             <div
               ref={introLineRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-1/2 h-px origin-center bg-burgundy will-change-transform"
+              className="h-px w-full origin-center bg-burgundy will-change-transform"
               style={{ transform: "scaleX(0)" }}
             />
           </div>
         </div>
-      ) : (
-        <div className="mx-auto max-w-[1440px] px-5 pt-20 pb-12 sm:px-8 lg:px-10">
-          <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
-            <RevealLine revealed={introRevealed} delayMs={0}>
-              {t("showcaseIntroLabel")}
-            </RevealLine>
-          </p>
-          <h2 className="max-w-3xl font-serif text-[clamp(30px,4vw,48px)] font-normal leading-[1.1] tracking-[-0.02em] text-foreground">
-            <RevealLine revealed={introRevealed} delayMs={90}>
-              {t("showcaseIntroTitle")}
-            </RevealLine>
-          </h2>
-        </div>
-      )}
+      </div>
 
-      {/* Asymmetric 12-column editorial gallery (Phase C) */}
+      {/* Mobile & Tablet clean editorial header */}
+      <div className="mx-auto max-w-[1440px] px-5 pt-16 pb-10 sm:px-8 lg:hidden">
+        <p className="mb-3 font-mono text-xs uppercase tracking-[0.14em] text-accent-text">
+          <RevealLine revealed={introRevealed} delayMs={0}>
+            {t("showcaseIntroLabel")}
+          </RevealLine>
+        </p>
+        <h2 className="max-w-3xl font-serif text-[clamp(28px,4vw,44px)] font-normal leading-[1.1] tracking-[-0.02em] text-foreground">
+          <RevealLine revealed={introRevealed} delayMs={90}>
+            {t("showcaseIntroTitle")}
+          </RevealLine>
+        </h2>
+      </div>
+
+      {/* Asymmetric 12-column editorial gallery (tablet md: + desktop lg:) */}
       <div
         ref={galleryRef}
-        className="relative mx-auto w-full max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-10 lg:pb-36"
+        className="relative mx-auto w-full max-w-[1440px] px-5 pb-16 sm:px-8 md:pb-24 lg:px-10 lg:pt-6 lg:pb-24"
       >
-        {/* Zero-height sticky center rule + animated compact pill overlay on desktop */}
-        {useChoreography && (
-          <div className="pointer-events-none sticky top-[48vh] z-30 h-0 overflow-visible">
-            <div className="relative h-px w-full bg-border-strong">
-              <div
-                ref={progressBarRef}
-                aria-hidden="true"
-                className="h-px w-full origin-left bg-burgundy will-change-transform"
-                style={{ transform: "scaleX(0)" }}
-              />
-            </div>
+        {/* Zero-height sticky center rule + compact 12-col aligned cream metadata pill on desktop */}
+        <div className="pointer-events-none sticky top-[48vh] z-30 hidden h-0 overflow-visible lg:block">
+          <div className="relative h-px w-full bg-border-strong">
+            <div
+              ref={progressBarRef}
+              aria-hidden="true"
+              className="h-px w-full origin-left bg-burgundy will-change-transform"
+              style={{ transform: "scaleX(0)" }}
+            />
+          </div>
 
-            <div className="mt-3 flex items-center justify-between gap-4">
-              <div className="inline-flex items-center gap-4 overflow-hidden border border-border-strong bg-stone/95 px-4 py-2.5 text-foreground">
-                <span
-                  key={`pill-${activeScene.id}`}
-                  className={cn(
-                    "inline-flex items-center gap-4",
-                    pillState.changes > 0 && "landing-pill-enter",
-                  )}
-                >
-                  <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
-                    {activeScene.index} / 04
-                  </span>
-                  <span className="rounded-sm border border-border-strong bg-background px-2 py-0.5 font-mono text-xs text-ink-2">
-                    {t(activeScene.tagKey)}
-                  </span>
-                  <span className="font-serif text-lg text-foreground">
-                    {t(activeScene.titleKey)}
-                  </span>
+          <div className="mt-3 grid grid-cols-12 items-center gap-6">
+            <div className="col-span-8 inline-flex w-fit items-center gap-4 overflow-hidden border border-border-strong bg-stone/95 px-4 py-2 text-foreground">
+              <span
+                key={`pill-${activeScene.id}`}
+                className={cn(
+                  "inline-flex items-center gap-3.5",
+                  pillState.changes > 0 && "landing-pill-enter",
+                )}
+              >
+                <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
+                  {activeScene.index} / 04
                 </span>
-              </div>
+                <span className="rounded-sm border border-border-strong bg-background px-2 py-0.5 font-mono text-xs text-ink-2">
+                  {t(activeScene.tagKey)}
+                </span>
+                <span className="font-serif text-lg text-foreground">
+                  {t(activeScene.titleKey)}
+                </span>
+              </span>
             </div>
           </div>
-        )}
+        </div>
 
-        <div className="grid grid-cols-1 gap-14 lg:grid-cols-12 lg:gap-y-32">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-12 md:gap-x-6 md:gap-y-14 lg:gap-y-16">
           {SHOWCASE_SCENES.map((scene, idx) => (
             <ShowcaseCard
               key={scene.id}
               scene={scene}
               idx={idx}
-              useChoreography={useChoreography}
-              reducedMotion={reducedMotion}
+              isDesktop={isDesktop}
               setArticleRef={(el) => {
                 cardArticleRefs.current[idx] = el;
               }}
+              setFrameRef={
+                idx === 0
+                  ? (el) => {
+                      firstCardFrameRef.current = el;
+                    }
+                  : undefined
+              }
               setMediaRef={(el) => {
                 cardMediaRefs.current[idx] = el;
               }}
             />
           ))}
+        </div>
+
+        {/* Section closing EditorialButton */}
+        <div className="mt-12 flex justify-start border-t border-border pt-8 md:mt-16 lg:justify-center">
+          <EditorialButton href="#plataforma" label={t("showcaseCta")} />
         </div>
       </div>
     </section>

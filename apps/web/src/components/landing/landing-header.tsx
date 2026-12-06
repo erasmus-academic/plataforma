@@ -11,7 +11,6 @@ import { LandingMediaFrame } from "./landing-media-frame";
 import {
   subscribeScrollFrame,
   useIsEditorialDesktop,
-  usePrefersReducedMotion,
 } from "./use-scroll-motion";
 
 const DESKTOP_LINKS = [
@@ -33,7 +32,6 @@ export function LandingHeader({
 }: LandingHeaderProps = {}) {
   const t = useTranslations("Home");
   const isDesktop = useIsEditorialDesktop();
-  const reducedMotion = usePrefersReducedMotion();
 
   const [scrolled, setScrolled] = useState(false);
   const [minified, setMinified] = useState(false);
@@ -122,16 +120,13 @@ export function LandingHeader({
     <>
       <header
         className={cn(
-          "fixed inset-x-0 top-0 h-[70px] border-b",
+          "fixed inset-x-0 top-0 h-[70px] border-b transition-[transform,translate,background-color,border-color] duration-[600ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
           drawerOpen ? "z-[60]" : "z-40",
-          reducedMotion
-            ? "transition-none"
-            : "transition-[transform,translate,background-color,border-color] duration-[600ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
           drawerOpen
             ? "border-border-strong bg-stone"
             : scrolled
-              ? "border-border-strong bg-stone/96"
-              : "border-border bg-stone/88",
+              ? "border-border-strong bg-stone lg:bg-stone/95"
+              : "border-border-strong bg-stone lg:border-transparent lg:bg-stone/78",
           hideHeader ? "-translate-y-full" : "translate-y-0",
         )}
       >
@@ -158,16 +153,9 @@ export function LandingHeader({
                   key={item.href}
                   href={item.href}
                   tabIndex={minified || drawerOpen ? -1 : undefined}
-                  style={
-                    !reducedMotion
-                      ? { transitionDelay: `${idx * 35}ms` }
-                      : undefined
-                  }
+                  style={{ transitionDelay: `${idx * 35}ms` }}
                   className={cn(
-                    "landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
-                    reducedMotion
-                      ? "transition-none"
-                      : "transition-[transform,translate,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                    "landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground transition-[transform,translate,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
                     minified || drawerOpen
                       ? "-translate-y-[120%] opacity-0"
                       : "translate-y-0 opacity-100",
@@ -181,12 +169,7 @@ export function LandingHeader({
             <Link
               href="/registro"
               onClick={() => setDrawerOpen(false)}
-              className={cn(
-                "inline-flex h-[35px] items-center justify-center rounded-full border border-burgundy bg-burgundy px-4 text-xs font-medium text-on-burgundy hover:border-burgundy-hover hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
-                reducedMotion
-                  ? "transition-none"
-                  : "transition-[transform,translate,color,background-color,border-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
-              )}
+              className="inline-flex h-[35px] items-center justify-center rounded-full border border-burgundy bg-burgundy px-4 text-xs font-medium text-on-burgundy transition-[transform,translate,color,background-color,border-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-burgundy-hover hover:bg-burgundy-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               {t("navSignUp")}
             </Link>
@@ -199,10 +182,7 @@ export function LandingHeader({
               aria-label={drawerOpen ? t("closeMenu") : t("openMenu")}
               onClick={() => setDrawerOpen((open) => !open)}
               className={cn(
-                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
-                reducedMotion
-                  ? "transition-none"
-                  : "transition-[transform,translate,scale,opacity,width,border-color,background-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-[transform,translate,scale,opacity,width,border-color,background-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
                 showMenuPill
                   ? "scale-100 opacity-100"
                   : "lg:pointer-events-none lg:-ml-3 lg:w-0 lg:scale-[0.4] lg:overflow-hidden lg:border-0 lg:px-0 lg:opacity-0",
@@ -238,10 +218,7 @@ export function LandingHeader({
         aria-hidden={!drawerOpen}
         inert={!drawerOpen ? true : undefined}
         className={cn(
-          "fixed inset-0 z-50 h-[100svh] w-full overflow-y-auto border-b border-border-strong bg-stone text-foreground",
-          reducedMotion
-            ? "transition-none"
-            : "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
+          "fixed inset-0 z-50 h-[100svh] w-full overflow-y-auto border-b border-border-strong bg-stone text-foreground transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
           drawerOpen ? "translate-y-0" : "-translate-y-full",
         )}
       >
@@ -283,44 +260,59 @@ export function LandingHeader({
             >
               <ul className="border-t border-border-strong">
                 {DRAWER_LINKS.map((item, idx) => (
-                  <li key={item.id} className="border-b border-border-strong">
-                    <Link
-                      ref={idx === 0 ? firstDrawerLinkRef : undefined}
-                      href={item.href}
-                      onMouseEnter={() => setActivePreviewIndex(idx)}
-                      onFocus={() => setActivePreviewIndex(idx)}
-                      onClick={() => setDrawerOpen(false)}
-                      className="group flex items-baseline justify-between gap-4 py-4 transition-colors duration-300 hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:py-5"
+                  <li
+                    key={item.id}
+                    className="overflow-hidden border-b border-border-strong"
+                  >
+                    <div
+                      style={{
+                        transitionDelay: drawerOpen
+                          ? `${160 + idx * 40}ms`
+                          : "0ms",
+                      }}
+                      className={cn(
+                        "transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform",
+                        drawerOpen ? "translate-y-0" : "-translate-y-full",
+                      )}
                     >
-                      <span className="flex items-baseline gap-4">
-                        <span className="font-mono text-xs text-gold-text">
-                          {item.index}
-                        </span>
-                        <span className="font-serif text-[clamp(28px,3.6vw,48px)] leading-[1.08] tracking-[-0.015em] text-foreground transition-colors duration-300 group-hover:text-accent-text">
-                          {t(item.labelKey)}
-                        </span>
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
+                      <Link
+                        ref={idx === 0 ? firstDrawerLinkRef : undefined}
+                        href={item.href}
+                        onMouseEnter={() => setActivePreviewIndex(idx)}
+                        onFocus={() => setActivePreviewIndex(idx)}
+                        onClick={() => setDrawerOpen(false)}
+                        className="group flex items-baseline justify-between gap-4 py-4 transition-colors duration-300 hover:text-accent-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:py-5"
                       >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 14 14"
-                          fill="none"
+                        <span className="flex items-baseline gap-4">
+                          <span className="font-mono text-xs text-gold-text">
+                            {item.index}
+                          </span>
+                          <span className="font-serif text-[clamp(28px,3.6vw,48px)] leading-[1.08] tracking-[-0.015em] text-foreground transition-colors duration-300 group-hover:text-accent-text">
+                            {t(item.labelKey)}
+                          </span>
+                        </span>
+                        <span
                           aria-hidden="true"
-                          className="h-3.5 w-3.5"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-transform duration-300 group-hover:translate-x-1 group-hover:border-accent-text group-hover:text-accent-text"
                         >
-                          <path
-                            d="M2.5 7H11.5M11.5 7L7.5 3M11.5 7L7.5 11"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </span>
-                    </Link>
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            viewBox="0 0 14 14"
+                            fill="none"
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5"
+                          >
+                            <path
+                              d="M2.5 7H11.5M11.5 7L7.5 3M11.5 7L7.5 11"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </span>
+                      </Link>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -329,7 +321,9 @@ export function LandingHeader({
 
           <div className="mt-10 flex flex-col gap-6 border-t border-border-strong pt-6 sm:flex-row sm:items-end sm:justify-between">
             <p className="max-w-md text-xs text-ink-2">{t("disclaimer")}</p>
-            <ThemeToggle compact />
+            <div className="w-fit">
+              <ThemeToggle compact />
+            </div>
           </div>
         </div>
       </div>

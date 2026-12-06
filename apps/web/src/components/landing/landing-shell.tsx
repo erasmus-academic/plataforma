@@ -10,10 +10,7 @@ import { LandingManifesto } from "./landing-manifesto";
 import { LandingPlatform } from "./landing-platform";
 import { LandingPrinciples } from "./landing-principles";
 import { LandingShowcase } from "./landing-showcase";
-import {
-  usePrefersReducedMotion,
-  useSmoothDesktopWheel,
-} from "./use-scroll-motion";
+import { useSmoothDesktopWheel } from "./use-scroll-motion";
 
 /**
  * Full-bleed editorial frame for the public landing (`/`), providing its own
@@ -23,7 +20,6 @@ import {
  */
 export function LandingShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const reducedMotion = usePrefersReducedMotion();
 
   useSmoothDesktopWheel(!drawerOpen);
 
@@ -36,9 +32,8 @@ export function LandingShell() {
 
       <div
         className={cn(
-          !reducedMotion &&
-            "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
-          drawerOpen && !reducedMotion && "lg:translate-y-[120px]",
+          "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
+          drawerOpen && "lg:translate-y-[180px]",
         )}
       >
         <main
