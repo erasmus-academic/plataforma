@@ -1,4 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
   createCourseDraft,
@@ -8,6 +11,7 @@ import {
 } from "@ea/catalog";
 import { closeDb } from "@ea/db";
 import { requestDestinationAnalysis } from "@ea/engine";
+import { type FileStore, localFileStore } from "@ea/files";
 import type { ActiveMembership, Actor } from "@ea/identity";
 import {
   saveAgreement,
@@ -22,15 +26,16 @@ import {
   type ConnectorExtractionProfile,
   extractCapture,
   recordCaptureReview,
+  recordSyntheticCapture,
   registerSource,
 } from "@ea/sources";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   getStudentHome,
   StudentHomeLoadError,
 } from "../../apps/web/src/app/estudiante/_home/get-student-home.ts";
 import { createHandlers } from "../../apps/worker/src/handlers.ts";
-import { closeSql, sql } from "./helpers.ts";
+import { closeSql } from "./helpers.ts";
 
 // Synthetic institutions, courses and students only (M6-03).
 const team = "synthetic-student-home-team";
@@ -102,24 +107,14 @@ async function publishedCourse(
       '<p id="outcomes">Aplicar los contenidos.</p>',
     ].join("\n"),
   );
-  const captureId = randomUUID();
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  await sql().query(
-    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
-     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
-    [captureId, registered.id, registered.url, `captures/${sha256}`],
-  );
-  const extracted = await extractCapture({
-    captureId,
-    profile,
-    files: {
-      get: async () => bytes,
-      put: async () => {
-        throw new Error("Unexpected file write");
-      },
-      exists: async () => true,
-    },
+  const { captureId } = await recordSyntheticCapture({
+    sourceId: registered.id,
+    bytes,
+    contentType: "text/html",
+    files,
+    env: {},
   });
+  const extracted = await extractCapture({ captureId, profile, files });
   await recordCaptureReview({
     captureId,
     decision: "published",
@@ -156,7 +151,16 @@ async function publishedCourse(
   };
 }
 
+let files: FileStore;
+let filesDir: string;
+
+beforeAll(async () => {
+  filesDir = await mkdtemp(join(tmpdir(), "ea-student-home-it-"));
+  files = localFileStore(filesDir);
+});
+
 afterAll(async () => {
+  await rm(filesDir, { recursive: true, force: true });
   await closeJobs();
   await closeDb();
   await closeSql();

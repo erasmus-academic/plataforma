@@ -398,6 +398,12 @@ export {
   type RobotsRule,
 } from "./robots.ts";
 export {
+  isSyntheticSourceUrl,
+  type RecordSyntheticCaptureInput,
+  recordSyntheticCapture,
+  SyntheticCaptureRefusedError,
+} from "./synthetic.ts";
+export {
   detectTdmReservationFromResponse,
   hasTdmReservationHeader,
   hasTdmReservationMeta,
