@@ -1,9 +1,11 @@
 import { recordAuditEvent } from "@ea/audit";
 import { getAdminDb } from "@ea/db";
 import { and, asc, eq, gt, isNull, notExists, or } from "drizzle-orm";
+import type { Actor } from "./authorization.ts";
 import {
   ensureInitialStudentMembership,
   grantMembership,
+  loadActiveMemberships,
 } from "./memberships.ts";
 import { membership, user } from "./schema.ts";
 
@@ -48,6 +50,33 @@ async function findUserByEmail(
     .from(user)
     .where(eq(user.email, email.trim().toLowerCase()));
   return row;
+}
+
+/**
+ * The actor of an existing account, for server-side commands that act on the
+ * owner's behalf (the local demo seed, M6-03b). It carries the account's real
+ * active memberships, so every module still authorises exactly as it would
+ * for that person signed in; it never grants anything.
+ */
+export async function loadUserActorByEmail(
+  email: string,
+): Promise<Extract<Actor, { kind: "user" }>> {
+  const [found] = await getAdminDb()
+    .select({
+      id: user.id,
+      emailVerified: user.emailVerified,
+      twoFactorEnabled: user.twoFactorEnabled,
+    })
+    .from(user)
+    .where(eq(user.email, email.trim().toLowerCase()));
+  if (!found) throw new UserNotFoundError();
+  if (!found.emailVerified) throw new EmailNotVerifiedError();
+  return {
+    kind: "user",
+    userId: found.id,
+    mfaEnabled: found.twoFactorEnabled === true,
+    memberships: await loadActiveMemberships(found.id),
+  };
 }
 
 /** Grants a global team membership to a user with a verified email. */

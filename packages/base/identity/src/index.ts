@@ -11,6 +11,7 @@ export {
   EmailNotVerifiedError,
   grantTeamRole,
   InvalidValidUntilError,
+  loadUserActorByEmail,
   type RepairedMembership,
   repairUsersWithoutMembership,
   revokeTeamRole,
