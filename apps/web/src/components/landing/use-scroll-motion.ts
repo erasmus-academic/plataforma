@@ -21,8 +21,9 @@ export interface ScrollFrameState {
 
 type ScrollFrameCallback = (state: ScrollFrameState) => void;
 
-const SCRUB_LERP_60HZ = 0.13;
-const WHEEL_LERP_60HZ = 0.11;
+const SCRUB_LERP_60HZ = 0.18;
+const WHEEL_LERP_60HZ = 0.088;
+const WHEEL_SETTLE_EPSILON_PX = 0.6;
 const SETTLE_EPSILON_PX = 0.25;
 const FRAME_MS_60HZ = 1000 / 60;
 
@@ -32,11 +33,7 @@ let listenersBound = false;
 let smoothScrollY = 0;
 let smoothInitialized = false;
 let lastFrameTime: number | null = null;
-
-function prefersReducedMotionNow(): boolean {
-  if (typeof window === "undefined" || !window.matchMedia) return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+let isSmoothWheelActive = false;
 
 function normalizedLerpFactor(base60Hz: number, dtMs: number): number {
   const clampedDt = Math.min(Math.max(dtMs, 4), 50);
@@ -48,9 +45,10 @@ function flushScrollFrame(timestamp: number) {
   if (typeof window === "undefined") return;
 
   const rawScrollY = window.scrollY;
-  const reduced = prefersReducedMotionNow();
 
-  if (reduced || !smoothInitialized) {
+  if (isSmoothWheelActive || !smoothInitialized) {
+    // When the smooth wheel driver is already lerping window.scrollY, pass
+    // rawScrollY straight through (scrollDelta = 0) to avoid double-lag.
     smoothScrollY = rawScrollY;
     smoothInitialized = true;
     lastFrameTime = null;
@@ -79,7 +77,7 @@ function flushScrollFrame(timestamp: number) {
 
   if (
     subscribers.size > 0 &&
-    !reduced &&
+    !isSmoothWheelActive &&
     Math.abs(window.scrollY - smoothScrollY) >= SETTLE_EPSILON_PX
   ) {
     rafId = window.requestAnimationFrame(flushScrollFrame);
@@ -126,9 +124,10 @@ function unbindWindowListeners() {
 }
 
 /**
- * Registers a callback on the shared passive `scroll` + `resize` damped rAF
- * loop. Continues easing smoothly after wheel ticks and stops automatically
- * once `smoothScrollY` settles within 0.25px (0% idle CPU).
+ * Registers a callback on the shared passive `scroll` + `resize` rAF loop.
+ * Passes `window.scrollY` directly while the Lenis-profile smooth wheel is
+ * active (zero double-lag) and applies a single light damping pass (`0.18`)
+ * for scrollbar/keyboard/trackpad scroll, settling to 0% idle CPU.
  */
 export function subscribeScrollFrame(
   callback: ScrollFrameCallback,
@@ -143,22 +142,6 @@ export function subscribeScrollFrame(
       unbindWindowListeners();
     }
   };
-}
-
-/** Respects `prefers-reduced-motion: reduce` reactively on the client. */
-export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-
-  return reduced;
 }
 
 /** Tracks whether the viewport meets the desktop editorial breakpoint (>=1024px). */
@@ -182,25 +165,21 @@ export function useIsEditorialDesktop(): boolean {
 export interface ScrollScrubContext {
   viewportWidth: number;
   viewportHeight: number;
-  /** Damped scrollY on motion-safe clients; raw window.scrollY in reduced-motion. */
   scrollY: number;
   rawScrollY: number;
-  /** `rawScrollY - scrollY`: add to a non-sticky element's `rect.top`/`rect.bottom` for smooth damped rects. */
+  /** `rawScrollY - scrollY`: add to a non-sticky element's `rect.top`/`rect.bottom` for smooth rects. */
   scrollDelta: number;
-  reducedMotion: boolean;
 }
 
 /**
  * Drives GPU-only DOM mutations (`transform`, `opacity`, `clipPath`) from a
- * single shared damped rAF scroll loop without per-frame React re-renders.
+ * single shared rAF scroll loop without per-frame React re-renders.
  */
 export function useScrollScrub<T extends HTMLElement>(
   ref: RefObject<T | null>,
   onFrame: (element: T, ctx: ScrollScrubContext) => void,
   enabled = true,
 ): void {
-  const reducedMotion = usePrefersReducedMotion();
-
   useEffect(() => {
     if (!enabled) return;
     const element = ref.current;
@@ -212,21 +191,14 @@ export function useScrollScrub<T extends HTMLElement>(
       onFrame(current, {
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
-        scrollY: reducedMotion ? state.rawScrollY : state.smoothScrollY,
+        scrollY: state.smoothScrollY,
         rawScrollY: state.rawScrollY,
-        scrollDelta: reducedMotion ? 0 : state.scrollDelta,
-        reducedMotion,
+        scrollDelta: state.scrollDelta,
       });
     };
 
-    if (reducedMotion) {
-      const raw = window.scrollY;
-      run({ smoothScrollY: raw, rawScrollY: raw, scrollDelta: 0 });
-      return;
-    }
-
     return subscribeScrollFrame(run);
-  }, [ref, onFrame, enabled, reducedMotion]);
+  }, [ref, onFrame, enabled]);
 }
 
 function isInsideScrollableContainer(
@@ -278,17 +250,16 @@ const SCROLL_CANCEL_KEYS = new Set([
 ]);
 
 /**
- * Optional desktop smooth wheel scroll (60/120/144Hz dt-normalized lerp).
- * Active exclusively on fine-pointer desktop viewports when reduced-motion is
- * off; never hijacks keyboard navigation, scrollbar dragging, internal
- * scroll containers, or hash anchor jumps.
+ * Desktop smooth wheel scroll with Lenis-like easing (`0.088` @ 60Hz,
+ * dt-normalized across 60/120/144Hz displays, `0.6px` settle threshold).
+ * Active on fine-pointer desktop viewports; never hijacks keyboard navigation,
+ * scrollbar dragging, internal scroll containers, or hash anchor jumps.
  */
 export function useSmoothDesktopWheel(enabled = true): void {
   const isDesktop = useIsEditorialDesktop();
-  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
-    if (!enabled || !isDesktop || reducedMotion) return;
+    if (!enabled || !isDesktop) return;
     if (typeof window === "undefined" || !window.matchMedia) return;
     if (!window.matchMedia("(pointer: fine)").matches) return;
 
@@ -303,6 +274,7 @@ export function useSmoothDesktopWheel(enabled = true): void {
         window.cancelAnimationFrame(wheelRafId);
         wheelRafId = null;
       }
+      isSmoothWheelActive = false;
       wheelLastTime = null;
       currentY = window.scrollY;
       targetY = window.scrollY;
@@ -318,16 +290,21 @@ export function useSmoothDesktopWheel(enabled = true): void {
       const factor = normalizedLerpFactor(WHEEL_LERP_60HZ, dt);
       currentY += (targetY - currentY) * factor;
 
-      if (Math.abs(targetY - currentY) < 0.5) {
+      if (Math.abs(targetY - currentY) < WHEEL_SETTLE_EPSILON_PX) {
         currentY = targetY;
         lastWrittenY = currentY;
         window.scrollTo(0, currentY);
+        smoothScrollY = window.scrollY;
+        smoothInitialized = true;
+        isSmoothWheelActive = false;
         wheelLastTime = null;
+        scheduleScrollFrame();
         return;
       }
 
       lastWrittenY = currentY;
       window.scrollTo(0, currentY);
+      scheduleScrollFrame();
       wheelRafId = window.requestAnimationFrame(step);
     };
 
@@ -358,6 +335,7 @@ export function useSmoothDesktopWheel(enabled = true): void {
       );
       targetY = Math.max(0, Math.min(maxScroll, targetY + delta));
 
+      isSmoothWheelActive = true;
       if (wheelRafId === null) {
         wheelRafId = window.requestAnimationFrame(step);
       }
@@ -406,7 +384,7 @@ export function useSmoothDesktopWheel(enabled = true): void {
       window.removeEventListener("click", onAnchorClick);
       window.removeEventListener("scroll", onExternalScroll);
     };
-  }, [enabled, isDesktop, reducedMotion]);
+  }, [enabled, isDesktop]);
 }
 
 export interface UseRevealOnceOptions {
@@ -420,15 +398,9 @@ export function useRevealOnce<T extends HTMLElement>(
   options?: UseRevealOnceOptions,
 ): boolean {
   const immediate = options?.immediate ?? false;
-  const reducedMotion = usePrefersReducedMotion();
   const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
-    if (reducedMotion) {
-      setRevealed(true);
-      return;
-    }
-
     if (immediate) {
       if (typeof window === "undefined") {
         setRevealed(true);
@@ -470,7 +442,7 @@ export function useRevealOnce<T extends HTMLElement>(
 
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, reducedMotion, immediate]);
+  }, [ref, immediate]);
 
   return revealed;
 }
