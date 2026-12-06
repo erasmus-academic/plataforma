@@ -70,6 +70,28 @@ describe("pii-guard", () => {
     }
   });
 
+  it("does not read UUIDs as phone numbers, but still sees a phone next to one", () => {
+    // Real ids that matched the "00"-prefixed international pattern.
+    const ids = [
+      "0012141f-71ea-4139-ae6c-271f778d3d0c",
+      "34454502-71e6-482f-8d83-00584070b5b0",
+      "24b83455-54d8-49b6-806c-0032711384e0",
+    ];
+    for (const id of ids) {
+      expect(
+        scanForPii({
+          content: `editionId: ${id}\nfragment[${id}] (contents): x`,
+        }),
+      ).toEqual([]);
+    }
+    expect(
+      scanForPii({ content: `fragment[${ids[0]}] Llama al +34 612 345 678` }),
+    ).toContainEqual({ kind: "phone", path: "input.content" });
+    expect(
+      scanForPii({ content: `${ids[1]} 0034 914 975 000` }),
+    ).toContainEqual({ kind: "phone", path: "input.content" });
+  });
+
   it("rejects Spanish DNI and NIE identifiers", () => {
     expect(scanForPii({ note: "Titular 12345678Z" })).toContainEqual({
       kind: "national_id",
