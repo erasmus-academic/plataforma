@@ -28,7 +28,7 @@ export function LandingManifesto() {
       if (!content) return;
 
       const isDesktop = ctx.viewportWidth >= LANDING_MOTION.desktopMinWidthPx;
-      if (ctx.reducedMotion || !isDesktop || ctx.viewportHeight <= 0) {
+      if (!isDesktop || ctx.viewportHeight <= 0) {
         content.style.transform = "none";
         content.style.opacity = "1";
         return;
@@ -47,10 +47,10 @@ export function LandingManifesto() {
       const exitProgress = clamp01(-smoothTop / Math.max(rect.height * 0.9, 1));
       const translateYPercent = lerp(0, 22, exitProgress);
       const scale = lerp(1, 0.94, exitProgress);
-      const opacity = lerp(1, 0.35, exitProgress);
 
+      // Keep opacity strictly 1 so WCAG 2.2 AA contrast holds at every scroll position.
       content.style.transform = `translate3d(0, ${translateYPercent.toFixed(2)}%, 0) scale(${scale.toFixed(4)})`;
-      content.style.opacity = opacity.toFixed(3);
+      content.style.opacity = "1";
     },
     [],
   );
@@ -60,11 +60,11 @@ export function LandingManifesto() {
   return (
     <section
       ref={sectionRef}
-      className="relative z-10 flex min-h-[85svh] items-center overflow-x-clip border-t border-border-strong bg-stone py-24 sm:py-32 lg:py-40"
+      className="relative z-10 flex min-h-0 items-center overflow-x-clip border-t border-border-strong bg-stone py-16 sm:py-24 lg:min-h-[85svh] lg:py-36"
     >
       <div
         ref={contentRef}
-        className="mx-auto w-full max-w-[1440px] px-5 will-change-[transform,opacity] sm:px-8 lg:px-10"
+        className="mx-auto w-full max-w-[1440px] px-5 will-change-transform sm:px-8 lg:px-10"
       >
         <div className="clearfix">
           <div

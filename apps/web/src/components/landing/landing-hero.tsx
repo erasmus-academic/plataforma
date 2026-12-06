@@ -12,7 +12,6 @@ import {
   clamp01,
   lerp,
   type ScrollScrubContext,
-  usePrefersReducedMotion,
   useRevealOnce,
   useScrollScrub,
 } from "./use-scroll-motion";
@@ -26,7 +25,6 @@ interface SlideTransitionState {
 
 export function LandingHero() {
   const t = useTranslations("Home");
-  const reducedMotion = usePrefersReducedMotion();
 
   const sectionRef = useRef<HTMLElement>(null);
   const parallaxRef = useRef<HTMLDivElement>(null);
@@ -45,33 +43,28 @@ export function LandingHero() {
   const [pausedByInteraction, setPausedByInteraction] = useState(false);
   const [pausedManually, setPausedManually] = useState(false);
 
-  const selectSlide = useCallback(
-    (nextIndex: number) => {
-      const normalized =
-        ((nextIndex % HERO_SLIDES.length) + HERO_SLIDES.length) %
-        HERO_SLIDES.length;
-      if (normalized === currentIndexRef.current) return;
-      currentIndexRef.current = normalized;
+  const selectSlide = useCallback((nextIndex: number) => {
+    const normalized =
+      ((nextIndex % HERO_SLIDES.length) + HERO_SLIDES.length) %
+      HERO_SLIDES.length;
+    if (normalized === currentIndexRef.current) return;
+    currentIndexRef.current = normalized;
 
-      setSlideState((prev) => {
-        const direction: 1 | -1 =
-          normalized > prev.currentIndex ||
-          (prev.currentIndex === HERO_SLIDES.length - 1 && normalized === 0)
-            ? 1
-            : -1;
-        return {
-          currentIndex: normalized,
-          previousIndex: prev.currentIndex,
-          direction,
-          transitionKey: prev.transitionKey + 1,
-        };
-      });
-      if (!reducedMotion) {
-        setInTransition(true);
-      }
-    },
-    [reducedMotion],
-  );
+    setSlideState((prev) => {
+      const direction: 1 | -1 =
+        normalized > prev.currentIndex ||
+        (prev.currentIndex === HERO_SLIDES.length - 1 && normalized === 0)
+          ? 1
+          : -1;
+      return {
+        currentIndex: normalized,
+        previousIndex: prev.currentIndex,
+        direction,
+        transitionKey: prev.transitionKey + 1,
+      };
+    });
+    setInTransition(true);
+  }, []);
 
   useEffect(() => {
     if (!inTransition) return;
@@ -87,7 +80,7 @@ export function LandingHero() {
     };
   }, [inTransition]);
 
-  const autoplayPaused = reducedMotion || pausedByInteraction || pausedManually;
+  const autoplayPaused = pausedByInteraction || pausedManually;
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -121,7 +114,7 @@ export function LandingHero() {
       if (!parallaxEl) return;
 
       const isDesktop = ctx.viewportWidth >= LANDING_MOTION.desktopMinWidthPx;
-      if (ctx.reducedMotion || !isDesktop || ctx.viewportHeight <= 0) {
+      if (!isDesktop || ctx.viewportHeight <= 0) {
         parallaxEl.style.transform = "translate3d(0, 0, 0) scale(1)";
         if (contentEl) {
           contentEl.style.transform = "translate3d(0, 0, 0) scale(1)";
@@ -130,13 +123,13 @@ export function LandingHero() {
       }
 
       const progress = clamp01(ctx.scrollY / ctx.viewportHeight);
-      const mediaShiftPx = lerp(0, ctx.viewportHeight * 0.18, progress);
-      const mediaScale = lerp(1, 1.06, progress);
+      const mediaShiftPx = lerp(0, ctx.viewportHeight * 0.12, progress);
+      const mediaScale = lerp(1, 1.05, progress);
       parallaxEl.style.transform = `translate3d(0, ${mediaShiftPx.toFixed(1)}px, 0) scale(${mediaScale.toFixed(4)})`;
 
       if (contentEl) {
-        const contentShiftPx = lerp(0, 44, progress);
-        const contentScale = lerp(1, 0.96, progress);
+        const contentShiftPx = lerp(0, 36, progress);
+        const contentScale = lerp(1, 0.97, progress);
         contentEl.style.transform = `translate3d(0, ${contentShiftPx.toFixed(1)}px, 0) scale(${contentScale.toFixed(4)})`;
       }
     },
@@ -154,247 +147,228 @@ export function LandingHero() {
   return (
     <section
       ref={sectionRef}
-      className={cn(
-        "relative z-0 flex h-auto min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-stone text-foreground lg:h-[100svh] lg:min-h-[680px]",
-        !reducedMotion && "lg:sticky lg:top-0",
-      )}
+      className="relative z-0 flex w-full flex-col bg-stone text-foreground lg:sticky lg:top-0 lg:h-[100svh] lg:min-h-[680px] lg:justify-end lg:overflow-hidden"
     >
-      {/* Full-bleed scrubbed photographic canvas (natural daylight, zero dark veil) */}
-      <div
-        ref={parallaxRef}
-        className="pointer-events-none absolute inset-x-0 -top-[20%] h-[140%] will-change-transform"
-        aria-hidden="true"
-      >
+      {/* Clean protagonist photographic canvas:
+          - iPhone (< md): 50svh top stage below fixed header
+          - iPad (md..lg): 58svh top stage below fixed header
+          - Desktop (>= lg): full-bleed 100svh behind compact bottom cream plate */}
+      <div className="relative mt-[70px] h-[50svh] min-h-[320px] w-full shrink-0 overflow-hidden bg-stone md:h-[58svh] md:min-h-[400px] lg:absolute lg:inset-0 lg:mt-0 lg:h-full lg:min-h-0">
         <div
-          className={cn(
-            "relative h-full w-full will-change-transform",
-            !reducedMotion &&
-              "transition-transform duration-[1200ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
-          )}
-          style={
-            reducedMotion
-              ? undefined
-              : { transform: mountedRevealed ? "scale(1)" : "scale(1.1)" }
-          }
+          ref={parallaxRef}
+          className="pointer-events-none relative h-full w-full will-change-transform lg:absolute lg:inset-x-0 lg:-top-[12.5%] lg:h-[125%]"
+          aria-hidden="true"
         >
-          {previousSlide && !reducedMotion && (
+          <div
+            className="relative h-full w-full transition-transform duration-[1200ms] ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
+            style={{ transform: mountedRevealed ? "scale(1)" : "scale(1.1)" }}
+          >
+            {previousSlide && (
+              <div
+                className="absolute inset-0 overflow-hidden transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
+                style={{
+                  transform: inTransition
+                    ? "translate3d(0, 0, 0)"
+                    : `translate3d(0, ${slideState.direction === 1 ? "-18%" : "18%"}, 0)`,
+                }}
+              >
+                <LandingMediaFrame
+                  src={previousSlide.src}
+                  alt={t(previousSlide.altKey)}
+                  variant={previousSlide.variant}
+                  objectPosition={previousSlide.objectPosition}
+                  decorative
+                />
+              </div>
+            )}
+
             <div
+              key={activeSlide.id}
               className="absolute inset-0 overflow-hidden transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
               style={{
                 transform: inTransition
-                  ? "translate3d(0, 0, 0)"
-                  : `translate3d(0, ${slideState.direction === 1 ? "-18%" : "18%"}, 0)`,
-              }}
-            >
-              <LandingMediaFrame
-                src={previousSlide.src}
-                alt={t(previousSlide.altKey)}
-                variant={previousSlide.variant}
-                objectPosition={previousSlide.objectPosition}
-                decorative
-              />
-            </div>
-          )}
-
-          <div
-            key={activeSlide.id}
-            className={cn(
-              "absolute inset-0 overflow-hidden",
-              !reducedMotion &&
-                "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
-            )}
-            style={{
-              transform:
-                inTransition && !reducedMotion
                   ? `translate3d(0, ${slideState.direction === 1 ? "100%" : "-100%"}, 0)`
                   : "translate3d(0, 0, 0)",
-            }}
-          >
-            <div
-              className={cn(
-                "h-full w-full",
-                !reducedMotion &&
-                  "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
-              )}
-              style={{
-                transform:
-                  inTransition && !reducedMotion
-                    ? `translate3d(0, ${slideState.direction === 1 ? "-30%" : "30%"}, 0) scale(1.06)`
-                    : "translate3d(0, 0, 0) scale(1)",
               }}
             >
-              <LandingMediaFrame
-                src={activeSlide.src}
-                alt={t(activeSlide.altKey)}
-                variant={activeSlide.variant}
-                objectPosition={activeSlide.objectPosition}
-                priority={activeSlide.id === "hero-01"}
-                decorative
-              />
+              <div
+                className="h-full w-full transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
+                style={{
+                  transform: inTransition
+                    ? `translate3d(0, ${slideState.direction === 1 ? "-30%" : "30%"}, 0) scale(1.06)`
+                    : "translate3d(0, 0, 0) scale(1)",
+                }}
+              >
+                <LandingMediaFrame
+                  src={activeSlide.src}
+                  alt={t(activeSlide.altKey)}
+                  variant={activeSlide.variant}
+                  objectPosition={activeSlide.objectPosition}
+                  priority={activeSlide.id === "hero-01"}
+                  decorative
+                />
+              </div>
             </div>
           </div>
         </div>
+
+        {/* Click-to-advance backdrop target (non-interactive for keyboard; controls below handle keyboard) */}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={() => selectSlide(slideState.currentIndex + 1)}
+          className="absolute inset-0 z-[2] cursor-pointer border-0 bg-transparent p-0"
+        />
       </div>
 
-      {/* Click-to-advance backdrop target (non-interactive for keyboard; controls below handle keyboard) */}
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-hidden="true"
-        onClick={() => selectSlide(slideState.currentIndex + 1)}
-        className="absolute inset-0 z-[1] cursor-pointer border-0 bg-transparent p-0"
-      />
-
-      {/* Editorial content layer matching v1 vertical rhythm on warm cream plates */}
+      {/* Bottom editorial cream plate:
+          - Desktop (>= lg): compact 3|6|3 band + integrated top micro-strip (~75-80% clean photo above)
+          - iPad (md..lg): 2-column 7|5 band (H1+disclaimer | CTAs+selectors)
+          - iPhone (< md): H1 first -> compact CTA row -> compact selector/pause row -> disclaimer */}
       <div
         ref={contentRef}
-        className="pointer-events-none relative z-10 flex w-full flex-1 flex-col justify-between pt-[70px] will-change-transform"
+        className="relative z-10 w-full border-t border-border-strong bg-stone px-4 pt-4 pb-5 text-foreground will-change-transform md:px-6 md:py-5 lg:bg-stone/95 lg:px-5 lg:py-4 xl:py-5"
       >
-        {/* Top spacer keeps photographic breathing room beneath fixed 70px header */}
-        <div className="h-16 lg:h-4" />
-
-        {/* Mid-height 12-col eyebrow ribbon on clean warm cream */}
-        <div className="my-12 w-full border-y border-border-strong bg-stone/90 px-4 py-2.5 text-foreground md:px-5 lg:my-0">
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12 sm:gap-4">
-            <p className="font-mono text-xs uppercase tracking-[0.14em] text-foreground sm:col-span-4">
-              <RevealLine revealed={mountedRevealed} delayMs={0}>
-                {t("heroEyebrow1")}
-              </RevealLine>
-            </p>
-            <p className="font-mono text-xs uppercase tracking-[0.14em] text-foreground sm:col-span-4 sm:text-center">
-              <RevealLine revealed={mountedRevealed} delayMs={90}>
-                {t("heroEyebrow2")}
-              </RevealLine>
-            </p>
-            <p className="font-mono text-xs uppercase tracking-[0.14em] text-foreground sm:col-span-4 sm:text-right">
-              <RevealLine revealed={mountedRevealed} delayMs={180}>
-                {t("heroEyebrow3")}
-              </RevealLine>
-            </p>
-          </div>
+        {/* Desktop-only integrated compact 3-fragment eyebrow header inside bottom plate */}
+        <div className="mb-3 hidden border-b border-border pb-2.5 lg:grid lg:grid-cols-12 lg:gap-4">
+          <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground lg:col-span-4">
+            <RevealLine revealed={mountedRevealed} delayMs={0}>
+              {t("heroEyebrow1")}
+            </RevealLine>
+          </p>
+          <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground lg:col-span-4 lg:text-center">
+            <RevealLine revealed={mountedRevealed} delayMs={90}>
+              {t("heroEyebrow2")}
+            </RevealLine>
+          </p>
+          <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground lg:col-span-4 lg:text-right">
+            <RevealLine revealed={mountedRevealed} delayMs={180}>
+              {t("heroEyebrow3")}
+            </RevealLine>
+          </p>
         </div>
 
-        {/* Bottom 12-col editorial band (3 | 6 | 3) on clean warm cream plate */}
-        <div className="pointer-events-auto w-full border-t border-border-strong bg-stone/95 px-4 pt-5 pb-6 text-foreground md:px-5 md:pt-6 md:pb-7">
-          <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12 lg:gap-6">
-            {/* Left (3 cols): index + pause button + 3 aspect-[1.4] scene mini-selectors + caption */}
-            <div className="flex flex-col gap-3 overflow-hidden lg:col-span-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-12 md:items-end md:gap-5 lg:gap-6">
+          {/* Unique H1 of `/`: first on iPhone, left 7 cols on iPad, center 6 cols on desktop */}
+          <div className="order-1 md:order-none md:col-span-7 md:col-start-1 md:row-span-2 md:self-end lg:col-span-6 lg:col-start-4 lg:row-span-1 lg:row-start-1">
+            <h1 className="font-serif text-[30px] font-normal leading-[1.06] tracking-[-0.02em] text-foreground md:text-[36px] lg:text-[clamp(30px,3.2vw,46px)] lg:leading-[1.04]">
+              <RevealLine revealed={mountedRevealed} delayMs={90}>
+                {t("heroHeadingLead")}
+              </RevealLine>
               <RevealLine revealed={mountedRevealed} delayMs={180}>
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
-                    {activeSlide.index} / 03
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setPausedManually((value) => !value)}
-                    aria-label={
-                      pausedManually
-                        ? t("heroResumeAutoplay")
-                        : t("heroPauseAutoplay")
-                    }
-                    aria-pressed={pausedManually}
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    {pausedManually ? (
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 12 12"
-                        fill="currentColor"
-                        aria-hidden="true"
-                        className="h-3 w-3"
-                      >
-                        <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
-                      </svg>
-                    ) : (
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 12 12"
-                        fill="currentColor"
-                        aria-hidden="true"
-                        className="h-3 w-3"
-                      >
-                        <rect x="2.5" y="2.25" width="2.2" height="7.5" />
-                        <rect x="7.3" y="2.25" width="2.2" height="7.5" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
+                <em className="italic text-accent-text">
+                  {t("heroHeadingAccent")}
+                </em>
               </RevealLine>
-
-              <RevealLine revealed={mountedRevealed} delayMs={270}>
-                <div className="grid max-w-[260px] grid-cols-3 gap-2">
-                  {HERO_SLIDES.map((slide, idx) => {
-                    const isActive = idx === slideState.currentIndex;
-                    return (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        aria-pressed={isActive}
-                        aria-label={t("heroSelectorLabel", {
-                          number: slide.index,
-                          title: t(slide.titleKey),
-                        })}
-                        onClick={() => selectSlide(idx)}
-                        className={cn(
-                          "group relative aspect-[1.4] cursor-pointer overflow-hidden border bg-background transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                          isActive
-                            ? "border-burgundy opacity-100"
-                            : "border-border-strong opacity-65 hover:opacity-100",
-                        )}
-                      >
-                        <LandingMediaFrame
-                          src={slide.src}
-                          alt={t(slide.altKey)}
-                          variant={slide.variant}
-                          objectPosition={slide.objectPosition}
-                          decorative
-                          imgClassName="transition-transform duration-500 group-hover:scale-105"
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </RevealLine>
-
-              <p className="text-xs leading-relaxed text-ink-2">
-                {t(activeSlide.captionKey)}
-              </p>
-            </div>
-
-            {/* Center (6 cols): unique H1 of `/` in Vollkorn */}
-            <div className="lg:col-span-6">
-              <h1 className="font-serif text-[clamp(32px,4vw,54px)] font-normal leading-[1.04] tracking-[-0.02em] text-foreground">
-                <RevealLine revealed={mountedRevealed} delayMs={90}>
-                  {t("heroHeadingLead")}
-                </RevealLine>
-                <RevealLine revealed={mountedRevealed} delayMs={180}>
-                  <em className="italic text-accent-text">
-                    {t("heroHeadingAccent")}
-                  </em>
-                </RevealLine>
-              </h1>
-            </div>
-
-            {/* Right (3 cols): EditorialButton CTA + secondary anchor + mandatory academic disclaimer */}
-            <div className="flex flex-col items-start gap-3.5 lg:col-span-3 lg:items-end lg:text-right">
-              <RevealLine revealed={mountedRevealed} delayMs={180}>
-                <EditorialButton
-                  href="/registro"
-                  label={t("heroPrimaryCta")}
-                  className="text-foreground"
-                />
-              </RevealLine>
-              <RevealLine revealed={mountedRevealed} delayMs={270}>
-                <Link
-                  href="#plataforma"
-                  className="rounded-sm border-b border-border-strong pb-0.5 text-xs font-medium text-ink-2 transition-colors hover:border-accent-text hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-                >
-                  {t("heroSecondaryCta")}
-                </Link>
-              </RevealLine>
-              <p className="text-xs text-muted-foreground">{t("disclaimer")}</p>
-            </div>
+            </h1>
+            <p className="mt-3 hidden text-xs text-muted-foreground md:block lg:hidden">
+              {t("disclaimer")}
+            </p>
           </div>
+
+          {/* CTAs: compact row under H1 on iPhone, top-right on iPad, right 3 cols on desktop */}
+          <div className="order-2 flex flex-wrap items-center gap-x-5 gap-y-2.5 md:order-none md:col-span-5 md:col-start-8 md:row-start-1 md:flex-col md:items-end md:gap-2.5 md:text-right lg:col-span-3 lg:col-start-10 lg:row-start-1 lg:gap-3">
+            <EditorialButton
+              href="/registro"
+              label={t("heroPrimaryCta")}
+              className="text-foreground"
+            />
+            <Link
+              href="#plataforma"
+              className="rounded-sm border-b border-border-strong pb-0.5 text-xs font-medium text-ink-2 transition-colors hover:border-accent-text hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            >
+              {t("heroSecondaryCta")}
+            </Link>
+            <p className="hidden text-xs text-muted-foreground lg:block">
+              {t("disclaimer")}
+            </p>
+          </div>
+
+          {/* Scene selectors + counter + manual pause control (WCAG 2.2.2) */}
+          <div className="order-3 flex items-center justify-between gap-3 border-t border-border pt-3 md:order-none md:col-span-5 md:col-start-8 md:row-start-2 md:flex-col md:items-end md:gap-2.5 md:border-t-0 md:pt-0 lg:col-span-3 lg:col-start-1 lg:row-start-1 lg:items-start lg:gap-2.5">
+            <div className="order-2 flex items-center gap-2.5 md:order-1">
+              <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
+                {activeSlide.index} / 03
+              </span>
+              <button
+                type="button"
+                onClick={() => setPausedManually((value) => !value)}
+                aria-label={
+                  pausedManually
+                    ? t("heroResumeAutoplay")
+                    : t("heroPauseAutoplay")
+                }
+                aria-pressed={pausedManually}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {pausedManually ? (
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 12 12"
+                    fill="currentColor"
+                    aria-hidden="true"
+                    className="h-3 w-3"
+                  >
+                    <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
+                  </svg>
+                ) : (
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 12 12"
+                    fill="currentColor"
+                    aria-hidden="true"
+                    className="h-3 w-3"
+                  >
+                    <rect x="2.5" y="2.25" width="2.2" height="7.5" />
+                    <rect x="7.3" y="2.25" width="2.2" height="7.5" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            <div className="order-1 flex items-center gap-1.5 md:order-2 lg:grid lg:w-full lg:max-w-[228px] lg:grid-cols-3 lg:gap-2">
+              {HERO_SLIDES.map((slide, idx) => {
+                const isActive = idx === slideState.currentIndex;
+                return (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    aria-label={t("heroSelectorLabel", {
+                      number: slide.index,
+                      title: t(slide.titleKey),
+                    })}
+                    onClick={() => selectSlide(idx)}
+                    className={cn(
+                      "group relative h-9 w-12 shrink-0 cursor-pointer overflow-hidden border bg-background transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:aspect-[1.55] lg:h-auto lg:w-full",
+                      isActive
+                        ? "border-burgundy opacity-100"
+                        : "border-border-strong opacity-65 hover:opacity-100",
+                    )}
+                  >
+                    <LandingMediaFrame
+                      src={slide.src}
+                      alt={t(slide.altKey)}
+                      variant={slide.variant}
+                      objectPosition={slide.objectPosition}
+                      decorative
+                      imgClassName="transition-transform duration-500 group-hover:scale-105"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="hidden text-xs leading-snug text-ink-2 lg:order-3 lg:block">
+              {t(activeSlide.captionKey)}
+            </p>
+          </div>
+
+          {/* Mobile-only mandatory academic disclaimer */}
+          <p className="order-4 text-xs text-muted-foreground md:hidden">
+            {t("disclaimer")}
+          </p>
         </div>
       </div>
 

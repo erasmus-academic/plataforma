@@ -53,6 +53,7 @@ export interface CapabilityItemConfig extends LandingMediaSlot {
 }
 
 export interface GuideRowConfig extends LandingMediaSlot {
+  index: string;
   href: string;
   tagKey: HomeMessageKey;
   titleKey: HomeMessageKey;
@@ -139,7 +140,8 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene1Tag",
     titleKey: "showcaseScene1Title",
     captionKey: "showcaseScene1Caption",
-    gridClassName: "lg:col-start-2 lg:col-span-6",
+    gridClassName:
+      "md:col-start-1 md:col-span-8 lg:row-start-1 lg:col-start-5 lg:col-span-4",
   },
   {
     id: "showcase-02",
@@ -151,7 +153,8 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene2Tag",
     titleKey: "showcaseScene2Title",
     captionKey: "showcaseScene2Caption",
-    gridClassName: "lg:col-start-6 lg:col-span-6",
+    gridClassName:
+      "md:col-start-5 md:col-span-8 lg:row-start-2 lg:col-start-2 lg:col-span-5",
   },
   {
     id: "showcase-03",
@@ -163,7 +166,8 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene3Tag",
     titleKey: "showcaseScene3Title",
     captionKey: "showcaseScene3Caption",
-    gridClassName: "lg:col-start-1 lg:col-span-6",
+    gridClassName:
+      "md:col-start-1 md:col-span-7 lg:row-start-3 lg:col-start-7 lg:col-span-5",
   },
   {
     id: "showcase-04",
@@ -175,7 +179,8 @@ export const SHOWCASE_SCENES = [
     tagKey: "showcaseScene4Tag",
     titleKey: "showcaseScene4Title",
     captionKey: "showcaseScene4Caption",
-    gridClassName: "lg:col-start-5 lg:col-span-7",
+    gridClassName:
+      "md:col-start-6 md:col-span-7 lg:row-start-4 lg:col-start-3 lg:col-span-6",
   },
 ] as const satisfies readonly ShowcaseSceneConfig[];
 
@@ -237,6 +242,7 @@ export const GUIDE_FEATURED_MEDIA: LandingMediaSlot = {
 export const GUIDE_ROWS: readonly GuideRowConfig[] = [
   {
     id: "guide-row-01",
+    index: "01",
     href: "/catalogo",
     src: "/images/landing/guide-01.webp",
     objectPosition: "50% 48%",
@@ -248,6 +254,7 @@ export const GUIDE_ROWS: readonly GuideRowConfig[] = [
   },
   {
     id: "guide-row-02",
+    index: "02",
     href: "#plataforma",
     src: "/images/landing/guide-02.webp",
     objectPosition: "50% 42%",
@@ -259,6 +266,7 @@ export const GUIDE_ROWS: readonly GuideRowConfig[] = [
   },
   {
     id: "guide-row-03",
+    index: "03",
     href: "/registro",
     src: "/images/landing/guide-03.webp",
     objectPosition: "50% 48%",

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { type HomeMessageKey, LANDING_MOTION } from "./landing-media";
 import { RevealLine } from "./reveal-line";
-import { usePrefersReducedMotion, useRevealOnce } from "./use-scroll-motion";
+import { useRevealOnce } from "./use-scroll-motion";
 
 const PRINCIPLES = [
   {
@@ -36,27 +36,32 @@ const PRINCIPLES = [
 
 interface PrincipleState {
   activeIndex: number;
+  previousIndex: number | null;
   direction: 1 | -1;
   switchCount: number;
 }
 
+const PRINCIPLE_TRANSITION_MS = 520;
+
 export function LandingPrinciples() {
   const t = useTranslations("Home");
-  const reducedMotion = usePrefersReducedMotion();
   const sectionRef = useRef<HTMLElement>(null);
   const headingRevealed = useRevealOnce(sectionRef);
 
   const [state, setState] = useState<PrincipleState>({
     activeIndex: 0,
+    previousIndex: null,
     direction: 1,
     switchCount: 0,
   });
   const [pausedByInteraction, setPausedByInteraction] = useState(false);
+  const [pausedManually, setPausedManually] = useState(false);
 
   const showPrevious = useCallback(() => {
     setState((prev) => ({
       activeIndex:
         (prev.activeIndex - 1 + PRINCIPLES.length) % PRINCIPLES.length,
+      previousIndex: prev.activeIndex,
       direction: -1,
       switchCount: prev.switchCount + 1,
     }));
@@ -65,12 +70,21 @@ export function LandingPrinciples() {
   const showNext = useCallback(() => {
     setState((prev) => ({
       activeIndex: (prev.activeIndex + 1) % PRINCIPLES.length,
+      previousIndex: prev.activeIndex,
       direction: 1,
       switchCount: prev.switchCount + 1,
     }));
   }, []);
 
-  const autoplayPaused = reducedMotion || pausedByInteraction;
+  useEffect(() => {
+    if (state.previousIndex === null) return;
+    const cleanup = window.setTimeout(() => {
+      setState((prev) => ({ ...prev, previousIndex: null }));
+    }, PRINCIPLE_TRANSITION_MS);
+    return () => window.clearTimeout(cleanup);
+  }, [state.previousIndex]);
+
+  const autoplayPaused = pausedByInteraction || pausedManually;
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -95,6 +109,7 @@ export function LandingPrinciples() {
     const timer = window.setTimeout(() => {
       setState((prev) => ({
         activeIndex: nextIndex,
+        previousIndex: prev.activeIndex,
         direction: 1,
         switchCount: prev.switchCount + 1,
       }));
@@ -103,22 +118,31 @@ export function LandingPrinciples() {
   }, [autoplayPaused, state.activeIndex]);
 
   const current = PRINCIPLES[state.activeIndex] ?? PRINCIPLES[0];
-  const progressFraction = (state.activeIndex + 1) / PRINCIPLES.length;
+  const previous =
+    state.previousIndex !== null
+      ? (PRINCIPLES[state.previousIndex] ?? null)
+      : null;
+
   const enterAnimClass =
-    state.switchCount > 0 && !reducedMotion
+    state.switchCount > 0
       ? state.direction === 1
         ? "landing-principle-enter-up"
         : "landing-principle-enter-down"
       : undefined;
 
+  const exitAnimClass =
+    state.direction === 1
+      ? "landing-principle-exit-up"
+      : "landing-principle-exit-down";
+
   return (
     <section
       ref={sectionRef}
       id="principios"
-      className="relative z-20 bg-stone py-24 text-foreground sm:py-32 lg:py-36"
+      className="relative z-20 bg-stone py-16 text-foreground sm:py-24 lg:py-32"
     >
       <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10">
-        <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-8">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-8">
           {/* Left column: section label & context */}
           <div className="flex flex-col justify-between gap-6 lg:col-span-3">
             <div className="flex flex-col gap-4">
@@ -140,15 +164,27 @@ export function LandingPrinciples() {
             </Link>
           </div>
 
-          {/* Right column: animated 01 — 03 editorial index */}
+          {/* Right column: simultaneous [grid-area:1/1] animated 01 — 03 editorial stack */}
           <div className="flex flex-col gap-8 lg:col-span-8 lg:col-start-5">
             <div className="flex items-center justify-between gap-4 border-b border-border-strong pb-5">
               <p className="font-mono text-xs tracking-[0.14em] text-muted-foreground">
-                <span className="inline-block overflow-hidden align-bottom">
+                <span className="inline-grid overflow-hidden align-bottom">
+                  {previous && (
+                    <span
+                      key={`idx-out-${previous.index}-${state.switchCount}`}
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none [grid-area:1/1] text-foreground",
+                        exitAnimClass,
+                      )}
+                    >
+                      {previous.index}
+                    </span>
+                  )}
                   <span
-                    key={`idx-${current.index}-${state.switchCount}`}
+                    key={`idx-in-${current.index}-${state.switchCount}`}
                     className={cn(
-                      "inline-block text-foreground",
+                      "[grid-area:1/1] text-foreground",
                       enterAnimClass,
                     )}
                   >
@@ -159,6 +195,40 @@ export function LandingPrinciples() {
               </p>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPausedManually((value) => !value)}
+                  aria-label={
+                    pausedManually
+                      ? t("principlesResumeAutoplay")
+                      : t("principlesPauseAutoplay")
+                  }
+                  aria-pressed={pausedManually}
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {pausedManually ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 12 12"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="h-3 w-3"
+                    >
+                      <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 12 12"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="h-3 w-3"
+                    >
+                      <rect x="2.5" y="2.25" width="2.2" height="7.5" />
+                      <rect x="7.3" y="2.25" width="2.2" height="7.5" />
+                    </svg>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={showPrevious}
@@ -208,16 +278,37 @@ export function LandingPrinciples() {
 
             <div
               aria-live="polite"
-              className="min-h-[210px] overflow-hidden sm:min-h-[190px]"
+              className="grid min-h-[210px] overflow-hidden sm:min-h-[190px]"
             >
+              {previous && (
+                <div
+                  key={`body-out-${previous.index}-${state.switchCount}`}
+                  aria-hidden="true"
+                  className={cn(
+                    "pointer-events-none [grid-area:1/1]",
+                    exitAnimClass,
+                  )}
+                >
+                  <p className="font-mono text-xs uppercase tracking-[0.1em] text-gold-text">
+                    {t(previous.tagKey)}
+                  </p>
+                  <p className="mt-4 font-serif text-[clamp(24px,2.8vw,36px)] font-normal leading-[1.2] tracking-[-0.015em] text-foreground">
+                    {t(previous.titleKey)}
+                  </p>
+                  <p className="mt-5 max-w-2xl text-md leading-relaxed text-ink-2">
+                    {t(previous.bodyKey)}
+                  </p>
+                </div>
+              )}
+
               <div
-                key={`body-${current.index}-${state.switchCount}`}
-                className={enterAnimClass}
+                key={`body-in-${current.index}-${state.switchCount}`}
+                className={cn("[grid-area:1/1]", enterAnimClass)}
               >
                 <p className="font-mono text-xs uppercase tracking-[0.1em] text-gold-text">
                   {t(current.tagKey)}
                 </p>
-                <h2 className="mt-4 font-serif text-[clamp(26px,2.8vw,36px)] font-normal leading-[1.2] tracking-[-0.015em] text-foreground">
+                <h2 className="mt-4 font-serif text-[clamp(24px,2.8vw,36px)] font-normal leading-[1.2] tracking-[-0.015em] text-foreground">
                   {state.switchCount === 0 ? (
                     <RevealLine revealed={headingRevealed} delayMs={90}>
                       {t(current.titleKey)}
@@ -241,21 +332,14 @@ export function LandingPrinciples() {
               aria-valuenow={state.activeIndex + 1}
               className="h-px w-full overflow-hidden bg-border-strong"
             >
-              {reducedMotion ? (
-                <div
-                  className="h-px w-full origin-left bg-burgundy"
-                  style={{ transform: `scaleX(${progressFraction})` }}
-                />
-              ) : (
-                <div
-                  key={`${state.activeIndex}-${state.switchCount}-${autoplayPaused ? "p" : "r"}`}
-                  className="landing-hero-progress-bar h-px w-full bg-burgundy"
-                  style={{
-                    animationDuration: `${LANDING_MOTION.principlesAutoAdvanceMs}ms`,
-                    animationPlayState: autoplayPaused ? "paused" : "running",
-                  }}
-                />
-              )}
+              <div
+                key={`${state.activeIndex}-${state.switchCount}-${autoplayPaused ? "p" : "r"}`}
+                className="landing-hero-progress-bar h-px w-full bg-burgundy"
+                style={{
+                  animationDuration: `${LANDING_MOTION.principlesAutoAdvanceMs}ms`,
+                  animationPlayState: autoplayPaused ? "paused" : "running",
+                }}
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
