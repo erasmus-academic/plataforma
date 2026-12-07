@@ -1,40 +1,45 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../lib/access";
+import { getStudentHome } from "./_home/get-student-home";
+import { HomeHero } from "./_home/home-hero";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Student");
   return { title: t("metaTitle") };
 }
 
-export default async function EstudiantePage() {
-  await requireAccess("student.area.enter", "/estudiante");
-  const t = await getTranslations();
+function single(value: string | string[] | undefined): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * Student home (M6-04). `?destino=` and `?asignatura=` only choose among the
+ * student's own destinations and courses (getStudentHome ignores the rest).
+ * Built block by block: block 1 is the headline and the next step.
+ */
+export default async function EstudiantePage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    destino?: string | string[];
+    asignatura?: string | string[];
+  }>;
+}) {
+  const actor = await requireAccess("student.area.enter", "/estudiante");
+  const query = await searchParams;
+  const now = new Date();
+  const home = await getStudentHome(
+    actor,
+    {
+      destinationId: single(query.destino),
+      courseId: single(query.asignatura),
+    },
+    now,
+  );
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-3xl font-bold">{t("Student.title")}</h1>
-      <p>{t("Student.body")}</p>
-      <p>
-        <Link href="/estudiante/contexto" className="underline">
-          {t("Student.contextLink")}
-        </Link>
-      </p>
-      <p>
-        <Link href="/estudiante/comparar" className="underline">
-          {t("Student.comparisonLink")}
-        </Link>
-      </p>
-      <p>
-        <Link href="/estudiante/analisis" className="underline">
-          {t("Student.analysisLink")}
-        </Link>
-      </p>
-      <p>
-        <Link href="/estudiante/propuestas" className="underline">
-          {t("Student.proposalsLink")}
-        </Link>
-      </p>
+    <div className="flex flex-col gap-7">
+      <HomeHero home={home} now={now} />
     </div>
   );
 }

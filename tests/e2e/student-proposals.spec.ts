@@ -253,7 +253,10 @@ test("student creates, edits, saves with conflict handling, versions, exports an
 
   // List screen: notice, «NO OFICIAL» and axe.
   await page.goto("/estudiante");
-  await page.getByRole("link", { name: "Propuestas de asignaturas" }).click();
+  await page
+    .getByRole("navigation", { name: "Principal" })
+    .getByRole("link", { name: "Mis propuestas" })
+    .click();
   await expectPath(page, PROPOSALS_PATH);
   await expect(page.getByText(PROPOSAL_RECOMMENDATION_NOTICE)).toBeVisible();
   await expect(
