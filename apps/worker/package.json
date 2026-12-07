@@ -15,19 +15,24 @@
     "jobs:smoke": "tsx --env-file-if-exists=../../.env src/commands/smoke.ts",
     "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts",
     "jobs:value-indicators": "tsx --env-file-if-exists=../../.env src/commands/value-indicators.ts",
-    "eval:engine": "tsx src/commands/eval-engine.ts"
+    "eval:engine": "tsx src/commands/eval-engine.ts",
+    "seed:demo": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.admin src/commands/seed-demo.ts"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
   },
   "dependencies": {
+    "@ea/ai-port": "workspace:*",
+    "@ea/catalog": "workspace:*",
     "@ea/db": "workspace:*",
     "@ea/engine": "workspace:*",
     "@ea/error-reporting": "workspace:*",
     "@ea/files": "workspace:*",
     "@ea/identity": "workspace:*",
+    "@ea/institutions": "workspace:*",
     "@ea/jobs": "workspace:*",
+    "@ea/memory": "workspace:*",
     "@ea/mobility": "workspace:*",
     "@ea/sources": "workspace:*"
   }

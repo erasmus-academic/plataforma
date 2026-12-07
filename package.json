@@ -28,7 +28,8 @@
     "jobs:smoke": "pnpm --filter @ea/worker run jobs:smoke",
     "jobs:status": "pnpm --filter @ea/worker run jobs:status",
     "jobs:value-indicators": "pnpm --filter @ea/worker run jobs:value-indicators",
-    "eval:engine": "pnpm --filter @ea/worker run eval:engine"
+    "eval:engine": "pnpm --filter @ea/worker run eval:engine",
+    "seed:demo": "pnpm --filter @ea/worker run seed:demo"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

@@ -8,6 +8,7 @@ import {
   getAuth,
   grantTeamRole,
   InvalidValidUntilError,
+  loadUserActorByEmail,
   pruneExpiredIdentityData,
   repairUsersWithoutMembership,
   revokeTeamRole,
@@ -342,6 +343,29 @@ describe("getActor", () => {
     expect(actor.memberships.map((m) => m.role)).toEqual(["student"]);
     expect(authorize(actor, "team.backoffice.enter", GLOBAL_RESOURCE)).toEqual(
       forbidden,
+    );
+  });
+});
+
+describe("loadUserActorByEmail (M6-03b)", () => {
+  it("returns the same actor as a signed-in session and grants nothing", async () => {
+    const { email, userId } = await signUpVerified();
+    const fromSession = await getActor(await signIn(email));
+    const fromEmail = await loadUserActorByEmail(` ${email.toUpperCase()} `);
+    expect(fromEmail).toEqual(fromSession);
+    expect(fromEmail.userId).toBe(userId);
+    expect(
+      authorize(fromEmail, "team.backoffice.enter", GLOBAL_RESOURCE),
+    ).toEqual(forbidden);
+  });
+
+  it("refuses unknown and unverified accounts", async () => {
+    await expect(loadUserActorByEmail(newEmail())).rejects.toBeInstanceOf(
+      UserNotFoundError,
+    );
+    const { email } = await signUp();
+    await expect(loadUserActorByEmail(email)).rejects.toBeInstanceOf(
+      EmailNotVerifiedError,
     );
   });
 });
