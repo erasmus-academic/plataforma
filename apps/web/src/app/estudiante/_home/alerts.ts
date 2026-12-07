@@ -49,30 +49,27 @@ export function alertsView(home: StudentHome): AlertView[] {
   return home.alerts
     .filter((alert) => !isNextStep(alert, home))
     .map((alert): AlertView => {
-      switch (alert.kind) {
-        case "plazo":
-          return {
-            kind: "plazo",
-            key: `plazo:${alert.deadline.key}`,
-            label: alert.deadline.label,
-            days: alert.deadline.daysLeft ?? 0,
-            href: httpUrl(alert.deadline.sourceUrl),
-          };
-        case "guia_cambiada":
-          return {
-            kind: "guia_cambiada",
-            key: `guia:${alert.analysisId}`,
-            destination: nameOf(alert.destinationId),
-            href: `/estudiante/analisis/${alert.analysisId}`,
-          };
-        case "guias_incompletas":
-          return {
-            kind: "guias_incompletas",
-            key: `cobertura:${alert.destinationId}`,
-            destination: nameOf(alert.destinationId),
-            coverage: alert.coverage,
-            href: "/estudiante/comparar",
-          };
-      }
+      if (alert.kind === "plazo")
+        return {
+          kind: "plazo",
+          key: `plazo:${alert.deadline.key}`,
+          label: alert.deadline.label,
+          days: alert.deadline.daysLeft ?? 0,
+          href: httpUrl(alert.deadline.sourceUrl),
+        };
+      if (alert.kind === "guia_cambiada")
+        return {
+          kind: "guia_cambiada",
+          key: `guia:${alert.analysisId}`,
+          destination: nameOf(alert.destinationId),
+          href: `/estudiante/analisis/${alert.analysisId}`,
+        };
+      return {
+        kind: "guias_incompletas",
+        key: `cobertura:${alert.destinationId}`,
+        destination: nameOf(alert.destinationId),
+        coverage: alert.coverage,
+        href: "/estudiante/comparar",
+      };
     });
 }

@@ -12,28 +12,38 @@ const ICON = {
   strokeWidth: 1.6,
   strokeLinecap: "round",
   strokeLinejoin: "round",
-  "aria-hidden": "true",
-  className: "shrink-0",
 } as const;
 
 /** Icons and colours of the canvas: clock, changed guide, missing guide. */
 function AlertIcon({ kind }: { kind: AlertView["kind"] }) {
   if (kind === "plazo")
     return (
-      <svg {...ICON} className="shrink-0 text-status-conditional-text">
+      <svg
+        {...ICON}
+        aria-hidden="true"
+        className="shrink-0 text-status-conditional-text"
+      >
         <circle cx="8" cy="8" r="6.3" />
         <path d="M8 4.6V8l2.3 1.5" />
       </svg>
     );
   if (kind === "guia_cambiada")
     return (
-      <svg {...ICON} className="shrink-0 text-status-needs-review-text">
+      <svg
+        {...ICON}
+        aria-hidden="true"
+        className="shrink-0 text-status-needs-review-text"
+      >
         <path d="M4 1.8h5.5L12.5 5v9.2H4z" />
         <path d="M9.5 1.8V5h3M6.3 8.4h3.8M6.3 11h2.4" />
       </svg>
     );
   return (
-    <svg {...ICON} className="shrink-0 text-status-not-evaluated-text">
+    <svg
+      {...ICON}
+      aria-hidden="true"
+      className="shrink-0 text-status-not-evaluated-text"
+    >
       <circle cx="8" cy="8" r="6.3" strokeDasharray="2.4 2" />
       <path d="M8 5v3.4M8 10.8h.01" />
     </svg>
