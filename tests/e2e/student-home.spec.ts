@@ -37,7 +37,10 @@ test.describe("student home, block 1 (M6-04)", () => {
     await expect(step.getByText("Próximo paso")).toBeVisible();
     await expectNoAxeViolations(page);
 
+    // Reload in dark mode so axe never samples colours mid-transition.
     await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await expect(step).toBeVisible();
     await expectNoAxeViolations(page);
 
     await step.getByRole("link", { name: "Completar contexto" }).click();
