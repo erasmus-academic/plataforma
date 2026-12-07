@@ -319,7 +319,10 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   expect(contextRes.status()).toBe(201);
 
   await page.goto("/estudiante");
-  await page.getByRole("link", { name: "Análisis de destinos" }).click();
+  await page
+    .getByRole("navigation", { name: "Principal" })
+    .getByRole("link", { name: "Motor de equivalencias" })
+    .click();
   await expectPath(page, ANALYSIS_PATH);
 
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();

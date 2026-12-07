@@ -3,6 +3,10 @@ import { getAuth, loadUserActorByEmail } from "@ea/identity";
 import { closeJobs } from "@ea/jobs";
 import { afterAll, describe, expect, it } from "vitest";
 import { getStudentHome } from "../../apps/web/src/app/estudiante/_home/get-student-home.ts";
+import {
+  headlineFor,
+  nextStepView,
+} from "../../apps/web/src/app/estudiante/_home/hero.ts";
 import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
 import {
   closeSql,
@@ -87,6 +91,21 @@ describe("seed:demo (M6-03b)", () => {
     expect(home.proposal?.versions).toHaveLength(1);
     expect(home.evidence?.status).toBe("condicional");
     expect(home.evidence?.doubts.length).toBeGreaterThan(0);
+
+    // Block 1 of the home: conditional credits never count as recommended.
+    expect(headlineFor(home)).toMatchObject({
+      kind: "resultado",
+      recommended: "18",
+      conditional: "6",
+      uncovered: "6",
+      uncoveredTitles: ["Ingeniería del Software"],
+      total: "30",
+    });
+    expect(nextStepView(home)).toMatchObject({
+      rule: "plazo_cercano",
+      values: { label: "Learning Agreement", days: 9 },
+      primary: { kind: "external" },
+    });
   });
 
   it("refuses an account that already has a context, and remote databases", async () => {
