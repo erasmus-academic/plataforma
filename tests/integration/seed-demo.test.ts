@@ -2,6 +2,7 @@ import { closeDb } from "@ea/db";
 import { getAuth, loadUserActorByEmail } from "@ea/identity";
 import { closeJobs } from "@ea/jobs";
 import { afterAll, describe, expect, it } from "vitest";
+import { alertsView } from "../../apps/web/src/app/estudiante/_home/alerts.ts";
 import { getStudentHome } from "../../apps/web/src/app/estudiante/_home/get-student-home.ts";
 import {
   headlineFor,
@@ -106,6 +107,15 @@ describe("seed:demo (M6-03b)", () => {
       values: { label: "Learning Agreement", days: 9 },
       primary: { kind: "external" },
     });
+
+    // Block 2: the deadline is already the next step, so only Brno's
+    // changed guide is listed.
+    expect(alertsView(home)).toEqual([
+      expect.objectContaining({
+        kind: "guia_cambiada",
+        destination: "Brno (demostración)",
+      }),
+    ]);
   });
 
   it("refuses an account that already has a context, and remote databases", async () => {
