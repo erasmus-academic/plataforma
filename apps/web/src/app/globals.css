@@ -193,6 +193,35 @@
 }
 
 /* Editorial landing interactions (M6-06): GPU-only, 1px borders, zero shadows/gradients */
+/* Scoped MA-03 dark-surface tokens for photography-backed hero and transparent header over hero. */
+.landing-hero-surface {
+  color-scheme: dark;
+  --brand-background: #161618;
+  --surface: #1f1f22;
+  --stone: #2a2a2e;
+  --brand-border: #3a3a3e;
+  --border-strong: #585450;
+  --brand-foreground: #f7f4ee;
+  --ink-2: #d9d4ca;
+  --ink-muted: #bdb7ac;
+  --burgundy: #6b1d2f;
+  --burgundy-hover: #8e2a40;
+  --on-burgundy: #fffdf9;
+  --accent-text: #e6cf9e;
+  --accent-hover: #f4e7c9;
+  --focus: #c9a256;
+  --gold: #c9a256;
+  --gold-text: #c9a256;
+  --gold-accent: #c9a256;
+  --logo-cap: #f7f4ee;
+  --logo-gold: #c9a256;
+  --background: var(--brand-background);
+  --foreground: var(--brand-foreground);
+  --muted-foreground: var(--ink-muted);
+  --border: var(--brand-border);
+  --ring: var(--focus);
+}
+
 .landing-nav-group:hover .landing-nav-link:not(:hover):not(:focus-visible) {
   opacity: 0.35;
 }
