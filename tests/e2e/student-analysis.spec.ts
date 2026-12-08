@@ -254,6 +254,17 @@ async function seedAnalysisScenario() {
       outcomes: "Diseñar bases de datos relacionales.",
       sourceUrl: `https://example.test/guias/origen-${tag}`,
     });
+    const secondOriginGuide = await seedPublishedGuide(sql, {
+      institutionId: originInstitutionId,
+      studyPlanId,
+      code: `RED-${tag}`,
+      title: "Redes de Computadores Ficticia",
+      creditsValue: "12",
+      language: "Español",
+      contents: "Arquitectura TCP/IP, encaminamiento y capa de transporte.",
+      outcomes: "Analizar protocolos de red.",
+      sourceUrl: `https://example.test/guias/origen-redes-${tag}`,
+    });
     const destinationQuote =
       "Relational model, SQL queries, normalization and ACID transactions.";
     const destGuide = await seedPublishedGuide(sql, {
@@ -274,6 +285,7 @@ async function seedAnalysisScenario() {
       degreeId,
       studyPlanId,
       originGuide,
+      secondOriginGuide,
       destGuide,
       destinationQuote,
     };
@@ -431,6 +443,40 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   expect(containsForbiddenAcademicTerm(bodyText)).toBe(false);
 
   await checkAxe(page);
+
+  // Regression (#178): while the context matches the analysis, the headline
+  // shows the verified 6 ECTS total; after modifying the context to 18 ECTS,
+  // reopening the historical analysis shows only the block count.
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `${scenario.destinationName}: 1 bloque para tus 6 ECTS`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  const updatedContextRes = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.degreeId,
+      studyPlanId: scenario.studyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [
+        scenario.originGuide.courseId,
+        scenario.secondOriginGuide.courseId,
+      ],
+    },
+  });
+  expect(updatedContextRes.status()).toBe(200);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `${scenario.destinationName}: 1 bloque`,
+      exact: true,
+    }),
+  ).toBeVisible();
 
   // Negative actor: another student gets homogeneous 403 on foreign and nonexistent IDs.
   const otherContext = await browser.newContext();
