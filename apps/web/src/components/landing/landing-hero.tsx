@@ -264,7 +264,7 @@ export function LandingHero() {
           <div className="pointer-events-auto order-3 flex flex-col gap-2.5 pt-1 md:order-none md:col-span-5 md:col-start-8 md:row-span-2 md:items-end md:self-end md:pt-0 md:text-right lg:col-span-4 lg:col-start-1 lg:row-span-1 lg:row-start-1 lg:items-start lg:text-left">
             <div className="flex items-center justify-between gap-3 md:flex-col md:items-end md:gap-2.5 lg:items-start">
               <div className="order-2 flex items-center gap-2.5 md:order-1">
-                <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
+                <span className="font-mono text-xs tracking-[0.12em] text-foreground">
                   {activeSlide.index} / 03
                 </span>
                 <button
