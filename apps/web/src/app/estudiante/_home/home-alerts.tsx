@@ -21,7 +21,7 @@ function AlertIcon({ kind }: { kind: AlertView["kind"] }) {
       <svg
         {...ICON}
         aria-hidden="true"
-        className="shrink-0 text-status-conditional-text"
+        className="shrink-0 text-status-conditional"
       >
         <circle cx="8" cy="8" r="6.3" />
         <path d="M8 4.6V8l2.3 1.5" />
@@ -32,7 +32,7 @@ function AlertIcon({ kind }: { kind: AlertView["kind"] }) {
       <svg
         {...ICON}
         aria-hidden="true"
-        className="shrink-0 text-status-needs-review-text"
+        className="shrink-0 text-status-needs-review"
       >
         <path d="M4 1.8h5.5L12.5 5v9.2H4z" />
         <path d="M9.5 1.8V5h3M6.3 8.4h3.8M6.3 11h2.4" />
@@ -42,7 +42,7 @@ function AlertIcon({ kind }: { kind: AlertView["kind"] }) {
     <svg
       {...ICON}
       aria-hidden="true"
-      className="shrink-0 text-status-not-evaluated-text"
+      className="shrink-0 text-status-not-evaluated"
     >
       <circle cx="8" cy="8" r="6.3" strokeDasharray="2.4 2" />
       <path d="M8 5v3.4M8 10.8h.01" />
