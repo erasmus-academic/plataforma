@@ -66,7 +66,7 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 | M6-05 | «Añadir a mi propuesta» desde la evidencia (PLAN.md, apartado 7.3) | Juan | Hecho (#171) |
 | M6-06 | Portada pública editorial en `/` (#152, PLAN.md apartado 7.3): estética en papel crema con tokens `MA-03`, marco propio en `SiteChrome`, vista previa interactiva genérica sin datos institucionales fijos, animaciones editoriales universales con controles de pausa (`WCAG 2.2 Nivel A`), diseño responsive a medida para escritorio, tablet y móvil y 17 fotografías europeas con licencia libre verificada (`ATTRIBUTION.md`) | Fernán | Hecho (PR #153) |
 | M6-07 | Paleta de órdenes ⌘K local en el área del estudiante (#168, PLAN.md apartado 7.3) | Juan | Hecho (#172) |
-| M6-08 | «Desde tu última visita» en el Inicio (#169, PLAN.md apartado 7.3; cambio crítico D09) | Juan | En revisión (PR abierta) |
+| M6-08 | «Desde tu última visita» en el Inicio (#169, PLAN.md apartado 7.3; cambio crítico D09) | Juan | Hecho (#173); migración `0017` aplicada en «pruebas» por el despliegue automático |
 
 **Incorporación de Juan:**
 1. Aceptar la invitación a `erasmus-academic` (propietario).
