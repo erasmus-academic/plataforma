@@ -547,6 +547,13 @@ body:has(#landing-drawer[aria-hidden="false"]) a[href="#contenido"] {
   }
 }
 
+/* Keep the cream italic legible against the brighter clouds above Dorigny. */
+@media (width < 1024px) {
+  .landing-hero-entry-photo img[src$="/hero-03.webp"] {
+    filter: brightness(0.86);
+  }
+}
+
 @keyframes landing-scene-in {
   from {
     transform: translateY(calc(100% * var(--scene-direction)));
