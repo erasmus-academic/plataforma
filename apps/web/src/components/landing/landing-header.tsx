@@ -33,7 +33,7 @@ export function LandingHeader({
   const t = useTranslations("Home");
   const isDesktop = useIsEditorialDesktop();
 
-  const [scrolled, setScrolled] = useState(false);
+  const [overHero, setOverHero] = useState(true);
   const [minified, setMinified] = useState(false);
   const [hiddenByFooter, setHiddenByFooter] = useState(false);
   const [internalOpen, setInternalOpen] = useState(false);
@@ -58,7 +58,17 @@ export function LandingHeader({
 
   const syncHeaderState = useCallback(() => {
     const rawY = window.scrollY;
-    setScrolled(rawY > LANDING_MOTION.headerScrolledY);
+
+    const heroEl = document.querySelector<HTMLElement>("[data-landing-hero]");
+    const afterHeroEl =
+      heroEl?.nextElementSibling instanceof HTMLElement
+        ? heroEl.nextElementSibling
+        : null;
+    if (afterHeroEl) {
+      setOverHero(afterHeroEl.getBoundingClientRect().top > 70);
+    } else {
+      setOverHero(rawY < Math.max(window.innerHeight - 70, 200));
+    }
 
     const isWide = window.innerWidth >= LANDING_MOTION.desktopMinWidthPx;
     setMinified(isWide && rawY > LANDING_MOTION.headerMinifyScrollY);
@@ -115,22 +125,24 @@ export function LandingHeader({
 
   const hideHeader = hiddenByFooter && !drawerOpen;
   const showMenuPill = !isDesktop || minified || drawerOpen;
+  const transparentOverHero = overHero && !drawerOpen;
 
   return (
     <>
       <header
+        data-over-hero={transparentOverHero ? "true" : "false"}
         className={cn(
-          "fixed inset-x-0 top-0 h-[70px] border-b transition-[transform,translate,background-color,border-color] duration-[600ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
+          "fixed inset-x-0 top-0 h-[70px] border-b transition-[transform,translate,background-color,border-color,color] duration-[600ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
           drawerOpen ? "z-[60]" : "z-40",
-          drawerOpen
-            ? "border-border-strong bg-stone"
-            : scrolled
-              ? "border-border-strong bg-stone lg:bg-stone/95"
-              : "border-border-strong bg-stone lg:border-transparent lg:bg-stone/78",
+          transparentOverHero
+            ? "landing-hero-surface border-transparent bg-transparent text-foreground"
+            : drawerOpen
+              ? "border-border-strong bg-stone text-foreground"
+              : "border-border-strong bg-stone text-foreground lg:bg-stone/95",
           hideHeader ? "-translate-y-full" : "translate-y-0",
         )}
       >
-        <div className="flex h-full w-full items-center justify-between px-4 md:px-5">
+        <div className="flex h-full w-full items-center justify-between px-4 md:px-6 lg:px-8">
           <Link
             href="/"
             onClick={() => setDrawerOpen(false)}
@@ -155,7 +167,7 @@ export function LandingHeader({
                   tabIndex={minified || drawerOpen ? -1 : undefined}
                   style={{ transitionDelay: `${idx * 35}ms` }}
                   className={cn(
-                    "landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground transition-[transform,translate,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                    "landing-nav-link rounded-sm px-1 py-1.5 text-xs font-medium tracking-[0.02em] text-foreground transition-[transform,translate,opacity,color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
                     minified || drawerOpen
                       ? "-translate-y-[120%] opacity-0"
                       : "translate-y-0 opacity-100",
@@ -182,7 +194,10 @@ export function LandingHeader({
               aria-label={drawerOpen ? t("closeMenu") : t("openMenu")}
               onClick={() => setDrawerOpen((open) => !open)}
               className={cn(
-                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-[transform,translate,scale,opacity,width,border-color,background-color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-burgundy hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                "relative inline-flex h-[35px] w-12 cursor-pointer items-center justify-center rounded-full border transition-[transform,translate,scale,opacity,width,border-color,background-color,color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                transparentOverHero
+                  ? "border-foreground/70 bg-background/35 text-foreground hover:border-foreground hover:bg-background/55"
+                  : "border-border-strong bg-background text-foreground hover:border-burgundy hover:bg-stone",
                 showMenuPill
                   ? "scale-100 opacity-100"
                   : "lg:pointer-events-none lg:-ml-3 lg:w-0 lg:scale-[0.4] lg:overflow-hidden lg:border-0 lg:px-0 lg:opacity-0",

@@ -33,6 +33,31 @@ describe("Home public landing copy guard (M6-06, D05, D19)", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("keeps the exact two-sentence hero heading, CTAs and removes hero micro-labels (#180)", () => {
+    expect(messages.Home.heroHeadingLead).toBe("Prepara tu Erasmus.");
+    expect(messages.Home.heroHeadingAccent).toBe("Todo en un mismo sitio.");
+    expect(messages.Home.heroPrimaryCta).toBe("Empezar gratis");
+    expect(messages.Home.heroSecondaryCta).toBe("Explorar la plataforma");
+
+    const homeKeys = Object.keys(messages.Home);
+    expect(homeKeys).not.toContain("heroEyebrow1");
+    expect(homeKeys).not.toContain("heroEyebrow2");
+    expect(homeKeys).not.toContain("heroEyebrow3");
+  });
+
+  it("identifies each hero campus photo with an editorial caption (campus · locality)", () => {
+    const captions = [
+      messages.Home.heroSlide1Caption,
+      messages.Home.heroSlide2Caption,
+      messages.Home.heroSlide3Caption,
+    ];
+    expect(new Set(captions).size).toBe(3);
+    for (const caption of captions) {
+      expect(caption).toContain("·");
+      expect(caption.length).toBeGreaterThan(15);
+    }
+  });
+
   it("never hardcodes pilot institution names or codes in Home copy", () => {
     const offenders: string[] = [];
     for (const [key, value] of Object.entries(messages.Home)) {

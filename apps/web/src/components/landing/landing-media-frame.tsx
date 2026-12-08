@@ -9,6 +9,7 @@ interface LandingMediaFrameProps {
   imgClassName?: string;
   objectPosition?: string;
   priority?: boolean;
+  eager?: boolean;
   decorative?: boolean;
 }
 
@@ -25,6 +26,7 @@ export function LandingMediaFrame({
   imgClassName,
   objectPosition,
   priority = false,
+  eager = false,
   decorative = false,
 }: LandingMediaFrameProps) {
   if (src) {
@@ -35,7 +37,7 @@ export function LandingMediaFrame({
           src={src}
           alt={decorative ? "" : alt}
           aria-hidden={decorative || undefined}
-          loading={priority ? "eager" : "lazy"}
+          loading={priority || eager ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : undefined}
           decoding="async"
           className={cn("h-full w-full object-cover", imgClassName)}

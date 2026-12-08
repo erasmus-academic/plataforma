@@ -147,13 +147,11 @@ export function LandingHero() {
   return (
     <section
       ref={sectionRef}
-      className="relative z-0 flex w-full flex-col bg-stone text-foreground lg:sticky lg:top-0 lg:h-[100svh] lg:min-h-[680px] lg:justify-end lg:overflow-hidden"
+      data-landing-hero="true"
+      className="landing-hero-surface relative z-0 flex h-[100svh] min-h-[600px] w-full flex-col justify-end overflow-hidden bg-background text-foreground sm:min-h-[680px] lg:sticky lg:top-0 lg:h-[100svh] lg:min-h-[680px]"
     >
-      {/* Clean protagonist photographic canvas:
-          - iPhone (< md): 50svh top stage below fixed header
-          - iPad (md..lg): 58svh top stage below fixed header
-          - Desktop (>= lg): full-bleed 100svh behind compact bottom cream plate */}
-      <div className="relative mt-[70px] h-[50svh] min-h-[320px] w-full shrink-0 overflow-hidden bg-stone md:h-[58svh] md:min-h-[400px] lg:absolute lg:inset-0 lg:mt-0 lg:h-full lg:min-h-0">
+      {/* Full-bleed protagonist campus photography from top edge across mobile, tablet and desktop */}
+      <div className="absolute inset-0 h-full w-full overflow-hidden bg-background">
         <div
           ref={parallaxRef}
           className="pointer-events-none relative h-full w-full will-change-transform lg:absolute lg:inset-x-0 lg:-top-[12.5%] lg:h-[125%]"
@@ -177,6 +175,7 @@ export function LandingHero() {
                   alt={t(previousSlide.altKey)}
                   variant={previousSlide.variant}
                   objectPosition={previousSlide.objectPosition}
+                  eager
                   decorative
                 />
               </div>
@@ -205,6 +204,7 @@ export function LandingHero() {
                   variant={activeSlide.variant}
                   objectPosition={activeSlide.objectPosition}
                   priority={activeSlide.id === "hero-01"}
+                  eager
                   decorative
                 />
               </div>
@@ -222,53 +222,31 @@ export function LandingHero() {
         />
       </div>
 
-      {/* Bottom editorial cream plate:
-          - Desktop (>= lg): compact 3|6|3 band + integrated top micro-strip (~75-80% clean photo above)
-          - iPad (md..lg): 2-column 7|5 band (H1+disclaimer | CTAs+selectors)
-          - iPhone (< md): H1 first -> compact CTA row -> compact selector/pause row -> disclaimer */}
+      {/* Bottom editorial layer directly over the campus landscape (no panels, no cream bands):
+          - Desktop (>= lg): left controls + real campus caption | center H1 | right CTAs
+          - Tablet (md..lg): left H1 + CTAs | right controls + real campus caption
+          - Mobile (< md): H1 -> CTAs -> thumbnails + counter/pause -> real campus caption */}
       <div
         ref={contentRef}
-        className="relative z-10 w-full border-t border-border-strong bg-stone px-4 pt-4 pb-5 text-foreground will-change-transform md:px-6 md:py-5 lg:bg-stone/95 lg:px-5 lg:py-4 xl:py-5"
+        className="pointer-events-none relative z-10 w-full px-4 pt-6 pb-6 text-foreground will-change-transform md:px-6 md:pb-8 lg:px-8 lg:pb-9"
       >
-        {/* Desktop-only integrated compact 3-fragment eyebrow header inside bottom plate */}
-        <div className="mb-3 hidden border-b border-border pb-2.5 lg:grid lg:grid-cols-12 lg:gap-4">
-          <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground lg:col-span-4">
-            <RevealLine revealed={mountedRevealed} delayMs={0}>
-              {t("heroEyebrow1")}
-            </RevealLine>
-          </p>
-          <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground lg:col-span-4 lg:text-center">
-            <RevealLine revealed={mountedRevealed} delayMs={90}>
-              {t("heroEyebrow2")}
-            </RevealLine>
-          </p>
-          <p className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground lg:col-span-4 lg:text-right">
-            <RevealLine revealed={mountedRevealed} delayMs={180}>
-              {t("heroEyebrow3")}
-            </RevealLine>
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-12 md:items-end md:gap-5 lg:gap-6">
-          {/* Unique H1 of `/`: first on iPhone, left 7 cols on iPad, center 6 cols on desktop */}
-          <div className="order-1 md:order-none md:col-span-7 md:col-start-1 md:row-span-2 md:self-end lg:col-span-6 lg:col-start-4 lg:row-span-1 lg:row-start-1">
-            <h1 className="font-serif text-[30px] font-normal leading-[1.06] tracking-[-0.02em] text-foreground md:text-[36px] lg:text-[clamp(30px,3.2vw,46px)] lg:leading-[1.04]">
-              <RevealLine revealed={mountedRevealed} delayMs={90}>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end md:gap-5 lg:gap-8">
+          {/* Unique H1 of `/`: two crisp sentences directly over the open landscape */}
+          <div className="pointer-events-auto order-1 md:order-none md:col-span-7 md:col-start-1 md:row-start-1 lg:col-span-5 lg:col-start-5 lg:row-start-1">
+            <h1 className="font-serif text-[34px] font-normal leading-[1.06] tracking-[-0.02em] text-foreground md:text-[42px] lg:text-[clamp(34px,3.3vw,50px)] lg:leading-[1.04]">
+              <RevealLine revealed={mountedRevealed} delayMs={60}>
                 {t("heroHeadingLead")}
               </RevealLine>
-              <RevealLine revealed={mountedRevealed} delayMs={180}>
+              <RevealLine revealed={mountedRevealed} delayMs={150}>
                 <em className="italic text-accent-text">
                   {t("heroHeadingAccent")}
                 </em>
               </RevealLine>
             </h1>
-            <p className="mt-3 hidden text-xs text-muted-foreground md:block lg:hidden">
-              {t("disclaimer")}
-            </p>
           </div>
 
-          {/* CTAs: compact row under H1 on iPhone, top-right on iPad, right 3 cols on desktop */}
-          <div className="order-2 flex flex-wrap items-center gap-x-5 gap-y-2.5 md:order-none md:col-span-5 md:col-start-8 md:row-start-1 md:flex-col md:items-end md:gap-2.5 md:text-right lg:col-span-3 lg:col-start-10 lg:row-start-1 lg:gap-3">
+          {/* Primary & secondary CTAs directly over the photograph */}
+          <div className="pointer-events-auto order-2 flex flex-wrap items-center gap-x-6 gap-y-2.5 md:order-none md:col-span-7 md:col-start-1 md:row-start-2 lg:col-span-3 lg:col-start-10 lg:row-start-1 lg:flex-col lg:items-end lg:gap-3 lg:text-right">
             <EditorialButton
               href="/registro"
               label={t("heroPrimaryCta")}
@@ -276,110 +254,119 @@ export function LandingHero() {
             />
             <Link
               href="#plataforma"
-              className="rounded-sm border-b border-border-strong pb-0.5 text-xs font-medium text-ink-2 transition-colors hover:border-accent-text hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              className="rounded-sm border-b border-foreground/65 pb-0.5 text-xs font-medium text-foreground transition-colors hover:border-accent-text hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               {t("heroSecondaryCta")}
             </Link>
-            <p className="hidden text-xs text-muted-foreground lg:block">
-              {t("disclaimer")}
-            </p>
           </div>
 
-          {/* Scene selectors + counter + manual pause control (WCAG 2.2.2) */}
-          <div className="order-3 flex items-center justify-between gap-3 border-t border-border pt-3 md:order-none md:col-span-5 md:col-start-8 md:row-start-2 md:flex-col md:items-end md:gap-2.5 md:border-t-0 md:pt-0 lg:col-span-3 lg:col-start-1 lg:row-start-1 lg:items-start lg:gap-2.5">
-            <div className="order-2 flex items-center gap-2.5 md:order-1">
-              <span className="font-mono text-xs tracking-[0.12em] text-accent-text">
-                {activeSlide.index} / 03
-              </span>
-              <button
-                type="button"
-                onClick={() => setPausedManually((value) => !value)}
-                aria-label={
-                  pausedManually
-                    ? t("heroResumeAutoplay")
-                    : t("heroPauseAutoplay")
-                }
-                aria-pressed={pausedManually}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-background text-foreground transition-colors hover:border-burgundy hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                {pausedManually ? (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 12 12"
-                    fill="currentColor"
-                    aria-hidden="true"
-                    className="h-3 w-3"
-                  >
-                    <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
-                  </svg>
-                ) : (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 12 12"
-                    fill="currentColor"
-                    aria-hidden="true"
-                    className="h-3 w-3"
-                  >
-                    <rect x="2.5" y="2.25" width="2.2" height="7.5" />
-                    <rect x="7.3" y="2.25" width="2.2" height="7.5" />
-                  </svg>
-                )}
-              </button>
+          {/* Scene selectors + counter + manual pause control (WCAG 2.2.2) + real campus caption */}
+          <div className="pointer-events-auto order-3 flex flex-col gap-2.5 pt-1 md:order-none md:col-span-5 md:col-start-8 md:row-span-2 md:items-end md:self-end md:pt-0 md:text-right lg:col-span-4 lg:col-start-1 lg:row-span-1 lg:row-start-1 lg:items-start lg:text-left">
+            <div className="flex items-center justify-between gap-3 md:flex-col md:items-end md:gap-2.5 lg:items-start">
+              <div className="order-2 flex items-center gap-2.5 md:order-1">
+                <span className="font-mono text-xs tracking-[0.12em] text-foreground">
+                  {activeSlide.index} / 03
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPausedManually((value) => !value)}
+                  aria-label={
+                    pausedManually
+                      ? t("heroResumeAutoplay")
+                      : t("heroPauseAutoplay")
+                  }
+                  aria-pressed={pausedManually}
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-foreground/65 bg-background/40 text-foreground transition-colors hover:border-foreground hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {pausedManually ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 12 12"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="h-3 w-3"
+                    >
+                      <path d="M3 2.25v7.5L9.5 6 3 2.25Z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 12 12"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="h-3 w-3"
+                    >
+                      <rect x="2.5" y="2.25" width="2.2" height="7.5" />
+                      <rect x="7.3" y="2.25" width="2.2" height="7.5" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+
+              <div className="order-1 flex items-center gap-1.5 md:order-2 lg:gap-2">
+                {HERO_SLIDES.map((slide, idx) => {
+                  const isActive = idx === slideState.currentIndex;
+                  return (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      aria-label={t("heroSelectorLabel", {
+                        number: slide.index,
+                        title: t(slide.titleKey),
+                      })}
+                      onClick={() => selectSlide(idx)}
+                      className={cn(
+                        "group relative h-9 w-14 shrink-0 cursor-pointer overflow-hidden border bg-background transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-10 lg:w-16",
+                        isActive
+                          ? "border-foreground opacity-100"
+                          : "border-foreground/45 opacity-75 hover:opacity-100",
+                      )}
+                    >
+                      <LandingMediaFrame
+                        src={slide.src}
+                        alt={t(slide.altKey)}
+                        variant={slide.variant}
+                        objectPosition={slide.objectPosition}
+                        eager
+                        decorative
+                        imgClassName="transition-transform duration-500 group-hover:scale-105"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="order-1 flex items-center gap-1.5 md:order-2 lg:grid lg:w-full lg:max-w-[228px] lg:grid-cols-3 lg:gap-2">
-              {HERO_SLIDES.map((slide, idx) => {
-                const isActive = idx === slideState.currentIndex;
-                return (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    aria-pressed={isActive}
-                    aria-label={t("heroSelectorLabel", {
-                      number: slide.index,
-                      title: t(slide.titleKey),
-                    })}
-                    onClick={() => selectSlide(idx)}
-                    className={cn(
-                      "group relative h-9 w-12 shrink-0 cursor-pointer overflow-hidden border bg-background transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:aspect-[1.55] lg:h-auto lg:w-full",
-                      isActive
-                        ? "border-burgundy opacity-100"
-                        : "border-border-strong opacity-65 hover:opacity-100",
-                    )}
+            <p
+              data-hero-caption="true"
+              className="text-xs leading-snug text-foreground"
+            >
+              {t(activeSlide.captionKey)} ·{" "}
+              {t.rich("heroPhotoByline", {
+                author: activeSlide.photoBy,
+                source: (name) => (
+                  <a
+                    href={activeSlide.photoSource}
+                    className="rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   >
-                    <LandingMediaFrame
-                      src={slide.src}
-                      alt={t(slide.altKey)}
-                      variant={slide.variant}
-                      objectPosition={slide.objectPosition}
-                      decorative
-                      imgClassName="transition-transform duration-500 group-hover:scale-105"
-                    />
-                  </button>
-                );
+                    {name}
+                  </a>
+                ),
               })}
-            </div>
-
-            <p className="hidden text-xs leading-snug text-ink-2 lg:order-3 lg:block">
-              {t(activeSlide.captionKey)}
             </p>
           </div>
-
-          {/* Mobile-only mandatory academic disclaimer */}
-          <p className="order-4 text-xs text-muted-foreground md:hidden">
-            {t("disclaimer")}
-          </p>
         </div>
       </div>
 
-      {/* Bottom 3px burgundy progress bar */}
+      {/* Bottom 3px gold progress bar */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[3px] bg-border-strong/70"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[3px] bg-foreground/25"
       >
         <div
           key={`${slideState.transitionKey}-${autoplayPaused ? "p" : "r"}`}
-          className="landing-hero-progress-bar h-full w-full bg-burgundy"
+          className="landing-hero-progress-bar h-full w-full bg-gold-accent"
           style={{
             animationDuration: `${LANDING_MOTION.heroAutoAdvanceMs}ms`,
             animationPlayState: autoplayPaused ? "paused" : "running",

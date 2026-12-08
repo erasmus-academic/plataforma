@@ -19,7 +19,32 @@ const WEB_ROOT = path.resolve(
   "../../..",
 );
 const PUBLIC_DIR = path.join(WEB_ROOT, "public");
+const ATTRIBUTION_PATH = path.join(
+  PUBLIC_DIR,
+  "images",
+  "landing",
+  "ATTRIBUTION.md",
+);
 const DOCKERFILE_PATH = path.join(WEB_ROOT, "Dockerfile");
+
+function hasWebpExifChunk(bytes: Buffer): boolean {
+  // RIFF....WEBP followed by 4-byte chunk FourCCs + 4-byte little-endian sizes.
+  if (bytes.length < 12) return false;
+  if (
+    bytes.toString("ascii", 0, 4) !== "RIFF" ||
+    bytes.toString("ascii", 8, 12) !== "WEBP"
+  ) {
+    return false;
+  }
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const fourcc = bytes.toString("ascii", offset, offset + 4);
+    if (fourcc === "EXIF") return true;
+    const chunkSize = bytes.readUInt32LE(offset + 4);
+    offset += 8 + chunkSize + (chunkSize % 2);
+  }
+  return false;
+}
 
 function collectAllLandingMediaSlots(): readonly LandingMediaSlot[] {
   return [
@@ -59,6 +84,37 @@ describe("Landing public media assets and standalone Dockerfile (M6-06)", () => 
         statSync(absolutePath).size,
         `empty public asset for slot ${slot.id}: ${slot.src}`,
       ).toBeGreaterThan(0);
+    }
+  });
+
+  it("uses three distinct, EXIF-free campus hero WebPs with verified open licenses in ATTRIBUTION.md (#180)", () => {
+    expect(HERO_SLIDES).toHaveLength(3);
+    const sources = HERO_SLIDES.map((slide) => slide.src);
+    expect(new Set(sources).size).toBe(3);
+
+    const attribution = readFileSync(ATTRIBUTION_PATH, "utf8");
+    for (const slide of HERO_SLIDES) {
+      const filename = path.basename(slide.src as string);
+      const bytes = readFileSync(
+        path.resolve(PUBLIC_DIR, (slide.src as string).slice(1)),
+      );
+      expect(
+        hasWebpExifChunk(bytes),
+        `${filename} must not embed EXIF metadata`,
+      ).toBe(false);
+
+      const row = attribution
+        .split(/\r?\n/)
+        .find((line) => line.startsWith(`| \`${filename}\` |`));
+      expect(
+        row,
+        `${filename} must be attributed in ATTRIBUTION.md`,
+      ).toBeTruthy();
+      expect(row).toMatch(
+        /\[(CC0 1\.0|CC BY [234]\.0|Public domain[^\]]*)\]\(https:\/\//i,
+      );
+      expect(row).not.toMatch(/\b(SA|NC|ND)\b/);
+      expect(row).toContain("https://commons.wikimedia.org/wiki/File:");
     }
   });
 

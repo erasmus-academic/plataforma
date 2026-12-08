@@ -34,6 +34,8 @@ export interface HeroSlideConfig extends LandingMediaSlot {
   index: string;
   titleKey: HomeMessageKey;
   captionKey: HomeMessageKey;
+  photoBy: string;
+  photoSource: string;
 }
 
 export interface ShowcaseSceneConfig extends LandingMediaSlot {
@@ -85,31 +87,39 @@ export const HERO_SLIDES = [
     id: "hero-01",
     index: "01",
     src: "/images/landing/hero-01.webp",
-    objectPosition: "50% 42%",
+    objectPosition: "62% 52%",
     variant: "cloister-arches",
     altKey: "heroSlide1Alt",
     titleKey: "heroSlide1Title",
     captionKey: "heroSlide1Caption",
+    photoBy: "Guilhem Vellut",
+    photoSource:
+      "https://commons.wikimedia.org/wiki/File:Maison_Internationale_@_Cit%C3%A9_internationale_universitaire_@_Paris_(32313304432).jpg",
   },
   {
     id: "hero-02",
     index: "02",
     src: "/images/landing/hero-02.webp",
-    objectPosition: "50% 38%",
+    objectPosition: "42% 50%",
     variant: "campus-courtyard",
     altKey: "heroSlide2Alt",
     titleKey: "heroSlide2Title",
     captionKey: "heroSlide2Caption",
+    photoBy: "ESO",
+    photoSource: "https://www.eso.org/public/images/esopia00001sites/",
   },
   {
     id: "hero-03",
     index: "03",
     src: "/images/landing/hero-03.webp",
-    objectPosition: "50% 45%",
+    objectPosition: "48% 50%",
     variant: "reading-room",
     altKey: "heroSlide3Alt",
     titleKey: "heroSlide3Title",
     captionKey: "heroSlide3Caption",
+    photoBy: "1904.CC",
+    photoSource:
+      "https://commons.wikimedia.org/wiki/File:UNIL_Dorigny_Unicentre.jpg",
   },
 ] as const satisfies readonly HeroSlideConfig[];
 

@@ -221,9 +221,12 @@ export function LandingFooter() {
           <p className="text-xs font-medium text-foreground">
             {t("disclaimer")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <a
+            href="/images/landing/ATTRIBUTION.md"
+            className="rounded-sm text-xs text-muted-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
             {t("footerPhotoCredit")}
-          </p>
+          </a>
         </div>
       </div>
     </footer>
