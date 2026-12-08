@@ -32,7 +32,7 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 describe("robots.txt parsing and evaluation", () => {
   it("exposes a polite User-Agent with the project URL", () => {
     expect(DEFAULT_USER_AGENT).toContain(DEFAULT_BOT_NAME);
-    expect(DEFAULT_USER_AGENT).toContain("https://github.com/erasmus-academic");
+    expect(DEFAULT_USER_AGENT).toContain("https://github.com/erasmust/plataforma");
   });
 
   it("applies longest-match precedence, Allow-over-Disallow ties and Crawl-delay", () => {
