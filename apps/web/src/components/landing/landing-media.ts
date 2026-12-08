@@ -123,14 +123,6 @@ export const HERO_SLIDES = [
   },
 ] as const satisfies readonly HeroSlideConfig[];
 
-export const MANIFESTO_MEDIA: LandingMediaSlot = {
-  id: "manifesto-01",
-  src: "/images/landing/manifesto-01.webp",
-  objectPosition: "50% 45%",
-  variant: "desk-blueprint",
-  altKey: "manifestoMediaAlt",
-};
-
 export const SHOWCASE_INTRO_MEDIA: LandingMediaSlot = {
   id: "showcase-intro",
   src: "/images/landing/showcase-intro.webp",
