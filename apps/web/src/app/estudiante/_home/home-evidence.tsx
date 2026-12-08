@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Button } from "../../../components/ui/button";
+import { AddToProposal } from "./add-to-proposal";
 import { AnalyzedAt } from "./analyzed-at";
 import { formatBalanceCredits } from "./destinations";
 import { type EvidenceView, evidenceView, type RuleView } from "./matrix";
 import { EvidenceRegion } from "./matrix-keyboard";
-import { ProposalMark, STATUS_TEXT, StatusIcon } from "./status-icon";
+import { STATUS_TEXT, StatusIcon } from "./status-icon";
 import type { StudentHome } from "./types";
 
 const KNOWN_REASONS = new Set([
@@ -212,16 +213,28 @@ async function BlockEvidence({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2.5 pt-1">
-        {ev.inProposal ? (
-          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-text">
-            <ProposalMark />
-            {t("inProposal")}
-          </span>
+      <div className="flex flex-col gap-2.5 pt-1">
+        <AddToProposal
+          add={ev.add}
+          inProposal={ev.inProposal}
+          draftHref={ev.draftHref}
+          destination={ev.destination}
+          blockIndex={ev.blockIndex}
+          originTitles={ev.originTitles}
+        >
+          <Button
+            asChild
+            variant={ev.add ? "outline" : "default"}
+            className="min-h-10 rounded-[9px] px-4"
+          >
+            <Link href={ev.engineHref}>{t("openEngine")}</Link>
+          </Button>
+        </AddToProposal>
+        {ev.cannotAdd ? (
+          <p className="text-[13px] text-pretty text-muted-foreground">
+            {t("cannotAdd")}
+          </p>
         ) : null}
-        <Button asChild className="min-h-10 rounded-[9px] px-4">
-          <Link href={ev.engineHref}>{t("openEngine")}</Link>
-        </Button>
       </div>
     </div>
   );

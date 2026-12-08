@@ -1,0 +1,195 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useState } from "react";
+import { Button } from "../../../components/ui/button";
+import { ProposalMark } from "./status-icon";
+
+/**
+ * «Añadir a mi propuesta» in the evidence of the student home (M6-05,
+ * canvas InicioV2). Adds the whole block to the draft of the destination in
+ * focus through POST /api/estudiante/propuestas/bloques, then refreshes the
+ * server render, which marks the cell and updates «Tu propuesta». It never
+ * saves a version: the message says so.
+ */
+
+type Add = {
+  analysisId: string;
+  blockId: string;
+  expectedRevision: number | null;
+  conflictBlock: number | null;
+};
+
+type Overlap = { blockId: string; origin: string[]; destination: string[] };
+
+type State =
+  | { kind: "idle" }
+  | { kind: "pending" }
+  | { kind: "added"; created: boolean }
+  | { kind: "overlap"; overlaps: Overlap[] }
+  | { kind: "conflict" | "not_ready" | "error" };
+
+const join = (titles: string[]) => titles.join(" + ");
+
+export function AddToProposal({
+  add,
+  inProposal,
+  draftHref,
+  destination,
+  blockIndex,
+  originTitles,
+  children,
+}: {
+  add: Add | null;
+  inProposal: boolean;
+  draftHref: string | null;
+  destination: string;
+  blockIndex: number;
+  originTitles: string[];
+  /** Secondary actions beside the button (the engine link). */
+  children?: ReactNode;
+}) {
+  const t = useTranslations("StudentHomeAddToProposal");
+  const router = useRouter();
+  const [state, setState] = useState<State>({ kind: "idle" });
+
+  async function send(replaceBlockIds: string[] = []) {
+    if (!add) return;
+    setState({ kind: "pending" });
+    try {
+      const response = await fetch("/api/estudiante/propuestas/bloques", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          analysisId: add.analysisId,
+          blockId: add.blockId,
+          expectedRevision: add.expectedRevision,
+          replaceBlockIds,
+        }),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+        draftId?: string;
+        created?: boolean;
+        overlaps?: Overlap[];
+      } | null;
+      if (response.ok && payload?.draftId) {
+        setState({ kind: "added", created: payload.created === true });
+      } else if (payload?.error === "overlap" && payload.overlaps) {
+        setState({ kind: "overlap", overlaps: payload.overlaps });
+        return;
+      } else if (
+        payload?.error === "conflict" ||
+        payload?.error === "not_ready"
+      ) {
+        setState({ kind: payload.error });
+      } else {
+        setState({ kind: "error" });
+        return;
+      }
+      // The draft (or the analysis) is not what this page showed: ask the
+      // server for the current page, which also marks the cell when added.
+      router.refresh();
+    } catch {
+      setState({ kind: "error" });
+    }
+  }
+
+  const showAdd = add !== null && !inProposal && state.kind !== "overlap";
+  const label =
+    add?.expectedRevision === null
+      ? t("create")
+      : originTitles.length > 1
+        ? t("addBlock", { index: blockIndex, courses: join(originTitles) })
+        : t("add");
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {inProposal ? (
+        <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium text-accent-text">
+          <span className="inline-flex items-center gap-1.5">
+            <ProposalMark />
+            {t("inProposal")}
+          </span>
+          {draftHref ? (
+            <Link
+              href={draftHref}
+              className="rounded-sm text-[13.5px] underline underline-offset-4 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("openDraft")}
+            </Link>
+          ) : null}
+        </span>
+      ) : null}
+
+      {showAdd && add.conflictBlock ? (
+        <p className="text-[13px] text-pretty text-muted-foreground">
+          {t("conflictHint", { index: add.conflictBlock })}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {showAdd ? (
+          <Button
+            type="button"
+            onClick={() => send()}
+            disabled={state.kind === "pending"}
+            aria-busy={state.kind === "pending"}
+            className="h-auto min-h-10 rounded-[9px] px-4 py-2 text-left whitespace-normal"
+          >
+            {state.kind === "pending" ? t("adding") : label}
+          </Button>
+        ) : null}
+        {children}
+      </div>
+
+      {state.kind === "overlap" ? (
+        <div className="flex flex-col gap-2.5 rounded-md border border-status-conditional-border bg-status-conditional-bg px-3.5 py-3">
+          <p className="text-[13.5px] text-pretty text-foreground">
+            {t("overlap", { count: state.overlaps.length })}
+          </p>
+          <ul className="flex flex-col gap-1 text-[13px] text-ink-2">
+            {state.overlaps.map((o) => (
+              <li key={o.blockId}>
+                {join(o.origin)} <span aria-hidden="true">↔</span>
+                <span className="sr-only"> {t("versus")} </span>
+                {join(o.destination)}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              onClick={() => send(state.overlaps.map((o) => o.blockId))}
+              className="min-h-10 rounded-[9px] px-4"
+            >
+              {t("replace", { count: state.overlaps.length })}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setState({ kind: "idle" })}
+              className="min-h-10 rounded-[9px] px-4"
+            >
+              {t("cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <p
+        role="status"
+        className="text-[13px] text-pretty text-ink-2 empty:hidden"
+      >
+        {state.kind === "added"
+          ? t(state.created ? "createdDone" : "addedDone", { destination })
+          : state.kind === "conflict" ||
+              state.kind === "not_ready" ||
+              state.kind === "error"
+            ? t(state.kind)
+            : null}
+      </p>
+    </div>
+  );
+}
