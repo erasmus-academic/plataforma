@@ -8,7 +8,7 @@ import {
   selectOneCurrentEditionPerCourse,
 } from "@ea/engine";
 import type { Actor } from "@ea/identity";
-import { listInstitutionsByIds } from "@ea/institutions";
+import { getPublicDegree, listInstitutionsByIds } from "@ea/institutions";
 import {
   getStudentContext,
   listDestinationInterests,
@@ -75,12 +75,19 @@ export async function getStudentHome(
     .filter((a) => destinationIds.includes(a.destinationInstitutionId))
     .flatMap((a) => a.blocks);
 
+  // «Empieza aquí» names the student's university and degree; once the home
+  // is under way nothing shows them, so they are not read.
+  const firstVisit =
+    context !== null &&
+    (context.originCourseIds.length === 0 || interests.length === 0);
+
   const [
     rawOriginEditions,
     screeningResult,
     institutions,
     editions,
     fragments,
+    degree,
   ] = await Promise.all([
     context && context.originCourseIds.length > 0
       ? listCurrentAnalysisEditions({
@@ -101,6 +108,9 @@ export async function getStudentHome(
     listFragmentsByIds(
       latestBlocks.flatMap((b) => b.claims.map((c) => c.fragmentId)),
     ),
+    firstVisit
+      ? getPublicDegree(context.institutionId, context.degreeId)
+      : Promise.resolve(null),
   ]);
   const screening = unwrap("screening", screeningResult).screening;
 
@@ -109,6 +119,8 @@ export async function getStudentHome(
     query,
     context: context
       ? {
+          institutionName: degree?.institution.name ?? null,
+          degreeName: degree?.name ?? null,
           academicYear: context.academicYear,
           period: context.period,
           languages: context.languages,

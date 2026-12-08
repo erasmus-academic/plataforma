@@ -82,7 +82,13 @@ function home(over: Partial<StudentHome> = {}): StudentHome {
   return {
     asOf: "2026-12-06",
     state: "en_marcha",
-    context: { academicYear: "2026-27", period: "S2", languages: ["Inglés"] },
+    context: {
+      institutionName: null,
+      degreeName: null,
+      academicYear: "2026-27",
+      period: "S2",
+      languages: ["Inglés"],
+    },
     origin: { courses, creditsTotal: "30", creditsSystem: "ECTS" },
     nextStep: { rule: "crear_borrador", destinationId: "bo", draftId: null },
     alerts: [],

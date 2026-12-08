@@ -173,6 +173,9 @@ export type StudentHome = {
   asOf: string;
   state: HomeState;
   context: {
+    /** Names for the first visit only; null once the home is «en marcha». */
+    institutionName: string | null;
+    degreeName: string | null;
     academicYear: string | null;
     period: MobilityPeriod;
     languages: string[];
