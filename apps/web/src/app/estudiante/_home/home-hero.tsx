@@ -38,12 +38,17 @@ function Figure({ children }: { children: ReactNode }) {
   );
 }
 
+/** Destination in focus inside the headline (canvas Main: accent). */
+function Place({ children }: { children: ReactNode }) {
+  return <span className="text-accent-text">{children}</span>;
+}
+
 /** Bookmark of the brand on the next-step card (decorative). */
 function Bookmark() {
   return (
     <svg
-      width="20"
-      height="27"
+      width="22"
+      height="30"
       viewBox="0 0 30 40"
       aria-hidden="true"
       className="absolute -top-px right-[22px]"
@@ -57,6 +62,7 @@ function Bookmark() {
 async function HeadlineText({ headline }: { headline: Headline }) {
   const t = await getTranslations("StudentHomeHeadline");
   const num = (chunks: ReactNode) => <Figure>{chunks}</Figure>;
+  const dest = (chunks: ReactNode) => <Place>{chunks}</Place>;
   switch (headline.kind) {
     case "sin_contexto":
     case "sin_asignaturas":
@@ -80,6 +86,7 @@ async function HeadlineText({ headline }: { headline: Headline }) {
           notEvaluated: formatCredits(headline.notEvaluated),
           total: formatCredits(headline.total),
           num,
+          dest,
         }),
         sub: [t("parcialSub")],
       };
@@ -90,22 +97,25 @@ async function HeadlineText({ headline }: { headline: Headline }) {
         recommended: formatCredits(headline.recommended),
         total: formatCredits(headline.total),
         num,
+        dest,
       };
       if (headline.needsReview)
         return {
           title: t.rich("resultadoReview", values),
           sub: [t("resultadoReviewSub")],
         };
+      // Canvas Main order: what is left to cover, then what is conditional.
       const sub: string[] = [];
-      if (details.conditional)
-        sub.push(
-          t("conditional", { credits: formatCredits(headline.conditional) }),
-        );
       if (details.uncovered)
         sub.push(
           t("uncovered", {
+            credits: formatCredits(headline.uncovered),
             courses: listFormat.format(headline.uncoveredTitles),
           }),
+        );
+      if (details.conditional)
+        sub.push(
+          t("conditional", { credits: formatCredits(headline.conditional) }),
         );
       if (details.notEvaluated)
         sub.push(
@@ -117,9 +127,9 @@ async function HeadlineText({ headline }: { headline: Headline }) {
         sub.push(t("allCovered"));
       return {
         title: details.noneRecommended
-          ? t("resultadoNone", {
+          ? t.rich("resultadoNone", {
               destination: headline.destination,
-              total: formatCredits(headline.total),
+              dest,
             })
           : t.rich("resultado", values),
         sub,
@@ -139,10 +149,10 @@ async function NextStepCard({ home }: { home: StudentHome }) {
   return (
     <aside
       aria-labelledby="proximo-paso"
-      className="relative flex max-w-[440px] flex-[1_1_300px] flex-col gap-2 rounded-lg border bg-surface px-[22px] pt-5 pb-[18px]"
+      className="relative flex max-w-[440px] flex-[1_1_300px] flex-col gap-2 overflow-hidden rounded-lg border bg-surface px-[22px] pt-5 pb-[18px]"
     >
       <Bookmark />
-      <p className="font-mono text-xs tracking-[0.06em] text-gold-text uppercase">
+      <p className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
         {t("label")}
       </p>
       <h2
@@ -151,12 +161,12 @@ async function NextStepCard({ home }: { home: StudentHome }) {
       >
         {t(`${view.rule}Title`, values)}
       </h2>
-      <p className="text-[13px] text-pretty text-muted-foreground">
+      <p className="text-[13.5px] text-pretty text-muted-foreground">
         {t(`${view.rule}Body`, values)}
       </p>
       {view.primary ? (
         <div className="mt-1.5 flex flex-wrap gap-2">
-          <Button asChild className="min-h-10 rounded-md px-4">
+          <Button asChild className="min-h-10 rounded-[9px] px-4">
             {view.primary.kind === "internal" ? (
               <Link href={view.primary.href}>{cta}</Link>
             ) : (
@@ -193,7 +203,7 @@ export async function HomeHero({
   return (
     <>
       {home.context?.academicYear ? (
-        <p className="font-mono text-xs text-muted-foreground">
+        <p className="font-mono text-xs tracking-[0.06em] text-muted-foreground uppercase">
           {t("eyebrow", {
             year: formatAcademicYear(home.context.academicYear),
             period: home.context.period,
@@ -204,18 +214,18 @@ export async function HomeHero({
         aria-labelledby="titular"
         className="flex flex-wrap items-end gap-8"
       >
-        <div className="flex min-w-0 flex-[999_1_460px] flex-col gap-3">
-          <p className="text-base text-muted-foreground">
+        <div className="flex min-w-0 flex-[999_1_480px] flex-col gap-3.5">
+          <p className="text-[15px] text-muted-foreground">
             {t("greeting", { part: greetingFor(now) })}
           </p>
           <h1
             id="titular"
-            className="max-w-[21em] font-serif text-[clamp(30px,3.4vw,42px)] leading-[1.15] font-semibold tracking-[-0.01em] text-balance text-foreground [font-variant-numeric:lining-nums]"
+            className="max-w-[19em] font-serif text-[clamp(30px,3.6vw,48px)] leading-[1.12] font-semibold tracking-[-0.01em] text-balance text-foreground [font-variant-numeric:lining-nums]"
           >
             {title}
           </h1>
           {sub.length > 0 ? (
-            <p className="max-w-[36em] font-serif text-xl leading-[1.4] text-pretty text-ink-2 [font-variant-numeric:lining-nums]">
+            <p className="max-w-[34em] font-serif text-[clamp(18px,1.6vw,22px)] leading-[1.4] text-pretty text-ink-2 [font-variant-numeric:lining-nums]">
               {sub.join(" ")}
             </p>
           ) : null}

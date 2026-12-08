@@ -4,13 +4,28 @@ import { formatBalanceCredits } from "./destinations";
 import { HomeEvidence } from "./home-evidence";
 import { type CellView, type MatrixView, matrixView } from "./matrix";
 import { MatrixGrid } from "./matrix-keyboard";
-import { ProposalMark, STATUS_TEXT, StatusIcon } from "./status-icon";
+import {
+  ProposalMark,
+  STATUS_CELL,
+  STATUS_TEXT,
+  StatusIcon,
+  TabBookmark,
+} from "./status-icon";
 import type { StudentHome } from "./types";
 
 const listFormat = new Intl.ListFormat("es", {
   style: "long",
   type: "conjunction",
 });
+const countryNames = new Intl.DisplayNames("es", { type: "region" });
+
+function countryName(code: string): string {
+  try {
+    return code ? (countryNames.of(code) ?? code) : "";
+  } catch {
+    return code;
+  }
+}
 
 async function CellBody({
   cell,
@@ -89,10 +104,8 @@ async function CellBody({
 
 function cellClass(cell: CellView) {
   return [
-    "flex h-full min-h-[76px] w-full flex-col items-start gap-[3px] rounded-md border px-2.5 py-[9px] text-left transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-    cell.status === "sin_cubrir"
-      ? "border-dashed border-border-strong bg-transparent"
-      : "bg-surface",
+    "flex h-full min-h-[84px] w-full flex-col items-start gap-1 rounded-md border px-[11px] py-2.5 text-left transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(.2,.7,.2,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:hover:-translate-y-px",
+    STATUS_CELL[cell.status],
     cell.selected
       ? "shadow-[0_0_0_2px_var(--surface),0_0_0_4px_var(--focus)]"
       : "",
@@ -108,11 +121,11 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
   return (
     <MatrixGrid
       label={label}
-      className="w-full table-fixed border-separate border-spacing-1.5 p-0.5"
-      minWidth={196 + n * 156}
+      className="w-full table-fixed border-separate border-spacing-1.5"
+      minWidth={166 + n * 128}
     >
       <colgroup>
-        <col className="w-[190px]" />
+        <col className="w-[160px]" />
         {view.columns.map((c) => (
           <col key={c.id} />
         ))}
@@ -121,7 +134,7 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
         <tr>
           <th
             scope="col"
-            className="sticky left-0 z-10 bg-surface px-2 py-1.5 text-left align-bottom text-xs font-normal text-muted-foreground"
+            className="sticky left-0 z-10 bg-surface px-2 py-1.5 text-left align-bottom font-mono text-xs font-normal tracking-[0.06em] text-gold-text uppercase"
           >
             {t("originHeader")}
           </th>
@@ -130,14 +143,27 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
               key={c.id}
               scope="col"
               aria-current={c.current ? "true" : undefined}
-              className={`rounded-sm px-2.5 pt-2 pb-2.5 text-left align-bottom ${c.current ? "bg-background shadow-[inset_0_-2px_0_var(--accent-text)]" : ""}`}
+              className="p-0 text-left align-bottom font-normal"
             >
-              <span className="block text-sm font-semibold text-foreground">
-                {c.name}
-              </span>
-              <span className="block text-xs font-normal text-muted-foreground">
-                {t("coverage", { value: c.coverage ?? "desconocida" })}
-              </span>
+              <Link
+                href={c.href}
+                scroll={false}
+                tabIndex={-1}
+                className={`flex flex-col items-start gap-0.5 rounded-md px-2.5 pt-2.5 pb-3 hover:bg-background ${c.current ? "bg-background shadow-[inset_0_-2px_0_var(--burgundy)]" : ""}`}
+              >
+                <span className="flex items-center gap-1.5 text-sm leading-[1.3] font-semibold text-foreground">
+                  <TabBookmark on={c.current} size={10} />
+                  {c.name}
+                </span>
+                {c.country ? (
+                  <span className="text-xs leading-[1.3] text-muted-foreground">
+                    {countryName(c.country)}
+                  </span>
+                ) : null}
+                <span className="font-mono text-xs text-muted-foreground">
+                  {t("coverage", { value: c.coverage ?? "desconocida" })}
+                </span>
+              </Link>
             </th>
           ))}
         </tr>
@@ -147,7 +173,7 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
           <tr key={row.courseId}>
             <th
               scope="row"
-              className="sticky left-0 z-10 border-t border-stone bg-surface p-2 text-left align-middle font-normal"
+              className="sticky left-0 z-10 border-t border-stone bg-surface px-2 py-2.5 text-left align-middle font-normal"
             >
               <span className="block text-sm leading-[1.3] font-medium text-foreground">
                 {row.title}
@@ -247,24 +273,32 @@ export async function HomeMatrix({ home }: { home: StudentHome }) {
   return (
     <section
       aria-labelledby="matriz"
-      className="flex flex-wrap items-start gap-6"
+      className="flex flex-wrap items-start gap-7"
     >
-      <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
+      <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
-          <h2
-            id="matriz"
-            className="font-serif text-xl font-semibold text-foreground"
-          >
-            {t("title")}
-          </h2>
+          <div>
+            <h2
+              id="matriz"
+              className="font-serif text-[26px] leading-tight font-semibold text-foreground"
+            >
+              {t("title")}
+            </h2>
+            <p className="mt-0.5 text-[13.5px] text-muted-foreground">
+              {t("subtitle", {
+                courses: view.rows.length,
+                destinations: view.columns.length,
+              })}
+            </p>
+          </div>
           <Link
             href={engineHref}
-            className="inline-flex min-h-6 items-center rounded-sm text-[13px] font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex min-h-6 items-center rounded-sm text-[13.5px] font-medium text-accent-text underline underline-offset-4 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {t("openEngine")}
           </Link>
         </div>
-        <div className="hidden overflow-x-auto rounded-lg border bg-surface md:block">
+        <div className="hidden overflow-x-auto rounded-lg border bg-surface p-1 md:block">
           <Grid view={view} label={t("gridLabel")} />
         </div>
         <MobileList view={view} />
