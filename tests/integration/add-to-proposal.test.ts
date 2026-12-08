@@ -1,0 +1,238 @@
+import { closeDb } from "@ea/db";
+import { listDestinationAnalyses } from "@ea/engine";
+import { getAuth, loadUserActorByEmail } from "@ea/identity";
+import { closeJobs } from "@ea/jobs";
+import {
+  deleteProposalDraft,
+  listProposalDrafts,
+  listProposalVersions,
+  saveProposalDraft,
+} from "@ea/mobility";
+import { afterAll, describe, expect, it } from "vitest";
+import { POST as addBlockRoute } from "../../apps/web/src/app/api/estudiante/propuestas/bloques/route.ts";
+import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
+import {
+  closeSql,
+  cookieHeaders,
+  newEmail,
+  PASSWORD,
+  verificationTokenFor,
+} from "./helpers.ts";
+
+// «Añadir a mi propuesta» (M6-05) on the fictitious seed:demo scenario:
+// Bologna has a draft with its first and third blocks (revision 2, one saved
+// version), Brno's analysis needs review and Łódź is still queued.
+
+afterAll(async () => {
+  await closeJobs();
+  await closeDb();
+  await closeSql();
+});
+
+async function verifiedAccount(): Promise<string> {
+  const email = newEmail();
+  await getAuth().api.signUpEmail({
+    body: { email, password: PASSWORD, name: "" },
+  });
+  await getAuth().api.verifyEmail({
+    query: { token: verificationTokenFor(email) },
+  });
+  return email;
+}
+
+async function signInHeaders(email: string): Promise<Headers> {
+  const { headers } = await getAuth().api.signInEmail({
+    body: { email, password: PASSWORD },
+    returnHeaders: true,
+  });
+  return cookieHeaders(headers);
+}
+
+function post(headers: Headers | undefined, body: unknown): Promise<Response> {
+  const h = new Headers(headers);
+  h.set("content-type", "application/json");
+  return addBlockRoute(
+    new Request("http://localhost:3000/api/estudiante/propuestas/bloques", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+describe("add a block to the proposal from the evidence (M6-05)", () => {
+  it("adds whole blocks with revision checks, overlap warnings and permissions, and never saves a version", async () => {
+    const email = await verifiedAccount();
+    const seeded = await seedDemo(email, new Date());
+    const [bo, br, lo] = seeded.destinations;
+    const actor = await loadUserActorByEmail(email);
+    const headers = await signInHeaders(email);
+
+    const analyses = await listDestinationAnalyses(actor);
+    if (!analyses.ok) throw new Error(analyses.error);
+    const latest = (destination: string | undefined) =>
+      analyses.analyses
+        .filter((a) => a.destinationInstitutionId === destination)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    const boAnalysis = latest(bo);
+    const [bo1, bo2] = boAnalysis?.blocks ?? [];
+    if (!boAnalysis || !bo1 || !bo2) throw new Error("bologna analysis");
+
+    const draftFor = async (destination: string | undefined) => {
+      const drafts = await listProposalDrafts(actor);
+      if (!drafts.ok) throw new Error(drafts.error);
+      return drafts.drafts.find(
+        (d) => d.destinationInstitutionId === destination,
+      );
+    };
+    const versionCount = async () => {
+      const versions = await listProposalVersions(actor);
+      if (!versions.ok) throw new Error(versions.error);
+      return versions.versions.length;
+    };
+    const draft = await draftFor(bo);
+    if (!draft) throw new Error("bologna draft");
+    expect(draft.revision).toBe(2);
+    expect(await versionCount()).toBe(1);
+
+    const add = { analysisId: boAnalysis.id, blockId: bo2.id };
+
+    // Not signed in, a malformed body or fields that are not allowed.
+    expect((await post(undefined, add)).status).toBe(401);
+    expect((await post(headers, { ...add, blockId: "" })).status).toBe(400);
+    expect(
+      (await post(headers, { ...add, expectedRevision: 2, title: "x" })).status,
+    ).toBe(400);
+    expect((await post(headers, { ...add, analysisId: "nope" })).status).toBe(
+      400,
+    );
+
+    // A stale revision (another tab saved meanwhile) changes nothing.
+    const stale = await post(headers, { ...add, expectedRevision: 1 });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({
+      error: "conflict",
+      currentRevision: 2,
+    });
+    // Neither does thinking there is no draft when there is one.
+    expect((await post(headers, add)).status).toBe(409);
+
+    // Redes I, with its doubt, is added whole; no version is saved.
+    const added = await post(headers, { ...add, expectedRevision: 2 });
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject({
+      outcome: "added",
+      draftId: draft.id,
+      revision: 3,
+      created: false,
+      replaced: [],
+    });
+    const afterAdd = await draftFor(bo);
+    expect(afterAdd?.blocks.map((b) => b.id)).toEqual([
+      ...draft.blocks.map((b) => b.id),
+      bo2.id,
+    ]);
+    const addedBlock = afterAdd?.blocks.at(-1);
+    expect(addedBlock?.analysisId).toBe(boAnalysis.id);
+    expect(addedBlock?.status).toBe(bo2.status);
+    expect(addedBlock?.citations.length).toBeGreaterThan(0);
+    expect(afterAdd?.doubts.some((d) => d.blockId === bo2.id)).toBe(true);
+    expect(await versionCount()).toBe(1);
+
+    // Adding it again is a no-op.
+    const again = await post(headers, { ...add, expectedRevision: 3 });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      outcome: "already_included",
+      revision: 3,
+    });
+
+    // A hand-made block that already covers Estadística II overlaps with the
+    // first block of the analysis: the student has to agree to replace it.
+    const manual = {
+      ...draft.blocks[0],
+      id: "manual-est",
+      analysisId: null,
+    };
+    const withManual = await saveProposalDraft(
+      actor,
+      {
+        academicYear: draft.academicYear,
+        period: draft.period,
+        title: draft.title,
+        expectedRevision: 3,
+        blocks: [manual, ...(afterAdd?.blocks.slice(1) ?? [])],
+        doubts: afterAdd?.doubts ?? [],
+      },
+      { draftId: draft.id },
+    );
+    if (!withManual.ok) throw new Error(withManual.error);
+    const first = { analysisId: boAnalysis.id, blockId: bo1.id };
+    const overlap = await post(headers, { ...first, expectedRevision: 4 });
+    expect(overlap.status).toBe(409);
+    expect(await overlap.json()).toMatchObject({
+      error: "overlap",
+      currentRevision: 4,
+      overlaps: [{ blockId: "manual-est" }],
+    });
+    const replaced = await post(headers, {
+      ...first,
+      expectedRevision: 4,
+      replaceBlockIds: ["manual-est"],
+    });
+    expect(replaced.status).toBe(200);
+    expect(await replaced.json()).toMatchObject({
+      outcome: "added",
+      revision: 5,
+      replaced: ["manual-est"],
+    });
+    const afterReplace = await draftFor(bo);
+    expect(afterReplace?.blocks.map((b) => b.id)).not.toContain("manual-est");
+    expect(afterReplace?.blocks.map((b) => b.id)).toContain(bo1.id);
+
+    // Brno's guide changed (needs review) and Łódź is queued: not addable.
+    for (const destination of [br, lo]) {
+      const analysis = latest(destination);
+      if (!analysis) throw new Error("analysis");
+      const res = await post(headers, {
+        analysisId: analysis.id,
+        blockId: analysis.blocks[0]?.id ?? "none",
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "not_ready" });
+    }
+    // A block that is not in the analysis.
+    expect(
+      (
+        await post(headers, {
+          analysisId: boAnalysis.id,
+          blockId: "not-a-block",
+          expectedRevision: 5,
+        })
+      ).status,
+    ).toBe(400);
+
+    // Another student cannot add from this analysis, nor learn about it.
+    const other = await verifiedAccount();
+    const otherHeaders = await signInHeaders(other);
+    const foreign = await post(otherHeaders, { ...add, expectedRevision: 5 });
+    expect(foreign.status).toBe(403);
+    expect(await foreign.json()).toEqual({ error: "forbidden" });
+    expect((await draftFor(bo))?.revision).toBe(5);
+
+    // Without a draft, adding creates one with the default title.
+    const removed = await deleteProposalDraft(actor, draft.id);
+    if (!removed.ok) throw new Error(removed.error);
+    const created = await post(headers, add);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({
+      outcome: "added",
+      revision: 1,
+      created: true,
+    });
+    const fresh = await draftFor(bo);
+    expect(fresh?.title).toBe("Propuesta para Bolonia (demostración)");
+    expect(fresh?.blocks.map((b) => b.id)).toEqual([bo2.id]);
+    expect(await versionCount()).toBe(1);
+  });
+});
