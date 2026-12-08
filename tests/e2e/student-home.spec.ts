@@ -1,10 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
+import { closeDb } from "@ea/db";
+import { closeJobs } from "@ea/jobs";
 import { expect, type Page } from "@playwright/test";
+import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
 import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
 
-// Student home, block 1 (M6-04): headline and next step for a new account.
-// The states with destinations and analyses are covered by the unit tests of
-// _home/hero.ts and the seed:demo integration test.
+// Student home (M6-04). A new account sees blocks 1 and 2; with the
+// fictitious scenario of seed:demo (M6-03b) it also sees the destination
+// tabs, the credit balance, the matrix and the evidence. Every state is
+// covered by the unit tests of _home and the seed:demo integration test.
+
+test.afterAll(async () => {
+  await closeJobs();
+  await closeDb();
+});
 
 async function expectNoAxeViolations(page: Page) {
   const { violations } = await new AxeBuilder({ page })
@@ -59,6 +68,62 @@ test.describe("student home, block 1 (M6-04)", () => {
     const headlineBox = await headline.boundingBox();
     const stepBox = await step.boundingBox();
     expect(stepBox?.y ?? 0).toBeGreaterThan(headlineBox?.y ?? 0);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("student home with the demo scenario (M6-04, blocks 3 and 4)", () => {
+  test("destinations, balance, matrix and evidence work with the keyboard, in light and dark", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const tabs = page.getByRole("navigation", { name: "Destino en foco" });
+    await expect(
+      tabs.getByRole("link", { name: /^Bolonia \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+    await expect(
+      page.getByRole("heading", { name: "Créditos en Bolonia (demostración)" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: /18,0 ECTS recomendada/ }),
+    ).toBeVisible();
+
+    const matrix = page.getByRole("table", {
+      name: "Tus asignaturas en cada destino",
+    });
+    await expect(matrix).toBeVisible();
+    const evidence = page.getByRole("complementary", {
+      name: "Redes I ↔ Reti di Calcolatori",
+    });
+    await expect(evidence.getByText("Dudas para coordinación")).toBeVisible();
+    await expect(evidence.getByText("Normas de tu centro")).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    // Arrows move between cells, Enter opens the evidence, Escape goes back.
+    await matrix.locator('[data-cell][aria-current="true"]').focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    const heading = page.locator("#evidencia");
+    await expect(heading).toHaveText(
+      "Redes I ↔ Computer Communications and Networks",
+    );
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(
+      matrix.getByRole("link", { name: /^Redes I en Brno/ }),
+    ).toBeFocused();
+    await expect(
+      tabs.getByRole("link", { name: /^Brno \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await expect(matrix).toBeVisible();
     await expectNoAxeViolations(page);
   });
 });
