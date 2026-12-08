@@ -3,7 +3,6 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Button } from "../../../components/ui/button";
 import {
-  formatAcademicYear,
   formatCredits,
   greetingFor,
   type Headline,
@@ -202,37 +201,27 @@ export async function HomeHero({
   const headline = headlineFor(home);
   const { title, sub } = await HeadlineText({ headline });
   return (
-    <>
-      {home.context?.academicYear ? (
-        <p className="font-mono text-xs tracking-[0.06em] text-muted-foreground uppercase">
-          {t("eyebrow", {
-            year: formatAcademicYear(home.context.academicYear),
-            period: home.context.period,
-          })}
+    <section
+      aria-labelledby="titular"
+      className="flex flex-wrap items-end gap-8"
+    >
+      <div className="flex min-w-0 flex-[999_1_480px] flex-col gap-3.5">
+        <p className="text-[15px] text-muted-foreground">
+          {t("greeting", { part: greetingFor(now) })}
         </p>
-      ) : null}
-      <section
-        aria-labelledby="titular"
-        className="flex flex-wrap items-end gap-8"
-      >
-        <div className="flex min-w-0 flex-[999_1_480px] flex-col gap-3.5">
-          <p className="text-[15px] text-muted-foreground">
-            {t("greeting", { part: greetingFor(now) })}
+        <h1
+          id="titular"
+          className="max-w-[19em] font-serif text-[clamp(30px,3.6vw,48px)] leading-[1.12] font-semibold tracking-[-0.01em] text-balance text-foreground [font-variant-numeric:lining-nums]"
+        >
+          {title}
+        </h1>
+        {sub.length > 0 ? (
+          <p className="max-w-[34em] font-serif text-[clamp(18px,1.6vw,22px)] leading-[1.4] text-pretty text-ink-2 [font-variant-numeric:lining-nums]">
+            {sub.join(" ")}
           </p>
-          <h1
-            id="titular"
-            className="max-w-[19em] font-serif text-[clamp(30px,3.6vw,48px)] leading-[1.12] font-semibold tracking-[-0.01em] text-balance text-foreground [font-variant-numeric:lining-nums]"
-          >
-            {title}
-          </h1>
-          {sub.length > 0 ? (
-            <p className="max-w-[34em] font-serif text-[clamp(18px,1.6vw,22px)] leading-[1.4] text-pretty text-ink-2 [font-variant-numeric:lining-nums]">
-              {sub.join(" ")}
-            </p>
-          ) : null}
-        </div>
-        <NextStepCard home={home} />
-      </section>
-    </>
+        ) : null}
+      </div>
+      <NextStepCard home={home} />
+    </section>
   );
 }

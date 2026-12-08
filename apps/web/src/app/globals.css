@@ -664,3 +664,54 @@ html:has(.home-sheet[open]) {
     transition: none;
   }
 }
+
+/*
+ * Command palette of the student area (M6-07): a native modal dialog near
+ * the top, as in most work tools, with a short fade that respects
+ * prefers-reduced-motion.
+ */
+.student-palette {
+  position: fixed;
+  inset: min(12vh, 96px) 0 auto;
+  box-sizing: border-box;
+  width: min(640px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 24px 64px rgb(22 22 24 / 0.22);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.99);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    overlay 0.16s allow-discrete,
+    display 0.16s allow-discrete;
+}
+
+.student-palette[open] {
+  opacity: 1;
+  transform: none;
+}
+
+@starting-style {
+  .student-palette[open] {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.99);
+  }
+}
+
+.student-palette::backdrop {
+  background: rgb(22 22 24 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-palette {
+    transition: none;
+  }
+}

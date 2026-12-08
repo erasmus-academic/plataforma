@@ -1,0 +1,379 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import {
+  createContext,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { cn } from "../../../lib/utils";
+import { requestEvidenceReveal } from "../_home/reveal";
+import { type Command, type CommandGroup, searchCommands } from "./commands";
+import { STUDENT_CONTEXT_PATH, STUDENT_NAV } from "./navigation";
+
+/**
+ * Command palette of the student area (M6-07, #168): ⌘K or Ctrl+K, or the
+ * search button of the top bar. It is a native modal dialog with an input
+ * (`combobox`) and a list of results (`listbox`): arrows move, Enter opens,
+ * Escape closes and the focus goes back where it was. It searches only what
+ * is already on the client: the sections, plus what the page registers.
+ */
+
+type Palette = {
+  open: () => void;
+  register: (commands: Command[]) => () => void;
+};
+
+const PaletteContext = createContext<Palette | null>(null);
+
+function usePalette(): Palette {
+  const palette = useContext(PaletteContext);
+  if (!palette) throw new Error("CommandPaletteProvider is missing");
+  return palette;
+}
+
+/** Commands of the current page (the home); removed when it unmounts. */
+export function RegisterCommands({ commands }: { commands: Command[] }) {
+  const { register } = usePalette();
+  useEffect(() => register(commands), [register, commands]);
+  return null;
+}
+
+function SearchIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="7.2" cy="7.2" r="4.6" />
+      <path d="M10.6 10.6l3 3" />
+    </svg>
+  );
+}
+
+/** «⌘K» on Apple devices, «Ctrl K» elsewhere (known only in the browser). */
+function useShortcutLabel(): string {
+  const [apple, setApple] = useState(true);
+  useEffect(() => {
+    setApple(/Mac|iPhone|iPad/i.test(navigator.userAgent));
+  }, []);
+  return apple ? "⌘K" : "Ctrl K";
+}
+
+/** The search field of the top bar (canvas Main), or an icon on phones. */
+export function CommandTrigger({ compact = false }: { compact?: boolean }) {
+  const t = useTranslations("StudentCommands");
+  const { open } = usePalette();
+  const shortcut = useShortcutLabel();
+  if (compact)
+    return (
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Meta+K Control+K"
+        onClick={open}
+        className="flex size-11 items-center justify-center rounded-md text-foreground hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <SearchIcon size={18} />
+        <span className="sr-only">{t("open")}</span>
+      </button>
+    );
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="Meta+K Control+K"
+      onClick={open}
+      className="flex min-h-10 w-full items-center gap-2.5 rounded-[10px] border bg-surface px-3 text-left text-sm text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-auto sm:min-w-[300px]"
+    >
+      <SearchIcon />
+      <span className="grow">{t("placeholder")}</span>
+      <span
+        aria-hidden="true"
+        className="rounded-[5px] border px-1.5 py-px font-mono text-[11px] text-muted-foreground"
+      >
+        {shortcut}
+      </span>
+    </button>
+  );
+}
+
+const GROUP_LABEL = {
+  acciones: "groupActions",
+  destinos: "groupDestinations",
+  asignaturas: "groupCourses",
+  celdas: "groupCells",
+  secciones: "groupSections",
+} as const satisfies Record<CommandGroup, string>;
+
+function CommandDialog({
+  dialog,
+  extra,
+}: {
+  dialog: RefObject<HTMLDialogElement | null>;
+  extra: Command[];
+}) {
+  const t = useTranslations("StudentCommands");
+  const nav = useTranslations("StudentShell");
+  const router = useRouter();
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+
+  const sectionCommands = useMemo<Command[]>(
+    () => [
+      ...STUDENT_NAV.map((item) => ({
+        id: `nav:${item.key}`,
+        group: "secciones" as const,
+        label: nav(item.key),
+        href: item.href,
+      })),
+      {
+        id: "nav:context",
+        group: "secciones",
+        label: t("context"),
+        href: STUDENT_CONTEXT_PATH,
+      },
+      {
+        id: "nav:security",
+        group: "secciones",
+        label: nav("accountSecurity"),
+        href: "/cuenta/seguridad",
+      },
+    ],
+    [nav, t],
+  );
+
+  const sections = useMemo(
+    () => searchCommands([...extra, ...sectionCommands], query),
+    [extra, sectionCommands, query],
+  );
+  const flat = useMemo(() => sections.flatMap((s) => s.commands), [sections]);
+  const current = flat[Math.min(active, flat.length - 1)];
+  const optionId = (command: Command) => `${id}-${command.id}`;
+
+  // Every opening starts from scratch.
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    const reset = () => {
+      setQuery("");
+      setActive(0);
+    };
+    el.addEventListener("close", reset);
+    return () => el.removeEventListener("close", reset);
+  }, [dialog]);
+
+  useEffect(() => {
+    if (!current) return;
+    list.current
+      ?.querySelector(`[id="${optionId(current)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  });
+
+  function choose(command: Command) {
+    dialog.current?.close();
+    const target = new URL(command.href, window.location.href);
+    const here = new URL(window.location.href);
+    const sameSelection =
+      target.pathname === here.pathname && target.search === here.search;
+    if (command.reveal) requestEvidenceReveal(sameSelection);
+    if (!sameSelection) router.push(command.href, { scroll: !command.reveal });
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (flat.length === 0) return;
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setActive(
+        (i) =>
+          (Math.min(i, flat.length - 1) + step + flat.length) % flat.length,
+      );
+    } else if (event.key === "Home" && flat.length > 0) {
+      event.preventDefault();
+      setActive(0);
+    } else if (event.key === "End" && flat.length > 0) {
+      event.preventDefault();
+      setActive(flat.length - 1);
+    } else if (event.key === "Enter" && current) {
+      event.preventDefault();
+      choose(current);
+    }
+  }
+
+  const listId = `${id}-list`;
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: only the backdrop click; Escape closes the native dialog.
+    <dialog
+      ref={dialog}
+      aria-label={t("label")}
+      className="student-palette"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+      <div className="flex items-center gap-2.5 border-b px-4">
+        <span className="text-muted-foreground">
+          <SearchIcon />
+        </span>
+        <input
+          type="text"
+          role="combobox"
+          aria-label={t("inputLabel")}
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={current ? optionId(current) : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={t("placeholder")}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+          onKeyDown={onKeyDown}
+          className="min-h-13 grow bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+        />
+        <span
+          aria-hidden="true"
+          className="rounded-[5px] border px-1.5 py-px font-mono text-[11px] text-muted-foreground"
+        >
+          Esc
+        </span>
+      </div>
+
+      <div
+        ref={list}
+        id={listId}
+        role="listbox"
+        aria-label={t("results")}
+        className="max-h-[min(420px,60dvh)] overflow-y-auto overscroll-contain p-2"
+      >
+        {sections.map((section) => (
+          // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox (ARIA), not a form fieldset.
+          <div
+            key={section.group}
+            role="group"
+            aria-labelledby={`${id}-${section.group}`}
+            className="pb-1"
+          >
+            <div
+              id={`${id}-${section.group}`}
+              role="presentation"
+              className="px-2.5 pt-2 pb-1 font-mono text-[11px] tracking-[0.08em] text-gold-text uppercase"
+            >
+              {t(GROUP_LABEL[section.group])}
+            </div>
+            {section.commands.map((command) => {
+              const selected = command === current;
+              return (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: options are reached with the arrows from the input (aria-activedescendant).
+                <div
+                  key={command.id}
+                  id={optionId(command)}
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseMove={() => {
+                    const index = flat.indexOf(command);
+                    if (index !== active) setActive(index);
+                  }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(command)}
+                  className={cn(
+                    "flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm",
+                    selected ? "bg-stone text-foreground" : "text-ink-2",
+                  )}
+                >
+                  <span className="min-w-0 truncate">{command.label}</span>
+                  {command.hint ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {command.hint}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {flat.length === 0 ? (
+          <p className="px-2.5 py-6 text-center text-sm text-muted-foreground">
+            {t("empty", { query: query.trim() })}
+          </p>
+        ) : null}
+      </div>
+
+      <p role="status" className="sr-only">
+        {query.trim() ? t("count", { count: flat.length }) : ""}
+      </p>
+      <p
+        aria-hidden="true"
+        className="flex flex-wrap gap-x-4 gap-y-1 border-t px-4 py-2.5 font-mono text-[11px] text-muted-foreground"
+      >
+        <span>{t("hintMove")}</span>
+        <span>{t("hintOpen")}</span>
+        <span>{t("hintClose")}</span>
+      </p>
+    </dialog>
+  );
+}
+
+export function CommandPaletteProvider({ children }: { children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [extra, setExtra] = useState<Command[]>([]);
+
+  const open = useCallback(() => {
+    const el = dialog.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+
+  const register = useCallback((commands: Command[]) => {
+    setExtra(commands);
+    return () => setExtra((now) => (now === commands ? [] : now));
+  }, []);
+
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (
+        event.key.toLowerCase() !== "k" ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      event.preventDefault();
+      const el = dialog.current;
+      if (!el) return;
+      if (el.open) el.close();
+      else el.showModal();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const value = useMemo(() => ({ open, register }), [open, register]);
+  return (
+    <PaletteContext.Provider value={value}>
+      {children}
+      <CommandDialog dialog={dialog} extra={extra} />
+    </PaletteContext.Provider>
+  );
+}
