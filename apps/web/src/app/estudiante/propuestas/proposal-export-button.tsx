@@ -69,14 +69,14 @@ export function ProposalExportButton({
           variant="outline"
           onClick={handleExport}
           disabled={working}
-          aria-label={t("exportPdfNamed", { number: versionNumber })}
+          aria-label={t("exportPdfHomeNamed", { number: versionNumber })}
           className="min-h-10 gap-2 rounded-[9px] px-3.5"
         >
           {working ? (
             t("exportPdfWorking")
           ) : (
             <>
-              {t("exportPdfShort")}
+              {t("exportPdfShort")}{" "}
               <span className="font-mono text-xs tracking-[0.06em] text-accent-text">
                 {t("exportPdfUnofficial")}
               </span>

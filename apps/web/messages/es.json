@@ -922,6 +922,7 @@
     "exportPdf": "Descargar PDF",
     "exportPdfShort": "PDF",
     "exportPdfUnofficial": "NO OFICIAL",
+    "exportPdfHomeNamed": "PDF NO OFICIAL de la versión v{number}",
     "exportPdfNamed": "Descargar PDF de la versión v{number} (NO OFICIAL)",
     "exportPdfWorking": "Preparando PDF…",
     "exportPdfDone": "PDF de la versión v{number} descargado.",

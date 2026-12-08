@@ -121,7 +121,7 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
       proposal.getByText("Cambios sin guardar como versión"),
     ).toBeVisible();
     await expect(
-      proposal.getByRole("button", { name: /^Descargar PDF de la versión v1/ }),
+      proposal.getByRole("button", { name: "PDF NO OFICIAL de la versión v1" }),
     ).toBeVisible();
     await expect(
       page
