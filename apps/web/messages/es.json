@@ -307,12 +307,8 @@
     "analyzedNow": "Analizado ahora mismo"
   },
   "StudentHomeHeadline": {
-    "sin_contexto": "Empieza por tu contexto académico.",
-    "sin_contextoSub": "Con tu universidad, titulación y curso buscamos tus asignaturas y los destinos de tu convocatoria.",
-    "sin_asignaturas": "Elige las asignaturas que quieres cubrir.",
-    "sin_asignaturasSub": "Son la base de todo el cálculo: sin ellas no hay nada que comparar.",
-    "sin_destinos": "Añade los destinos que estás estudiando.",
-    "sin_destinosSub": "En el Explorador verás los de tu convocatoria, con sus guías y plazos.",
+    "primeraVisita": "Prepara tu movilidad en tres pasos.",
+    "primeraVisitaSub": "Con esto calculamos qué podrías cursar en cada destino, con la cita de cada guía.",
     "sin_analisis": "{destination} todavía no está analizado.",
     "sin_analisisSub": "{coverage, select, disponible {Hay guías publicadas para tus asignaturas. Analízalo para ver qué podrías cursar.} parcial {Solo hay guías publicadas para parte de tus asignaturas.} sin_guias {Todavía no hay guías publicadas de este destino.} other {Analízalo para ver qué podrías cursar.}}",
     "analizando": "Estamos analizando {destination}.",
@@ -329,6 +325,25 @@
     "uncovered": "Quedan {credits} ECTS por cuadrar: {courses}.",
     "notEvaluated": "{credits} ECTS siguen sin evaluar.",
     "allCovered": "Todas tus asignaturas tienen una equivalencia recomendada."
+  },
+  "StudentHomeStart": {
+    "eyebrow": "Empieza aquí",
+    "title": "Tres pasos para empezar",
+    "contextoTitle": "Tu contexto académico",
+    "contextoBody": "Universidad, titulación, curso, periodo e idiomas.",
+    "contextoCta": "Completar contexto",
+    "asignaturasTitle": "Las asignaturas que quieres cubrir",
+    "asignaturasBody": "Elige las de tu plan que cursarías fuera.",
+    "asignaturasCta": "Elegir asignaturas",
+    "destinosTitle": "Tus destinos en estudio",
+    "destinosBody": "Después podrás compararlos y analizarlos uno a uno.",
+    "destinosCta": "Ir al Explorador",
+    "period": "{value, select, S1 {Primer semestre} S2 {Segundo semestre} anual {Curso completo} other {Periodo por confirmar}}",
+    "courses": "{count, plural, one {# asignatura elegida} other {# asignaturas elegidas}}",
+    "coursesWithCredits": "{count, plural, one {# asignatura elegida} other {# asignaturas elegidas}} · {credits} {system}",
+    "done": "Hecho",
+    "pending": "Pendiente",
+    "change": "Cambiar"
   },
   "StudentHomeNextStep": {
     "label": "Próximo paso",
