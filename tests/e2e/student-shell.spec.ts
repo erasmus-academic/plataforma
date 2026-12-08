@@ -109,4 +109,47 @@ test.describe("student frame (M6-02)", () => {
     await expectPath(page, "/estudiante/propuestas");
     await expect(menu).toBeHidden();
   });
+
+  test("the command palette finds sections with the keyboard and gives the focus back (M6-07)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signUpAndVerify(page, newEmail());
+    await page.goto("/estudiante/propuestas");
+
+    const trigger = page.getByRole("button", {
+      name: /Busca asignatura, destino o sección/,
+    });
+    await trigger.click();
+    const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+    const input = palette.getByRole("combobox", {
+      name: "Buscar asignatura, destino o sección",
+    });
+    await expect(input).toBeFocused();
+    // Without anything typed, the sections are there.
+    await expect(
+      palette.getByRole("option", { name: "Explorador de destinos" }),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    // Accents do not matter; arrows move and Escape gives the focus back.
+    await input.fill("contexto academico");
+    await expect(palette.getByRole("option")).toHaveCount(1);
+    await input.fill("zzz");
+    await expect(palette.getByText("Nada coincide con «zzz».")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    // ⌘K or Ctrl+K opens it anywhere; Enter follows the selected option.
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("");
+    await input.fill("motor");
+    await expect(
+      palette.getByRole("option", { name: "Motor de equivalencias" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Enter");
+    await expectPath(page, "/estudiante/analisis");
+  });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   type KeyboardEvent,
@@ -8,6 +9,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { REVEAL_EVIDENCE_EVENT, takeEvidenceReveal } from "./reveal";
 
 /**
  * Keyboard of the matrix (ficha, section 5.5): arrows move between cells,
@@ -120,14 +122,38 @@ export function EvidenceRegion({
 }) {
   const t = useTranslations("StudentHomeEvidence");
   const phone = usePhone();
+  const search = useSearchParams().toString();
   const sheet = useRef<HTMLDialogElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected cell changes
+  // Shows the evidence asked for from elsewhere (matrix Enter, palette):
+  // the sheet on a phone, the focus on the heading beside the matrix.
+  const reveal = useRef(() => {});
+  reveal.current = () => {
+    if (phone) {
+      if (sheet.current && !sheet.current.open) sheet.current.showModal();
+    } else {
+      document
+        .getElementById("evidencia")
+        ?.scrollIntoView({ block: "nearest" });
+      focusEvidenceHeading();
+    }
+  };
+
+  // Runs when the selected cell or the URL changes: the palette may name
+  // the cell already in view with an explicit URL (same selection).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on those changes only
   useEffect(() => {
-    if (!focusEvidenceOnRender) return;
+    const fromMatrix = focusEvidenceOnRender;
     focusEvidenceOnRender = false;
-    focusEvidenceHeading();
-  }, [selection]);
+    if (takeEvidenceReveal()) reveal.current();
+    else if (fromMatrix) focusEvidenceHeading();
+  }, [selection, search]);
+
+  useEffect(() => {
+    const onReveal = () => reveal.current();
+    window.addEventListener(REVEAL_EVIDENCE_EVENT, onReveal);
+    return () => window.removeEventListener(REVEAL_EVIDENCE_EVENT, onReveal);
+  }, []);
 
   useEffect(() => {
     if (!phone) return;

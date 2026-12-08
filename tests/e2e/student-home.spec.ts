@@ -256,4 +256,54 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
       page.getByRole("button", { name: /Añadir|Crear propuesta/ }),
     ).toHaveCount(0);
   });
+
+  test("the command palette goes to a course in a destination and opens its evidence (M6-07)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+    const input = palette.getByRole("combobox");
+    await input.fill("sistemas brno");
+    const option = palette.getByRole("option", {
+      name: /^Sistemas Operativos en Brno \(demostración\)/,
+    });
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/destino=.*asignatura=/);
+    const heading = page.locator("#evidencia");
+    await expect(heading).toHaveAccessibleName(/^Sistemas Operativos frente a/);
+    await expect(heading).toBeFocused();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Destino en foco" })
+        .getByRole("link", { name: /^Brno \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+
+    // The home also offers its actions: the draft of the destination in focus.
+    await page.keyboard.press("ControlOrMeta+k");
+    await input.fill("borrador");
+    await expect(palette.getByRole("option")).toHaveCount(0);
+    await input.fill("bolonia");
+    await page.keyboard.press("Enter");
+    await expect(
+      page
+        .getByRole("navigation", { name: "Destino en foco" })
+        .getByRole("link", { name: /^Bolonia \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("ControlOrMeta+k");
+    await input.fill("borrador");
+    await expect(
+      palette.getByRole("option", {
+        name: "Abrir el borrador de Bolonia (demostración)",
+      }),
+    ).toBeVisible();
+  });
 });
