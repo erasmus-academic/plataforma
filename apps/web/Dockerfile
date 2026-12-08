@@ -23,7 +23,7 @@ COPY apps/web apps/web
 RUN pnpm --filter @ea/web run build
 
 FROM node:24-slim AS runner
-LABEL org.opencontainers.image.source="https://github.com/erasmus-academic/plataforma"
+LABEL org.opencontainers.image.source="https://github.com/erasmust/plataforma"
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /repo
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./

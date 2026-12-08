@@ -1,6 +1,6 @@
 export const DEFAULT_BOT_NAME = "ErasmusAcademicBot";
 export const DEFAULT_USER_AGENT =
-  "ErasmusAcademicBot/1.0 (+https://github.com/erasmus-academic/plataforma)";
+  "ErasmusAcademicBot/1.0 (+https://github.com/erasmust/plataforma)";
 /** Upper bound on Crawl-delay so a hostile robots.txt cannot stall a worker job. */
 export const MAX_CRAWL_DELAY_SECONDS = 60;
 
