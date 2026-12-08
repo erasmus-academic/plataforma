@@ -920,6 +920,8 @@
     "versionsImmutableNote": "Cada versión es una copia fija de tu borrador en ese momento: no cambia aunque después edites o elimines el borrador.",
     "versionLabel": "v{number}",
     "exportPdf": "Descargar PDF",
+    "exportPdfShort": "PDF",
+    "exportPdfUnofficial": "NO OFICIAL",
     "exportPdfNamed": "Descargar PDF de la versión v{number} (NO OFICIAL)",
     "exportPdfWorking": "Preparando PDF…",
     "exportPdfDone": "PDF de la versión v{number} descargado.",
@@ -1108,5 +1110,34 @@
     "sin_cubrir": "El análisis no encontró ninguna asignatura de {destination} que cubra esta con evidencia suficiente.",
     "searchCta": "Buscar alternativa en el motor",
     "blockTitleSr": "frente a"
+  },
+  "StudentHomeDeadlines": {
+    "title": "Plazos con fuente",
+    "source": "Fuente",
+    "openSource": "Abrir la fuente",
+    "externalHint": "(se abre en una pestaña nueva)",
+    "noDate": "Sin fecha publicada",
+    "from": "desde el {date}",
+    "daysLeft": "{days, plural, =0 {vence hoy} one {vence mañana} other {en # días}}",
+    "empty": "No hay plazos publicados para tus destinos en estudio."
+  },
+  "StudentHomeProposal": {
+    "title": "Tu propuesta",
+    "draftOf": "Borrador · {destination}",
+    "versionsLabel": "Versiones guardadas",
+    "version": "v{number}",
+    "earlier": "+{count}",
+    "unsaved": "Cambios sin guardar como versión",
+    "saved": "v{number} guardada el {date}",
+    "noVersions": "Todavía sin versiones guardadas",
+    "immutable": "Cada versión es inmutable: lo que guardas ya no cambia y es lo que descargas en PDF.",
+    "empty": "El borrador está vacío: añade bloques desde la evidencia o el motor.",
+    "open": "Abrir borrador",
+    "none": "Aún no tienes propuesta para {destination}.",
+    "create": "Crear borrador"
+  },
+  "StudentHomeNotice": {
+    "title": "Esto es una recomendación. Decide tu universidad.",
+    "body": "Comparamos guías docentes públicas y citamos cada fuente. La decisión final es de tu coordinación."
   }
 }

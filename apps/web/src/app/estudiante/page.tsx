@@ -6,6 +6,7 @@ import { HomeAlerts } from "./_home/home-alerts";
 import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
 import { HomeMatrix } from "./_home/home-matrix";
+import { HomeNotice, HomeProposal } from "./_home/home-proposal";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Student");
@@ -19,7 +20,9 @@ function single(value: string | string[] | undefined): string | null {
 /**
  * Student home (M6-04). `?destino=` and `?asignatura=` only choose among the
  * student's own destinations and courses (getStudentHome ignores the rest).
- * Built block by block: 1 headline and next step, 2 alerts.
+ * Built block by block (ficha, section 5): headline and next step, alerts,
+ * destinations and balance, matrix and evidence, deadlines and proposal, and
+ * the fixed notice, which is always last.
  */
 export default async function EstudiantePage({
   searchParams,
@@ -41,11 +44,13 @@ export default async function EstudiantePage({
     now,
   );
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex flex-col gap-8">
       <HomeHero home={home} now={now} />
       <HomeAlerts home={home} />
       <HomeDestinations home={home} />
       <HomeMatrix home={home} />
+      <HomeProposal home={home} />
+      <HomeNotice />
     </div>
   );
 }
