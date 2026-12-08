@@ -11,8 +11,9 @@ import type {
 /**
  * View model of block 4 of the student home (M6-04): the course × destination
  * matrix and the evidence of the selected cell (ficha, section 5.5). Cells
- * are neutral; only the status icon and word carry colour. There is no
- * similarity score: the evidence is quotes, rule verdicts and doubts.
+ * take the soft colour of their status, always with its icon and word
+ * (canvas Main). There is no similarity score: the evidence is quotes, rule
+ * verdicts and doubts.
  */
 
 export type CellStatus =
@@ -46,6 +47,10 @@ export type CellView = {
 export type MatrixColumn = {
   id: string;
   name: string;
+  /** ISO 3166 code; the UI shows its Spanish name. */
+  country: string;
+  /** Puts this destination in focus, as its tab does. */
+  href: string;
   current: boolean;
   coverage: HomeDestination["coverage"];
 };
@@ -103,6 +108,8 @@ export function matrixView(home: StudentHome): MatrixView {
     columns: home.destinations.map((d) => ({
       id: d.institutionId,
       name: d.name,
+      country: d.country,
+      href: `/estudiante?${new URLSearchParams({ destino: d.institutionId })}`,
       current: d.institutionId === selectedDestination,
       coverage: d.coverage,
     })),
