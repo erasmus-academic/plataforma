@@ -326,6 +326,14 @@
     "notEvaluated": "{credits} ECTS siguen sin evaluar.",
     "allCovered": "Todas tus asignaturas tienen una equivalencia recomendada."
   },
+  "StudentHomeSince": {
+    "title": "Desde tu última visita",
+    "ago": "({ago})",
+    "analizado": "{destination} ya está analizado",
+    "fallido": "no se pudo analizar {destination}",
+    "guia_cambiada": "una guía de {destination} ha cambiado",
+    "plazo": "{label} vence en {days, plural, one {# día} other {# días}}"
+  },
   "StudentHomeStart": {
     "eyebrow": "Empieza aquí",
     "title": "Tres pasos para empezar",
