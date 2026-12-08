@@ -284,6 +284,52 @@ describe("application database login (S-02)", () => {
     }
   });
 
+  it("grants home_visit SELECT, INSERT, DELETE and UPDATE of its two instants only (M6-08)", async () => {
+    await app.query("BEGIN");
+    try {
+      await app.query(`
+        INSERT INTO mobility.home_visit (user_id, last_seen_at, since_at)
+        VALUES ('synthetic-perm-visit-user', now(), NULL)
+      `);
+      await app.query(
+        `UPDATE mobility.home_visit
+         SET since_at = last_seen_at, last_seen_at = now() + interval '1 hour'
+         WHERE user_id = 'synthetic-perm-visit-user'`,
+      );
+      const { rows } = await app.query<{ ordered: boolean }>(
+        `SELECT since_at <= last_seen_at AS ordered
+         FROM mobility.home_visit WHERE user_id = 'synthetic-perm-visit-user'`,
+      );
+      expect(rows).toEqual([{ ordered: true }]);
+
+      // The previous visit can never end after the latest one.
+      await app.query("SAVEPOINT order_check");
+      await expect(
+        app.query(
+          `UPDATE mobility.home_visit SET since_at = last_seen_at + interval '1 second'
+           WHERE user_id = 'synthetic-perm-visit-user'`,
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await app.query("ROLLBACK TO SAVEPOINT order_check");
+
+      const { rowCount } = await app.query(
+        "DELETE FROM mobility.home_visit WHERE user_id = 'synthetic-perm-visit-user'",
+      );
+      expect(rowCount).toBe(1);
+    } finally {
+      await app.query("ROLLBACK");
+    }
+
+    for (const statement of [
+      "UPDATE mobility.home_visit SET user_id = user_id WHERE false",
+      "TRUNCATE mobility.home_visit",
+    ]) {
+      await expect(app.query(statement), statement).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+  });
+
   it("grants proposal_draft CRUD with column-scoped UPDATE, append-only version/export grants, and enforces proposal_version_immutable for both ea_app and owner (I2-10)", async () => {
     const exportKey = `exports/${"a".repeat(64)}`;
     const captureKey = `captures/${"a".repeat(64)}`;

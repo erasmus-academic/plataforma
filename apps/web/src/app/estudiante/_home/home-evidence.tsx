@@ -1,0 +1,350 @@
+import Link from "next/link";
+import { getTranslations } from "next-intl/server";
+import { Button } from "../../../components/ui/button";
+import { AddToProposal } from "./add-to-proposal";
+import { AnalyzedAt } from "./analyzed-at";
+import { formatBalanceCredits } from "./destinations";
+import { type EvidenceView, evidenceView, type RuleView } from "./matrix";
+import { EvidenceRegion } from "./matrix-keyboard";
+import { STATUS_TEXT, StatusIcon } from "./status-icon";
+import type { StudentHome } from "./types";
+
+const KNOWN_REASONS = new Set([
+  "no_applicable_sourced_rule",
+  "condition_unknown",
+  "missing_data",
+  "exception_met",
+  "credits_system_mismatch",
+]);
+
+const BADGE: Record<string, string> = {
+  recomendada:
+    "border-status-recommended-border bg-status-recommended-bg text-status-recommended",
+  condicional:
+    "border-status-conditional-border bg-status-conditional-bg text-status-conditional",
+  sin_evaluar:
+    "border-status-not-evaluated-border bg-status-not-evaluated-bg text-status-not-evaluated",
+};
+
+const VERDICT_TEXT: Record<RuleView["verdict"], string> = {
+  cumple: "text-status-recommended",
+  no_cumple: "text-status-unconfirmed",
+  no_se_puede_comprobar: "text-status-not-evaluated",
+};
+
+const linkClass =
+  "rounded-sm text-xs font-medium text-accent-text underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+async function SourceLink({ href, label }: { href: string; label: string }) {
+  const t = await getTranslations("StudentHomeEvidence");
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={linkClass}
+    >
+      {label}
+      <span className="sr-only"> {t("externalHint")}</span>
+    </a>
+  );
+}
+
+function VerdictIcon({ verdict }: { verdict: RuleView["verdict"] }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      {verdict === "cumple" ? (
+        <path d="M3.5 8.4l3 3 6-6.4" />
+      ) : verdict === "no_cumple" ? (
+        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="6.4" strokeDasharray="2.4 2" />
+          <path d="M8 10.8h.01M6.6 6.3a1.5 1.5 0 1 1 1.9 1.5c-.4.2-.5.5-.5.9" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+async function BlockEvidence({
+  ev,
+}: {
+  ev: Extract<EvidenceView, { kind: "bloque" }>;
+}) {
+  const t = await getTranslations("StudentHomeEvidence");
+  const credits = (value: string | null) =>
+    value ? formatBalanceCredits(value) : "—";
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-xs text-ink-2 [font-variant-numeric:tabular-nums]">
+        <span>{t("blockIndex", { index: ev.blockIndex })}</span>
+        <span>
+          {t("credits", {
+            origin: credits(ev.originCredits),
+            destination: credits(ev.destinationCredits),
+            system: ev.system ?? "",
+          })}
+        </span>
+      </p>
+
+      {ev.needsReview ? (
+        <p className="rounded-md bg-status-needs-review-bg px-3 py-2.5 text-[13px] text-status-needs-review">
+          {t("review")}
+        </p>
+      ) : null}
+      {ev.partial ? (
+        <p className="rounded-md bg-status-not-evaluated-bg px-3 py-2.5 text-[13px] text-ink-2">
+          {t("partial")}
+        </p>
+      ) : null}
+
+      {ev.citations.length > 0 ? (
+        <ol className="flex flex-col gap-3.5" aria-label={t("citationsLabel")}>
+          {ev.citations.map((c) => (
+            <li key={c.n}>
+              <figure className="flex flex-col gap-1.5">
+                <blockquote
+                  className={`border-l-2 pl-3 font-serif text-[15px] leading-[1.45] text-ink-quote italic ${c.side === "destino" ? "border-gold-accent" : "border-border"}`}
+                >
+                  {t("quote", { text: c.quotedText })}
+                </blockquote>
+                <figcaption className="flex items-baseline gap-2 text-xs text-muted-foreground">
+                  <span className="shrink-0 rounded-sm bg-burgundy-soft px-1.5 font-mono font-semibold text-accent-text">
+                    {c.n}
+                  </span>
+                  <span className="flex flex-wrap gap-x-1.5">
+                    <b className="font-medium text-ink-2">
+                      {t("side", {
+                        side: c.side ?? "other",
+                        destination: ev.destination,
+                      })}
+                    </b>
+                    {c.href ? (
+                      <SourceLink href={c.href} label={t("sourceLink")} />
+                    ) : null}
+                  </span>
+                </figcaption>
+              </figure>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">{t("noCitations")}</p>
+      )}
+
+      <div className="flex flex-col overflow-hidden rounded-md border border-stone">
+        <h4 className="bg-background px-3 py-2 font-mono text-xs font-normal tracking-[0.08em] text-gold-text uppercase">
+          {t("rulesTitle")}
+        </h4>
+        {ev.rules.length > 0 ? (
+          <ul>
+            {ev.rules.map((r, i) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: verdicts have no id and keep their order
+                key={`${r.type}:${i}`}
+                className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-stone px-3 py-2.5 text-[13px] leading-[1.45]"
+              >
+                <span className="font-semibold">
+                  {t("ruleType", { value: r.type })}
+                </span>
+                <span className="flex flex-col gap-0.5">
+                  <span
+                    className={`inline-flex items-center gap-[5px] font-medium ${VERDICT_TEXT[r.verdict]}`}
+                  >
+                    <VerdictIcon verdict={r.verdict} />
+                    {t("ruleVerdict", { value: r.verdict })}
+                  </span>
+                  {r.reason && KNOWN_REASONS.has(r.reason) ? (
+                    <span className="text-ink-2">
+                      {t("ruleReason", { value: r.reason })}
+                    </span>
+                  ) : null}
+                  {r.quote ? (
+                    <span className="font-serif text-ink-quote italic">
+                      {t("quote", { text: r.quote })}
+                    </span>
+                  ) : null}
+                  {r.href ? (
+                    <span>
+                      <SourceLink href={r.href} label={t("ruleSourceLink")} />
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="border-t border-stone px-3 py-2.5 text-[13px] text-ink-2">
+            {t("noRules")}
+          </p>
+        )}
+      </div>
+
+      {ev.doubts.length > 0 ? (
+        <div className="flex flex-col gap-1 rounded-md bg-background px-3.5 py-3">
+          <h4 className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
+            {t("doubtsTitle")}
+          </h4>
+          <ul className="flex flex-col gap-1.5">
+            {ev.doubts.map((d) => (
+              <li
+                key={d.key}
+                className="text-[13.5px] leading-normal text-foreground"
+              >
+                {d.message}{" "}
+                {d.href ? (
+                  <SourceLink href={d.href} label={t("sourceLink")} />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-2.5 pt-1">
+        <AddToProposal
+          add={ev.add}
+          inProposal={ev.inProposal}
+          draftHref={ev.draftHref}
+          destination={ev.destination}
+          blockIndex={ev.blockIndex}
+          originTitles={ev.originTitles}
+        >
+          <Button
+            asChild
+            variant={ev.add ? "outline" : "default"}
+            className="min-h-10 rounded-[9px] px-4"
+          >
+            <Link href={ev.engineHref}>{t("openEngine")}</Link>
+          </Button>
+        </AddToProposal>
+        {ev.cannotAdd ? (
+          <p className="text-[13px] text-pretty text-muted-foreground">
+            {t("cannotAdd")}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+async function OtherEvidence({
+  ev,
+}: {
+  ev: Exclude<EvidenceView, { kind: "bloque" }>;
+}) {
+  const t = await getTranslations("StudentHomeEvidence");
+  if (ev.kind === "analizando")
+    return (
+      <div role="status" className="flex flex-col gap-2.5">
+        <div className="h-3 w-[90%] rounded-sm bg-stone motion-safe:animate-pulse" />
+        <div className="h-3 w-[70%] rounded-sm bg-stone motion-safe:animate-pulse" />
+        <p className="text-[13px] text-muted-foreground">
+          {t("analizando", { destination: ev.destination })}
+        </p>
+      </div>
+    );
+  const body =
+    ev.kind === "sin_analisis"
+      ? t("sin_analisis", {
+          destination: ev.destination,
+          coverage: ev.coverage,
+        })
+      : t(ev.kind, { destination: ev.destination });
+  const cta =
+    ev.kind === "sin_analisis"
+      ? t("analyzeCta", { destination: ev.destination })
+      : ev.kind === "fallido"
+        ? t("retryCta")
+        : t("searchCta");
+  const href =
+    ev.kind === "sin_cubrir" ? ev.engineHref : "/estudiante/analisis";
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-pretty text-ink-2">{body}</p>
+      <div>
+        <Button asChild className="min-h-10 rounded-[9px] px-4">
+          <Link href={href}>{cta}</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Evidence of the selected cell: quotes, rule verdicts and doubts. */
+export async function HomeEvidence({
+  home,
+  now,
+}: {
+  home: StudentHome;
+  now: Date;
+}) {
+  const ev = evidenceView(home);
+  if (!ev) return null;
+  const t = await getTranslations("StudentHomeEvidence");
+  const analysis = home.destinations.find(
+    (d) => d.institutionId === home.focus.destinationId,
+  )?.analysis;
+  const status = ev.kind === "bloque" ? ev.status : null;
+  return (
+    <EvidenceRegion
+      selection={`${home.focus.destinationId}:${home.focus.courseId}`}
+      className="home-evidence box-border min-w-0 flex-[1_1_340px] scroll-mt-6 rounded-lg border bg-surface p-[22px]"
+      innerClassName="flex flex-col gap-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
+          {t("eyebrow", { destination: ev.destination })}
+        </span>
+        {status ? (
+          <span
+            className={`inline-flex items-center gap-[5px] rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE[status]}`}
+          >
+            <span className={STATUS_TEXT[status]}>
+              <StatusIcon status={status} size={12} />
+            </span>
+            {t("status", { value: status })}
+          </span>
+        ) : null}
+      </div>
+      <h3
+        id="evidencia"
+        tabIndex={-1}
+        className="scroll-mt-6 font-serif text-[22px] leading-[1.2] font-semibold text-balance text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        {ev.kind === "bloque" ? (
+          <>
+            {ev.originTitles.join(" + ")}{" "}
+            <span aria-hidden="true" className="font-normal text-gold">
+              ↔
+            </span>
+            <span className="sr-only">{t("blockTitleSr")}</span>{" "}
+            {ev.destinationTitles.join(" + ")}
+          </>
+        ) : (
+          t("cellTitle", { course: ev.course, destination: ev.destination })
+        )}
+      </h3>
+      {ev.kind === "bloque" ? (
+        <BlockEvidence ev={ev} />
+      ) : (
+        <OtherEvidence ev={ev} />
+      )}
+      {ev.kind === "bloque" && analysis?.completedAt ? (
+        <AnalyzedAt at={analysis.completedAt} now={now} />
+      ) : null}
+    </EvidenceRegion>
+  );
+}

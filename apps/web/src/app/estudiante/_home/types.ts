@@ -29,6 +29,8 @@ export type HomeDestinationAnalysis = {
   status: AnalysisStatus;
   isPartial: boolean;
   completedAt: string | null;
+  /** When a changed guide or rule marked it for review (needs_review). */
+  reviewMarkedAt: string | null;
 };
 
 export type HomeDestinationTotals = {
@@ -77,6 +79,7 @@ export type MatrixCell =
       destinationCourses: HomeDestinationCourse[];
       /** Other origin courses of the same block (N:M). */
       siblingCourseIds: string[];
+      /** Questions for coordination; doubts that repeat a rule verdict are left out. */
       doubtCount: number;
       inProposal: boolean;
     };
@@ -115,6 +118,7 @@ export type EvidencePanel = {
   creditsSystem: string | null;
   citations: EvidenceCitation[];
   rules: EvidenceRule[];
+  /** Questions for coordination; doubts that repeat a rule verdict are left out. */
   doubts: { code: string; message: string; sourceUrl: string | null }[];
   inProposal: boolean;
   /** Another block of the draft already uses one of these origin courses. */
@@ -124,6 +128,8 @@ export type EvidencePanel = {
 
 export type HomeProposal = {
   draftId: string;
+  /** Optimistic concurrency: what «Añadir a mi propuesta» expects (M6-05). */
+  revision: number;
   title: string;
   updatedAt: string;
   blockCount: number;
@@ -171,6 +177,9 @@ export type StudentHome = {
   asOf: string;
   state: HomeState;
   context: {
+    /** Names for the first visit only; null once the home is «en marcha». */
+    institutionName: string | null;
+    degreeName: string | null;
     academicYear: string | null;
     period: MobilityPeriod;
     languages: string[];
@@ -188,4 +197,9 @@ export type StudentHome = {
   evidence: EvidencePanel | null;
   proposal: HomeProposal | null;
   deadlines: SourcedDeadline[];
+  /**
+   * End of the student's previous visit to the home (M6-08); null on the
+   * first visit. «Desde tu última visita» compares against it.
+   */
+  lastVisitSince: string | null;
 };

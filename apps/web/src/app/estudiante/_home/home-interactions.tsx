@@ -1,0 +1,142 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+
+/**
+ * Interactions of the student home that do not need the server (M6-04
+ * polish). Everything here only adds feedback: the links keep working
+ * without JavaScript and the server render stays the source of truth.
+ *
+ * - Selection: a click on a cell, tab or column header (`data-select`) moves
+ *   the highlight and dims the evidence at once (`data-home-pending`), until
+ *   the new render arrives with the new URL.
+ * - Linked courses: hovering or focusing a course in the balance, a matrix
+ *   row or a cell marks the same course everywhere (`data-hl`), and the
+ *   column of the cell.
+ */
+
+/** If the render never arrives (network error), stop pretending after this. */
+const PENDING_LIMIT_MS = 12_000;
+
+function clearMarks(root: HTMLElement, attribute: string) {
+  for (const el of root.querySelectorAll(`[${attribute}]`))
+    el.removeAttribute(attribute);
+}
+
+export function HomeInteractions({ children }: { children: ReactNode }) {
+  const t = useTranslations("StudentHome");
+  const root = useRef<HTMLDivElement>(null);
+  const search = useSearchParams().toString();
+  const [pending, setPending] = useState(false);
+
+  // A new URL means the server render with the new focus is in place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the URL changes
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    el.removeAttribute("data-home-pending");
+    clearMarks(el, "data-pending-on");
+    setPending(false);
+  }, [search]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => {
+      const el = root.current;
+      if (!el) return;
+      el.removeAttribute("data-home-pending");
+      clearMarks(el, "data-pending-on");
+      setPending(false);
+    }, PENDING_LIMIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
+
+  // Delegated listeners: every target is a link or a list item, so this only
+  // adds feedback and never replaces what the element does by itself.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const home = el;
+
+    function onClick(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(
+        "a[data-select]",
+      );
+      if (!link || link.getAttribute("aria-current") === "true") return;
+      const target = new URL(link.href, window.location.href);
+      if (target.search === window.location.search) return;
+      clearMarks(home, "data-pending-on");
+      link.setAttribute("data-pending-on", "");
+      home.setAttribute("data-home-pending", "");
+      setPending(true);
+    }
+
+    function highlight(from: EventTarget | null) {
+      clearMarks(home, "data-hl");
+      const source =
+        from instanceof HTMLElement
+          ? from.closest<HTMLElement>("[data-link-row]")
+          : null;
+      if (!source) {
+        home.removeAttribute("data-hl-active");
+        return;
+      }
+      const row = source.dataset.linkRow;
+      for (const item of home.querySelectorAll(`[data-link-row="${row}"]`))
+        item.setAttribute("data-hl", "");
+      const col = source.dataset.col;
+      if (col !== undefined)
+        for (const head of home.querySelectorAll(`[data-link-col="${col}"]`))
+          head.setAttribute("data-hl", "");
+      home.setAttribute("data-hl-active", "");
+    }
+
+    const over = (e: Event) => highlight(e.target);
+    const out = () => highlight(null);
+    const focusOut = (e: FocusEvent) =>
+      highlight(
+        home.contains(e.relatedTarget as Node) ? e.relatedTarget : null,
+      );
+
+    home.addEventListener("click", onClick);
+    home.addEventListener("pointerover", over);
+    home.addEventListener("pointerleave", out);
+    home.addEventListener("focusin", over);
+    home.addEventListener("focusout", focusOut);
+    return () => {
+      home.removeEventListener("click", onClick);
+      home.removeEventListener("pointerover", over);
+      home.removeEventListener("pointerleave", out);
+      home.removeEventListener("focusin", over);
+      home.removeEventListener("focusout", focusOut);
+    };
+  }, []);
+
+  return (
+    <div ref={root} data-home="" className="flex flex-col gap-8">
+      {pending ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden"
+        >
+          <div className="home-progress h-full w-full bg-burgundy" />
+        </div>
+      ) : null}
+      <p role="status" className="sr-only">
+        {pending ? t("updating") : ""}
+      </p>
+      {children}
+    </div>
+  );
+}

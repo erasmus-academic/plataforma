@@ -1,0 +1,371 @@
+import AxeBuilder from "@axe-core/playwright";
+import { closeDb } from "@ea/db";
+import { loadUserActorByEmail } from "@ea/identity";
+import { closeJobs } from "@ea/jobs";
+import { expect, type Page } from "@playwright/test";
+import pg from "pg";
+import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
+import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
+
+// Student home (M6-04). A new account sees the headline, the next step and
+// «Empieza aquí»; with the fictitious scenario of seed:demo (M6-03b) it sees
+// the destination tabs, the credit balance, the matrix and the evidence,
+// which opens in a bottom sheet on a phone. Every state is
+// covered by the unit tests of _home and the seed:demo integration test.
+
+test.afterAll(async () => {
+  await closeJobs();
+  await closeDb();
+});
+
+async function expectNoAxeViolations(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(
+    violations.map((v) => ({
+      id: v.id,
+      nodes: v.nodes.map((n) => n.target.join(" ")),
+    })),
+  ).toEqual([]);
+}
+
+test.describe("student home, first visit (M6-04, blocks 0 and 1)", () => {
+  test("a new account is told to start with its context, in light and dark", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signUpAndVerify(page, newEmail());
+
+    await expect(
+      page.getByRole("heading", {
+        name: "Prepara tu movilidad en tres pasos.",
+        level: 1,
+      }),
+    ).toBeVisible();
+    const step = page.getByRole("complementary", {
+      name: "Completa tu contexto académico",
+    });
+    await expect(step.getByText("Próximo paso")).toBeVisible();
+    await expect(page.getByText("Desde tu última visita")).toHaveCount(0);
+    const start = page.getByRole("region", { name: "Tres pasos para empezar" });
+    const steps = start.getByRole("listitem");
+    await expect(steps).toHaveCount(3);
+    await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
+    await expect(
+      steps.nth(0).getByRole("link", { name: "Completar contexto" }),
+    ).toHaveAttribute("href", "/estudiante/contexto");
+    await expect(steps.nth(1)).toContainText("Pendiente");
+    await expect(steps.nth(2)).toContainText("Pendiente");
+    await expectNoAxeViolations(page);
+
+    // Reload in dark mode so axe never samples colours mid-transition.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await expect(step).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    await step.getByRole("link", { name: "Completar contexto" }).click();
+    await expectPath(page, "/estudiante/contexto");
+  });
+
+  test("on a phone the next step follows the headline", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signUpAndVerify(page, newEmail());
+
+    const headline = page.getByRole("heading", { level: 1 });
+    const step = page.getByRole("complementary", {
+      name: "Completa tu contexto académico",
+    });
+    await expect(headline).toBeVisible();
+    const headlineBox = await headline.boundingBox();
+    const stepBox = await step.boundingBox();
+    expect(stepBox?.y ?? 0).toBeGreaterThan(headlineBox?.y ?? 0);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () => {
+  test("destinations, balance, matrix, evidence, deadlines and proposal work with the keyboard, in light and dark", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const tabs = page.getByRole("navigation", { name: "Destino en foco" });
+    await expect(
+      tabs.getByRole("link", { name: /^Bolonia \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+    await expect(
+      page.getByRole("heading", {
+        name: "Balanza de créditos · Bolonia (demostración)",
+      }),
+    ).toBeVisible();
+    const balance = page.getByRole("list", {
+      name: "Tus asignaturas en Bolonia (demostración)",
+    });
+    await expect(balance.getByRole("listitem")).toHaveCount(5);
+    await expect(balance.getByRole("listitem").first()).toContainText(
+      "CondicionalRedes I",
+    );
+    await expect(
+      page.locator("section[aria-labelledby=balanza] time"),
+    ).toHaveText(/^Analizado /);
+
+    const matrix = page.getByRole("table", {
+      name: "Tus asignaturas en cada destino",
+    });
+    await expect(matrix).toBeVisible();
+    const evidence = page.getByRole("complementary", {
+      name: "Redes I frente a Reti di Calcolatori",
+    });
+    await expect(evidence.getByText("Dudas para coordinación")).toBeVisible();
+    await expect(evidence.getByText("Normas de tu centro")).toBeVisible();
+
+    // Block 5: sourced deadlines, the proposal in focus and the fixed notice.
+    const deadlines = page.getByRole("region", { name: "Plazos con fuente" });
+    await expect(deadlines.getByText("Learning Agreement")).toBeVisible();
+    await deadlines.getByText("Fuente", { exact: true }).click();
+    await expect(
+      deadlines.getByRole("link", { name: /^Abrir la fuente/ }),
+    ).toBeVisible();
+    const proposal = page.getByRole("region", { name: "Tu propuesta" });
+    await expect(
+      proposal.getByText("Cambios sin guardar como versión"),
+    ).toBeVisible();
+    await expect(
+      proposal.getByRole("button", { name: "PDF NO OFICIAL de la versión v1" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("note")
+        .getByText("Esto es una recomendación. Decide tu universidad."),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    // Arrows move between cells, Enter opens the evidence, Escape goes back.
+    await matrix.locator('[data-cell][aria-current="true"]').focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    const heading = page.locator("#evidencia");
+    await expect(heading).toHaveAccessibleName(
+      "Redes I frente a Computer Communications and Networks",
+    );
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(
+      matrix.getByRole("link", { name: /^Redes I en Brno/ }),
+    ).toBeFocused();
+    await expect(
+      tabs.getByRole("link", { name: /^Brno \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+    // The instant feedback of the selection is gone once the page is new.
+    await expect(page.locator("[data-home-pending]")).toHaveCount(0);
+    await expect(
+      proposal.getByText("Aún no tienes propuesta para Brno (demostración)."),
+    ).toBeVisible();
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await expect(matrix).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+  test("on a phone the evidence opens in a bottom sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const courses = page.locator("a[data-sheet]");
+    await expect(courses).toHaveCount(5);
+    const sheet = page.getByRole("dialog", {
+      name: "Redes I frente a Reti di Calcolatori",
+    });
+    await expect(sheet).toBeHidden();
+
+    // The course in focus opens at once; Escape closes and returns focus.
+    const current = page.locator('a[data-sheet][aria-current="true"]');
+    await current.click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText("Dudas para coordinación")).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(current).toBeFocused();
+
+    // Another course opens the sheet and fills it once the page is new.
+    await courses.filter({ hasText: "Ingeniería del Software" }).click();
+    const other = page.getByRole("dialog", {
+      name: "Ingeniería del Software en Bolonia (demostración)",
+    });
+    await expect(other).toBeVisible();
+    await expect(page).toHaveURL(/asignatura=/);
+    await expect(page.locator("[data-home-pending]")).toHaveCount(0);
+    await other.getByRole("button", { name: "Cerrar la evidencia" }).click();
+    await expect(other).toBeHidden();
+  });
+
+  test("the evidence adds its block to the proposal without saving a version (M6-05)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const evidence = page.getByRole("complementary", {
+      name: "Redes I frente a Reti di Calcolatori",
+    });
+    const proposal = page.getByRole("region", { name: "Tu propuesta" });
+    await expect(
+      proposal
+        .getByRole("list", { name: "Versiones guardadas" })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+    await evidence
+      .getByRole("button", { name: "Añadir a mi propuesta" })
+      .click();
+    await expect(evidence.getByRole("status")).toHaveText(
+      "Añadido a tu propuesta para Bolonia (demostración). Aún no es una versión: guárdala cuando quieras.",
+    );
+    // The page is new: the block is marked, and still only one version.
+    await expect(evidence.getByText("En tu propuesta")).toBeVisible();
+    await expect(
+      evidence.getByRole("button", { name: "Añadir a mi propuesta" }),
+    ).toHaveCount(0);
+    await expect(
+      proposal
+        .getByRole("list", { name: "Versiones guardadas" })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+    await expect(
+      proposal.getByText("Cambios sin guardar como versión"),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    // Brno's guide changed: its blocks are reviewed in the engine first.
+    await page
+      .getByRole("navigation", { name: "Destino en foco" })
+      .getByRole("link", { name: /^Brno \(demostración\)/ })
+      .click();
+    await expect(page.locator("[data-home-pending]")).toHaveCount(0);
+    await expect(page.locator("#evidencia")).toHaveAccessibleName(/frente a/);
+    await expect(
+      page.getByRole("button", { name: /Añadir|Crear propuesta/ }),
+    ).toHaveCount(0);
+  });
+
+  test("the command palette goes to a course in a destination and opens its evidence (M6-07)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+    const input = palette.getByRole("combobox");
+    // The shortcut works once the page is hydrated; under load that can take
+    // a moment after the first paint, so try again until the palette opens.
+    await expect(async () => {
+      if (!(await palette.isVisible()))
+        await page.keyboard.press("ControlOrMeta+k");
+      await expect(input).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await input.fill("sistemas brno");
+    const option = palette.getByRole("option", {
+      name: /^Sistemas Operativos en Brno \(demostración\)/,
+    });
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/destino=.*asignatura=/);
+    const heading = page.locator("#evidencia");
+    await expect(heading).toHaveAccessibleName(/^Sistemas Operativos frente a/);
+    await expect(heading).toBeFocused();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Destino en foco" })
+        .getByRole("link", { name: /^Brno \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+
+    // The home also offers its actions: the draft of the destination in focus.
+    await page.keyboard.press("ControlOrMeta+k");
+    await input.fill("borrador");
+    await expect(palette.getByRole("option")).toHaveCount(0);
+    await input.fill("bolonia");
+    await page.keyboard.press("Enter");
+    await expect(
+      page
+        .getByRole("navigation", { name: "Destino en foco" })
+        .getByRole("link", { name: /^Bolonia \(demostración\)/ }),
+    ).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("ControlOrMeta+k");
+    await input.fill("borrador");
+    await expect(
+      palette.getByRole("option", {
+        name: "Abrir el borrador de Bolonia (demostración)",
+      }),
+    ).toBeVisible();
+  });
+
+  test("«Desde tu última visita» tells what changed since the previous visit (M6-08)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    // A previous visit two days ago, before the demo analyses finished.
+    const actor = await loadUserActorByEmail(email);
+    if (actor.kind !== "user") throw new Error("user");
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      await db.query(
+        `INSERT INTO mobility.home_visit (user_id, last_seen_at, since_at)
+         VALUES ($1, now() - interval '2 days', NULL)
+         ON CONFLICT (user_id) DO UPDATE
+           SET last_seen_at = excluded.last_seen_at, since_at = NULL`,
+        [actor.userId],
+      );
+    } finally {
+      await db.end();
+    }
+
+    const recorded = page.waitForResponse((r) =>
+      r.url().endsWith("/api/estudiante/inicio/visita"),
+    );
+    await page.goto("/estudiante");
+    expect((await recorded).status()).toBe(204);
+    const line = page
+      .locator("p")
+      .filter({ hasText: "Desde tu última visita" });
+    await expect(
+      line.getByRole("link", {
+        name: "una guía de Brno (demostración) ha cambiado",
+      }),
+    ).toHaveAttribute("href", /^\/estudiante\/analisis\//);
+    await expect(
+      line.getByRole("link", {
+        name: "Bolonia (demostración) ya está analizado",
+      }),
+    ).toBeVisible();
+    // The Learning Agreement was already within two weeks two days ago.
+    await expect(line).not.toContainText("Learning Agreement");
+    await expectNoAxeViolations(page);
+
+    // Within the same visit the line stays.
+    await page.reload();
+    await expect(line).toContainText(
+      "Bolonia (demostración) ya está analizado",
+    );
+  });
+});

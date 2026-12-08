@@ -117,6 +117,14 @@ const boBlocks = [
         message: "Sin laboratorio",
         sourceUrl: null,
       },
+      {
+        id: "q2",
+        analysisId: "a-bo",
+        blockId: "bo2",
+        code: "rule_language_not_verifiable",
+        message: "Repite el veredicto de la norma de idioma",
+        sourceUrl: null,
+      },
     ],
   }),
   block("bo3", 3, "recomendada", ["o-so"], ["d-bo3"], "6", "6"),
@@ -381,6 +389,7 @@ describe("student home: state and next step", () => {
     const draft = {
       id: "dr1",
       destinationInstitutionId: "bo",
+      revision: 2,
       title: "Bolonia",
       blocks: [proposalBlock("a-bo", ["o-so"], ["so"])],
       updatedAt: new Date("2026-12-03T10:00:00Z"),
@@ -571,6 +580,7 @@ describe("student home: evidence and proposal", () => {
     const draft = {
       id: "dr1",
       destinationInstitutionId: "bo",
+      revision: 4,
       title: "Bolonia",
       blocks: [
         proposalBlock("a-bo", ["o-est", "o-ia"], ["est", "ia"]),
@@ -587,6 +597,11 @@ describe("student home: evidence and proposal", () => {
     expect(
       home.matrix.find((r) => r.course.courseId === "est")?.cells[0],
     ).toMatchObject({ inProposal: true });
+    // Doubts derived from a rule verdict repeat the rules list.
+    expect(home.evidence?.doubts.map((d) => d.code)).toEqual(["LAB"]);
+    expect(
+      home.matrix.find((r) => r.course.courseId === "red")?.cells[0],
+    ).toMatchObject({ doubtCount: 1 });
     expect(home.evidence).toMatchObject({
       blockId: "bo2",
       inProposal: false,
@@ -595,6 +610,7 @@ describe("student home: evidence and proposal", () => {
     });
     expect(home.proposal).toMatchObject({
       draftId: "dr1",
+      revision: 4,
       blockCount: 2,
       hasUnversionedChanges: true,
       versions: [],

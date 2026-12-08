@@ -27,7 +27,10 @@ test("sign-up, email link and sign-out", async ({ page }) => {
   const email = newEmail();
   await signUpAndVerify(page, email);
   await expect(
-    page.getByRole("heading", { name: "Tu espacio", level: 1 }),
+    page.getByRole("heading", {
+      name: "Prepara tu movilidad en tres pasos.",
+      level: 1,
+    }),
   ).toBeVisible();
   await signOut(page);
   // The session is really gone.

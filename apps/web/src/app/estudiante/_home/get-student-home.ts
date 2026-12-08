@@ -8,8 +8,9 @@ import {
   selectOneCurrentEditionPerCourse,
 } from "@ea/engine";
 import type { Actor } from "@ea/identity";
-import { listInstitutionsByIds } from "@ea/institutions";
+import { getPublicDegree, listInstitutionsByIds } from "@ea/institutions";
 import {
+  getHomeVisitSince,
   getStudentContext,
   listDestinationInterests,
   listProposalDrafts,
@@ -55,18 +56,21 @@ export async function getStudentHome(
     analysesResult,
     draftsResult,
     versionsResult,
+    visitResult,
   ] = await Promise.all([
     getStudentContext(actor),
     listDestinationInterests(actor),
     listDestinationAnalyses(actor),
     listProposalDrafts(actor),
     listProposalVersions(actor),
+    getHomeVisitSince(actor, now),
   ]);
   const context = unwrap("context", contextResult).context;
   const interests = unwrap("interests", interestsResult).interests;
   const analyses = unwrap("analyses", analysesResult).analyses;
   const drafts = unwrap("drafts", draftsResult).drafts;
   const versions = unwrap("versions", versionsResult).versions;
+  const lastVisitSince = unwrap("visit", visitResult).since;
 
   const destinationIds = [
     ...new Set(interests.map((i) => i.destinationInstitutionId)),
@@ -75,12 +79,19 @@ export async function getStudentHome(
     .filter((a) => destinationIds.includes(a.destinationInstitutionId))
     .flatMap((a) => a.blocks);
 
+  // «Empieza aquí» names the student's university and degree; once the home
+  // is under way nothing shows them, so they are not read.
+  const firstVisit =
+    context !== null &&
+    (context.originCourseIds.length === 0 || interests.length === 0);
+
   const [
     rawOriginEditions,
     screeningResult,
     institutions,
     editions,
     fragments,
+    degree,
   ] = await Promise.all([
     context && context.originCourseIds.length > 0
       ? listCurrentAnalysisEditions({
@@ -101,6 +112,9 @@ export async function getStudentHome(
     listFragmentsByIds(
       latestBlocks.flatMap((b) => b.claims.map((c) => c.fragmentId)),
     ),
+    firstVisit
+      ? getPublicDegree(context.institutionId, context.degreeId)
+      : Promise.resolve(null),
   ]);
   const screening = unwrap("screening", screeningResult).screening;
 
@@ -109,6 +123,8 @@ export async function getStudentHome(
     query,
     context: context
       ? {
+          institutionName: degree?.institution.name ?? null,
+          degreeName: degree?.name ?? null,
           academicYear: context.academicYear,
           period: context.period,
           languages: context.languages,
@@ -127,5 +143,6 @@ export async function getStudentHome(
     fragments,
     drafts,
     versions,
+    lastVisitSince,
   });
 }

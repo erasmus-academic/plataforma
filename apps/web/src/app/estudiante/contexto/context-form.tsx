@@ -461,7 +461,10 @@ export function StudentContextForm({
           <p className="text-xs text-muted-foreground">{t("languagesHelp")}</p>
         </div>
 
-        <fieldset className="space-y-3 rounded-md border p-4">
+        <fieldset
+          id="asignaturas"
+          className="scroll-mt-6 space-y-3 rounded-md border p-4"
+        >
           <legend className="px-1 text-sm font-semibold">
             {t("coursesHeading", { count: selectedCourseIds.length })}
           </legend>

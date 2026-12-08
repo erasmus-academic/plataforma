@@ -23,6 +23,9 @@ export type HomeSources = {
   now: Date;
   query: { destinationId?: string | null; courseId?: string | null };
   context: {
+    /** Read only on the first visit, where «Empieza aquí» shows them. */
+    institutionName?: string | null;
+    degreeName?: string | null;
     academicYear: string | null;
     period: MobilityPeriod;
     languages: readonly string[];
@@ -50,6 +53,8 @@ export type HomeSources = {
     }[];
   }[];
   analyses: readonly AnalysisDetailRecord[];
+  /** End of the previous visit to the home (M6-08); absent or null at first. */
+  lastVisitSince?: Date | null;
   /** Editions referenced by the blocks of the analyses. */
   editions: readonly EditionInput[];
   fragments: readonly {
@@ -60,6 +65,7 @@ export type HomeSources = {
   drafts: readonly {
     id: string;
     destinationInstitutionId: string;
+    revision: number;
     title: string;
     blocks: readonly ProposalBlock[];
     updatedAt: Date;
@@ -104,6 +110,15 @@ function daysBetween(fromIsoDate: string, toIso: string): number {
   const from = Date.parse(`${fromIsoDate}T00:00:00Z`);
   const to = Date.parse(`${toIso.slice(0, 10)}T00:00:00Z`);
   return Math.round((to - from) / DAY_MS);
+}
+
+/**
+ * Doubts the engine derives from a rule verdict (`rule_<type>_not_met`,
+ * `rule_<type>_not_verifiable`) repeat what the rules list already says, so
+ * the home only counts and shows the questions to ask coordination.
+ */
+function isOpenQuestion(doubt: { code: string }): boolean {
+  return !/^rule_[a-z_]+_(not_met|not_verifiable)$/.test(doubt.code);
 }
 
 function sum(values: readonly string[]): Decimal {
@@ -197,6 +212,7 @@ function proposalFor(
   const last = own.at(-1);
   return {
     draftId: draft.id,
+    revision: draft.revision,
     title: draft.title,
     updatedAt: draft.updatedAt.toISOString(),
     blockCount: draft.blocks.length,
@@ -310,6 +326,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
             status: analysis.status,
             isPartial: analysis.isPartial,
             completedAt: analysis.completedAt?.toISOString() ?? null,
+            reviewMarkedAt: analysis.reviewMarkedAt?.toISOString() ?? null,
           }
         : null,
       totals,
@@ -395,7 +412,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
       needsReview: analysis.status === "needs_review",
       destinationCourses: block.destinationCourseEditionIds.map(toCourse),
       siblingCourseIds: courseIdsOfBlock(block).filter((id) => id !== courseId),
-      doubtCount: block.doubts.length,
+      doubtCount: block.doubts.filter(isOpenQuestion).length,
       inProposal: inProposal(destinationId, analysis, block),
     };
   };
@@ -522,7 +539,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
           sourceUrl: r.sourceUrl,
           sourceQuote: r.sourceQuote,
         })),
-        doubts: block.doubts.map((d) => ({
+        doubts: block.doubts.filter(isOpenQuestion).map((d) => ({
           code: d.code,
           message: d.message,
           sourceUrl: d.sourceUrl,
@@ -588,6 +605,8 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
     state,
     context: context
       ? {
+          institutionName: context.institutionName ?? null,
+          degreeName: context.degreeName ?? null,
           academicYear: context.academicYear,
           period: context.period,
           languages: [...context.languages],
@@ -613,6 +632,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
     proposal: focusProposal
       ? {
           draftId: focusProposal.draftId,
+          revision: focusProposal.revision,
           title: focusProposal.title,
           updatedAt: focusProposal.updatedAt,
           blockCount: focusProposal.blockCount,
@@ -621,6 +641,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
         }
       : null,
     deadlines,
+    lastVisitSince: sources.lastVisitSince?.toISOString() ?? null,
   };
 }
 
