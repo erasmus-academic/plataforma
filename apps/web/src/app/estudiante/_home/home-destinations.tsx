@@ -170,7 +170,12 @@ async function CourseBalance({
                     destination: credits(c.destination),
                   })}
                   {c.sharedBlock ? (
-                    <> · {t("sharedBlock", { index: c.sharedBlock })}</>
+                    <>
+                      {" · "}
+                      <span className="whitespace-nowrap">
+                        {t("sharedBlock", { index: c.sharedBlock })}
+                      </span>
+                    </>
                   ) : null}
                 </span>
                 <span className="sr-only">
