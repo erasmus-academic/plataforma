@@ -1,0 +1,97 @@
+import type { CellStatus } from "./matrix";
+
+/** Colour of the status word and icon; cells themselves stay neutral. */
+export const STATUS_TEXT: Record<CellStatus, string> = {
+  recomendada: "text-status-recommended",
+  condicional: "text-status-conditional",
+  sin_evaluar: "text-status-not-evaluated",
+  sin_cubrir: "text-status-not-evaluated",
+  sin_analisis: "text-status-not-evaluated",
+  analizando: "text-status-not-evaluated",
+  fallido: "text-status-not-evaluated",
+};
+
+const PATHS: Record<CellStatus, React.ReactNode> = {
+  recomendada: (
+    <>
+      <circle cx="8" cy="8" r="6.4" />
+      <path d="M5.3 8.3l1.8 1.8 3.6-3.8" />
+    </>
+  ),
+  condicional: (
+    <>
+      <path d="M8 2.3l6 10.6H2z" />
+      <path d="M8 6.6v3" />
+      <path d="M8 11.6h.01" />
+    </>
+  ),
+  sin_evaluar: (
+    <>
+      <circle cx="8" cy="8" r="6.4" />
+      <path d="M5.5 8h5" />
+    </>
+  ),
+  sin_cubrir: <circle cx="8" cy="8" r="6.4" strokeDasharray="2.4 2" />,
+  sin_analisis: (
+    <>
+      <circle cx="8" cy="8" r="6.4" />
+      <path d="M8 5.3v5.4M5.3 8h5.4" />
+    </>
+  ),
+  analizando: (
+    <>
+      <circle cx="8" cy="8" r="6.4" />
+      <path d="M8 4.8V8l2.2 1.4" />
+    </>
+  ),
+  fallido: (
+    <>
+      <circle cx="8" cy="8" r="6.4" />
+      <path d="M8 4.9v3.6M8 11.1h.01" />
+    </>
+  ),
+};
+
+/** Status icons of the canvas (InicioV2), decorative next to their word. */
+export function StatusIcon({
+  status,
+  size = 13,
+}: {
+  status: CellStatus;
+  size?: number;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      {PATHS[status]}
+    </svg>
+  );
+}
+
+/** Small brand bookmark used for «En tu propuesta». */
+export function ProposalMark() {
+  return (
+    <svg
+      width="9"
+      height="12"
+      viewBox="0 0 30 40"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        d="M2 3a3 3 0 0 1 3-3h15l8 8v31l-13-8.4L2 39z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
