@@ -1,4 +1,6 @@
-import { type AnalysisDetailRecord, sumExactCredits } from "@ea/engine";
+import type { EditionSnapshotRecord } from "@ea/catalog";
+import { type AnalysisDetailRecord, sumEditionCredits } from "@ea/engine";
+import type { StudentContextRecord } from "@ea/mobility";
 import { formatAcademicYear } from "../../_home/hero";
 
 /**
@@ -13,7 +15,7 @@ export type MotorHeadline =
       kind: "resultado";
       destination: string;
       blocks: number;
-      /** Origin credits of the student's context, when all share a system. */
+      /** Exact credits when block editions cover the full origin selection. */
       total: { credits: string; system: string } | null;
     }
   | { kind: "analizando" | "fallido"; destination: string };
@@ -38,29 +40,67 @@ export type MotorHeader = {
   proposal: { kind: "abrir" | "crear"; href: string } | null;
 };
 
+type BlockEdition = Pick<
+  EditionSnapshotRecord,
+  | "editionId"
+  | "courseId"
+  | "institutionId"
+  | "academicYear"
+  | "creditsValue"
+  | "creditsSystem"
+  | "status"
+  | "publishedAt"
+>;
+
 export type MotorHeaderInput = {
   analysis: AnalysisDetailRecord;
   destination: { id: string; name: string; code: string | null } | null;
-  /** Editions the blocks cite (origin and destination). */
-  editions: readonly { editionId: string; academicYear: string | null }[];
-  /** Credits of the student's chosen origin courses (one edition each). */
-  originCredits: readonly { credits: string | null; system: string | null }[];
-  /** The student's draft for this destination, if any. */
+  editions: readonly BlockEdition[];
+  originContext: Pick<
+    StudentContextRecord,
+    "id" | "institutionId" | "originCourseIds" | "updatedAt"
+  > | null;
   draftId: string | null;
 };
 
-function originTotal(
-  rows: MotorHeaderInput["originCredits"],
-): { credits: string; system: string } | null {
-  if (rows.length === 0) return null;
-  const systems = new Set(rows.map((r) => r.system));
-  const [system] = [...systems];
-  if (systems.size !== 1 || !system || rows.some((r) => r.credits === null))
+/** The context proves which courses were selected; only block edition IDs prove their historical credits. */
+function verifiedOriginTotal({
+  analysis,
+  originContext,
+  editions,
+}: MotorHeaderInput) {
+  if (
+    !originContext ||
+    originContext.id !== analysis.contextId ||
+    originContext.institutionId !== analysis.originInstitutionId ||
+    originContext.updatedAt >= analysis.createdAt
+  )
     return null;
-  return {
-    credits: sumExactCredits(rows.map((r) => r.credits as string)),
-    system,
-  };
+
+  const remaining = new Set(originContext.originCourseIds);
+  const snapshots = new Map(editions.map((e) => [e.editionId, e]));
+  const originIds = new Set(
+    analysis.blocks.flatMap((b) => b.originCourseEditionIds),
+  );
+  const origins: BlockEdition[] = [];
+  for (const id of originIds) {
+    const edition = snapshots.get(id);
+    if (
+      !edition ||
+      edition.institutionId !== analysis.originInstitutionId ||
+      edition.status !== "published" ||
+      !edition.publishedAt ||
+      edition.publishedAt > analysis.createdAt ||
+      !edition.creditsValue.trim() ||
+      !edition.creditsSystem.trim() ||
+      !remaining.delete(edition.courseId)
+    )
+      return null;
+    origins.push(edition);
+  }
+  if (remaining.size || !origins.length) return null;
+  const { total, system, mixedSystems } = sumEditionCredits(origins);
+  return mixedSystems ? null : { credits: total, system };
 }
 
 export function motorHeader(input: MotorHeaderInput): MotorHeader {
@@ -79,7 +119,7 @@ export function motorHeader(input: MotorHeaderInput): MotorHeader {
     ...new Set(
       input.editions
         .filter((e) => cited.has(e.editionId) && e.academicYear)
-        .map((e) => formatAcademicYear(e.academicYear as string)),
+        .map((e) => formatAcademicYear(e.academicYear)),
     ),
   ].sort();
 
@@ -105,7 +145,7 @@ export function motorHeader(input: MotorHeaderInput): MotorHeader {
             kind: "resultado",
             destination,
             blocks: a.blocks.length,
-            total: originTotal(input.originCredits),
+            total: verifiedOriginTotal(input),
           },
     status: running
       ? { kind: "en_curso" }
