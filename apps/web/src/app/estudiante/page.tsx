@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../lib/access";
 import { getStudentHome } from "./_home/get-student-home";
 import { HomeAlerts } from "./_home/home-alerts";
+import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -42,6 +43,7 @@ export default async function EstudiantePage({
     <div className="flex flex-col gap-7">
       <HomeHero home={home} now={now} />
       <HomeAlerts home={home} />
+      <HomeDestinations home={home} />
     </div>
   );
 }
