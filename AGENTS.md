@@ -17,7 +17,7 @@ Deciden Fernán y Juan; los agentes proponen y ejecutan.
 | Qué está decidido y qué sigue abierto | [docs/DECISIONES.md](docs/DECISIONES.md) |
 | Módulos, reglas, permisos, tecnología, **cómo está construido el código**, modelo de datos y **recetas** | [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (apartados 12–14 para programar) |
 | Cómo funciona cada universidad, fuentes y lecciones del proyecto anterior | [docs/DOMINIO.md](docs/DOMINIO.md) |
-| Instalar, ejecutar, probar y desplegar | [README.md](README.md) |
+| Instalar, ejecutar, probar y desplegar | [Desarrollo local](CONTRIBUTING.md) y [operación](infra/README.md) |
 
 4. Si una petición contradice algo de DECISIONES.md o del PLAN, avisa y pregunta antes de seguir.
 
