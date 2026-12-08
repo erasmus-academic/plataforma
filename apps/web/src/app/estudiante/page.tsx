@@ -5,6 +5,7 @@ import { getStudentHome } from "./_home/get-student-home";
 import { HomeAlerts } from "./_home/home-alerts";
 import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
+import { HomeMatrix } from "./_home/home-matrix";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Student");
@@ -44,6 +45,7 @@ export default async function EstudiantePage({
       <HomeHero home={home} now={now} />
       <HomeAlerts home={home} />
       <HomeDestinations home={home} />
+      <HomeMatrix home={home} />
     </div>
   );
 }

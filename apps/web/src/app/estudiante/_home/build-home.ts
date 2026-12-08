@@ -106,6 +106,15 @@ function daysBetween(fromIsoDate: string, toIso: string): number {
   return Math.round((to - from) / DAY_MS);
 }
 
+/**
+ * Doubts the engine derives from a rule verdict (`rule_<type>_not_met`,
+ * `rule_<type>_not_verifiable`) repeat what the rules list already says, so
+ * the home only counts and shows the questions to ask coordination.
+ */
+function isOpenQuestion(doubt: { code: string }): boolean {
+  return !/^rule_[a-z_]+_(not_met|not_verifiable)$/.test(doubt.code);
+}
+
 function sum(values: readonly string[]): Decimal {
   return values.length === 0 ? "0" : sumExactCredits(values);
 }
@@ -395,7 +404,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
       needsReview: analysis.status === "needs_review",
       destinationCourses: block.destinationCourseEditionIds.map(toCourse),
       siblingCourseIds: courseIdsOfBlock(block).filter((id) => id !== courseId),
-      doubtCount: block.doubts.length,
+      doubtCount: block.doubts.filter(isOpenQuestion).length,
       inProposal: inProposal(destinationId, analysis, block),
     };
   };
@@ -522,7 +531,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
           sourceUrl: r.sourceUrl,
           sourceQuote: r.sourceQuote,
         })),
-        doubts: block.doubts.map((d) => ({
+        doubts: block.doubts.filter(isOpenQuestion).map((d) => ({
           code: d.code,
           message: d.message,
           sourceUrl: d.sourceUrl,

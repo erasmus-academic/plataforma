@@ -95,7 +95,9 @@ describe("seed:demo (M6-03b)", () => {
     });
     expect(home.proposal?.versions).toHaveLength(1);
     expect(home.evidence?.status).toBe("condicional");
-    expect(home.evidence?.doubts.length).toBeGreaterThan(0);
+    expect(home.evidence?.doubts.map((d) => d.message)).toEqual([
+      expect.stringContaining("prácticas de laboratorio"),
+    ]);
 
     // Block 1 of the home: conditional credits never count as recommended.
     expect(headlineFor(home)).toMatchObject({
