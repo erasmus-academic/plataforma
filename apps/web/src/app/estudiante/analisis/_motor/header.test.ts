@@ -68,10 +68,37 @@ function input(over: Partial<MotorHeaderInput> = {}): MotorHeaderInput {
       { editionId: "e-reti", academicYear: "2025-26" },
       { editionId: "e-unused", academicYear: "2019-20" },
     ],
-    originCredits: [
-      { credits: "6", system: "ECTS" },
-      { credits: "12", system: "ECTS" },
-      { credits: "12", system: "ECTS" },
+    originContext: {
+      id: "c1",
+      institutionId: "o",
+      originCourseIds: ["course-est", "course-ia", "course-red"],
+      updatedAt: new Date("2026-12-08T09:50:00Z"),
+    },
+    originEditions: [
+      {
+        editionId: "e-est",
+        courseId: "course-est",
+        institutionId: "o",
+        creditsValue: "6",
+        creditsSystem: "ECTS",
+        publishedAt: new Date("2026-09-01T08:00:00Z"),
+      },
+      {
+        editionId: "e-ia",
+        courseId: "course-ia",
+        institutionId: "o",
+        creditsValue: "12",
+        creditsSystem: "ECTS",
+        publishedAt: new Date("2026-09-01T08:00:00Z"),
+      },
+      {
+        editionId: "e-red",
+        courseId: "course-red",
+        institutionId: "o",
+        creditsValue: "12",
+        creditsSystem: "ECTS",
+        publishedAt: new Date("2026-09-01T08:00:00Z"),
+      },
     ],
     draftId: null,
     ...over,
@@ -118,15 +145,70 @@ describe("motorHeader (M6-09)", () => {
   it("gives no total when the origin credits cannot be added up", () => {
     const mixed = motorHeader(
       input({
-        originCredits: [
-          { credits: "6", system: "ECTS" },
-          { credits: "3", system: "CFU" },
+        originContext: {
+          id: "c1",
+          institutionId: "o",
+          originCourseIds: ["course-est", "course-ia", "course-red"],
+          updatedAt: new Date("2026-12-08T09:50:00Z"),
+        },
+        originEditions: [
+          {
+            editionId: "e-est",
+            courseId: "course-est",
+            institutionId: "o",
+            creditsValue: "6",
+            creditsSystem: "ECTS",
+            publishedAt: new Date("2026-09-01T08:00:00Z"),
+          },
+          {
+            editionId: "e-ia",
+            courseId: "course-ia",
+            institutionId: "o",
+            creditsValue: "3",
+            creditsSystem: "CFU",
+            publishedAt: new Date("2026-09-01T08:00:00Z"),
+          },
+          {
+            editionId: "e-red",
+            courseId: "course-red",
+            institutionId: "o",
+            creditsValue: "6",
+            creditsSystem: "ECTS",
+            publishedAt: new Date("2026-09-01T08:00:00Z"),
+          },
         ],
       }),
     );
     expect(mixed.headline).toMatchObject({ total: null });
     const missing = motorHeader(
-      input({ originCredits: [{ credits: null, system: "ECTS" }] }),
+      input({
+        originEditions: [
+          {
+            editionId: "e-est",
+            courseId: "course-est",
+            institutionId: "o",
+            creditsValue: null,
+            creditsSystem: "ECTS",
+            publishedAt: new Date("2026-09-01T08:00:00Z"),
+          },
+          {
+            editionId: "e-ia",
+            courseId: "course-ia",
+            institutionId: "o",
+            creditsValue: "12",
+            creditsSystem: "ECTS",
+            publishedAt: new Date("2026-09-01T08:00:00Z"),
+          },
+          {
+            editionId: "e-red",
+            courseId: "course-red",
+            institutionId: "o",
+            creditsValue: "12",
+            creditsSystem: "ECTS",
+            publishedAt: new Date("2026-09-01T08:00:00Z"),
+          },
+        ],
+      }),
     );
     expect(missing.headline).toMatchObject({ total: null });
   });

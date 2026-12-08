@@ -26,7 +26,11 @@ import {
 import { requireAccess } from "../../../../lib/access";
 import { publicSourceLink } from "../../../equipo/source-link";
 import { HomeNotice } from "../../_home/home-proposal";
-import { motorHeader } from "../_motor/header";
+import {
+  canVerifyOriginContext,
+  motorHeader,
+  originEditionsFromSnapshots,
+} from "../_motor/header";
 import { MotorHeaderView } from "../_motor/motor-header";
 import { AnalysisProgressWatcher } from "../analysis-progress-watcher";
 import { BlockStatusBadge } from "../status-badge";
@@ -79,15 +83,38 @@ export default async function StudentAnalysisDetailPage({
       getTranslations("StudentAnalysis"),
     ]);
   const context = contextResult.ok ? contextResult.context : null;
-  const originEditions = context
-    ? selectOneCurrentEditionPerCourse(
-        await listCurrentAnalysisEditions({
-          institutionId: context.institutionId,
-          courseIds: context.originCourseIds,
-        }),
-        context.academicYear,
-      )
-    : [];
+  const originContext = context
+    ? {
+        id: context.id,
+        institutionId: context.institutionId,
+        originCourseIds: context.originCourseIds,
+        updatedAt: context.updatedAt,
+      }
+    : null;
+  const editionById = new Map(
+    editions.map((entry) => [entry.editionId, entry]),
+  );
+  const selectedOriginEditions =
+    context && canVerifyOriginContext(analysis, originContext)
+      ? selectOneCurrentEditionPerCourse(
+          await listCurrentAnalysisEditions({
+            institutionId: context.institutionId,
+            courseIds: context.originCourseIds,
+          }),
+          context.academicYear,
+        )
+      : [];
+  const missingOriginEditionIds = selectedOriginEditions
+    .map((entry) => entry.editionId)
+    .filter((id) => !editionById.has(id));
+  const extraOriginSnapshots =
+    missingOriginEditionIds.length > 0
+      ? await listEditionSnapshotsByIds(missingOriginEditionIds)
+      : [];
+  const originEditions = originEditionsFromSnapshots(
+    selectedOriginEditions.map((entry) => entry.editionId),
+    [...editions, ...extraOriginSnapshots],
+  );
   const destinationRecord = institutions.find(
     (entry) => entry.id === analysis.destinationInstitutionId,
   );
@@ -101,10 +128,8 @@ export default async function StudentAnalysisDetailPage({
         }
       : null,
     editions,
-    originCredits: originEditions.map((e) => ({
-      credits: e.creditsValue,
-      system: e.creditsSystem,
-    })),
+    originContext,
+    originEditions,
     draftId:
       (draftsResult.ok
         ? draftsResult.drafts.find(
@@ -114,9 +139,6 @@ export default async function StudentAnalysisDetailPage({
         : null) ?? null,
   });
 
-  const editionById = new Map(
-    editions.map((entry) => [entry.editionId, entry]),
-  );
   const fragmentSourceById = new Map(
     fragments.map((entry) => [entry.id, entry.sourceUrl]),
   );
