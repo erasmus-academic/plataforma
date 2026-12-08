@@ -38,7 +38,7 @@ export async function HomeSkeleton() {
         </div>
         <div className="flex flex-col">
           <div className="flex gap-1 border-b">
-            {["w-48", "w-40", "w-40", "w-36"].map((w) => (
+            {["w-48", "w-40", "w-44", "w-36"].map((w) => (
               <div key={w} className="flex h-11 items-center px-4">
                 <Bone className={`h-4 ${w}`} />
               </div>
