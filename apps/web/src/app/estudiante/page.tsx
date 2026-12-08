@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
 import { requireAccess } from "../../lib/access";
 import { getStudentHome } from "./_home/get-student-home";
 import { HomeAlerts } from "./_home/home-alerts";
 import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
+import { HomeInteractions } from "./_home/home-interactions";
 import { HomeMatrix } from "./_home/home-matrix";
 import { HomeNotice, HomeProposal } from "./_home/home-proposal";
+import { HomeSkeleton } from "./_home/home-skeleton";
+import { HomeAnalysisWatcher } from "./_home/home-watcher";
+import { watchedAnalyses } from "./_home/watch";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Student");
@@ -22,17 +27,23 @@ function single(value: string | string[] | undefined): string | null {
  * student's own destinations and courses (getStudentHome ignores the rest).
  * Built block by block (ficha, section 5): headline and next step, alerts,
  * destinations and balance, matrix and evidence, deadlines and proposal, and
- * the fixed notice, which is always last.
+ * the fixed notice, which is always last. The data streams in behind a
+ * skeleton of the same shape; client feedback lives in HomeInteractions.
  */
-export default async function EstudiantePage({
+type Query = Promise<{
+  destino?: string | string[];
+  asignatura?: string | string[];
+}>;
+
+type SignedInActor = Awaited<ReturnType<typeof requireAccess>>;
+
+async function HomeContent({
+  actor,
   searchParams,
 }: {
-  searchParams: Promise<{
-    destino?: string | string[];
-    asignatura?: string | string[];
-  }>;
+  actor: SignedInActor;
+  searchParams: Query;
 }) {
-  const actor = await requireAccess("student.area.enter", "/estudiante");
   const query = await searchParams;
   const now = new Date();
   const home = await getStudentHome(
@@ -44,13 +55,27 @@ export default async function EstudiantePage({
     now,
   );
   return (
-    <div className="flex flex-col gap-8">
+    <HomeInteractions>
       <HomeHero home={home} now={now} />
       <HomeAlerts home={home} />
-      <HomeDestinations home={home} />
-      <HomeMatrix home={home} />
+      <HomeDestinations home={home} now={now} />
+      <HomeMatrix home={home} now={now} />
       <HomeProposal home={home} />
       <HomeNotice />
-    </div>
+      <HomeAnalysisWatcher watched={watchedAnalyses(home)} />
+    </HomeInteractions>
+  );
+}
+
+export default async function EstudiantePage({
+  searchParams,
+}: {
+  searchParams: Query;
+}) {
+  const actor = await requireAccess("student.area.enter", "/estudiante");
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <HomeContent actor={actor} searchParams={searchParams} />
+    </Suspense>
   );
 }

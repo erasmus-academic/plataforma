@@ -98,6 +98,9 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
     await expect(balance.getByRole("listitem").first()).toContainText(
       "CondicionalRedes I",
     );
+    await expect(
+      page.locator("section[aria-labelledby=balanza] time"),
+    ).toHaveText(/^Analizado /);
 
     const matrix = page.getByRole("table", {
       name: "Tus asignaturas en cada destino",
@@ -146,6 +149,8 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
     await expect(
       tabs.getByRole("link", { name: /^Brno \(demostración\)/ }),
     ).toHaveAttribute("aria-current", "true");
+    // The instant feedback of the selection is gone once the page is new.
+    await expect(page.locator("[data-home-pending]")).toHaveCount(0);
     await expect(
       proposal.getByText("Aún no tienes propuesta para Brno (demostración)."),
     ).toBeVisible();

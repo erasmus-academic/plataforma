@@ -104,11 +104,8 @@ async function CellBody({
 
 function cellClass(cell: CellView) {
   return [
-    "flex h-full min-h-[84px] w-full flex-col items-start gap-1 rounded-md border px-[11px] py-2.5 text-left transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(.2,.7,.2,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:hover:-translate-y-px",
+    "home-cell flex h-full min-h-[84px] w-full flex-col items-start gap-1 rounded-md border px-[11px] py-2.5 text-left transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(.2,.7,.2,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:hover:-translate-y-px",
     STATUS_CELL[cell.status],
-    cell.selected
-      ? "shadow-[0_0_0_2px_var(--surface),0_0_0_4px_var(--focus)]"
-      : "",
     cell.sibling
       ? "outline-[1.5px] outline-offset-2 outline-ring outline-dashed"
       : "",
@@ -138,17 +135,19 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
           >
             {t("originHeader")}
           </th>
-          {view.columns.map((c) => (
+          {view.columns.map((c, i) => (
             <th
               key={c.id}
               scope="col"
               aria-current={c.current ? "true" : undefined}
-              className="p-0 text-left align-bottom font-normal"
+              data-link-col={i}
+              className="home-col-head p-0 text-left align-bottom font-normal"
             >
               <Link
                 href={c.href}
                 scroll={false}
                 tabIndex={-1}
+                data-select=""
                 className={`flex flex-col items-start gap-0.5 rounded-md px-2.5 pt-2.5 pb-3 hover:bg-background ${c.current ? "bg-background shadow-[inset_0_-2px_0_var(--burgundy)]" : ""}`}
               >
                 <span className="flex items-center gap-1.5 text-sm leading-[1.3] font-semibold text-foreground">
@@ -173,7 +172,8 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
           <tr key={row.courseId}>
             <th
               scope="row"
-              className="sticky left-0 z-10 border-t border-stone bg-surface px-2 py-2.5 text-left align-middle font-normal"
+              data-link-row={r}
+              className="home-row-head sticky left-0 z-10 border-t border-stone bg-surface px-2 py-2.5 text-left align-middle font-normal transition-colors"
             >
               <span className="block text-sm leading-[1.3] font-medium text-foreground">
                 {row.title}
@@ -192,6 +192,8 @@ async function Grid({ view, label }: { view: MatrixView; label: string }) {
                   href={cell.href}
                   scroll={false}
                   data-cell=""
+                  data-select=""
+                  data-link-row={r}
                   data-row={r}
                   data-col={c}
                   data-cols={n}
@@ -231,6 +233,7 @@ async function MobileList({ view }: { view: MatrixView }) {
             <li key={row.courseId}>
               <Link
                 href={`${cell.href}#evidencia`}
+                data-select=""
                 aria-current={cell.selected ? "true" : undefined}
                 className={cellClass(cell)}
               >
@@ -255,7 +258,13 @@ async function MobileList({ view }: { view: MatrixView }) {
  * Block 4 of the student home (M6-04): every origin course against every
  * destination in study, and the evidence of the selected cell beside it.
  */
-export async function HomeMatrix({ home }: { home: StudentHome }) {
+export async function HomeMatrix({
+  home,
+  now,
+}: {
+  home: StudentHome;
+  now: Date;
+}) {
   if (
     home.state !== "en_marcha" ||
     home.matrix.length === 0 ||
@@ -303,7 +312,7 @@ export async function HomeMatrix({ home }: { home: StudentHome }) {
         </div>
         <MobileList view={view} />
       </div>
-      <HomeEvidence home={home} />
+      <HomeEvidence home={home} now={now} />
     </section>
   );
 }

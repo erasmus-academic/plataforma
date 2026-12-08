@@ -72,11 +72,14 @@ export function MatrixGrid({
 export function EvidenceRegion({
   selection,
   className,
+  innerClassName,
   children,
 }: {
   /** Changes whenever another cell is selected. */
   selection: string;
   className?: string;
+  /** Layout of the content, which fades in again for every selection. */
+  innerClassName?: string;
   children: ReactNode;
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected cell changes
@@ -103,7 +106,9 @@ export function EvidenceRegion({
       className={className}
       onKeyDown={onKeyDown}
     >
-      {children}
+      <div key={selection} className={`home-fade ${innerClassName ?? ""}`}>
+        {children}
+      </div>
     </aside>
   );
 }

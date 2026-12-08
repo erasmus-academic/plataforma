@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { CSSProperties } from "react";
 import { Button } from "../../../components/ui/button";
+import { AnalyzedAt } from "./analyzed-at";
 import {
   type Balance,
   balanceFor,
@@ -40,8 +41,9 @@ async function Tab({ tab }: { tab: DestinationTab }) {
       <Link
         href={tab.href}
         scroll={false}
+        data-select=""
         aria-current={tab.current ? "true" : undefined}
-        className="flex min-h-11 items-center gap-2 rounded-t-[10px] whitespace-nowrap border border-transparent px-4 text-[14.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=true]:border-border aria-[current=true]:border-b-surface aria-[current=true]:bg-surface aria-[current=true]:font-semibold aria-[current=true]:text-foreground"
+        className="flex min-h-11 items-center gap-2 rounded-t-[10px] whitespace-nowrap border border-transparent px-4 text-[14.5px] text-muted-foreground transition-colors hover:text-foreground data-[pending-on]:bg-surface/70 data-[pending-on]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=true]:border-border aria-[current=true]:border-b-surface aria-[current=true]:bg-surface aria-[current=true]:font-semibold aria-[current=true]:text-foreground"
       >
         <TabBookmark on={tab.current} />
         <span>{tab.name}</span>
@@ -109,11 +111,14 @@ async function CourseBalance({
   ticks,
   system,
   destination,
+  rowOf,
 }: {
   courses: CourseSegment[];
   ticks: string[];
   system: string;
   destination: string;
+  /** Row of each course in the matrix, to mark the same course in both. */
+  rowOf: Map<string, number>;
 }) {
   const t = await getTranslations("StudentHomeDestinations");
   const credits = (value: Decimal | null) =>
@@ -137,8 +142,9 @@ async function CourseBalance({
         {courses.map((c) => (
           <li
             key={c.courseId}
+            data-link-row={rowOf.get(c.courseId)}
             style={{ "--w": c.weight } as CSSProperties}
-            className="flex min-w-0 items-start gap-2.5 sm:[flex:var(--w)_1_0px] sm:flex-col sm:gap-2"
+            className="home-course flex min-w-0 items-start gap-2.5 sm:[flex:var(--w)_1_0px] sm:flex-col sm:gap-2"
           >
             <span
               aria-hidden="true"
@@ -164,7 +170,12 @@ async function CourseBalance({
                     destination: credits(c.destination),
                   })}
                   {c.sharedBlock ? (
-                    <> · {t("sharedBlock", { index: c.sharedBlock })}</>
+                    <>
+                      {" · "}
+                      <span className="whitespace-nowrap">
+                        {t("sharedBlock", { index: c.sharedBlock })}
+                      </span>
+                    </>
                   ) : null}
                 </span>
                 <span className="sr-only">
@@ -191,9 +202,11 @@ async function CourseBalance({
 async function BalanceBody({
   balance,
   system,
+  rowOf,
 }: {
   balance: Balance;
   system: string;
+  rowOf: Map<string, number>;
 }) {
   const t = await getTranslations("StudentHomeDestinations");
   switch (balance.kind) {
@@ -205,6 +218,7 @@ async function BalanceBody({
             ticks={balance.ticks}
             system={system}
             destination={balance.destination}
+            rowOf={rowOf}
           />
           {balance.partial ? (
             <p className="text-[13px] text-muted-foreground">
@@ -248,7 +262,13 @@ async function BalanceBody({
  * in focus changes, and its credits course by course (canvas Main), each with
  * its own status. Conditional, not evaluated and uncovered are never merged.
  */
-export async function HomeDestinations({ home }: { home: StudentHome }) {
+export async function HomeDestinations({
+  home,
+  now,
+}: {
+  home: StudentHome;
+  now: Date;
+}) {
   const balance = balanceFor(home);
   if (home.state !== "en_marcha" || !balance) return null;
   const t = await getTranslations("StudentHomeDestinations");
@@ -257,6 +277,9 @@ export async function HomeDestinations({ home }: { home: StudentHome }) {
     (d) => d.institutionId === home.focus.destinationId,
   );
   const system = focus?.totals?.system || home.origin?.creditsSystem || "";
+  const rowOf = new Map(home.matrix.map((r, i) => [r.course.courseId, i]));
+  const analyzedAt =
+    balance.kind === "resultado" ? focus?.analysis?.completedAt : null;
   return (
     <section aria-labelledby="balanza" className="flex flex-col">
       {/* The baseline is drawn under the tabs so the tab in focus can cover it
@@ -315,7 +338,10 @@ export async function HomeDestinations({ home }: { home: StudentHome }) {
             </dl>
           ) : null}
         </div>
-        <BalanceBody balance={balance} system={system} />
+        {analyzedAt ? (
+          <AnalyzedAt at={analyzedAt} now={now} className="-mt-2" />
+        ) : null}
+        <BalanceBody balance={balance} system={system} rowOf={rowOf} />
       </div>
     </section>
   );

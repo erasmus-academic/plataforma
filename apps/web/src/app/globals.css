@@ -481,3 +481,76 @@ body:has(.landing-light-canvas)::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+/*
+ * Student home (M6-04): feedback that does not wait for the server.
+ * `data-home-pending` is set by HomeInteractions between a click and the new
+ * render; `data-hl` links a course across the balance and the matrix.
+ */
+.home-cell[aria-current="true"],
+.home-cell[data-pending-on] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--focus);
+}
+
+[data-home-pending] .home-cell[aria-current="true"]:not([data-pending-on]) {
+  box-shadow: none;
+}
+
+.home-evidence,
+.home-course {
+  transition: opacity 0.18s ease;
+}
+
+[data-home-pending] .home-evidence {
+  opacity: 0.55;
+}
+
+[data-hl-active] .home-course:not([data-hl]) {
+  opacity: 0.4;
+}
+
+.home-row-head[data-hl],
+.home-col-head[data-hl] > a {
+  background: var(--background);
+}
+
+.home-progress {
+  transform-origin: left;
+  animation: home-progress 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
+@keyframes home-progress {
+  0% {
+    transform: scaleX(0.05);
+  }
+  60% {
+    transform: scaleX(0.75);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+
+.home-fade {
+  animation: home-fade 0.22s ease-out;
+}
+
+@keyframes home-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-progress,
+  .home-fade {
+    animation: none;
+  }
+  .home-evidence,
+  .home-course {
+    transition: none;
+  }
+}
