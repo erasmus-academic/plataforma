@@ -34,6 +34,8 @@ export interface HeroSlideConfig extends LandingMediaSlot {
   index: string;
   titleKey: HomeMessageKey;
   captionKey: HomeMessageKey;
+  photoBy: string;
+  photoSource: string;
 }
 
 export interface ShowcaseSceneConfig extends LandingMediaSlot {
@@ -90,6 +92,9 @@ export const HERO_SLIDES = [
     altKey: "heroSlide1Alt",
     titleKey: "heroSlide1Title",
     captionKey: "heroSlide1Caption",
+    photoBy: "Guilhem Vellut",
+    photoSource:
+      "https://commons.wikimedia.org/wiki/File:Maison_Internationale_@_Cit%C3%A9_internationale_universitaire_@_Paris_(32313304432).jpg",
   },
   {
     id: "hero-02",
@@ -100,6 +105,8 @@ export const HERO_SLIDES = [
     altKey: "heroSlide2Alt",
     titleKey: "heroSlide2Title",
     captionKey: "heroSlide2Caption",
+    photoBy: "ESO",
+    photoSource: "https://www.eso.org/public/images/esopia00001sites/",
   },
   {
     id: "hero-03",
@@ -110,6 +117,9 @@ export const HERO_SLIDES = [
     altKey: "heroSlide3Alt",
     titleKey: "heroSlide3Title",
     captionKey: "heroSlide3Caption",
+    photoBy: "1904.CC",
+    photoSource:
+      "https://commons.wikimedia.org/wiki/File:UNIL_Dorigny_Unicentre.jpg",
   },
 ] as const satisfies readonly HeroSlideConfig[];
 

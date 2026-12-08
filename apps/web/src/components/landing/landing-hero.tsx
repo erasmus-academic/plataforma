@@ -342,7 +342,18 @@ export function LandingHero() {
               data-hero-caption="true"
               className="text-xs leading-snug text-foreground"
             >
-              {t(activeSlide.captionKey)}
+              {t(activeSlide.captionKey)} ·{" "}
+              {t.rich("heroPhotoByline", {
+                author: activeSlide.photoBy,
+                source: (name) => (
+                  <a
+                    href={activeSlide.photoSource}
+                    className="rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {name}
+                  </a>
+                ),
+              })}
             </p>
           </div>
         </div>

@@ -85,6 +85,9 @@ for (const vp of VIEWPORTS) {
     const caption = hero.locator("[data-hero-caption='true']");
     await expect(caption).toBeVisible();
     await expect(caption).toContainText("París, Francia");
+    await expect(
+      caption.getByRole("link", { name: "Guilhem Vellut" }),
+    ).toBeVisible();
 
     // All three campus scenes switch cleanly and update counter + caption.
     const scene2Btn = hero.getByRole("button", {
@@ -96,11 +99,18 @@ for (const vp of VIEWPORTS) {
     await scene2Btn.click();
     await expect(hero).toContainText("02 / 03");
     await expect(caption).toContainText("Garching, Alemania");
+    await expect(
+      caption.getByRole("link", { name: "ESO", exact: true }),
+    ).toHaveAttribute(
+      "href",
+      "https://www.eso.org/public/images/esopia00001sites/",
+    );
 
     await scene3Btn.focus();
     await page.keyboard.press("Enter");
     await expect(hero).toContainText("03 / 03");
     await expect(caption).toContainText("Lausana, Suiza");
+    await expect(caption.getByRole("link", { name: "1904.CC" })).toBeVisible();
 
     // All three campus photos loaded at full resolution.
     const heroImages = await hero.locator("img").evaluateAll((imgs) =>
