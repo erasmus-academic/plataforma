@@ -89,7 +89,7 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Quedan abiertas Q-03, Q
 
 ## Últimos cambios
 
-- 08/12/2026 · Licencia del software propio (#191). Propuesta de PolyForm Shield 1.0.0 pendiente de ratificación.
+- 08/12/2026 · Licencia del software propio (#191). PolyForm Shield 1.0.0 para admitir contribuciones y restringir usos competitivos.
 - 08/12/2026 · Presentación del repositorio (#189). El README muestra el Inicio y la evidencia en móvil con datos ficticios. El arranque local y la operación tienen guías propias.
 - 08/12/2026 · M6-06 (#186). El carrusel respeta los cambios de preferencia de movimiento y permite elegir campus con el teclado. Se amplía la lectura inicial, se adelanta el barrido y se encuadra la fachada de París en móvil. El cajón mantiene el foco en controles visibles y Escape lo devuelve al botón de menú.
 - 08/12/2026 · M6-06 (#185): «De muchas pestañas a una propuesta de asignaturas» presenta en la portada el caso ficticio de Bases de datos. El vídeo mudo de 8 s arranca una sola vez cuando entra en pantalla en escritorio, permite pausa y repetición y se detiene al salir de vista u ocultar la pestaña. Cartel y descripción HTML con los 6 ECTS de origen, los 5 de destino y la duda para coordinación. Playwright y axe en claro y oscuro.
