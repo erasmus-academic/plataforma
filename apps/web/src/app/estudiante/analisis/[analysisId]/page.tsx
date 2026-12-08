@@ -28,6 +28,8 @@ import { publicSourceLink } from "../../../equipo/source-link";
 import { HomeNotice } from "../../_home/home-proposal";
 import { motorHeader } from "../_motor/header";
 import { MotorHeaderView } from "../_motor/motor-header";
+import { MotorPipelineView } from "../_motor/motor-pipeline";
+import { motorPipeline } from "../_motor/pipeline";
 import { AnalysisProgressWatcher } from "../analysis-progress-watcher";
 import { BlockStatusBadge } from "../status-badge";
 
@@ -114,6 +116,11 @@ export default async function StudentAnalysisDetailPage({
         : null) ?? null,
   });
 
+  const pipeline = motorPipeline({
+    analysis,
+    editions,
+    originCourseIds: context?.originCourseIds ?? [],
+  });
   const editionById = new Map(
     editions.map((entry) => [entry.editionId, entry]),
   );
@@ -128,6 +135,8 @@ export default async function StudentAnalysisDetailPage({
         analysisId={analysis.id}
         now={new Date()}
       />
+
+      {pipeline ? <MotorPipelineView pipeline={pipeline} /> : null}
 
       <AnalysisProgressWatcher
         analysisId={analysis.id}
