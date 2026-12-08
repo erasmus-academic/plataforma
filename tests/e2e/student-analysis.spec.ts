@@ -406,6 +406,18 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   await expect(
     page.getByRole("link", { name: "Pasar a mi propuesta" }),
   ).toHaveAttribute("href", `/estudiante/propuestas?analysisId=${analysisId}`);
+  // «Cómo ha llegado el motor» with the figures the analysis stores (block 2).
+  const pipeline = page.getByRole("list", {
+    name: "Cómo ha llegado el motor a este resultado",
+  });
+  await expect(pipeline.getByRole("listitem")).toHaveCount(5);
+  await expect(pipeline).toContainText("2 guías");
+  await expect(pipeline).toContainText("1 cita verificada");
+  await expect(pipeline).toContainText("Sin cambios desde el análisis");
+  // The number of candidates is not stored, so that step shows none.
+  await expect(pipeline.getByRole("listitem").nth(1)).not.toContainText(
+    /\d+ candidatas/,
+  );
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Bloque 1", level: 3 }),
