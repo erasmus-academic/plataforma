@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/erasmus-academic/plataforma-web
-  WORKER_IMAGE: ghcr.io/erasmus-academic/plataforma-worker
+  IMAGE: ghcr.io/erasmust/plataforma-web
+  WORKER_IMAGE: ghcr.io/erasmust/plataforma-worker
   # The exact commit that passed CI (or the one selected for a manual run).
   COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 

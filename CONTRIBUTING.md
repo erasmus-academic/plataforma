@@ -7,7 +7,7 @@ Si quieres investigar una incidencia o probar una idea, puedes reproducir todo e
 Necesitas Git, Node.js 24, pnpm y Docker con Compose. La versión de Node está en [.nvmrc](.nvmrc) y la de pnpm en [package.json](package.json). Con Node 24 puedes activar pnpm con `corepack enable`.
 
 ```bash
-git clone https://github.com/erasmus-academic/plataforma.git
+git clone https://github.com/erasmust/plataforma.git
 cd plataforma
 pnpm install --frozen-lockfile
 cp .env.example .env
@@ -37,7 +37,7 @@ Abre [la web local](http://localhost:3000). En otra terminal puedes comprobar qu
 
 ## Antes de abrir una PR
 
-Consulta el [estado del proyecto](docs/ESTADO.md) y el [plan de trabajo](docs/PLAN.md). Elige un paquete listo con su issue asignada antes de programar. Para algo fuera de plan, abre una [issue](https://github.com/erasmus-academic/plataforma/issues) titulada «Propuesta: …» y explica el problema, qué cambiarías y por qué.
+Consulta el [estado del proyecto](docs/ESTADO.md) y el [plan de trabajo](docs/PLAN.md). Elige un paquete listo con su issue asignada antes de programar. Para algo fuera de plan, abre una [issue](https://github.com/erasmust/plataforma/issues) titulada «Propuesta: …» y explica el problema, qué cambiarías y por qué.
 
 Trabaja en una rama corta, añade pruebas para el comportamiento que cambies y usa datos ficticios. La PR enlaza su issue y se integra con la CI en verde. Para revisar modelos, límites entre módulos y casos de autorización, consulta las [recetas de arquitectura](docs/ARQUITECTURA.md). **Si trabajas con un agente, su punto de entrada es [AGENTS.md](AGENTS.md).**
 
