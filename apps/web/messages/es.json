@@ -1031,5 +1031,31 @@
     "deletingButton": "Borrando…",
     "deleteCancelButton": "Cancelar",
     "deleteError": "No hemos podido borrar tu contexto académico. Inténtalo de nuevo."
+  },
+  "StudentHomeDestinations": {
+    "tabsLabel": "Destino en foco",
+    "addDestination": "Añadir destino",
+    "metricResultado": "{recommended}/{total}{review, select, true { · A revisar} other {}}",
+    "metricResultadoSr": "{recommended} de {total} créditos con equivalencia recomendada{review, select, true {; pendiente de revisar} other {}}",
+    "metric_parcial": "Sin evaluar",
+    "metric_analizando": "Analizando…",
+    "metric_fallido": "Análisis fallido",
+    "metric_sin_analisis": "Sin analizar",
+    "title": "Créditos en {destination}",
+    "origin": "Origen",
+    "destinationCredits": "Destino",
+    "difference": "Diferencia",
+    "differenceValue": "{sign, select, negative {−{value}} positive {+{value}} other {{value}}}",
+    "segment_recomendada": "recomendada",
+    "segment_condicional": "condicional",
+    "segment_sin_evaluar": "sin evaluar",
+    "segment_sin_cubrir": "sin cubrir",
+    "segmentSr": "{credits} {system} {label}",
+    "partialNote": "Sin IA: parecido de temario, todavía sin evaluar. Las normas sí se comprueban, con su cita.",
+    "analizando": "Analizando {destination}… Tarda unos minutos; puedes seguir con otros destinos.",
+    "fallido": "No se pudo completar el análisis de {destination}. Puedes volver a intentarlo.",
+    "fallidoCta": "Reintentar análisis",
+    "sin_analisis": "{coverage, select, disponible {Todavía no hay análisis. Las guías de este destino están publicadas.} parcial {Todavía no hay análisis. Las guías de este destino están incompletas.} sin_guias {Todavía no hay análisis, y este destino no tiene guías publicadas.} other {Todavía no hay análisis.}}",
+    "sin_analisisCta": "Analizar {destination}"
   }
 }

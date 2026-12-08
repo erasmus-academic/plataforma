@@ -3,6 +3,10 @@ import { getAuth, loadUserActorByEmail } from "@ea/identity";
 import { closeJobs } from "@ea/jobs";
 import { afterAll, describe, expect, it } from "vitest";
 import { alertsView } from "../../apps/web/src/app/estudiante/_home/alerts.ts";
+import {
+  balanceFor,
+  destinationTabs,
+} from "../../apps/web/src/app/estudiante/_home/destinations.ts";
 import { getStudentHome } from "../../apps/web/src/app/estudiante/_home/get-student-home.ts";
 import {
   headlineFor,
@@ -116,6 +120,26 @@ describe("seed:demo (M6-03b)", () => {
         destination: "Brno (demostración)",
       }),
     ]);
+    expect(
+      destinationTabs(home).map((t) => [t.name, t.current, t.metric.kind]),
+    ).toEqual([
+      ["Bolonia (demostración)", true, "resultado"],
+      ["Brno (demostración)", false, "resultado"],
+      ["Łódź (demostración)", false, "analizando"],
+      ["Dresde (demostración)", false, "sin_analisis"],
+    ]);
+    const balance = balanceFor(home);
+    if (balance?.kind !== "resultado") throw new Error("unexpected balance");
+    expect(balance.segments.map((s) => [s.kind, s.credits])).toEqual([
+      ["recomendada", "18"],
+      ["condicional", "6"],
+      ["sin_cubrir", "6"],
+    ]);
+    expect(balance).toMatchObject({
+      origin: "30",
+      destinationCredits: "24",
+      difference: { sign: "negative", value: "6" },
+    });
   });
 
   it("refuses an account that already has a context, and remote databases", async () => {
