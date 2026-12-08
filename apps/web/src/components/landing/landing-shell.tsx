@@ -31,8 +31,9 @@ export function LandingShell() {
       />
 
       <div
+        inert={drawerOpen}
         className={cn(
-          "transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]",
+          "transition-transform duration-[780ms] motion-reduce:transition-none ease-[cubic-bezier(0.76,0,0.24,1)]",
           drawerOpen && "lg:translate-y-[180px]",
         )}
       >

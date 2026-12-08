@@ -289,6 +289,10 @@
   }
 }
 
+body:has(#landing-drawer[aria-hidden="false"]) a[href="#contenido"] {
+  display: none;
+}
+
 .landing-nav-group:hover .landing-nav-link:not(:hover):not(:focus-visible) {
   opacity: 0.35;
 }
