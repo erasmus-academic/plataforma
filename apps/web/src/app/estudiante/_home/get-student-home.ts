@@ -10,6 +10,7 @@ import {
 import type { Actor } from "@ea/identity";
 import { getPublicDegree, listInstitutionsByIds } from "@ea/institutions";
 import {
+  getHomeVisitSince,
   getStudentContext,
   listDestinationInterests,
   listProposalDrafts,
@@ -55,18 +56,21 @@ export async function getStudentHome(
     analysesResult,
     draftsResult,
     versionsResult,
+    visitResult,
   ] = await Promise.all([
     getStudentContext(actor),
     listDestinationInterests(actor),
     listDestinationAnalyses(actor),
     listProposalDrafts(actor),
     listProposalVersions(actor),
+    getHomeVisitSince(actor, now),
   ]);
   const context = unwrap("context", contextResult).context;
   const interests = unwrap("interests", interestsResult).interests;
   const analyses = unwrap("analyses", analysesResult).analyses;
   const drafts = unwrap("drafts", draftsResult).drafts;
   const versions = unwrap("versions", versionsResult).versions;
+  const lastVisitSince = unwrap("visit", visitResult).since;
 
   const destinationIds = [
     ...new Set(interests.map((i) => i.destinationInstitutionId)),
@@ -139,5 +143,6 @@ export async function getStudentHome(
     fragments,
     drafts,
     versions,
+    lastVisitSince,
   });
 }

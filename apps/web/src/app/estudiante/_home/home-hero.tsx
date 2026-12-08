@@ -10,6 +10,7 @@ import {
   nextStepView,
   resultDetails,
 } from "./hero";
+import { HomeSince } from "./home-since";
 import type { StudentHome } from "./types";
 
 const listFormat = new Intl.ListFormat("es", {
@@ -220,6 +221,7 @@ export async function HomeHero({
             {sub.join(" ")}
           </p>
         ) : null}
+        <HomeSince home={home} now={now} />
       </div>
       <NextStepCard home={home} />
     </section>

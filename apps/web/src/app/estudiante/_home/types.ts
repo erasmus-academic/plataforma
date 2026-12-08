@@ -29,6 +29,8 @@ export type HomeDestinationAnalysis = {
   status: AnalysisStatus;
   isPartial: boolean;
   completedAt: string | null;
+  /** When a changed guide or rule marked it for review (needs_review). */
+  reviewMarkedAt: string | null;
 };
 
 export type HomeDestinationTotals = {
@@ -195,4 +197,9 @@ export type StudentHome = {
   evidence: EvidencePanel | null;
   proposal: HomeProposal | null;
   deadlines: SourcedDeadline[];
+  /**
+   * End of the student's previous visit to the home (M6-08); null on the
+   * first visit. «Desde tu última visita» compares against it.
+   */
+  lastVisitSince: string | null;
 };

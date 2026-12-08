@@ -147,6 +147,13 @@ GRANT UPDATE (
 ) ON mobility.proposal_draft TO ea_app;
 GRANT SELECT, INSERT ON mobility.proposal_version, mobility.proposal_export TO ea_app;
 
+-- Mobility (M6-08): when the student last looked at their home, one row per
+-- student keyed by the actor's own id (never by the request). The two instants
+-- are overwritten on each visit; DELETE serves account deletion (S-07).
+-- user_id stays immutable.
+GRANT SELECT, INSERT, DELETE ON mobility.home_visit TO ea_app;
+GRANT UPDATE (last_seen_at, since_at) ON mobility.home_visit TO ea_app;
+
 -- Memory (I2-07): analysis_memory allows INSERT and review-status transition only;
 -- analysis_dependency and invalidation_event are strictly append-only. No DELETE.
 GRANT SELECT, INSERT ON memory.analysis_memory TO ea_app;

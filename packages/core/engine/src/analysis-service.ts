@@ -1057,7 +1057,11 @@ export async function getDestinationAnalysis(
   if (memoryRecord?.reviewStatus === "needs_review") {
     return {
       ok: true,
-      analysis: { ...detail, status: "needs_review" },
+      analysis: {
+        ...detail,
+        status: "needs_review",
+        reviewMarkedAt: memoryRecord.markedForReviewAt,
+      },
     };
   }
 
@@ -1149,7 +1153,11 @@ export async function listDestinationAnalyses(
         getAnalysisMemory(row.id, executor),
       ]);
       if (memoryRecord?.reviewStatus === "needs_review") {
-        return { ...detail, status: "needs_review" as const };
+        return {
+          ...detail,
+          status: "needs_review" as const,
+          reviewMarkedAt: memoryRecord.markedForReviewAt,
+        };
       }
       return detail;
     }),

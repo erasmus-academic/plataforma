@@ -25,6 +25,15 @@ export {
   updateDestinationInterest,
 } from "./destination-interest.ts";
 export {
+  getHomeVisitSince,
+  HOME_VISIT_GAP_MS,
+  type HomeVisitError,
+  type HomeVisitSinceResult,
+  nextHomeVisit,
+  type RecordHomeVisitResult,
+  recordHomeVisit,
+} from "./home-visit.ts";
+export {
   buildValueIndicatorsJobPayload,
   mobilityValueIndicatorsReportJob,
   type ValueIndicatorsJobPayload,

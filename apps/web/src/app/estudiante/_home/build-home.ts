@@ -53,6 +53,8 @@ export type HomeSources = {
     }[];
   }[];
   analyses: readonly AnalysisDetailRecord[];
+  /** End of the previous visit to the home (M6-08); absent or null at first. */
+  lastVisitSince?: Date | null;
   /** Editions referenced by the blocks of the analyses. */
   editions: readonly EditionInput[];
   fragments: readonly {
@@ -324,6 +326,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
             status: analysis.status,
             isPartial: analysis.isPartial,
             completedAt: analysis.completedAt?.toISOString() ?? null,
+            reviewMarkedAt: analysis.reviewMarkedAt?.toISOString() ?? null,
           }
         : null,
       totals,
@@ -638,6 +641,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
         }
       : null,
     deadlines,
+    lastVisitSince: sources.lastVisitSince?.toISOString() ?? null,
   };
 }
 

@@ -182,6 +182,11 @@ export type AnalysisDetailRecord = {
   disclaimer: string;
   createdAt: Date;
   completedAt: Date | null;
+  /**
+   * When a change in a guide or rule marked this analysis for review
+   * (`needs_review`), from its memory record; absent or null otherwise.
+   */
+  reviewMarkedAt?: Date | null;
   blocks: AnalysisBlockRecord[];
   doubts: AnalysisDoubtRecord[];
 };

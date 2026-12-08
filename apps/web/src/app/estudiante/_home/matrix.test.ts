@@ -35,6 +35,7 @@ const done = (id: string, isPartial = false) => ({
   status: "completed" as const,
   isPartial,
   completedAt: "2026-12-01T10:00:00.000Z",
+  reviewMarkedAt: null,
 });
 
 const block = (
@@ -176,6 +177,7 @@ function home(over: Partial<StudentHome> = {}): StudentHome {
     evidence: evidence({}),
     proposal: null,
     deadlines: [],
+    lastVisitSince: null,
     ...over,
   };
 }

@@ -43,6 +43,7 @@ const completed = (id: string, isPartial = false) => ({
   status: "completed" as const,
   isPartial,
   completedAt: "2026-12-01T10:00:00.000Z",
+  reviewMarkedAt: null,
 });
 
 const totals = (over: Partial<NonNullable<HomeDestination["totals"]>>) => ({
@@ -100,6 +101,7 @@ function home(over: Partial<StudentHome> = {}): StudentHome {
     evidence: null,
     proposal: null,
     deadlines: [],
+    lastVisitSince: null,
     ...over,
   };
 }

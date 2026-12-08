@@ -12,6 +12,7 @@ import { HomeMatrix } from "./_home/home-matrix";
 import { HomeNotice, HomeProposal } from "./_home/home-proposal";
 import { HomeSkeleton } from "./_home/home-skeleton";
 import { HomeStart } from "./_home/home-start";
+import { HomeVisitRecorder } from "./_home/home-visit-recorder";
 import { HomeAnalysisWatcher } from "./_home/home-watcher";
 import { watchedAnalyses } from "./_home/watch";
 
@@ -67,6 +68,7 @@ async function HomeContent({
       <HomeNotice />
       <HomeAnalysisWatcher watched={watchedAnalyses(home)} />
       <HomeCommands home={home} />
+      <HomeVisitRecorder />
     </HomeInteractions>
   );
 }

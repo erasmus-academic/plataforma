@@ -277,3 +277,26 @@ export const proposalExport = mobility.table(
     index("proposal_export_user_idx").on(table.userId),
   ],
 );
+
+/**
+ * When the student last looked at their home (M6-08, «Desde tu última
+ * visita»). One row per student and two instants, never a history of visits:
+ * `last_seen_at` is the latest view of the home and `since_at` is when the
+ * previous visit ended, which is what «new since your last visit» compares
+ * against. Overwritten on every visit and deleted with the account (S-07).
+ * No cross-schema foreign keys (ADR-014).
+ */
+export const homeVisit = mobility.table(
+  "home_visit",
+  {
+    userId: text("user_id").primaryKey(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+    sinceAt: timestamp("since_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "home_visit_since_before_last_seen",
+      sql`${table.sinceAt} IS NULL OR ${table.sinceAt} <= ${table.lastSeenAt}`,
+    ),
+  ],
+);
