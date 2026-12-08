@@ -77,6 +77,7 @@ export type MatrixCell =
       destinationCourses: HomeDestinationCourse[];
       /** Other origin courses of the same block (N:M). */
       siblingCourseIds: string[];
+      /** Questions for coordination; doubts that repeat a rule verdict are left out. */
       doubtCount: number;
       inProposal: boolean;
     };
@@ -115,6 +116,7 @@ export type EvidencePanel = {
   creditsSystem: string | null;
   citations: EvidenceCitation[];
   rules: EvidenceRule[];
+  /** Questions for coordination; doubts that repeat a rule verdict are left out. */
   doubts: { code: string; message: string; sourceUrl: string | null }[];
   inProposal: boolean;
   /** Another block of the draft already uses one of these origin courses. */
