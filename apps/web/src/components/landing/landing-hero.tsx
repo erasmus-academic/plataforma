@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "../../lib/utils";
 import { EditorialButton } from "./editorial-button";
 import { HERO_SLIDES, LANDING_MOTION } from "./landing-media";
@@ -34,74 +40,64 @@ export function LandingHero() {
     direction: 1,
     transitionKey: 0,
   });
-  const currentIndexRef = useRef(0);
-  const [inTransition, setInTransition] = useState(false);
-  const [pausedByInteraction, setPausedByInteraction] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const [allowReducedPlayback, setAllowReducedPlayback] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
   const [pausedManually, setPausedManually] = useState(false);
 
-  const selectSlide = useCallback((nextIndex: number) => {
-    const normalized =
-      ((nextIndex % HERO_SLIDES.length) + HERO_SLIDES.length) %
-      HERO_SLIDES.length;
-    if (normalized === currentIndexRef.current) return;
-    currentIndexRef.current = normalized;
-
-    setSlideState((prev) => {
-      const direction: 1 | -1 =
-        normalized > prev.currentIndex ||
-        (prev.currentIndex === HERO_SLIDES.length - 1 && normalized === 0)
-          ? 1
-          : -1;
-      return {
-        currentIndex: normalized,
-        previousIndex: prev.currentIndex,
-        direction,
-        transitionKey: prev.transitionKey + 1,
-      };
-    });
-    setInTransition(true);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      setReducedMotion(media.matches);
+      setAllowReducedPlayback(false);
+      if (media.matches) {
+        parallaxRef.current?.style.removeProperty("transform");
+        contentRef.current?.style.removeProperty("transform");
+        setSlideState((prev) => ({ ...prev, previousIndex: null }));
+      }
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
   }, []);
 
-  useEffect(() => {
-    if (!inTransition) return;
-    const raf = window.requestAnimationFrame(() => {
-      setInTransition(false);
-    });
-    const cleanup = window.setTimeout(() => {
-      setSlideState((prev) => ({ ...prev, previousIndex: null }));
-    }, LANDING_MOTION.heroTransitionMs);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.clearTimeout(cleanup);
-    };
-  }, [inTransition]);
+  const selectSlide = useCallback(
+    (nextIndex: number) => {
+      const normalized = (nextIndex + HERO_SLIDES.length) % HERO_SLIDES.length;
+      setSlideState((prev) => {
+        if (normalized === prev.currentIndex) return prev;
+        const direction: 1 | -1 =
+          normalized > prev.currentIndex ||
+          (prev.currentIndex === HERO_SLIDES.length - 1 && normalized === 0)
+            ? 1
+            : -1;
+        return {
+          currentIndex: normalized,
+          previousIndex: reducedMotion ? null : prev.currentIndex,
+          direction,
+          transitionKey: prev.transitionKey + 1,
+        };
+      });
+    },
+    [reducedMotion],
+  );
 
-  const autoplayPaused = pausedByInteraction || pausedManually;
-
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-    const pause = () => setPausedByInteraction(true);
-    const resume = () => setPausedByInteraction(false);
-    section.addEventListener("mouseenter", pause);
-    section.addEventListener("mouseleave", resume);
-    section.addEventListener("focusin", pause);
-    section.addEventListener("focusout", resume);
-    return () => {
-      section.removeEventListener("mouseenter", pause);
-      section.removeEventListener("mouseleave", resume);
-      section.removeEventListener("focusin", pause);
-      section.removeEventListener("focusout", resume);
-    };
-  }, []);
+  const playbackOff =
+    pausedManually || (reducedMotion && !allowReducedPlayback);
+  const autoplayPaused = playbackOff || hovered || focusWithin;
+  const readingMs =
+    slideState.transitionKey === 0
+      ? LANDING_MOTION.heroFirstSceneMs
+      : LANDING_MOTION.heroAutoAdvanceMs;
 
   useEffect(() => {
     if (autoplayPaused) return;
     const timer = window.setTimeout(() => {
       selectSlide(slideState.currentIndex + 1);
-    }, LANDING_MOTION.heroAutoAdvanceMs);
+    }, readingMs);
     return () => window.clearTimeout(timer);
-  }, [autoplayPaused, selectSlide, slideState.currentIndex]);
+  }, [autoplayPaused, readingMs, selectSlide, slideState.currentIndex]);
 
   const onHeroScroll = useCallback(
     (_element: HTMLElement, ctx: ScrollScrubContext) => {
@@ -132,7 +128,7 @@ export function LandingHero() {
     [],
   );
 
-  useScrollScrub(sectionRef, onHeroScroll);
+  useScrollScrub(sectionRef, onHeroScroll, !reducedMotion);
 
   const activeSlide = HERO_SLIDES[slideState.currentIndex] ?? HERO_SLIDES[0];
   const previousSlide =
@@ -141,9 +137,22 @@ export function LandingHero() {
       : null;
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: pause on hover and focus within the carousel controls.
     <section
       ref={sectionRef}
       data-landing-hero="true"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(event) =>
+        setFocusWithin(event.currentTarget.contains(event.relatedTarget))
+      }
+      style={
+        {
+          "--scene-direction": slideState.direction,
+          "--scene-duration": `${LANDING_MOTION.heroTransitionMs}ms`,
+        } as CSSProperties
+      }
       className="landing-hero-surface relative z-0 flex h-[100svh] min-h-[600px] w-full flex-col justify-end overflow-hidden bg-background text-foreground sm:min-h-[680px] lg:sticky lg:top-0 lg:h-[100svh] lg:min-h-[680px]"
     >
       {/* Full-bleed protagonist campus photography from top edge across mobile, tablet and desktop */}
@@ -155,12 +164,8 @@ export function LandingHero() {
         >
           {previousSlide && (
             <div
-              className="absolute inset-0 overflow-hidden transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
-              style={{
-                transform: inTransition
-                  ? "translate3d(0, 0, 0)"
-                  : `translate3d(0, ${slideState.direction === 1 ? "-18%" : "18%"}, 0)`,
-              }}
+              key={`out-${slideState.transitionKey}`}
+              className="landing-scene-out absolute inset-0 overflow-hidden"
             >
               <LandingMediaFrame
                 src={previousSlide.src}
@@ -175,21 +180,17 @@ export function LandingHero() {
 
           <div
             key={activeSlide.id}
-            className="absolute inset-0 overflow-hidden transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
-            style={{
-              transform: inTransition
-                ? `translate3d(0, ${slideState.direction === 1 ? "100%" : "-100%"}, 0)`
-                : "translate3d(0, 0, 0)",
+            className={cn(
+              "absolute inset-0 overflow-hidden",
+              previousSlide && "landing-scene-in",
+            )}
+            onAnimationEnd={(event) => {
+              if (event.animationName === "landing-scene-in") {
+                setSlideState((prev) => ({ ...prev, previousIndex: null }));
+              }
             }}
           >
-            <div
-              className="h-full w-full transition-transform duration-1000 ease-[cubic-bezier(0.76,0,0.24,1)]"
-              style={{
-                transform: inTransition
-                  ? `translate3d(0, ${slideState.direction === 1 ? "-30%" : "30%"}, 0) scale(1.06)`
-                  : "translate3d(0, 0, 0) scale(1)",
-              }}
-            >
+            <div className="h-full w-full">
               <LandingMediaFrame
                 src={activeSlide.src}
                 alt={t(activeSlide.altKey)}
@@ -257,16 +258,19 @@ export function LandingHero() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setPausedManually((value) => !value)}
+                  onClick={() => {
+                    setPausedManually(!playbackOff);
+                    setAllowReducedPlayback(reducedMotion && playbackOff);
+                  }}
                   aria-label={
-                    pausedManually
+                    playbackOff
                       ? t("heroResumeAutoplay")
                       : t("heroPauseAutoplay")
                   }
-                  aria-pressed={pausedManually}
+                  aria-pressed={playbackOff}
                   className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-foreground/65 bg-background/40 text-foreground transition-colors hover:border-foreground hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
-                  {pausedManually ? (
+                  {playbackOff ? (
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
                       viewBox="0 0 12 12"
@@ -318,7 +322,7 @@ export function LandingHero() {
                         objectPosition={slide.objectPosition}
                         eager
                         decorative
-                        imgClassName="transition-transform duration-500 group-hover:scale-105"
+                        imgClassName="motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-105"
                       />
                     </button>
                   );
@@ -356,7 +360,7 @@ export function LandingHero() {
           key={`${slideState.transitionKey}-${autoplayPaused ? "p" : "r"}`}
           className="landing-hero-progress-bar h-full w-full bg-gold-accent"
           style={{
-            animationDuration: `${LANDING_MOTION.heroAutoAdvanceMs}ms`,
+            animationDuration: `${readingMs}ms`,
             animationPlayState: autoplayPaused ? "paused" : "running",
           }}
         />

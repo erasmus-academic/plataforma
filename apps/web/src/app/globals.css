@@ -289,6 +289,10 @@
   }
 }
 
+body:has(#landing-drawer[aria-hidden="false"]) a[href="#contenido"] {
+  display: none;
+}
+
 .landing-nav-group:hover .landing-nav-link:not(:hover):not(:focus-visible) {
   opacity: 0.35;
 }
@@ -535,6 +539,60 @@
 .landing-principle-exit-down {
   animation: landing-principle-exit-down 500ms cubic-bezier(0.16, 1, 0.3, 1)
     both;
+}
+
+@media (width < 640px) {
+  .landing-hero-entry-photo {
+    --paris-focus: 80%;
+  }
+}
+
+/* Keep the cream italic legible against the brighter clouds above Dorigny. */
+@media (width < 1024px) {
+  .landing-hero-entry-photo img[src$="/hero-03.webp"] {
+    filter: brightness(0.86);
+  }
+}
+
+@keyframes landing-scene-in {
+  from {
+    transform: translateY(calc(100% * var(--scene-direction)));
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes landing-scene-image {
+  from {
+    transform: translateY(calc(-30% * var(--scene-direction))) scale(1.06);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes landing-scene-out {
+  to {
+    transform: translateY(calc(-18% * var(--scene-direction)));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-scene-in,
+  .landing-scene-in > div,
+  .landing-scene-out {
+    animation: var(--scene-duration) cubic-bezier(0.1, 0.98, 0.23, 0.9) both;
+  }
+  .landing-scene-in {
+    animation-name: landing-scene-in;
+  }
+  .landing-scene-in > div {
+    animation-name: landing-scene-image;
+  }
+  .landing-scene-out {
+    animation-name: landing-scene-out;
+  }
 }
 
 @keyframes landing-hero-progress {

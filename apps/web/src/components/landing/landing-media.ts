@@ -72,8 +72,9 @@ export interface DrawerLinkConfig {
 
 /** Centralized motion timings and thresholds for the public landing. */
 export const LANDING_MOTION = {
-  heroAutoAdvanceMs: 6_500,
-  heroTransitionMs: 1_000,
+  heroFirstSceneMs: 12_800,
+  heroAutoAdvanceMs: 10_500,
+  heroTransitionMs: 1_350,
   principlesAutoAdvanceMs: 7_500,
   headerScrolledY: 32,
   headerMinifyScrollY: 80,
@@ -87,7 +88,7 @@ export const HERO_SLIDES = [
     id: "hero-01",
     index: "01",
     src: "/images/landing/hero-01.webp",
-    objectPosition: "62% 52%",
+    objectPosition: "var(--paris-focus, 62%) 52%",
     variant: "cloister-arches",
     altKey: "heroSlide1Alt",
     titleKey: "heroSlide1Title",
@@ -112,7 +113,7 @@ export const HERO_SLIDES = [
     id: "hero-03",
     index: "03",
     src: "/images/landing/hero-03.webp",
-    objectPosition: "48% 50%",
+    objectPosition: "85% 0%",
     variant: "reading-room",
     altKey: "heroSlide3Alt",
     titleKey: "heroSlide3Title",

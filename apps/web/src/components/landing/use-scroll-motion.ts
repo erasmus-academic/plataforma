@@ -22,6 +22,7 @@ export interface ScrollFrameState {
 type ScrollFrameCallback = (state: ScrollFrameState) => void;
 
 const SCRUB_LERP_60HZ = 0.18;
+const HERO_WHEEL_LERP_60HZ = 0.145;
 const WHEEL_LERP_60HZ = 0.088;
 const WHEEL_SETTLE_EPSILON_PX = 0.6;
 const SETTLE_EPSILON_PX = 0.25;
@@ -265,6 +266,7 @@ export function useSmoothDesktopWheel(enabled = true): void {
 
     let currentY = window.scrollY;
     let targetY = window.scrollY;
+    let wheelLerp = WHEEL_LERP_60HZ;
     let wheelRafId: number | null = null;
     let wheelLastTime: number | null = null;
     let lastWrittenY = window.scrollY;
@@ -287,7 +289,7 @@ export function useSmoothDesktopWheel(enabled = true): void {
         wheelLastTime === null ? FRAME_MS_60HZ : timestamp - wheelLastTime;
       wheelLastTime = timestamp;
 
-      const factor = normalizedLerpFactor(WHEEL_LERP_60HZ, dt);
+      const factor = normalizedLerpFactor(wheelLerp, dt);
       currentY += (targetY - currentY) * factor;
 
       if (Math.abs(targetY - currentY) < WHEEL_SETTLE_EPSILON_PX) {
@@ -335,6 +337,10 @@ export function useSmoothDesktopWheel(enabled = true): void {
       );
       targetY = Math.max(0, Math.min(maxScroll, targetY + delta));
 
+      wheelLerp =
+        Math.min(currentY, targetY) < window.innerHeight
+          ? HERO_WHEEL_LERP_60HZ
+          : WHEEL_LERP_60HZ;
       isSmoothWheelActive = true;
       if (wheelRafId === null) {
         wheelRafId = window.requestAnimationFrame(step);
