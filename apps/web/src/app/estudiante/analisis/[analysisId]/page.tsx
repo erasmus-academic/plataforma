@@ -1,11 +1,5 @@
-import {
-  listCurrentAnalysisEditions,
-  listEditionSnapshotsByIds,
-} from "@ea/catalog";
-import {
-  getDestinationAnalysis,
-  selectOneCurrentEditionPerCourse,
-} from "@ea/engine";
+import { listEditionSnapshotsByIds } from "@ea/catalog";
+import { getDestinationAnalysis } from "@ea/engine";
 import { listInstitutionsByIds } from "@ea/institutions";
 import { getStudentContext, listProposalDrafts } from "@ea/mobility";
 import { listFragmentsByIds } from "@ea/sources";
@@ -79,15 +73,6 @@ export default async function StudentAnalysisDetailPage({
       getTranslations("StudentAnalysis"),
     ]);
   const context = contextResult.ok ? contextResult.context : null;
-  const originEditions = context
-    ? selectOneCurrentEditionPerCourse(
-        await listCurrentAnalysisEditions({
-          institutionId: context.institutionId,
-          courseIds: context.originCourseIds,
-        }),
-        context.academicYear,
-      )
-    : [];
   const destinationRecord = institutions.find(
     (entry) => entry.id === analysis.destinationInstitutionId,
   );
@@ -101,10 +86,7 @@ export default async function StudentAnalysisDetailPage({
         }
       : null,
     editions,
-    originCredits: originEditions.map((e) => ({
-      credits: e.creditsValue,
-      system: e.creditsSystem,
-    })),
+    originContext: context,
     draftId:
       (draftsResult.ok
         ? draftsResult.drafts.find(
