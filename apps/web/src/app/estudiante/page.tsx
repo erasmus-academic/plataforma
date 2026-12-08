@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { requireAccess } from "../../lib/access";
 import { getStudentHome } from "./_home/get-student-home";
 import { HomeAlerts } from "./_home/home-alerts";
+import { HomeCommands } from "./_home/home-commands";
 import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
 import { HomeInteractions } from "./_home/home-interactions";
@@ -65,6 +66,7 @@ async function HomeContent({
       <HomeProposal home={home} />
       <HomeNotice />
       <HomeAnalysisWatcher watched={watchedAnalyses(home)} />
+      <HomeCommands home={home} />
     </HomeInteractions>
   );
 }
