@@ -205,4 +205,55 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
     await other.getByRole("button", { name: "Cerrar la evidencia" }).click();
     await expect(other).toBeHidden();
   });
+
+  test("the evidence adds its block to the proposal without saving a version (M6-05)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const evidence = page.getByRole("complementary", {
+      name: "Redes I frente a Reti di Calcolatori",
+    });
+    const proposal = page.getByRole("region", { name: "Tu propuesta" });
+    await expect(
+      proposal
+        .getByRole("list", { name: "Versiones guardadas" })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+    await evidence
+      .getByRole("button", { name: "Añadir a mi propuesta" })
+      .click();
+    await expect(evidence.getByRole("status")).toHaveText(
+      "Añadido a tu propuesta para Bolonia (demostración). Aún no es una versión: guárdala cuando quieras.",
+    );
+    // The page is new: the block is marked, and still only one version.
+    await expect(evidence.getByText("En tu propuesta")).toBeVisible();
+    await expect(
+      evidence.getByRole("button", { name: "Añadir a mi propuesta" }),
+    ).toHaveCount(0);
+    await expect(
+      proposal
+        .getByRole("list", { name: "Versiones guardadas" })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+    await expect(
+      proposal.getByText("Cambios sin guardar como versión"),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    // Brno's guide changed: its blocks are reviewed in the engine first.
+    await page
+      .getByRole("navigation", { name: "Destino en foco" })
+      .getByRole("link", { name: /^Brno \(demostración\)/ })
+      .click();
+    await expect(page.locator("[data-home-pending]")).toHaveCount(0);
+    await expect(page.locator("#evidencia")).toHaveAccessibleName(/frente a/);
+    await expect(
+      page.getByRole("button", { name: /Añadir|Crear propuesta/ }),
+    ).toHaveCount(0);
+  });
 });

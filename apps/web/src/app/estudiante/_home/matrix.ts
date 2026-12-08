@@ -193,6 +193,22 @@ export type EvidenceView =
       rules: RuleView[];
       doubts: { key: string; message: string; href: string | null }[];
       inProposal: boolean;
+      /**
+       * «Añadir a mi propuesta» (M6-05): only for a block of a finished
+       * analysis that is not in the draft yet. A guide that changed since
+       * (needs review) has to be reviewed in the engine first.
+       */
+      /** A block without evaluation cannot go into a proposal (canvas). */
+      cannotAdd: boolean;
+      add: {
+        analysisId: string;
+        blockId: string;
+        /** Null when there is no draft for this destination yet. */
+        expectedRevision: number | null;
+        /** Position in the draft of a block that shares a course. */
+        conflictBlock: number | null;
+      } | null;
+      draftHref: string | null;
       engineHref: string;
     }
   | {
@@ -272,6 +288,25 @@ export function evidenceView(home: StudentHome): EvidenceView | null {
               href: link(d.sourceUrl),
             })),
         inProposal: ev.inProposal,
+        cannotAdd:
+          !ev.inProposal && (ev.isPartial || ev.status === "sin_evaluar"),
+        add:
+          !ev.inProposal &&
+          ev.blockId &&
+          !ev.isPartial &&
+          ev.status !== "sin_evaluar" &&
+          dest.analysis?.status === "completed" &&
+          !ev.needsReview
+            ? {
+                analysisId: dest.analysis.id,
+                blockId: ev.blockId,
+                expectedRevision: home.proposal?.revision ?? null,
+                conflictBlock: ev.proposalConflict?.blockIndex ?? null,
+              }
+            : null,
+        draftHref: home.proposal
+          ? `/estudiante/propuestas/${home.proposal.draftId}`
+          : null,
         engineHref,
       };
   }

@@ -389,6 +389,7 @@ describe("student home: state and next step", () => {
     const draft = {
       id: "dr1",
       destinationInstitutionId: "bo",
+      revision: 2,
       title: "Bolonia",
       blocks: [proposalBlock("a-bo", ["o-so"], ["so"])],
       updatedAt: new Date("2026-12-03T10:00:00Z"),
@@ -579,6 +580,7 @@ describe("student home: evidence and proposal", () => {
     const draft = {
       id: "dr1",
       destinationInstitutionId: "bo",
+      revision: 4,
       title: "Bolonia",
       blocks: [
         proposalBlock("a-bo", ["o-est", "o-ia"], ["est", "ia"]),
@@ -608,6 +610,7 @@ describe("student home: evidence and proposal", () => {
     });
     expect(home.proposal).toMatchObject({
       draftId: "dr1",
+      revision: 4,
       blockCount: 2,
       hasUnversionedChanges: true,
       versions: [],

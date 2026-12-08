@@ -1120,7 +1120,6 @@
     "ruleSourceLink": "Ver la norma",
     "noRules": "Ninguna norma de tu centro con fuente se aplica a este bloque.",
     "doubtsTitle": "Dudas para coordinación",
-    "inProposal": "En tu propuesta",
     "openEngine": "Abrir en el motor",
     "analizando": "Estamos analizando {destination}. Cuando termine, aquí verás la evidencia.",
     "sin_analisis": "{coverage, select, sin_guias {{destination} todavía no está analizado y no tiene guías publicadas.} other {{destination} todavía no está analizado.}}",
@@ -1131,7 +1130,26 @@
     "searchCta": "Buscar alternativa en el motor",
     "blockTitleSr": "frente a",
     "closeSheet": "Cerrar la evidencia",
-    "loadingSheet": "Cargando la evidencia…"
+    "loadingSheet": "Cargando la evidencia…",
+    "cannotAdd": "Un bloque sin evaluar no se puede añadir a la propuesta todavía."
+  },
+  "StudentHomeAddToProposal": {
+    "add": "Añadir a mi propuesta",
+    "create": "Crear propuesta con este bloque",
+    "addBlock": "Añadir el bloque {index} ({courses})",
+    "adding": "Añadiendo…",
+    "inProposal": "En tu propuesta",
+    "openDraft": "Abrir borrador",
+    "conflictHint": "Una de estas asignaturas ya está en el bloque {index} de tu propuesta.",
+    "overlap": "{count, plural, one {Una de estas asignaturas ya está en otro bloque de tu propuesta. Si sigues, este bloque lo sustituye:} other {Algunas de estas asignaturas ya están en otros bloques de tu propuesta. Si sigues, este bloque los sustituye:}}",
+    "versus": "frente a",
+    "replace": "{count, plural, one {Sustituir ese bloque} other {Sustituir esos bloques}}",
+    "cancel": "Cancelar",
+    "addedDone": "Añadido a tu propuesta para {destination}. Aún no es una versión: guárdala cuando quieras.",
+    "createdDone": "Hemos creado tu propuesta para {destination} con este bloque. Aún no es una versión: guárdala cuando quieras.",
+    "conflict": "Tu propuesta ha cambiado desde que abriste esta página. Ya la hemos actualizado: revísala y vuelve a añadir el bloque.",
+    "not_ready": "Este análisis ya no está al día. Revísalo en el motor antes de añadirlo.",
+    "error": "No se ha podido añadir. Inténtalo de nuevo."
   },
   "StudentHomeDeadlines": {
     "title": "Plazos con fuente",
