@@ -1,6 +1,7 @@
 {
   "name": "erasmus-academic",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {

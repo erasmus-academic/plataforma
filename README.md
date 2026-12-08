@@ -58,4 +58,10 @@ En el ejemplo de Bolonia, **Redes I** y **Reti di Calcolatori** tienen 6 ECTS ca
 
 Para mantenimiento y herramientas de desarrollo, consulta la [guía de operación](infra/README.md) y el [punto de entrada para agentes](AGENTS.md).
 
+## Licencia
+
+El código propio está disponible bajo **PolyForm Shield 1.0.0**. Puedes estudiarlo, modificarlo y distribuirlo para los usos permitidos. La licencia restringe usarlo para ofrecer un producto o servicio competidor, incluso si es gratuito. Al distribuir copias, acompáñalas del texto o del enlace a la licencia y conserva los avisos exigidos. [Leer la licencia completa](LICENSE)
+
+Las dependencias, tipografías y fotografías de terceros conservan sus licencias respectivas. [Guía de marca](brand/README.md) · [Atribuciones y licencias de las fotografías](apps/web/public/images/landing/ATTRIBUTION.md)
+
 <sub>Proyecto de Fernán y Juan · «Erasmus Academic» es el nombre provisional. <a href="brand/README.md">Identidad visual</a> · <a href="apps/web/public/images/landing/ATTRIBUTION.md">Créditos fotográficos</a></sub>
