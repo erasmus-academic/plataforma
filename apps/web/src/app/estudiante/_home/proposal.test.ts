@@ -41,6 +41,7 @@ function home(over: Partial<StudentHome> = {}): StudentHome {
 
 const proposal = (over: Partial<HomeProposal>): HomeProposal => ({
   draftId: "d1",
+  revision: 1,
   title: "Propuesta Bolonia",
   updatedAt: "2026-12-07T10:00:00.000Z",
   blockCount: 3,

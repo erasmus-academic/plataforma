@@ -144,7 +144,9 @@ export async function addAnalysisBlockToDraft(
     fragments,
   );
   const block = seed.blocks[0];
-  if (!block) return { ok: false, error: "not_ready" };
+  // Without an evaluation there is nothing to propose yet (canvas InicioV2).
+  if (!block || block.status === "sin_evaluar")
+    return { ok: false, error: "not_ready" };
 
   const draft =
     draftsResult.drafts.find(

@@ -126,6 +126,8 @@ export type EvidencePanel = {
 
 export type HomeProposal = {
   draftId: string;
+  /** Optimistic concurrency: what «Añadir a mi propuesta» expects (M6-05). */
+  revision: number;
   title: string;
   updatedAt: string;
   blockCount: number;

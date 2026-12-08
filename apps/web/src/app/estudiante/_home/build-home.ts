@@ -63,6 +63,7 @@ export type HomeSources = {
   drafts: readonly {
     id: string;
     destinationInstitutionId: string;
+    revision: number;
     title: string;
     blocks: readonly ProposalBlock[];
     updatedAt: Date;
@@ -209,6 +210,7 @@ function proposalFor(
   const last = own.at(-1);
   return {
     draftId: draft.id,
+    revision: draft.revision,
     title: draft.title,
     updatedAt: draft.updatedAt.toISOString(),
     blockCount: draft.blocks.length,
@@ -627,6 +629,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
     proposal: focusProposal
       ? {
           draftId: focusProposal.draftId,
+          revision: focusProposal.revision,
           title: focusProposal.title,
           updatedAt: focusProposal.updatedAt,
           blockCount: focusProposal.blockCount,
