@@ -1,4 +1,4 @@
-# Erasmus Academic · Arquitectura
+# Erasmust · Arquitectura
 
 **v1 · 30/11/2026 · Documento vivo.** Explica **cómo es y cómo se construye** la plataforma. **Qué se hace y en qué orden** está en [PLAN.md](PLAN.md); lo decidido, en [DECISIONES.md](DECISIONES.md).
 
@@ -37,7 +37,7 @@ flowchart LR
   C[Coordinación] --> EA
   U["Universidad / ORI"] --> EA
   T[Equipo] --> EA
-  EA[[Erasmus Academic]]
+  EA[[Erasmust]]
   EA -->|lee| W["Webs universitarias:<br/>guías, planes, oferta, convocatorias"]
   EA -->|analiza, sin datos personales| IA[Proveedor de IA]
   EA -->|avisa| M[Correo]

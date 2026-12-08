@@ -1,6 +1,6 @@
-# Erasmus Academic · Guía para agentes
+# Erasmust · Guía para agentes
 
-Plataforma web para estudiantes universitarios que preparan una movilidad internacional saliente. Les dice qué podrían cursar en cada destino y qué se les podría reconocer, con recomendaciones basadas en las guías docentes, y prepara su propuesta de asignaturas. Empezamos por Madrid. «Erasmus Academic» es un nombre temporal.
+Plataforma web para estudiantes universitarios que preparan una movilidad internacional saliente. Les dice qué podrían cursar en cada destino y qué se les podría reconocer, con recomendaciones basadas en las guías docentes, y prepara su propuesta de asignaturas. Empezamos por Madrid.
 
 Deciden Fernán y Juan; los agentes proponen y ejecutan.
 
