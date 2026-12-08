@@ -222,6 +222,72 @@
   --ring: var(--focus);
 }
 
+.landing-hero-heading-area {
+  top: 4.375rem; /* Clear the fixed 70px navigation before centering in the sky. */
+  height: calc(33.333% - 4.375rem);
+}
+
+.landing-hero-heading {
+  font-size: clamp(2.25rem, min(10.7vw, 9.5svh), 6.25rem);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.landing-hero-entry-line {
+  display: block;
+  padding: 0.04em 0.09em 0.08em;
+}
+
+.landing-hero-entry-accent {
+  color: var(--accent-hover);
+}
+
+@keyframes landing-hero-curtain-drop {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes landing-hero-line-drop {
+  from {
+    transform: translateY(-102%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes landing-hero-tools-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-hero-entry-photo {
+    animation: landing-hero-curtain-drop 950ms cubic-bezier(0.65, 0, 0.2, 1)
+      backwards;
+  }
+  .landing-hero-entry-line {
+    animation: landing-hero-line-drop 680ms cubic-bezier(0.16, 1, 0.3, 1) 240ms
+      backwards;
+  }
+  .landing-hero-entry-accent {
+    animation-delay: 340ms;
+  }
+  .landing-hero-entry-tools {
+    animation: landing-hero-tools-in 420ms ease-out 620ms backwards;
+  }
+  .landing-hero-entry-tools:focus-within {
+    animation: none;
+  }
+}
+
 .landing-nav-group:hover .landing-nav-link:not(:hover):not(:focus-visible) {
   opacity: 0.35;
 }
