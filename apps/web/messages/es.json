@@ -370,6 +370,16 @@
     "propuesta_al_diaCta": "Abrir propuesta",
     "abrir_borradorCta": "Abrir borrador"
   },
+  "StudentHomeAlerts": {
+    "label": "Avisos",
+    "plazo": "{label} {days, plural, =0 {vence hoy} one {vence mañana} other {vence en # días}}.",
+    "plazoCta": "Ver la fuente",
+    "guia_cambiada": "Una guía de {destination} ha cambiado. Tu análisis está pendiente de revisar.",
+    "guia_cambiadaCta": "Revisar",
+    "guias_incompletas": "{coverage, select, sin_guias {{destination} todavía no tiene guías publicadas.} other {En {destination} solo hay guías publicadas de parte de tus asignaturas.}}",
+    "guias_incompletasCta": "Ver cobertura",
+    "externalHint": "(se abre en otra pestaña)"
+  },
   "StudentShell": {
     "logoLabel": "erasmust, ir al inicio",
     "navLabel": "Principal",

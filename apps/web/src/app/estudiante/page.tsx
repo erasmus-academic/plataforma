@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../lib/access";
 import { getStudentHome } from "./_home/get-student-home";
+import { HomeAlerts } from "./_home/home-alerts";
 import { HomeHero } from "./_home/home-hero";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +17,7 @@ function single(value: string | string[] | undefined): string | null {
 /**
  * Student home (M6-04). `?destino=` and `?asignatura=` only choose among the
  * student's own destinations and courses (getStudentHome ignores the rest).
- * Built block by block: block 1 is the headline and the next step.
+ * Built block by block: 1 headline and next step, 2 alerts.
  */
 export default async function EstudiantePage({
   searchParams,
@@ -40,6 +41,7 @@ export default async function EstudiantePage({
   return (
     <div className="flex flex-col gap-7">
       <HomeHero home={home} now={now} />
+      <HomeAlerts home={home} />
     </div>
   );
 }
