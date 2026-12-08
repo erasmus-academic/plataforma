@@ -282,7 +282,7 @@ export async function HomeDestinations({ home }: { home: StudentHome }) {
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <h2
             id="balanza"
-            className="font-serif text-[22px] font-semibold text-foreground [font-variant-numeric:lining-nums]"
+            className="font-serif text-[22px] leading-tight font-semibold text-foreground [font-variant-numeric:lining-nums]"
           >
             {t("title")}{" "}
             <span className="text-[17px] font-normal text-muted-foreground">
