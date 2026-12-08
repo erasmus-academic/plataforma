@@ -1,12 +1,61 @@
-# Erasmus Academic
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo/logotipo-oscuro.svg">
+    <img src="brand/logo/logotipo.svg" width="246" alt="erasmust">
+  </picture>
+</p>
 
-Plataforma para estudiantes universitarios que preparan una movilidad internacional. Muestra qué podrían cursar en cada destino y qué se les podría reconocer, y prepara una propuesta de asignaturas lista para su coordinación. El nombre es temporal.
+<h1 align="center">¿Qué podrías cursar en cada destino?</h1>
 
-- **Estado y siguiente paso:** [docs/ESTADO.md](docs/ESTADO.md).
-- **Agentes de IA:** empiezan por [AGENTS.md](AGENTS.md).
-- **Qué se construye y en qué orden:** [docs/PLAN.md](docs/PLAN.md).
-- **Equipo:** Fernán y Juan.
+<p align="center">
+  Erasmus Academic ayuda a estudiantes de Madrid a preparar su movilidad internacional.<br>
+  Compara destinos, consulta qué dicen las guías docentes y lleva a coordinación una propuesta de asignaturas con sus fuentes.
+</p>
 
-## Cómo arrancar
+<p align="center">
+  <a href="https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io/#presentacion"><strong>Ver la demo de 8 segundos</strong></a>
+  · <a href="CONTRIBUTING.md#cómo-arrancar">Probar en local</a>
+  · <a href="#contribuir">Contribuir</a>
+</p>
 
-Consulta la [guía de desarrollo local](CONTRIBUTING.md#cómo-arrancar) y la [guía de operación](infra/README.md).
+<p align="center">
+  <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-6B1D2F?logo=nextdotjs&amp;logoColor=FFFDF9&amp;labelColor=3C3935">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6B1D2F?logo=typescript&amp;logoColor=FFFDF9">
+  <img alt="Node.js 24" src="https://img.shields.io/badge/Node.js-24-6B1D2F?logo=nodedotjs&amp;logoColor=FFFDF9&amp;labelColor=3C3935">
+  <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-6B1D2F?logo=postgresql&amp;logoColor=FFFDF9&amp;labelColor=3C3935">
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset=".github/media/course-evidence-mobile.png">
+    <img src=".github/media/student-home.png" width="100%" alt="Aplicación con datos ficticios. El Inicio compara créditos entre destinos y el detalle de cada asignatura reúne citas y dudas para coordinación.">
+  </picture>
+</p>
+
+*Capturas de la aplicación con el escenario de demostración. [Inicio en escritorio](.github/media/student-home.png) · [Evidencia en el móvil](.github/media/course-evidence-mobile.png)*
+
+## Una asignatura, dos guías y una pregunta
+
+En el ejemplo de Bolonia, **Redes I** y **Reti di Calcolatori** tienen 6 ECTS cada una. La guía de origen exige prácticas de laboratorio. La de destino menciona «Architettura TCP/IP», pero deja abierta la cuestión de las prácticas. La recomendación figura como **condicional** y el estudiante se lleva una pregunta concreta a coordinación.
+
+- **Antes de elegir destino**, compara tus asignaturas, el periodo y el idioma. Puedes ver qué encaja, qué queda pendiente y qué dato falta para decidir.
+- **Al revisar una coincidencia**, abre la celda de la matriz. Encontrarás las citas de las guías, el enlace al original y las normas de tu centro que se han podido comprobar.
+- **Cuando prepares tu propuesta**, añade los bloques que quieras al borrador, guarda una versión y exporta un PDF «NO OFICIAL» para hablar con tu coordinación.
+
+**Esto es una recomendación. Decide tu universidad.**
+
+## De las guías a «Mis propuestas»
+
+¿Puedes proponer una asignatura de destino de 5 ECTS por una de origen de 6? En esta maqueta, la diferencia queda a la vista junto a la pregunta que conviene resolver. Pulsa la imagen para ver la presentación en la web de pruebas.
+
+[![Maqueta con datos ficticios. Bases de datos, 6 ECTS en origen y 5 en destino, con la pregunta abierta para coordinación.](apps/web/public/images/landing/presentation.webp)](https://ea-pruebas-web.agreeabledesert-6e0f563e.spaincentral.azurecontainerapps.io/#presentacion)
+
+## Contribuir
+
+¿Has encontrado una recomendación difícil de interpretar, un fallo al navegar con teclado o una guía cuya evidencia no se entiende? Abre una issue con los pasos para reproducirlo usando datos ficticios. Si quieres trabajar en el código, la guía de contribución te lleva desde una copia limpia hasta el mismo Inicio que ves arriba.
+
+[Guía de contribución y arranque local](CONTRIBUTING.md) · [Issues](https://github.com/erasmus-academic/plataforma/issues) · [Estado del proyecto](docs/ESTADO.md) · [Arquitectura](docs/ARQUITECTURA.md)
+
+Para mantenimiento y herramientas de desarrollo, consulta la [guía de operación](infra/README.md) y el [punto de entrada para agentes](AGENTS.md).
+
+<sub>Proyecto de Fernán y Juan · «Erasmus Academic» es el nombre provisional. <a href="brand/README.md">Identidad visual</a> · <a href="apps/web/public/images/landing/ATTRIBUTION.md">Créditos fotográficos</a></sub>
