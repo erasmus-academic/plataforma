@@ -50,6 +50,7 @@ function home(alerts: HomeAlert[], nextStep: NextStep): StudentHome {
     evidence: null,
     proposal: null,
     deadlines: [deadline],
+    lastVisitSince: null,
   };
 }
 

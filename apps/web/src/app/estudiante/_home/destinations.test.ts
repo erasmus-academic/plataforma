@@ -15,6 +15,7 @@ const completed = (
   status: "completed" as const,
   isPartial: false,
   completedAt: "2026-12-01T10:00:00.000Z",
+  reviewMarkedAt: null,
   ...over,
 });
 
@@ -55,6 +56,7 @@ function home(destinations: HomeDestination[], focus = "bo"): StudentHome {
     evidence: null,
     proposal: null,
     deadlines: [],
+    lastVisitSince: null,
   };
 }
 

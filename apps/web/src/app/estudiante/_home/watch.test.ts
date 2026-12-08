@@ -12,7 +12,13 @@ const destination = (
   country: "IT",
   coverage: "disponible",
   analysis: status
-    ? { id: `a-${id}`, status, isPartial: false, completedAt: null }
+    ? {
+        id: `a-${id}`,
+        status,
+        isPartial: false,
+        completedAt: null,
+        reviewMarkedAt: null,
+      }
     : null,
   totals: null,
 });

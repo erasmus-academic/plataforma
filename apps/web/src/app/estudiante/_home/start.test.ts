@@ -33,6 +33,7 @@ function home(over: Partial<StudentHome>): StudentHome {
     evidence: null,
     proposal: null,
     deadlines: [],
+    lastVisitSince: null,
     ...over,
   };
 }

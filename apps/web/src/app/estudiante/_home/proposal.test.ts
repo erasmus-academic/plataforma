@@ -28,6 +28,7 @@ function home(over: Partial<StudentHome> = {}): StudentHome {
         status: "completed",
         isPartial: false,
         completedAt: null,
+        reviewMarkedAt: null,
       }),
     ],
     focus: { destinationId: "bo", courseId: null },
@@ -35,6 +36,7 @@ function home(over: Partial<StudentHome> = {}): StudentHome {
     evidence: null,
     proposal: null,
     deadlines: [],
+    lastVisitSince: null,
     ...over,
   };
 }
