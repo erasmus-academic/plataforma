@@ -300,7 +300,11 @@
   },
   "StudentHome": {
     "eyebrow": "Curso {year} · {period, select, S1 {Primer semestre} S2 {Segundo semestre} anual {Curso completo} other {Periodo por confirmar}}",
-    "greeting": "{part, select, morning {Buenos días.} afternoon {Buenas tardes.} other {Buenas noches.}}"
+    "greeting": "{part, select, morning {Buenos días.} afternoon {Buenas tardes.} other {Buenas noches.}}",
+    "loading": "Cargando tu inicio…",
+    "updating": "Actualizando…",
+    "analyzedAgo": "Analizado {ago}",
+    "analyzedNow": "Analizado ahora mismo"
   },
   "StudentHomeHeadline": {
     "sin_contexto": "Empieza por tu contexto académico.",
@@ -1140,5 +1144,9 @@
   "StudentHomeNotice": {
     "title": "Esto es una recomendación. Decide tu universidad.",
     "body": "Comparamos guías docentes públicas y citamos cada fuente. La decisión final es de tu coordinación."
+  },
+  "StudentHomeWatcher": {
+    "done": "{destination} ya está analizado.",
+    "failed": "No se pudo completar el análisis de {destination}."
   }
 }

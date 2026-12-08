@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Button } from "../../../components/ui/button";
+import { AnalyzedAt } from "./analyzed-at";
 import { formatBalanceCredits } from "./destinations";
 import { type EvidenceView, evidenceView, type RuleView } from "./matrix";
 import { EvidenceRegion } from "./matrix-keyboard";
@@ -270,15 +271,25 @@ async function OtherEvidence({
 }
 
 /** Evidence of the selected cell: quotes, rule verdicts and doubts. */
-export async function HomeEvidence({ home }: { home: StudentHome }) {
+export async function HomeEvidence({
+  home,
+  now,
+}: {
+  home: StudentHome;
+  now: Date;
+}) {
   const ev = evidenceView(home);
   if (!ev) return null;
   const t = await getTranslations("StudentHomeEvidence");
+  const analysis = home.destinations.find(
+    (d) => d.institutionId === home.focus.destinationId,
+  )?.analysis;
   const status = ev.kind === "bloque" ? ev.status : null;
   return (
     <EvidenceRegion
       selection={`${home.focus.destinationId}:${home.focus.courseId}`}
-      className="box-border flex min-w-0 flex-[1_1_340px] scroll-mt-6 flex-col gap-4 rounded-lg border bg-surface p-[22px]"
+      className="home-evidence box-border min-w-0 flex-[1_1_340px] scroll-mt-6 rounded-lg border bg-surface p-[22px]"
+      innerClassName="flex flex-col gap-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
@@ -318,6 +329,9 @@ export async function HomeEvidence({ home }: { home: StudentHome }) {
       ) : (
         <OtherEvidence ev={ev} />
       )}
+      {ev.kind === "bloque" && analysis?.completedAt ? (
+        <AnalyzedAt at={analysis.completedAt} now={now} />
+      ) : null}
     </EvidenceRegion>
   );
 }
