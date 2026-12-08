@@ -269,9 +269,15 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
     await seedDemo(email, new Date());
     await page.goto("/estudiante");
 
-    await page.keyboard.press("ControlOrMeta+k");
     const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
     const input = palette.getByRole("combobox");
+    // The shortcut works once the page is hydrated; under load that can take
+    // a moment after the first paint, so try again until the palette opens.
+    await expect(async () => {
+      if (!(await palette.isVisible()))
+        await page.keyboard.press("ControlOrMeta+k");
+      await expect(input).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
     await input.fill("sistemas brno");
     const option = palette.getByRole("option", {
       name: /^Sistemas Operativos en Brno \(demostración\)/,

@@ -1,0 +1,182 @@
+import type { AnalysisDetailRecord, AnalysisRuleVerdict } from "@ea/engine";
+import { describe, expect, it } from "vitest";
+import { type MotorHeaderInput, motorHeader } from "./header";
+
+const verdict = (ruleId: string | null): AnalysisRuleVerdict => ({
+  ruleId,
+  type: "block_credits",
+  verdict: "cumple",
+  sourceUrl: null,
+  sourceQuote: null,
+});
+
+const block = (
+  index: number,
+  origin: string[],
+  destination: string[],
+  rules: (string | null)[] = [],
+) => ({
+  id: `b${index}`,
+  analysisId: "a1",
+  blockIndex: index,
+  originCourseEditionIds: origin,
+  destinationCourseEditionIds: destination,
+  status: "recomendada" as const,
+  originCreditsTotal: "6",
+  destinationCreditsTotal: "6",
+  creditsSystem: "ECTS",
+  ruleVerdicts: rules.map(verdict),
+  claims: [],
+  doubts: [],
+});
+
+function analysis(
+  over: Partial<AnalysisDetailRecord> = {},
+): AnalysisDetailRecord {
+  return {
+    id: "a1",
+    userId: "u1",
+    originInstitutionId: "o",
+    destinationInstitutionId: "bo",
+    contextId: "c1",
+    inputFingerprint: "f",
+    status: "completed",
+    isPartial: false,
+    similarityModelVersion: "v1",
+    llmModelVersion: null,
+    promptVersion: null,
+    ruleVerdicts: [],
+    disclaimer: "Esto es una recomendación. Decide tu universidad.",
+    createdAt: new Date("2026-12-08T10:00:00Z"),
+    completedAt: new Date("2026-12-08T10:05:00Z"),
+    blocks: [
+      block(0, ["e-est", "e-ia"], ["e-sl"], ["r1", "r2"]),
+      block(1, ["e-red"], ["e-reti"], ["r1", null]),
+    ],
+    doubts: [],
+    ...over,
+  };
+}
+
+function input(over: Partial<MotorHeaderInput> = {}): MotorHeaderInput {
+  return {
+    analysis: analysis(),
+    destination: { id: "bo", name: "Bolonia", code: "UNIBO" },
+    editions: [
+      { editionId: "e-est", academicYear: "2026-27" },
+      { editionId: "e-sl", academicYear: "2026-27" },
+      { editionId: "e-reti", academicYear: "2025-26" },
+      { editionId: "e-unused", academicYear: "2019-20" },
+    ],
+    originCredits: [
+      { credits: "6", system: "ECTS" },
+      { credits: "12", system: "ECTS" },
+      { credits: "12", system: "ECTS" },
+    ],
+    draftId: null,
+    ...over,
+  };
+}
+
+describe("motorHeader (M6-09)", () => {
+  it("states the blocks for the student's credits and what it rests on", () => {
+    const h = motorHeader(input());
+    expect(h.route).toEqual({
+      destination: "Bolonia",
+      code: "UNIBO",
+      href: "/estudiante?destino=bo",
+    });
+    expect(h.headline).toEqual({
+      kind: "resultado",
+      destination: "Bolonia",
+      blocks: 2,
+      total: { credits: "30", system: "ECTS" },
+    });
+    expect(h.status).toEqual({
+      kind: "completado",
+      at: "2026-12-08T10:05:00.000Z",
+    });
+    // Only the years of the guides the blocks cite.
+    expect(h.guideYears).toEqual(["2025/26", "2026/27"]);
+    expect(h.ai).toBe("activa");
+    // Distinct sourced rules; a verdict without rule is not a rule.
+    expect(h.rules).toBe(2);
+    expect(h.reanalyze).toEqual({ destinationId: "bo" });
+    expect(h.proposal).toEqual({
+      kind: "crear",
+      href: "/estudiante/propuestas?analysisId=a1",
+    });
+  });
+
+  it("opens the existing draft instead of creating one", () => {
+    expect(motorHeader(input({ draftId: "d1" })).proposal).toEqual({
+      kind: "abrir",
+      href: "/estudiante/propuestas/d1",
+    });
+  });
+
+  it("gives no total when the origin credits cannot be added up", () => {
+    const mixed = motorHeader(
+      input({
+        originCredits: [
+          { credits: "6", system: "ECTS" },
+          { credits: "3", system: "CFU" },
+        ],
+      }),
+    );
+    expect(mixed.headline).toMatchObject({ total: null });
+    const missing = motorHeader(
+      input({ originCredits: [{ credits: null, system: "ECTS" }] }),
+    );
+    expect(missing.headline).toMatchObject({ total: null });
+  });
+
+  it("says when a change asks for review, and does not create a draft then", () => {
+    const h = motorHeader(
+      input({
+        analysis: analysis({
+          status: "needs_review",
+          reviewMarkedAt: new Date("2026-12-08T12:00:00Z"),
+        }),
+      }),
+    );
+    expect(h.status).toEqual({
+      kind: "a_revisar",
+      at: "2026-12-08T12:00:00.000Z",
+    });
+    expect(h.proposal).toBeNull();
+    expect(h.reanalyze).toEqual({ destinationId: "bo" });
+  });
+
+  it("while it runs there is nothing to propose or re-request", () => {
+    const h = motorHeader(
+      input({
+        analysis: analysis({
+          status: "running",
+          blocks: [],
+          completedAt: null,
+        }),
+      }),
+    );
+    expect(h.headline).toEqual({ kind: "analizando", destination: "Bolonia" });
+    expect(h.status).toEqual({ kind: "en_curso" });
+    expect(h.ai).toBeNull();
+    expect(h.reanalyze).toBeNull();
+    expect(h.proposal).toBeNull();
+  });
+
+  it("reports a failure and lets the student try again", () => {
+    const h = motorHeader(
+      input({ analysis: analysis({ status: "failed", blocks: [] }) }),
+    );
+    expect(h.headline).toEqual({ kind: "fallido", destination: "Bolonia" });
+    expect(h.status).toEqual({ kind: "fallido" });
+    expect(h.reanalyze).toEqual({ destinationId: "bo" });
+  });
+
+  it("marks the AI layer as off in partial mode", () => {
+    expect(
+      motorHeader(input({ analysis: analysis({ isPartial: true }) })).ai,
+    ).toBe("apagada");
+  });
+});
