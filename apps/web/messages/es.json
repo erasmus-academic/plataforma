@@ -443,7 +443,8 @@
     "analyze": "Analizar {destination}",
     "courseHint": "Evidencia en {destination}",
     "cell": "{course} en {destination}",
-    "destinationHint": "{recommended} de {total} recomendados"
+    "destinationHint": "{recommended} de {total} recomendados",
+    "escKey": "Esc"
   },
   "Team": {
     "metaTitle": "Back-office del equipo",

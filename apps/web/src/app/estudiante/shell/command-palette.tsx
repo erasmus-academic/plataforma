@@ -256,7 +256,7 @@ function CommandDialog({
           aria-hidden="true"
           className="rounded-[5px] border px-1.5 py-px font-mono text-[11px] text-muted-foreground"
         >
-          Esc
+          {t("escKey")}
         </span>
       </div>
 
