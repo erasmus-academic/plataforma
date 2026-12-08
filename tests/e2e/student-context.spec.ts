@@ -191,7 +191,10 @@ test.describe("student academic context UI (I2-08)", () => {
 
       await page.goto("/estudiante");
       // Without a context, the next step of the home leads to it (M6-04).
-      await page.getByRole("link", { name: "Completar contexto" }).click();
+      await page
+        .getByRole("complementary", { name: "Completa tu contexto académico" })
+        .getByRole("link", { name: "Completar contexto" })
+        .click();
       await expectPath(page, CONTEXT_PATH);
 
       const pageText = (await page.locator("main").textContent()) ?? "";

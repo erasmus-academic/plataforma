@@ -5,9 +5,10 @@ import { expect, type Page } from "@playwright/test";
 import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
 import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
 
-// Student home (M6-04). A new account sees blocks 1 and 2; with the
-// fictitious scenario of seed:demo (M6-03b) it also sees the destination
-// tabs, the credit balance, the matrix and the evidence. Every state is
+// Student home (M6-04). A new account sees the headline, the next step and
+// «Empieza aquí»; with the fictitious scenario of seed:demo (M6-03b) it sees
+// the destination tabs, the credit balance, the matrix and the evidence,
+// which opens in a bottom sheet on a phone. Every state is
 // covered by the unit tests of _home and the seed:demo integration test.
 
 test.afterAll(async () => {
@@ -27,7 +28,7 @@ async function expectNoAxeViolations(page: Page) {
   ).toEqual([]);
 }
 
-test.describe("student home, block 1 (M6-04)", () => {
+test.describe("student home, first visit (M6-04, blocks 0 and 1)", () => {
   test("a new account is told to start with its context, in light and dark", async ({
     page,
   }) => {
@@ -36,7 +37,7 @@ test.describe("student home, block 1 (M6-04)", () => {
 
     await expect(
       page.getByRole("heading", {
-        name: "Empieza por tu contexto académico.",
+        name: "Prepara tu movilidad en tres pasos.",
         level: 1,
       }),
     ).toBeVisible();
@@ -44,6 +45,15 @@ test.describe("student home, block 1 (M6-04)", () => {
       name: "Completa tu contexto académico",
     });
     await expect(step.getByText("Próximo paso")).toBeVisible();
+    const start = page.getByRole("region", { name: "Tres pasos para empezar" });
+    const steps = start.getByRole("listitem");
+    await expect(steps).toHaveCount(3);
+    await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
+    await expect(
+      steps.nth(0).getByRole("link", { name: "Completar contexto" }),
+    ).toHaveAttribute("href", "/estudiante/contexto");
+    await expect(steps.nth(1)).toContainText("Pendiente");
+    await expect(steps.nth(2)).toContainText("Pendiente");
     await expectNoAxeViolations(page);
 
     // Reload in dark mode so axe never samples colours mid-transition.
@@ -159,5 +169,40 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
     await page.reload();
     await expect(matrix).toBeVisible();
     await expectNoAxeViolations(page);
+  });
+  test("on a phone the evidence opens in a bottom sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    const courses = page.locator("a[data-sheet]");
+    await expect(courses).toHaveCount(5);
+    const sheet = page.getByRole("dialog", {
+      name: "Redes I frente a Reti di Calcolatori",
+    });
+    await expect(sheet).toBeHidden();
+
+    // The course in focus opens at once; Escape closes and returns focus.
+    const current = page.locator('a[data-sheet][aria-current="true"]');
+    await current.click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText("Dudas para coordinación")).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(current).toBeFocused();
+
+    // Another course opens the sheet and fills it once the page is new.
+    await courses.filter({ hasText: "Ingeniería del Software" }).click();
+    const other = page.getByRole("dialog", {
+      name: "Ingeniería del Software en Bolonia (demostración)",
+    });
+    await expect(other).toBeVisible();
+    await expect(page).toHaveURL(/asignatura=/);
+    await expect(page.locator("[data-home-pending]")).toHaveCount(0);
+    await other.getByRole("button", { name: "Cerrar la evidencia" }).click();
+    await expect(other).toBeHidden();
   });
 });

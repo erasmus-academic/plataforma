@@ -10,6 +10,7 @@ import { HomeInteractions } from "./_home/home-interactions";
 import { HomeMatrix } from "./_home/home-matrix";
 import { HomeNotice, HomeProposal } from "./_home/home-proposal";
 import { HomeSkeleton } from "./_home/home-skeleton";
+import { HomeStart } from "./_home/home-start";
 import { HomeAnalysisWatcher } from "./_home/home-watcher";
 import { watchedAnalyses } from "./_home/watch";
 
@@ -26,7 +27,7 @@ function single(value: string | string[] | undefined): string | null {
  * Student home (M6-04). `?destino=` and `?asignatura=` only choose among the
  * student's own destinations and courses (getStudentHome ignores the rest).
  * Built block by block (ficha, section 5): headline and next step, alerts,
- * destinations and balance, matrix and evidence, deadlines and proposal, and
+ * «Empieza aquí» on a first visit, destinations and balance, matrix and evidence, deadlines and proposal, and
  * the fixed notice, which is always last. The data streams in behind a
  * skeleton of the same shape; client feedback lives in HomeInteractions.
  */
@@ -58,6 +59,7 @@ async function HomeContent({
     <HomeInteractions>
       <HomeHero home={home} now={now} />
       <HomeAlerts home={home} />
+      <HomeStart home={home} />
       <HomeDestinations home={home} now={now} />
       <HomeMatrix home={home} now={now} />
       <HomeProposal home={home} />

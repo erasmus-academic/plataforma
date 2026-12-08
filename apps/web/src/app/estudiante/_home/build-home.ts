@@ -23,6 +23,9 @@ export type HomeSources = {
   now: Date;
   query: { destinationId?: string | null; courseId?: string | null };
   context: {
+    /** Read only on the first visit, where «Empieza aquí» shows them. */
+    institutionName?: string | null;
+    degreeName?: string | null;
     academicYear: string | null;
     period: MobilityPeriod;
     languages: readonly string[];
@@ -597,6 +600,8 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
     state,
     context: context
       ? {
+          institutionName: context.institutionName ?? null,
+          degreeName: context.degreeName ?? null,
           academicYear: context.academicYear,
           period: context.period,
           languages: [...context.languages],

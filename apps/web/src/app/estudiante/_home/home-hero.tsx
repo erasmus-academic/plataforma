@@ -67,7 +67,8 @@ async function HeadlineText({ headline }: { headline: Headline }) {
     case "sin_contexto":
     case "sin_asignaturas":
     case "sin_destinos":
-      return { title: t(headline.kind), sub: [t(`${headline.kind}Sub`)] };
+      // The three steps below («Empieza aquí») say what each one needs.
+      return { title: t("primeraVisita"), sub: [t("primeraVisitaSub")] };
     case "sin_analisis":
       return {
         title: t("sin_analisis", { destination: headline.destination }),
