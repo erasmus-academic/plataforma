@@ -32,7 +32,7 @@ function isNextStep(alert: HomeAlert, home: StudentHome): boolean {
   return false;
 }
 
-function httpUrl(url: string): string | null {
+export function httpUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "https:" || parsed.protocol === "http:"
