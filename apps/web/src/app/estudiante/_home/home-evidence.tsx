@@ -143,7 +143,7 @@ async function BlockEvidence({
       )}
 
       <div className="flex flex-col overflow-hidden rounded-md border border-stone">
-        <h4 className="bg-background px-3 py-2 text-xs font-medium text-ink-2">
+        <h4 className="bg-background px-3 py-2 font-mono text-xs font-normal tracking-[0.08em] text-gold-text uppercase">
           {t("rulesTitle")}
         </h4>
         {ev.rules.length > 0 ? (
@@ -152,9 +152,9 @@ async function BlockEvidence({
               <li
                 // biome-ignore lint/suspicious/noArrayIndexKey: verdicts have no id and keep their order
                 key={`${r.type}:${i}`}
-                className="grid grid-cols-[minmax(76px,auto)_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-stone px-3 py-2.5 text-[13px] leading-[1.45]"
+                className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-stone px-3 py-2.5 text-[13px] leading-[1.45]"
               >
-                <span className="font-medium">
+                <span className="font-semibold">
                   {t("ruleType", { value: r.type })}
                 </span>
                 <span className="flex flex-col gap-0.5">
@@ -191,15 +191,15 @@ async function BlockEvidence({
       </div>
 
       {ev.doubts.length > 0 ? (
-        <div className="flex flex-col gap-1.5 rounded-md bg-status-conditional-bg px-3.5 py-3">
-          <h4 className="text-xs font-semibold text-status-conditional">
+        <div className="flex flex-col gap-1 rounded-md bg-background px-3.5 py-3">
+          <h4 className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
             {t("doubtsTitle")}
           </h4>
           <ul className="flex flex-col gap-1.5">
             {ev.doubts.map((d) => (
               <li
                 key={d.key}
-                className="text-[13px] leading-normal text-ink-quote"
+                className="text-[13.5px] leading-normal text-foreground"
               >
                 {d.message}{" "}
                 {d.href ? (
@@ -218,11 +218,7 @@ async function BlockEvidence({
             {t("inProposal")}
           </span>
         ) : null}
-        <Button
-          asChild
-          variant="outline"
-          className="min-h-10 rounded-md px-3.5"
-        >
+        <Button asChild className="min-h-10 rounded-[9px] px-4">
           <Link href={ev.engineHref}>{t("openEngine")}</Link>
         </Button>
       </div>
@@ -265,7 +261,7 @@ async function OtherEvidence({
     <div className="flex flex-col gap-3">
       <p className="text-sm text-pretty text-ink-2">{body}</p>
       <div>
-        <Button asChild className="min-h-10 rounded-md px-4">
+        <Button asChild className="min-h-10 rounded-[9px] px-4">
           <Link href={href}>{cta}</Link>
         </Button>
       </div>
@@ -285,7 +281,7 @@ export async function HomeEvidence({ home }: { home: StudentHome }) {
       className="box-border flex min-w-0 flex-[1_1_340px] scroll-mt-6 flex-col gap-4 rounded-lg border bg-surface p-[22px]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[13px] text-muted-foreground">
+        <span className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
           {t("eyebrow", { destination: ev.destination })}
         </span>
         {status ? (
@@ -302,14 +298,20 @@ export async function HomeEvidence({ home }: { home: StudentHome }) {
       <h3
         id="evidencia"
         tabIndex={-1}
-        className="scroll-mt-6 font-serif text-xl leading-tight font-semibold text-balance text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="scroll-mt-6 font-serif text-[22px] leading-[1.2] font-semibold text-balance text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        {ev.kind === "bloque"
-          ? t("blockTitle", {
-              origin: ev.originTitles.join(" + "),
-              destination: ev.destinationTitles.join(" + "),
-            })
-          : t("cellTitle", { course: ev.course, destination: ev.destination })}
+        {ev.kind === "bloque" ? (
+          <>
+            {ev.originTitles.join(" + ")}{" "}
+            <span aria-hidden="true" className="font-normal text-gold">
+              ↔
+            </span>
+            <span className="sr-only">{t("blockTitleSr")}</span>{" "}
+            {ev.destinationTitles.join(" + ")}
+          </>
+        ) : (
+          t("cellTitle", { course: ev.course, destination: ev.destination })
+        )}
       </h3>
       {ev.kind === "bloque" ? (
         <BlockEvidence ev={ev} />

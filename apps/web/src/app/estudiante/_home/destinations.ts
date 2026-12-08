@@ -1,4 +1,4 @@
-import { parseExactDecimalUnits } from "@ea/engine";
+import { parseExactDecimalUnits, sumExactCredits } from "@ea/engine";
 import { formatCredits } from "./hero";
 import type { Decimal, HomeDestination, StudentHome } from "./types";
 
@@ -39,11 +39,31 @@ export type BalanceSegment = {
   weight: number;
 };
 
+/**
+ * One origin course in the balance (canvas Main): its status in the
+ * destination in focus and the credits on each side. Width follows the
+ * origin credits, in the order of the matrix.
+ */
+export type CourseSegment = {
+  courseId: string;
+  title: string;
+  kind: SegmentKind;
+  origin: Decimal;
+  /** Credits of the destination courses of its block; null when uncovered. */
+  destination: Decimal | null;
+  /** Block number from 1, only when the block groups several origin courses. */
+  sharedBlock: number | null;
+  weight: number;
+};
+
 export type Balance =
   | {
       kind: "resultado";
       destination: string;
       segments: BalanceSegment[];
+      courses: CourseSegment[];
+      /** Six evenly spaced labels from 0 to the origin total. */
+      ticks: string[];
       origin: Decimal;
       destinationCredits: Decimal;
       /** Signed difference destination − origin, exact. */
@@ -108,6 +128,51 @@ function weightOf(value: Decimal): number {
   return Number(value);
 }
 
+function courseSegments(home: StudentHome, column: number): CourseSegment[] {
+  const segments: CourseSegment[] = [];
+  for (const row of home.matrix) {
+    const cell = row.cells[column];
+    const origin = row.course.credits;
+    if (!cell || !origin || parseExactDecimalUnits(origin) <= 0n) continue;
+    const base = {
+      courseId: row.course.courseId,
+      title: row.course.title,
+      origin,
+      weight: weightOf(origin),
+    };
+    if (cell.kind === "bloque") {
+      segments.push({
+        ...base,
+        kind: cell.isPartial ? "sin_evaluar" : cell.status,
+        destination:
+          cell.destinationCourses.length > 0
+            ? sumExactCredits(cell.destinationCourses.map((c) => c.credits))
+            : null,
+        sharedBlock:
+          cell.siblingCourseIds.length > 0 ? cell.blockIndex + 1 : null,
+      });
+    } else if (cell.kind === "sin_bloque") {
+      segments.push({
+        ...base,
+        kind: "sin_cubrir",
+        destination: null,
+        sharedBlock: null,
+      });
+    }
+  }
+  return segments;
+}
+
+/** "0", "6", …, "30": one decimal at most, Spanish notation. */
+export function balanceTicks(total: Decimal): string[] {
+  const value = Number(total);
+  if (!(value > 0)) return [];
+  return [0, 1, 2, 3, 4, 5].map((i) => {
+    const tick = Math.round(((value * i) / 5) * 10) / 10;
+    return String(tick).replace(".", ",");
+  });
+}
+
 export function balanceFor(home: StudentHome): Balance | null {
   const focus = home.destinations.find(
     (d) => d.institutionId === home.focus.destinationId,
@@ -140,6 +205,8 @@ export function balanceFor(home: StudentHome): Balance | null {
     segments: all
       .filter(([, credits]) => parseExactDecimalUnits(credits) > 0n)
       .map(([kind, credits]) => ({ kind, credits, weight: weightOf(credits) })),
+    courses: courseSegments(home, home.destinations.indexOf(focus)),
+    ticks: balanceTicks(origin),
     origin,
     destinationCredits: t.destino,
     difference: exactDifference(t.destino, origin),

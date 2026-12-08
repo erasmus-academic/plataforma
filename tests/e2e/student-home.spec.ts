@@ -87,18 +87,24 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 and 4)", () 
       tabs.getByRole("link", { name: /^Bolonia \(demostración\)/ }),
     ).toHaveAttribute("aria-current", "true");
     await expect(
-      page.getByRole("heading", { name: "Créditos en Bolonia (demostración)" }),
+      page.getByRole("heading", {
+        name: "Balanza de créditos · Bolonia (demostración)",
+      }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("img", { name: /18,0 ECTS recomendada/ }),
-    ).toBeVisible();
+    const balance = page.getByRole("list", {
+      name: "Tus asignaturas en Bolonia (demostración)",
+    });
+    await expect(balance.getByRole("listitem")).toHaveCount(5);
+    await expect(balance.getByRole("listitem").first()).toContainText(
+      "CondicionalRedes I",
+    );
 
     const matrix = page.getByRole("table", {
       name: "Tus asignaturas en cada destino",
     });
     await expect(matrix).toBeVisible();
     const evidence = page.getByRole("complementary", {
-      name: "Redes I ↔ Reti di Calcolatori",
+      name: "Redes I frente a Reti di Calcolatori",
     });
     await expect(evidence.getByText("Dudas para coordinación")).toBeVisible();
     await expect(evidence.getByText("Normas de tu centro")).toBeVisible();
@@ -109,8 +115,8 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 and 4)", () 
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     const heading = page.locator("#evidencia");
-    await expect(heading).toHaveText(
-      "Redes I ↔ Computer Communications and Networks",
+    await expect(heading).toHaveAccessibleName(
+      "Redes I frente a Computer Communications and Networks",
     );
     await expect(heading).toBeFocused();
     await page.keyboard.press("Escape");

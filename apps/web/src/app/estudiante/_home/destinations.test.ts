@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   balanceFor,
+  balanceTicks,
   destinationTabs,
   exactDifference,
   formatBalanceCredits,
 } from "./destinations";
-import type { HomeDestination, StudentHome } from "./types";
+import type { HomeDestination, MatrixCell, StudentHome } from "./types";
 
 const completed = (
   over: Partial<NonNullable<HomeDestination["analysis"]>>,
@@ -146,6 +147,95 @@ describe("balanceFor", () => {
       coverage: "parcial",
     });
     expect(balanceFor(home([], "bo"))).toBeNull();
+  });
+});
+
+describe("course segments of the balance (canvas Main)", () => {
+  const course = (id: string, credits: string | null) => ({
+    courseId: id,
+    editionId: null,
+    code: id,
+    title: `Asignatura ${id}`,
+    credits,
+    creditsSystem: "ECTS",
+  });
+  const destCourse = (credits: string) => ({
+    editionId: `e${credits}`,
+    code: "D",
+    title: "Destino",
+    credits,
+    creditsSystem: "ECTS",
+  });
+  const block = (
+    over: Partial<Extract<MatrixCell, { kind: "bloque" }>>,
+  ): MatrixCell => ({
+    kind: "bloque",
+    destinationId: "bo",
+    analysisId: "a",
+    blockId: "b",
+    blockIndex: 0,
+    status: "recomendada",
+    isPartial: false,
+    needsReview: false,
+    destinationCourses: [destCourse("6")],
+    siblingCourseIds: [],
+    doubtCount: 0,
+    inProposal: false,
+    ...over,
+  });
+
+  it("follows the matrix order with each course status and credits", () => {
+    const h = home([destination("bo", completed({}))]);
+    h.matrix = [
+      { course: course("red", "6"), cells: [block({ status: "condicional" })] },
+      {
+        course: course("ia", "6"),
+        cells: [
+          block({
+            blockIndex: 1,
+            destinationCourses: [destCourse("12")],
+            siblingCourseIds: ["est"],
+          }),
+        ],
+      },
+      {
+        course: course("is", "6"),
+        cells: [{ kind: "sin_bloque", destinationId: "bo", analysisId: "a" }],
+      },
+      { course: course("par", "4.5"), cells: [block({ isPartial: true })] },
+      // Without origin credits a course has no width in the bar.
+      { course: course("nul", null), cells: [block({})] },
+    ];
+    const balance = balanceFor(h);
+    if (balance?.kind !== "resultado") throw new Error("unexpected");
+    expect(
+      balance.courses.map((c) => [
+        c.courseId,
+        c.kind,
+        c.origin,
+        c.destination,
+        c.sharedBlock,
+        c.weight,
+      ]),
+    ).toEqual([
+      ["red", "condicional", "6", "6", null, 6],
+      ["ia", "recomendada", "6", "12", 2, 6],
+      ["is", "sin_cubrir", "6", null, null, 6],
+      ["par", "sin_evaluar", "4.5", "6", null, 4.5],
+    ]);
+  });
+
+  it("labels the scale from 0 to the origin total", () => {
+    expect(balanceTicks("30")).toEqual(["0", "6", "12", "18", "24", "30"]);
+    expect(balanceTicks("27")).toEqual([
+      "0",
+      "5,4",
+      "10,8",
+      "16,2",
+      "21,6",
+      "27",
+    ]);
+    expect(balanceTicks("0")).toEqual([]);
   });
 });
 

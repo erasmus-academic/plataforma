@@ -1,6 +1,6 @@
 import type { CellStatus } from "./matrix";
 
-/** Colour of the status word and icon; cells themselves stay neutral. */
+/** Colour of the status word and icon. */
 export const STATUS_TEXT: Record<CellStatus, string> = {
   recomendada: "text-status-recommended",
   condicional: "text-status-conditional",
@@ -8,7 +8,19 @@ export const STATUS_TEXT: Record<CellStatus, string> = {
   sin_cubrir: "text-status-not-evaluated",
   sin_analisis: "text-status-not-evaluated",
   analizando: "text-status-not-evaluated",
-  fallido: "text-status-not-evaluated",
+  fallido: "text-status-unconfirmed",
+};
+
+/** Soft background and border of a matrix cell (canvas Main). */
+export const STATUS_CELL: Record<CellStatus, string> = {
+  recomendada: "border-status-recommended-border bg-status-recommended-bg",
+  condicional: "border-status-conditional-border bg-status-conditional-bg",
+  sin_evaluar: "border-status-not-evaluated-border bg-status-not-evaluated-bg",
+  sin_cubrir:
+    "border-dashed border-status-not-evaluated-border bg-status-not-evaluated-bg",
+  sin_analisis: "border-dashed border-border-strong bg-transparent",
+  analizando: "border-status-not-evaluated-border bg-status-not-evaluated-bg",
+  fallido: "border-status-unconfirmed-border bg-status-unconfirmed-bg",
 };
 
 const PATHS: Record<CellStatus, React.ReactNode> = {
@@ -52,7 +64,7 @@ const PATHS: Record<CellStatus, React.ReactNode> = {
   ),
 };
 
-/** Status icons of the canvas (InicioV2), decorative next to their word. */
+/** Status icons of the canvas, decorative next to their word. */
 export function StatusIcon({
   status,
   size = 13,
@@ -91,6 +103,28 @@ export function ProposalMark() {
       <path
         d="M2 3a3 3 0 0 1 3-3h15l8 8v31l-13-8.4L2 39z"
         fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+/** Brand bookmark of the canvas tabs: burgundy and gold when in focus. */
+export function TabBookmark({ on, size = 11 }: { on: boolean; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={Math.round((size * 40) / 30)}
+      viewBox="0 0 30 40"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        d="M2 3a3 3 0 0 1 3-3h15l8 8v31l-13-8.4L2 39z"
+        style={{ fill: on ? "var(--burgundy)" : "var(--border-strong)" }}
+      />
+      <path
+        d="M20 0l8 8h-5.5A2.5 2.5 0 0 1 20 5.5z"
+        style={{ fill: on ? "var(--logo-gold)" : "var(--brand-border)" }}
       />
     </svg>
   );
