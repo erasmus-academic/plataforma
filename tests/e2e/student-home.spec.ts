@@ -1,7 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { closeDb } from "@ea/db";
+import { loadUserActorByEmail } from "@ea/identity";
 import { closeJobs } from "@ea/jobs";
 import { expect, type Page } from "@playwright/test";
+import pg from "pg";
 import { seedDemo } from "../../apps/worker/src/commands/seed-demo-scenario.ts";
 import { expectPath, newEmail, signUpAndVerify, test } from "./helpers.ts";
 
@@ -45,6 +47,7 @@ test.describe("student home, first visit (M6-04, blocks 0 and 1)", () => {
       name: "Completa tu contexto académico",
     });
     await expect(step.getByText("Próximo paso")).toBeVisible();
+    await expect(page.getByText("Desde tu última visita")).toHaveCount(0);
     const start = page.getByRole("region", { name: "Tres pasos para empezar" });
     const steps = start.getByRole("listitem");
     await expect(steps).toHaveCount(3);
@@ -305,5 +308,58 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
         name: "Abrir el borrador de Bolonia (demostración)",
       }),
     ).toBeVisible();
+  });
+
+  test("«Desde tu última visita» tells what changed since the previous visit (M6-08)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    // A previous visit two days ago, before the demo analyses finished.
+    const actor = await loadUserActorByEmail(email);
+    if (actor.kind !== "user") throw new Error("user");
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      await db.query(
+        `INSERT INTO mobility.home_visit (user_id, last_seen_at, since_at)
+         VALUES ($1, now() - interval '2 days', NULL)
+         ON CONFLICT (user_id) DO UPDATE
+           SET last_seen_at = excluded.last_seen_at, since_at = NULL`,
+        [actor.userId],
+      );
+    } finally {
+      await db.end();
+    }
+
+    const recorded = page.waitForResponse((r) =>
+      r.url().endsWith("/api/estudiante/inicio/visita"),
+    );
+    await page.goto("/estudiante");
+    expect((await recorded).status()).toBe(204);
+    const line = page
+      .locator("p")
+      .filter({ hasText: "Desde tu última visita" });
+    await expect(
+      line.getByRole("link", {
+        name: "una guía de Brno (demostración) ha cambiado",
+      }),
+    ).toHaveAttribute("href", /^\/estudiante\/analisis\//);
+    await expect(
+      line.getByRole("link", {
+        name: "Bolonia (demostración) ya está analizado",
+      }),
+    ).toBeVisible();
+    // The Learning Agreement was already within two weeks two days ago.
+    await expect(line).not.toContainText("Learning Agreement");
+    await expectNoAxeViolations(page);
+
+    // Within the same visit the line stays.
+    await page.reload();
+    await expect(line).toContainText(
+      "Bolonia (demostración) ya está analizado",
+    );
   });
 });
