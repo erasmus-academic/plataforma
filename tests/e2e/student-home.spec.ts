@@ -72,8 +72,8 @@ test.describe("student home, block 1 (M6-04)", () => {
   });
 });
 
-test.describe("student home with the demo scenario (M6-04, blocks 3 and 4)", () => {
-  test("destinations, balance, matrix and evidence work with the keyboard, in light and dark", async ({
+test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () => {
+  test("destinations, balance, matrix, evidence, deadlines and proposal work with the keyboard, in light and dark", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -108,6 +108,26 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 and 4)", () 
     });
     await expect(evidence.getByText("Dudas para coordinación")).toBeVisible();
     await expect(evidence.getByText("Normas de tu centro")).toBeVisible();
+
+    // Block 5: sourced deadlines, the proposal in focus and the fixed notice.
+    const deadlines = page.getByRole("region", { name: "Plazos con fuente" });
+    await expect(deadlines.getByText("Learning Agreement")).toBeVisible();
+    await deadlines.getByText("Fuente", { exact: true }).click();
+    await expect(
+      deadlines.getByRole("link", { name: /^Abrir la fuente/ }),
+    ).toBeVisible();
+    const proposal = page.getByRole("region", { name: "Tu propuesta" });
+    await expect(
+      proposal.getByText("Cambios sin guardar como versión"),
+    ).toBeVisible();
+    await expect(
+      proposal.getByRole("button", { name: "PDF NO OFICIAL de la versión v1" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("note")
+        .getByText("Esto es una recomendación. Decide tu universidad."),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
 
     // Arrows move between cells, Enter opens the evidence, Escape goes back.
@@ -126,6 +146,9 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 and 4)", () 
     await expect(
       tabs.getByRole("link", { name: /^Brno \(demostración\)/ }),
     ).toHaveAttribute("aria-current", "true");
+    await expect(
+      proposal.getByText("Aún no tienes propuesta para Brno (demostración)."),
+    ).toBeVisible();
 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
