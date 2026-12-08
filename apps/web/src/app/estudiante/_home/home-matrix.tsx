@@ -234,6 +234,7 @@ async function MobileList({ view }: { view: MatrixView }) {
               <Link
                 href={`${cell.href}#evidencia`}
                 data-select=""
+                data-sheet=""
                 aria-current={cell.selected ? "true" : undefined}
                 className={cellClass(cell)}
               >

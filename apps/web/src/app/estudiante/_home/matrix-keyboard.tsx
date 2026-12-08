@@ -1,6 +1,13 @@
 "use client";
 
-import { type KeyboardEvent, type ReactNode, useEffect } from "react";
+import { useTranslations } from "next-intl";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 /**
  * Keyboard of the matrix (ficha, section 5.5): arrows move between cells,
@@ -69,6 +76,35 @@ export function MatrixGrid({
   );
 }
 
+/** Below Tailwind's `md`, where the matrix becomes a list (ficha, 5.5). */
+const PHONE = "(width < 48rem)";
+
+function subscribePhone(onChange: () => void) {
+  const query = window.matchMedia(PHONE);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+/** How far the sheet has to be dragged down before it closes. */
+const DRAG_TO_CLOSE_PX = 90;
+
+/** False on the server and until hydration: the evidence starts inline. */
+function usePhone() {
+  return useSyncExternalStore(
+    subscribePhone,
+    () => window.matchMedia(PHONE).matches,
+    () => false,
+  );
+}
+
+/**
+ * The evidence of the selected cell. Beside the matrix on wide screens; on a
+ * phone, a bottom sheet (native modal dialog: focus stays inside, Escape and
+ * the backdrop close it, and focus goes back to the course). The sheet opens
+ * as soon as a course of the list (`data-sheet`) is tapped and shows a
+ * placeholder until the new render arrives. Without JavaScript the evidence
+ * stays inline under the list and the links jump to it.
+ */
 export function EvidenceRegion({
   selection,
   className,
@@ -82,12 +118,78 @@ export function EvidenceRegion({
   innerClassName?: string;
   children: ReactNode;
 }) {
+  const t = useTranslations("StudentHomeEvidence");
+  const phone = usePhone();
+  const sheet = useRef<HTMLDialogElement>(null);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected cell changes
   useEffect(() => {
     if (!focusEvidenceOnRender) return;
     focusEvidenceOnRender = false;
     focusEvidenceHeading();
   }, [selection]);
+
+  useEffect(() => {
+    if (!phone) return;
+    const dialog = sheet.current;
+    if (!dialog) return;
+    // Capture phase: before the link navigates, so the current course can
+    // open the sheet without asking the server for the same page again.
+    function onClick(event: MouseEvent) {
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = (event.target as HTMLElement).closest("a[data-sheet]");
+      if (!link || !dialog) return;
+      if (link.getAttribute("aria-current") === "true") event.preventDefault();
+      if (!dialog.open) dialog.showModal();
+    }
+    // A tap on the backdrop lands on the dialog itself, never on its content.
+    function onBackdrop(event: MouseEvent) {
+      if (event.target === dialog) dialog?.close();
+    }
+    // Dragging the top bar down closes the sheet past a short distance.
+    const bar = dialog.querySelector<HTMLElement>(".home-sheet-bar");
+    let startY: number | null = null;
+    function onDown(event: PointerEvent) {
+      if ((event.target as HTMLElement).closest("button")) return;
+      startY = event.clientY;
+      bar?.setPointerCapture(event.pointerId);
+      dialog?.style.setProperty("transition", "none");
+    }
+    function onMove(event: PointerEvent) {
+      if (startY === null || !dialog) return;
+      const dy = Math.max(0, event.clientY - startY);
+      dialog.style.transform = `translateY(${dy}px)`;
+    }
+    function onUp(event: PointerEvent) {
+      if (startY === null || !dialog) return;
+      const dy = event.clientY - startY;
+      startY = null;
+      dialog.style.removeProperty("transition");
+      dialog.style.removeProperty("transform");
+      if (dy > DRAG_TO_CLOSE_PX) dialog.close();
+    }
+    document.addEventListener("click", onClick, true);
+    dialog.addEventListener("click", onBackdrop);
+    bar?.addEventListener("pointerdown", onDown);
+    bar?.addEventListener("pointermove", onMove);
+    bar?.addEventListener("pointerup", onUp);
+    bar?.addEventListener("pointercancel", onUp);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      dialog.removeEventListener("click", onBackdrop);
+      bar?.removeEventListener("pointerdown", onDown);
+      bar?.removeEventListener("pointermove", onMove);
+      bar?.removeEventListener("pointerup", onUp);
+      bar?.removeEventListener("pointercancel", onUp);
+    };
+  }, [phone]);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape") return;
@@ -100,10 +202,52 @@ export function EvidenceRegion({
     }
   }
 
+  if (phone)
+    return (
+      <dialog ref={sheet} aria-labelledby="evidencia" className="home-sheet">
+        <div className="home-sheet-bar">
+          <span aria-hidden="true" className="home-sheet-grip" />
+          <button
+            type="button"
+            onClick={() => sheet.current?.close()}
+            className="inline-flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-stone hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            >
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+            <span className="sr-only">{t("closeSheet")}</span>
+          </button>
+        </div>
+        <div className="home-sheet-loading flex-col gap-3 px-[22px] pb-8">
+          <p className="text-[13px] text-muted-foreground">
+            {t("loadingSheet")}
+          </p>
+          <div className="h-5 w-3/4 rounded-sm bg-stone motion-safe:animate-pulse" />
+          <div className="h-16 rounded-md bg-stone motion-safe:animate-pulse" />
+          <div className="h-16 rounded-md bg-stone motion-safe:animate-pulse" />
+        </div>
+        <div
+          key={selection}
+          className={`home-fade home-sheet-body px-[22px] pb-8 ${innerClassName ?? ""}`}
+        >
+          {children}
+        </div>
+      </dialog>
+    );
+
   return (
     <aside
       aria-labelledby="evidencia"
-      className={className}
+      className={`home-evidence-inline ${className ?? ""}`}
       onKeyDown={onKeyDown}
     >
       <div key={selection} className={`home-fade ${innerClassName ?? ""}`}>

@@ -1129,7 +1129,9 @@
     "retryCta": "Reintentar análisis",
     "sin_cubrir": "El análisis no encontró ninguna asignatura de {destination} que cubra esta con evidencia suficiente.",
     "searchCta": "Buscar alternativa en el motor",
-    "blockTitleSr": "frente a"
+    "blockTitleSr": "frente a",
+    "closeSheet": "Cerrar la evidencia",
+    "loadingSheet": "Cargando la evidencia…"
   },
   "StudentHomeDeadlines": {
     "title": "Plazos con fuente",
