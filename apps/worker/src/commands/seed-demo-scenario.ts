@@ -197,6 +197,8 @@ type ScriptedBlock = {
   destination: Published[];
   status: "recomendada" | "condicional";
   rationale: string;
+  /** Open questions about this block, for coordination. */
+  doubts?: string[];
 };
 
 async function analyse(
@@ -227,6 +229,10 @@ async function analyse(
           // A literal prefix of the destination guide, so the citation verifies.
           quotedText: c.contents.split(/[.,;]/)[0] ?? c.contents,
           rationale: b.rationale,
+        })),
+        doubts: (b.doubts ?? []).map((message, i) => ({
+          code: `demo_block_doubt_${i + 1}`,
+          message,
         })),
       })),
       doubts: script.doubts.map((message, i) => ({
@@ -676,6 +682,9 @@ export async function seedDemo(
         destination: [d.reti],
         status: "recomendada",
         rationale: "Misma arquitectura TCP/IP y enrutamiento.",
+        doubts: [
+          "La guía de destino de Reti di Calcolatori no menciona prácticas de laboratorio y la de origen las exige. Pregunta si se pueden completar.",
+        ],
       },
       {
         origin: [o.so],
@@ -684,9 +693,7 @@ export async function seedDemo(
         rationale: "Mismos contenidos de procesos, memoria y ficheros.",
       },
     ],
-    doubts: [
-      "La guía de destino de Reti di Calcolatori no menciona prácticas de laboratorio y la de origen las exige. Pregunta si se pueden completar.",
-    ],
+    doubts: [],
   });
   await analyse(actor, lo, today, null);
 
