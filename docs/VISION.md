@@ -1,8 +1,8 @@
-# Erasmus Academic · Visión
+# Erasmust · Visión
 
-**v0 · 29/11/2026.** Resume los consensos de Fernán y Juan, D01 a D16 en [DECISIONES.md](DECISIONES.md). «Erasmus Academic» es un nombre temporal. Lo que aparece en *cursiva* son hipótesis.
+**v0 · 29/11/2026.** Resume los consensos de Fernán y Juan, D01 a D16 en [DECISIONES.md](DECISIONES.md). Lo que aparece en *cursiva* son hipótesis.
 
-**En una frase.** Erasmus Academic acompaña al estudiante en su movilidad internacional y le quita trabajo e incertidumbre. Empieza por lo más difícil de saber antes de elegir destino: qué podrá cursar allí y qué le reconocerán.
+**En una frase.** Erasmust acompaña al estudiante en su movilidad internacional y le quita trabajo e incertidumbre. Empieza por lo más difícil de saber antes de elegir destino: qué podrá cursar allí y qué le reconocerán.
 
 ## Problema
 

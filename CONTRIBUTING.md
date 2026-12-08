@@ -1,4 +1,4 @@
-# Contribuir a Erasmus Academic
+# Contribuir a Erasmust
 
 Si quieres investigar una incidencia o probar una idea, puedes reproducir todo el recorrido con una cuenta ficticia. La web y el proceso de trabajos se ejecutan en tu máquina. La configuración de ejemplo usa almacenamiento local y deja la IA desactivada.
 

@@ -8,7 +8,7 @@
 <h1 align="center">¿Qué podrías cursar en cada destino?</h1>
 
 <p align="center">
-  Erasmus Academic ayuda a estudiantes de Madrid a preparar su movilidad internacional.<br>
+  Erasmust ayuda a estudiantes de Madrid a preparar su movilidad internacional.<br>
   Compara destinos, consulta qué dicen las guías docentes y lleva a coordinación una propuesta de asignaturas con sus fuentes.
 </p>
 
@@ -64,4 +64,4 @@ El código propio está disponible bajo **PolyForm Shield 1.0.0**. Puedes estudi
 
 Las dependencias, tipografías y fotografías de terceros conservan sus licencias respectivas. [Guía de marca](brand/README.md) · [Atribuciones y licencias de las fotografías](apps/web/public/images/landing/ATTRIBUTION.md)
 
-<sub>Proyecto de Fernán y Juan · «Erasmus Academic» es el nombre provisional. <a href="brand/README.md">Identidad visual</a> · <a href="apps/web/public/images/landing/ATTRIBUTION.md">Créditos fotográficos</a></sub>
+<sub>Proyecto de Fernán y Juan · <a href="brand/README.md">Identidad visual</a> · <a href="apps/web/public/images/landing/ATTRIBUTION.md">Créditos fotográficos</a></sub>
