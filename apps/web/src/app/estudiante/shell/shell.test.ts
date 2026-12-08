@@ -37,8 +37,12 @@ describe("student navigation", () => {
     ).toBe(false);
   });
 
-  it("uses the full width only on the home page", () => {
+  it("uses the full width on the redesigned pages only", () => {
     expect(isWideStudentPage("/estudiante")).toBe(true);
+    expect(isWideStudentPage("/estudiante/analisis/abc")).toBe(true);
+    expect(isWideStudentPage("/estudiante/analisis/abc/")).toBe(true);
+    expect(isWideStudentPage("/estudiante/analisis")).toBe(false);
+    expect(isWideStudentPage("/estudiante/analisis/abc/otra")).toBe(false);
     expect(isWideStudentPage("/estudiante/comparar")).toBe(false);
   });
 });
