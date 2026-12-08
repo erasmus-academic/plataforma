@@ -1,11 +1,17 @@
-import { listEditionSnapshotsByIds } from "@ea/catalog";
-import { getDestinationAnalysis } from "@ea/engine";
+import {
+  listCurrentAnalysisEditions,
+  listEditionSnapshotsByIds,
+} from "@ea/catalog";
+import {
+  getDestinationAnalysis,
+  selectOneCurrentEditionPerCourse,
+} from "@ea/engine";
 import { listInstitutionsByIds } from "@ea/institutions";
+import { getStudentContext, listProposalDrafts } from "@ea/mobility";
 import { listFragmentsByIds } from "@ea/sources";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { forbidden, notFound } from "next/navigation";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import {
   Alert,
   AlertDescription,
@@ -19,8 +25,11 @@ import {
 } from "../../../../components/ui/card";
 import { requireAccess } from "../../../../lib/access";
 import { publicSourceLink } from "../../../equipo/source-link";
+import { HomeNotice } from "../../_home/home-proposal";
+import { motorHeader } from "../_motor/header";
+import { MotorHeaderView } from "../_motor/motor-header";
 import { AnalysisProgressWatcher } from "../analysis-progress-watcher";
-import { BlockStatusBadge, RunStatusBadge } from "../status-badge";
+import { BlockStatusBadge } from "../status-badge";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("StudentAnalysis");
@@ -57,20 +66,54 @@ export default async function StudentAnalysisDetailPage({
     for (const claim of block.claims) fragmentIds.add(claim.fragmentId);
   }
 
-  const [institutions, editions, fragments, t, format] = await Promise.all([
-    listInstitutionsByIds([
-      analysis.originInstitutionId,
-      analysis.destinationInstitutionId,
-    ]),
-    listEditionSnapshotsByIds([...editionIds]),
-    listFragmentsByIds([...fragmentIds]),
-    getTranslations("StudentAnalysis"),
-    getFormatter(),
-  ]);
-
-  const institutionNameById = new Map(
-    institutions.map((entry) => [entry.id, entry.name]),
+  const [institutions, editions, fragments, contextResult, draftsResult, t] =
+    await Promise.all([
+      listInstitutionsByIds([
+        analysis.originInstitutionId,
+        analysis.destinationInstitutionId,
+      ]),
+      listEditionSnapshotsByIds([...editionIds]),
+      listFragmentsByIds([...fragmentIds]),
+      getStudentContext(actor),
+      listProposalDrafts(actor),
+      getTranslations("StudentAnalysis"),
+    ]);
+  const context = contextResult.ok ? contextResult.context : null;
+  const originEditions = context
+    ? selectOneCurrentEditionPerCourse(
+        await listCurrentAnalysisEditions({
+          institutionId: context.institutionId,
+          courseIds: context.originCourseIds,
+        }),
+        context.academicYear,
+      )
+    : [];
+  const destinationRecord = institutions.find(
+    (entry) => entry.id === analysis.destinationInstitutionId,
   );
+  const header = motorHeader({
+    analysis,
+    destination: destinationRecord
+      ? {
+          id: destinationRecord.id,
+          name: destinationRecord.name,
+          code: destinationRecord.code || null,
+        }
+      : null,
+    editions,
+    originCredits: originEditions.map((e) => ({
+      credits: e.creditsValue,
+      system: e.creditsSystem,
+    })),
+    draftId:
+      (draftsResult.ok
+        ? draftsResult.drafts.find(
+            (d) =>
+              d.destinationInstitutionId === analysis.destinationInstitutionId,
+          )?.id
+        : null) ?? null,
+  });
+
   const editionById = new Map(
     editions.map((entry) => [entry.editionId, entry]),
   );
@@ -78,55 +121,13 @@ export default async function StudentAnalysisDetailPage({
     fragments.map((entry) => [entry.id, entry.sourceUrl]),
   );
 
-  const originName =
-    institutionNameById.get(analysis.originInstitutionId) ??
-    t("unknownInstitution");
-  const destinationName =
-    institutionNameById.get(analysis.destinationInstitutionId) ??
-    t("unknownInstitution");
-
   return (
-    <div className="space-y-6">
-      <Link href="/estudiante/analisis" className="text-sm underline">
-        {t("backToList")}
-      </Link>
-
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold">
-            {t("detailHeading", { destination: destinationName })}
-          </h1>
-          <RunStatusBadge
-            status={analysis.status}
-            label={t("runStatus", { value: analysis.status })}
-          />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {t("detailSubtitle", {
-            origin: originName,
-            date: format.dateTime(analysis.createdAt, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            }),
-          })}
-        </p>
-      </div>
-
-      <Alert role="note">
-        <AlertTitle>{t("disclaimerTitle")}</AlertTitle>
-        <AlertDescription>{t("disclaimer")}</AlertDescription>
-      </Alert>
-
-      {analysis.status === "completed" ? (
-        <p>
-          <Link
-            href={`/estudiante/propuestas?analysisId=${analysis.id}`}
-            className="underline"
-          >
-            {t("proposalFromAnalysisLink")}
-          </Link>
-        </p>
-      ) : null}
+    <div className="flex flex-col gap-7">
+      <MotorHeaderView
+        header={header}
+        analysisId={analysis.id}
+        now={new Date()}
+      />
 
       <AnalysisProgressWatcher
         analysisId={analysis.id}
@@ -473,6 +474,8 @@ export default async function StudentAnalysisDetailPage({
           </div>
         )}
       </section>
+
+      <HomeNotice />
     </div>
   );
 }
