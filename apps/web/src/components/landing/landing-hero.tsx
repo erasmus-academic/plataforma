@@ -150,7 +150,7 @@ export function LandingHero() {
       <div className="landing-hero-entry-photo absolute inset-0 h-full w-full overflow-hidden bg-background">
         <div
           ref={parallaxRef}
-          className="pointer-events-none relative h-full w-full opacity-75 will-change-transform md:opacity-[0.68] lg:absolute lg:inset-x-0 lg:top-0 lg:h-[115%]"
+          className="pointer-events-none relative h-full w-full opacity-[0.66] will-change-transform lg:absolute lg:inset-x-0 lg:top-0 lg:h-[115%] lg:opacity-[0.62]"
           aria-hidden="true"
         >
           {previousSlide && (

@@ -225,10 +225,11 @@
 .landing-hero-heading-area {
   top: 4.375rem; /* Clear the fixed 70px navigation before centering in the sky. */
   height: calc(33.333% - 4.375rem);
+  align-items: safe center;
 }
 
 .landing-hero-heading {
-  font-size: clamp(2.25rem, min(10.7vw, 9.5svh), 6.25rem);
+  font-size: clamp(2rem, min(10.7vw, 9.5svh), 6.25rem);
   letter-spacing: -0.035em;
   line-height: 1.04;
   text-wrap: balance;
