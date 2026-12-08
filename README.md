@@ -54,7 +54,7 @@ En el ejemplo de Bolonia, **Redes I** y **Reti di Calcolatori** tienen 6 ECTS ca
 
 ¿Has encontrado una recomendación difícil de interpretar, un fallo al navegar con teclado o una guía cuya evidencia no se entiende? Abre una issue con los pasos para reproducirlo usando datos ficticios. Si quieres trabajar en el código, la guía de contribución te lleva desde una copia limpia hasta el mismo Inicio que ves arriba.
 
-[Guía de contribución y arranque local](CONTRIBUTING.md) · [Issues](https://github.com/erasmus-academic/plataforma/issues) · [Estado del proyecto](docs/ESTADO.md) · [Arquitectura](docs/ARQUITECTURA.md)
+[Guía de contribución y arranque local](CONTRIBUTING.md) · [Issues](https://github.com/erasmust/plataforma/issues) · [Estado del proyecto](docs/ESTADO.md) · [Arquitectura](docs/ARQUITECTURA.md)
 
 Para mantenimiento y herramientas de desarrollo, consulta la [guía de operación](infra/README.md) y el [punto de entrada para agentes](AGENTS.md).
 
