@@ -11,9 +11,12 @@ import { Button } from "../../../components/ui/button";
 export function ProposalExportButton({
   versionId,
   versionNumber,
+  appearance = "table",
 }: {
   versionId: string;
   versionNumber: number;
+  /** "home": the canvas card button, «PDF NO OFICIAL», with the message below. */
+  appearance?: "table" | "home";
 }) {
   const t = useTranslations("StudentProposals");
   const [working, setWorking] = useState(false);
@@ -57,17 +60,41 @@ export function ProposalExportButton({
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={handleExport}
-        disabled={working}
-        aria-label={t("exportPdfNamed", { number: versionNumber })}
-      >
-        {working ? t("exportPdfWorking") : t("exportPdf")}
-      </Button>
+    <div
+      className={`flex flex-col gap-1 ${appearance === "home" ? "items-start" : "items-end"}`}
+    >
+      {appearance === "home" ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleExport}
+          disabled={working}
+          aria-label={t("exportPdfHomeNamed", { number: versionNumber })}
+          className="min-h-10 gap-2 rounded-[9px] px-3.5"
+        >
+          {working ? (
+            t("exportPdfWorking")
+          ) : (
+            <>
+              {t("exportPdfShort")}{" "}
+              <span className="font-mono text-xs tracking-[0.06em] text-accent-text">
+                {t("exportPdfUnofficial")}
+              </span>
+            </>
+          )}
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleExport}
+          disabled={working}
+          aria-label={t("exportPdfNamed", { number: versionNumber })}
+        >
+          {working ? t("exportPdfWorking") : t("exportPdf")}
+        </Button>
+      )}
       <p
         aria-live="polite"
         className={

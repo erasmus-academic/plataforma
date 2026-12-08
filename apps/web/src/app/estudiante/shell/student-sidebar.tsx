@@ -8,6 +8,7 @@ import { Logotipo } from "../../../components/brand/logotipo";
 import { SignOutButton } from "../../../components/sign-out-button";
 import { ThemeToggle } from "../../../components/theme-toggle";
 import { cn } from "../../../lib/utils";
+import { CommandTrigger } from "./command-palette";
 import type { StudentContextSummary } from "./context-summary";
 import {
   isNavItemActive,
@@ -213,26 +214,29 @@ export function StudentSidebar({
         >
           <Logotipo label={t("logoLabel")} width={104} height={32} />
         </Link>
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          onClick={() => drawer.current?.showModal()}
-          className="flex size-11 items-center justify-center rounded-md text-foreground hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <span className="sr-only">{t("openMenu")}</span>
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            aria-hidden="true"
+        <div className="flex items-center gap-1">
+          <CommandTrigger compact />
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => drawer.current?.showModal()}
+            className="flex size-11 items-center justify-center rounded-md text-foreground hover:bg-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <path d="M3 5.5h14M3 10h14M3 14.5h14" />
-          </svg>
-        </button>
+            <span className="sr-only">{t("openMenu")}</span>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M3 5.5h14M3 10h14M3 14.5h14" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: only the backdrop click; keyboard users close it with Escape (native dialog) or the close button. */}

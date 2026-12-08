@@ -481,3 +481,237 @@ body:has(.landing-light-canvas)::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+/*
+ * Student home (M6-04): feedback that does not wait for the server.
+ * `data-home-pending` is set by HomeInteractions between a click and the new
+ * render; `data-hl` links a course across the balance and the matrix.
+ */
+.home-cell[aria-current="true"],
+.home-cell[data-pending-on] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--focus);
+}
+
+[data-home-pending] .home-cell[aria-current="true"]:not([data-pending-on]) {
+  box-shadow: none;
+}
+
+.home-evidence,
+.home-course {
+  transition: opacity 0.18s ease;
+}
+
+[data-home-pending] .home-evidence {
+  opacity: 0.55;
+}
+
+[data-hl-active] .home-course:not([data-hl]) {
+  opacity: 0.4;
+}
+
+.home-row-head[data-hl],
+.home-col-head[data-hl] > a {
+  background: var(--background);
+}
+
+.home-progress {
+  transform-origin: left;
+  animation: home-progress 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
+@keyframes home-progress {
+  0% {
+    transform: scaleX(0.05);
+  }
+  60% {
+    transform: scaleX(0.75);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+
+.home-fade {
+  animation: home-fade 0.22s ease-out;
+}
+
+@keyframes home-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/*
+ * Evidence as a bottom sheet on phones (EvidenceRegion). Until hydration the
+ * evidence is inline; it is hidden there when scripts run, so the page does
+ * not jump when the sheet takes over.
+ */
+@media (scripting: enabled) and (width < 48rem) {
+  .home-evidence-inline {
+    display: none;
+  }
+}
+
+.home-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 48px);
+  margin: 0;
+  padding: 0 0 env(safe-area-inset-bottom);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 -12px 40px rgb(22 22 24 / 0.18);
+  transform: translateY(100%);
+  transition:
+    transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+    overlay 0.28s allow-discrete,
+    display 0.28s allow-discrete;
+}
+
+.home-sheet[open] {
+  transform: none;
+}
+
+@starting-style {
+  .home-sheet[open] {
+    transform: translateY(100%);
+  }
+}
+
+.home-sheet::backdrop {
+  background: rgb(22 22 24 / 0.45);
+  opacity: 0;
+  transition:
+    opacity 0.28s ease,
+    overlay 0.28s allow-discrete,
+    display 0.28s allow-discrete;
+}
+
+.home-sheet[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .home-sheet[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+html:has(.home-sheet[open]) {
+  overflow: hidden;
+}
+
+.home-sheet-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 8px 0;
+  background: var(--surface);
+  touch-action: none;
+  cursor: grab;
+}
+
+.home-sheet-grip {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.home-sheet-loading {
+  display: none;
+}
+
+[data-home-pending] .home-sheet-loading {
+  display: flex;
+}
+
+[data-home-pending] .home-sheet-body {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-sheet,
+  .home-sheet::backdrop {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-progress,
+  .home-fade {
+    animation: none;
+  }
+  .home-evidence,
+  .home-course {
+    transition: none;
+  }
+}
+
+/*
+ * Command palette of the student area (M6-07): a native modal dialog near
+ * the top, as in most work tools, with a short fade that respects
+ * prefers-reduced-motion.
+ */
+.student-palette {
+  position: fixed;
+  inset: min(12vh, 96px) 0 auto;
+  box-sizing: border-box;
+  width: min(640px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 24px 64px rgb(22 22 24 / 0.22);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.99);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    overlay 0.16s allow-discrete,
+    display 0.16s allow-discrete;
+}
+
+.student-palette[open] {
+  opacity: 1;
+  transform: none;
+}
+
+@starting-style {
+  .student-palette[open] {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.99);
+  }
+}
+
+.student-palette::backdrop {
+  background: rgb(22 22 24 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-palette {
+    transition: none;
+  }
+}

@@ -37,7 +37,13 @@ export function isNavItemActive(pathname: string, href: string): boolean {
   return path === href || path.startsWith(`${href}/`);
 }
 
-/** The home page is a wide dashboard; the other student pages keep a reading width. */
+/**
+ * Pages already redesigned on the canvas use the full width (the home and,
+ * from M6-09, one analysis in the Motor); the others keep a reading width.
+ */
 export function isWideStudentPage(pathname: string): boolean {
-  return normalize(pathname) === STUDENT_HOME_PATH;
+  const path = normalize(pathname);
+  return (
+    path === STUDENT_HOME_PATH || /^\/estudiante\/analisis\/[^/]+$/.test(path)
+  );
 }

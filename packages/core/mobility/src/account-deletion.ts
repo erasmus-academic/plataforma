@@ -3,6 +3,7 @@ import { registerAccountDeletionCleanup } from "@ea/identity";
 import { eq } from "drizzle-orm";
 import {
   destinationInterest,
+  homeVisit,
   proposalDraft,
   studentContext,
 } from "./schema.ts";
@@ -13,11 +14,13 @@ export type PurgeMutableStudentDataResult = {
   studentContexts: number;
   destinationInterests: number;
   proposalDrafts: number;
+  homeVisits: number;
 };
 
 /**
  * Deletes the mutable data `mobility` keeps for a user: academic context,
- * destinations under study and proposal drafts (S-07, S-17, ADR-014).
+ * destinations under study, proposal drafts and when they last saw their
+ * home (S-07, S-17, M6-08, ADR-014).
  *
  * Atomic (one transaction) and idempotent: a user without data, or a second
  * call, deletes nothing and succeeds. It works from the opaque `userId` alone,
@@ -49,11 +52,16 @@ export async function purgeMutableStudentDataForUser(
       .delete(proposalDraft)
       .where(eq(proposalDraft.userId, userId))
       .returning({ id: proposalDraft.id });
+    const visits = await tx
+      .delete(homeVisit)
+      .where(eq(homeVisit.userId, userId))
+      .returning({ userId: homeVisit.userId });
 
     return {
       studentContexts: contexts.length,
       destinationInterests: interests.length,
       proposalDrafts: drafts.length,
+      homeVisits: visits.length,
     };
   });
 }

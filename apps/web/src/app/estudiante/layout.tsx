@@ -3,6 +3,7 @@ import { listEntries, listInstitutionsByIds } from "@ea/institutions";
 import { getStudentContext } from "@ea/mobility";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
+import { CommandPaletteProvider } from "./shell/command-palette";
 import {
   type StudentContextSummary,
   summarizeStudentContext,
@@ -40,9 +41,19 @@ export default async function StudentLayout({
 }) {
   const context = await loadContextSummary();
   return (
-    <div className="min-h-screen lg:flex">
-      <StudentSidebar context={context} />
-      <StudentMain>{children}</StudentMain>
-    </div>
+    <CommandPaletteProvider>
+      <div className="min-h-screen lg:flex">
+        <StudentSidebar context={context} />
+        <StudentMain
+          course={
+            context?.academicYear
+              ? { academicYear: context.academicYear, period: context.period }
+              : null
+          }
+        >
+          {children}
+        </StudentMain>
+      </div>
+    </CommandPaletteProvider>
   );
 }

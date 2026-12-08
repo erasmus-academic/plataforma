@@ -319,7 +319,10 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   expect(contextRes.status()).toBe(201);
 
   await page.goto("/estudiante");
-  await page.getByRole("link", { name: "Análisis de destinos" }).click();
+  await page
+    .getByRole("navigation", { name: "Principal" })
+    .getByRole("link", { name: "Motor de equivalencias" })
+    .click();
   await expectPath(page, ANALYSIS_PATH);
 
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
@@ -334,7 +337,13 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   const analysisId = page.url().split("/").at(-1) ?? "";
   expect(analysisId).toMatch(/^[0-9a-f-]{36}$/);
 
-  // Progress state while queued.
+  // Progress state while queued (Motor header, M6-09).
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `Estamos analizando ${scenario.destinationName}`,
+    }),
+  ).toBeVisible();
   await expect(page.getByText("Analizando destino…")).toBeVisible();
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
 
@@ -386,7 +395,17 @@ test("student launches an analysis, sees progress, reads verified evidence and d
 
   await page.reload();
 
-  await expect(page.getByText("Completado")).toBeVisible();
+  // Motor header (M6-09): headline, status and the two actions.
+  await expect(
+    page.getByRole("heading", { level: 1, name: /: 1 bloque( para tus|$)/ }),
+  ).toBeVisible();
+  await expect(page.getByText(/^Análisis completado/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Volver a analizar" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Pasar a mi propuesta" }),
+  ).toHaveAttribute("href", `/estudiante/propuestas?analysisId=${analysisId}`);
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Bloque 1", level: 3 }),

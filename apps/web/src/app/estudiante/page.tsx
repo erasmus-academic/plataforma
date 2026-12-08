@@ -1,40 +1,87 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
 import { requireAccess } from "../../lib/access";
+import { getStudentHome } from "./_home/get-student-home";
+import { HomeAlerts } from "./_home/home-alerts";
+import { HomeCommands } from "./_home/home-commands";
+import { HomeDestinations } from "./_home/home-destinations";
+import { HomeHero } from "./_home/home-hero";
+import { HomeInteractions } from "./_home/home-interactions";
+import { HomeMatrix } from "./_home/home-matrix";
+import { HomeNotice, HomeProposal } from "./_home/home-proposal";
+import { HomeSkeleton } from "./_home/home-skeleton";
+import { HomeStart } from "./_home/home-start";
+import { HomeVisitRecorder } from "./_home/home-visit-recorder";
+import { HomeAnalysisWatcher } from "./_home/home-watcher";
+import { watchedAnalyses } from "./_home/watch";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Student");
   return { title: t("metaTitle") };
 }
 
-export default async function EstudiantePage() {
-  await requireAccess("student.area.enter", "/estudiante");
-  const t = await getTranslations();
+function single(value: string | string[] | undefined): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * Student home (M6-04). `?destino=` and `?asignatura=` only choose among the
+ * student's own destinations and courses (getStudentHome ignores the rest).
+ * Built block by block (ficha, section 5): headline and next step, alerts,
+ * «Empieza aquí» on a first visit, destinations and balance, matrix and evidence, deadlines and proposal, and
+ * the fixed notice, which is always last. The data streams in behind a
+ * skeleton of the same shape; client feedback lives in HomeInteractions.
+ */
+type Query = Promise<{
+  destino?: string | string[];
+  asignatura?: string | string[];
+}>;
+
+type SignedInActor = Awaited<ReturnType<typeof requireAccess>>;
+
+async function HomeContent({
+  actor,
+  searchParams,
+}: {
+  actor: SignedInActor;
+  searchParams: Query;
+}) {
+  const query = await searchParams;
+  const now = new Date();
+  const home = await getStudentHome(
+    actor,
+    {
+      destinationId: single(query.destino),
+      courseId: single(query.asignatura),
+    },
+    now,
+  );
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-3xl font-bold">{t("Student.title")}</h1>
-      <p>{t("Student.body")}</p>
-      <p>
-        <Link href="/estudiante/contexto" className="underline">
-          {t("Student.contextLink")}
-        </Link>
-      </p>
-      <p>
-        <Link href="/estudiante/comparar" className="underline">
-          {t("Student.comparisonLink")}
-        </Link>
-      </p>
-      <p>
-        <Link href="/estudiante/analisis" className="underline">
-          {t("Student.analysisLink")}
-        </Link>
-      </p>
-      <p>
-        <Link href="/estudiante/propuestas" className="underline">
-          {t("Student.proposalsLink")}
-        </Link>
-      </p>
-    </div>
+    <HomeInteractions>
+      <HomeHero home={home} now={now} />
+      <HomeAlerts home={home} />
+      <HomeStart home={home} />
+      <HomeDestinations home={home} now={now} />
+      <HomeMatrix home={home} now={now} />
+      <HomeProposal home={home} />
+      <HomeNotice />
+      <HomeAnalysisWatcher watched={watchedAnalyses(home)} />
+      <HomeCommands home={home} />
+      <HomeVisitRecorder />
+    </HomeInteractions>
+  );
+}
+
+export default async function EstudiantePage({
+  searchParams,
+}: {
+  searchParams: Query;
+}) {
+  const actor = await requireAccess("student.area.enter", "/estudiante");
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <HomeContent actor={actor} searchParams={searchParams} />
+    </Suspense>
   );
 }

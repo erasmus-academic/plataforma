@@ -92,6 +92,11 @@ async function seedMobility(userId: string) {
      VALUES ($1, $2, $3, $4, 10)`,
     [version.id, userId, origin, `exports/${"a".repeat(64)}`],
   );
+  await sql().query(
+    `INSERT INTO mobility.home_visit (user_id, last_seen_at, since_at)
+     VALUES ($1, now(), now() - interval '2 days')`,
+    [userId],
+  );
 }
 
 async function countRows(table: string, userId: string): Promise<number> {
@@ -106,6 +111,7 @@ const MUTABLE_TABLES = [
   "mobility.student_context",
   "mobility.destination_interest",
   "mobility.proposal_draft",
+  "mobility.home_visit",
 ] as const;
 
 // Deferred to the legal consultation Q-06 (#56): the first phase of S-17 must
@@ -116,7 +122,7 @@ const DEFERRED_TABLES = [
 ] as const;
 
 describe("account deletion removes mutable mobility data (S-07, S-17)", () => {
-  it("deletes the context, destinations and drafts of the deleted account only, keeps the Q-06 tables and leaves no personal data in audit.event", async () => {
+  it("deletes the context, destinations, drafts and home visit of the deleted account only, keeps the Q-06 tables and leaves no personal data in audit.event", async () => {
     const target = await signUpVerified();
     const control = await signUpVerified();
     await seedMobility(target.userId);
@@ -144,6 +150,7 @@ describe("account deletion removes mutable mobility data (S-07, S-17)", () => {
       await countRows("mobility.destination_interest", control.userId),
     ).toBe(2);
     expect(await countRows("mobility.proposal_draft", control.userId)).toBe(1);
+    expect(await countRows("mobility.home_visit", control.userId)).toBe(1);
 
     // Saved versions and exports wait for Q-06: neither touched nor weakened.
     for (const table of DEFERRED_TABLES) {
@@ -241,11 +248,13 @@ describe("purgeMutableStudentDataForUser (S-17)", () => {
       studentContexts: 1,
       destinationInterests: 2,
       proposalDrafts: 1,
+      homeVisits: 1,
     });
     expect(await purgeMutableStudentDataForUser(student.userId)).toEqual({
       studentContexts: 0,
       destinationInterests: 0,
       proposalDrafts: 0,
+      homeVisits: 0,
     });
     expect(
       await purgeMutableStudentDataForUser(`ghost-${randomUUID()}`),
@@ -253,6 +262,7 @@ describe("purgeMutableStudentDataForUser (S-17)", () => {
       studentContexts: 0,
       destinationInterests: 0,
       proposalDrafts: 0,
+      homeVisits: 0,
     });
     expect(await countRows("mobility.proposal_draft", other.userId)).toBe(1);
     await expect(purgeMutableStudentDataForUser("")).rejects.toThrow(

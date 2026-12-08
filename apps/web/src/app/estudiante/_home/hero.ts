@@ -1,0 +1,259 @@
+import type { NextStep, StudentHome } from "./types";
+
+/**
+ * View model of the first block of the student home (M6-04, block 1): the
+ * greeting, the headline about the destination in focus and the next step.
+ * It only chooses which message to show and with which values; every text
+ * lives in messages/es.json. Conditional credits are never counted as
+ * recommended (ficha, sections 5.1 and 5.3).
+ */
+
+export type Greeting = "morning" | "afternoon" | "evening";
+
+/** Time of day in Madrid (ARQUITECTURA: presentation in Europe/Madrid). */
+export function greetingFor(now: Date): Greeting {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Madrid",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(now),
+  );
+  if (hour >= 6 && hour < 14) return "morning";
+  if (hour >= 14 && hour < 21) return "afternoon";
+  return "evening";
+}
+
+/** "2026-27" → "2026/27"; anything else is shown as stored. */
+export function formatAcademicYear(value: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  return match ? `${match[1]}/${match[2]}` : value;
+}
+
+/** Exact decimal string → Spanish notation, without going through floats. */
+export function formatCredits(value: string): string {
+  const [whole = "0", fraction = ""] = value.split(".");
+  const trimmed = fraction.replace(/0+$/, "");
+  return trimmed ? `${whole},${trimmed}` : whole;
+}
+
+export type Headline =
+  | { kind: "sin_contexto" }
+  | { kind: "sin_asignaturas" }
+  | { kind: "sin_destinos" }
+  | { kind: "sin_analisis"; destination: string; coverage: Coverage }
+  | { kind: "analizando"; destination: string }
+  | { kind: "fallido"; destination: string }
+  | {
+      kind: "parcial";
+      destination: string;
+      notEvaluated: string;
+      total: string;
+    }
+  | {
+      kind: "resultado";
+      destination: string;
+      recommended: string;
+      conditional: string;
+      notEvaluated: string;
+      uncovered: string;
+      uncoveredTitles: string[];
+      total: string;
+      needsReview: boolean;
+    };
+
+type Coverage = "disponible" | "parcial" | "sin_guias" | "desconocida";
+
+function isZero(value: string): boolean {
+  return /^0+(\.0+)?$/.test(value);
+}
+
+export function headlineFor(home: StudentHome): Headline {
+  if (home.state === "sin_contexto") return { kind: "sin_contexto" };
+  if (home.state === "sin_asignaturas") return { kind: "sin_asignaturas" };
+  const focus = home.destinations.find(
+    (d) => d.institutionId === home.focus.destinationId,
+  );
+  if (home.state === "sin_destinos" || !focus) return { kind: "sin_destinos" };
+
+  const destination = focus.name;
+  const analysis = focus.analysis;
+  if (!analysis)
+    return {
+      kind: "sin_analisis",
+      destination,
+      coverage: focus.coverage ?? "desconocida",
+    };
+  if (analysis.status === "queued" || analysis.status === "running")
+    return { kind: "analizando", destination };
+  if (analysis.status === "failed" || !focus.totals)
+    return { kind: "fallido", destination };
+
+  const total = home.origin?.creditsTotal ?? "0";
+  if (analysis.isPartial)
+    return {
+      kind: "parcial",
+      destination,
+      notEvaluated: focus.totals.sinEvaluar,
+      total,
+    };
+
+  const column = home.destinations.indexOf(focus);
+  const uncoveredTitles = home.matrix
+    .filter((row) => row.cells[column]?.kind === "sin_bloque")
+    .map((row) => row.course.title);
+  return {
+    kind: "resultado",
+    destination,
+    recommended: focus.totals.recomendada,
+    conditional: focus.totals.condicional,
+    notEvaluated: focus.totals.sinEvaluar,
+    uncovered: focus.totals.sinBloque,
+    uncoveredTitles,
+    total,
+    needsReview: analysis.status === "needs_review",
+  };
+}
+
+/** Which of the optional sentences under a result headline apply. */
+export function resultDetails(
+  headline: Extract<Headline, { kind: "resultado" }>,
+) {
+  return {
+    conditional: !isZero(headline.conditional),
+    uncovered:
+      !isZero(headline.uncovered) && headline.uncoveredTitles.length > 0,
+    notEvaluated: !isZero(headline.notEvaluated),
+    noneRecommended: isZero(headline.recommended),
+  };
+}
+
+export type NextStepLink =
+  | { kind: "internal"; href: string }
+  | { kind: "external"; href: string };
+
+export type NextStepView = {
+  rule: NextStep["rule"];
+  /** Values for the message of the rule. */
+  values: Record<string, string | number>;
+  primary: NextStepLink | null;
+  /** The primary action label depends on the rule and, for drafts, on whether one exists. */
+  primaryLabel: NextStep["rule"] | "abrir_borrador";
+};
+
+function homeLink(destinationId: string, courseId?: string): string {
+  const query = new URLSearchParams({ destino: destinationId });
+  if (courseId) query.set("asignatura", courseId);
+  return `/estudiante?${query.toString()}#evidencia`;
+}
+
+/** Only http(s) sources become links; anything else is shown as text. */
+function safeExternal(url: string): NextStepLink | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:"
+      ? { kind: "external", href: parsed.toString() }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function nextStepView(home: StudentHome): NextStepView {
+  const step = home.nextStep;
+  const nameOf = (id: string) =>
+    home.destinations.find((d) => d.institutionId === id)?.name ?? "";
+  const courseOf = (id: string) =>
+    home.origin?.courses.find((c) => c.courseId === id)?.title ?? "";
+  const analysisOf = (id: string) =>
+    home.destinations.find((d) => d.institutionId === id)?.analysis?.id ?? null;
+
+  switch (step.rule) {
+    case "completar_contexto":
+    case "elegir_asignaturas":
+      return {
+        rule: step.rule,
+        values: {},
+        primary: { kind: "internal", href: "/estudiante/contexto" },
+        primaryLabel: step.rule,
+      };
+    case "anadir_destinos":
+      return {
+        rule: step.rule,
+        values: {},
+        primary: { kind: "internal", href: "/estudiante/comparar" },
+        primaryLabel: step.rule,
+      };
+    case "plazo_cercano":
+      return {
+        rule: step.rule,
+        values: {
+          label: step.deadline.label,
+          days: step.deadline.daysLeft ?? 0,
+          date: step.deadline.endsAt ?? "",
+        },
+        primary: safeExternal(step.deadline.sourceUrl),
+        primaryLabel: step.rule,
+      };
+    case "revisar_guia_cambiada":
+      return {
+        rule: step.rule,
+        values: { destination: nameOf(step.destinationId) },
+        primary: {
+          kind: "internal",
+          href: `/estudiante/analisis/${step.analysisId}`,
+        },
+        primaryLabel: step.rule,
+      };
+    case "analizar_destino":
+    case "reintentar_analisis":
+    case "esperar_analisis":
+      return {
+        rule: step.rule,
+        values: { destination: nameOf(step.destinationId) },
+        primary: { kind: "internal", href: "/estudiante/analisis" },
+        primaryLabel: step.rule,
+      };
+    case "resolver_condicional":
+    case "buscar_alternativa":
+      return {
+        rule: step.rule,
+        values: {
+          destination: nameOf(step.destinationId),
+          course: courseOf(step.courseId),
+        },
+        primary: {
+          kind: "internal",
+          href: homeLink(step.destinationId, step.courseId),
+        },
+        primaryLabel: step.rule,
+      };
+    case "crear_borrador": {
+      const analysisId = analysisOf(step.destinationId);
+      return {
+        rule: step.rule,
+        values: { destination: nameOf(step.destinationId) },
+        primary: {
+          kind: "internal",
+          href: step.draftId
+            ? `/estudiante/propuestas/${step.draftId}`
+            : analysisId
+              ? `/estudiante/propuestas?analysisId=${analysisId}`
+              : "/estudiante/propuestas",
+        },
+        primaryLabel: step.draftId ? "abrir_borrador" : step.rule,
+      };
+    }
+    case "guardar_version":
+    case "propuesta_al_dia":
+      return {
+        rule: step.rule,
+        values: { destination: nameOf(step.destinationId) },
+        primary: {
+          kind: "internal",
+          href: `/estudiante/propuestas/${step.draftId}`,
+        },
+        primaryLabel: step.rule,
+      };
+  }
+}
