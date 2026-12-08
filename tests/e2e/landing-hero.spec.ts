@@ -6,6 +6,7 @@ const VIEWPORTS = [
   { name: "desktop-1440", width: 1440, height: 900 },
   { name: "tablet-768", width: 768, height: 1024 },
   { name: "mobile-390", width: 390, height: 844 },
+  { name: "mobile-320", width: 320, height: 568 },
 ] as const;
 
 async function seriousViolations(page: Page) {
@@ -66,6 +67,19 @@ for (const vp of VIEWPORTS) {
     await expect(h1).toBeVisible();
     await expect(h1).toContainText("Prepara tu Erasmus.");
     await expect(h1).toContainText("Todo en un mismo sitio.");
+    const heading = await h1.boundingBox();
+    const navigation = await header.boundingBox();
+    expect(heading).not.toBeNull();
+    expect(navigation).not.toBeNull();
+    if (heading && navigation) {
+      expect(
+        Math.abs(heading.x + heading.width / 2 - vp.width / 2),
+      ).toBeLessThan(2);
+      expect(heading.y).toBeGreaterThanOrEqual(
+        navigation.y + navigation.height,
+      );
+      expect(heading.y + heading.height).toBeLessThanOrEqual(vp.height / 3 + 2);
+    }
 
     const primaryCta = hero.getByRole("link", { name: "Empezar gratis" });
     const secondaryCta = hero.getByRole("link", {
@@ -150,6 +164,30 @@ for (const vp of VIEWPORTS) {
     );
   });
 }
+
+test("the descending entrance respects the system motion preference", async ({
+  page,
+}) => {
+  for (const preference of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion: preference });
+    await page.goto("/");
+    const photo = page.locator(".landing-hero-entry-photo");
+    const title = page.locator(".landing-hero-entry-line").first();
+    const reduce = preference === "reduce";
+    await expect(photo).toHaveCSS(
+      "animation-name",
+      reduce ? "none" : "landing-hero-curtain-drop",
+    );
+    await expect(title).toHaveCSS(
+      "animation-name",
+      reduce ? "none" : "landing-hero-line-drop",
+    );
+    if (reduce) {
+      await expect(photo).toHaveCSS("clip-path", "none");
+      await expect(title).toHaveCSS("transform", "none");
+    }
+  }
+});
 
 for (const theme of ["light", "dark"] as const) {
   test(`no serious axe violations on / in ${theme} mode across viewports (M6-06 #180)`, async ({
