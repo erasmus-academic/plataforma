@@ -3,6 +3,8 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { AddToProposal } from "../../_home/add-to-proposal";
 import { formatBalanceCredits } from "../../_home/destinations";
+import { HomeInteractions } from "../../_home/home-interactions";
+import { EvidenceRegion } from "../../_home/matrix-keyboard";
 import {
   ProposalMark,
   STATUS_BADGE,
@@ -106,6 +108,8 @@ async function Row({ row }: { row: MotorRow }) {
         href={row.href}
         scroll={false}
         data-block-row=""
+        data-select=""
+        data-sheet=""
         aria-current={row.selected ? "true" : undefined}
         className={`flex w-full flex-col items-start gap-1.5 rounded-xl border bg-surface px-4 py-3.5 text-left transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${row.selected ? "border-burgundy shadow-[inset_3px_0_0_var(--color-burgundy)]" : ""} ${bloque ? "" : "border-dashed"}`}
       >
@@ -446,7 +450,7 @@ export async function MotorBlocksView({
   const d = view.detail;
   const selection = view.rows.find((r) => r.selected)?.key ?? "";
   return (
-    <div className="flex flex-wrap items-start gap-7">
+    <HomeInteractions className="flex flex-wrap items-start gap-7">
       <section
         aria-labelledby="bloques"
         className="flex min-w-0 flex-[1_1_330px] flex-col gap-2.5"
@@ -488,9 +492,13 @@ export async function MotorBlocksView({
       </section>
 
       {d ? (
-        <section
-          aria-labelledby={DETAIL_HEADING_ID}
-          className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-[14px] border bg-surface p-5 sm:p-6"
+        <EvidenceRegion
+          selection={selection}
+          headingId={DETAIL_HEADING_ID}
+          landmark="section"
+          escapeTo="[data-block-row][aria-current='true']"
+          className="home-evidence box-border min-w-0 flex-[999_1_560px] rounded-[14px] border bg-surface p-5 sm:p-6"
+          innerClassName="flex flex-col gap-5"
         >
           <DetailFocus selection={selection} />
           {d.kind === "bloque" ? (
@@ -518,8 +526,8 @@ export async function MotorBlocksView({
               </p>
             </>
           )}
-        </section>
+        </EvidenceRegion>
       ) : null}
-    </div>
+    </HomeInteractions>
   );
 }

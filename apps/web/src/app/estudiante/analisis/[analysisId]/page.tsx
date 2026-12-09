@@ -18,6 +18,7 @@ import { motorBlocks, proposalChecks } from "../_motor/blocks";
 import { motorReview } from "../_motor/changes";
 import { motorHeader } from "../_motor/header";
 import { MotorBlocksView } from "../_motor/motor-blocks";
+import { MotorCommands } from "../_motor/motor-commands";
 import { MotorHeaderView } from "../_motor/motor-header";
 import { MotorPipelineView } from "../_motor/motor-pipeline";
 import { MotorReviewBand } from "../_motor/motor-review";
@@ -217,6 +218,16 @@ export default async function StudentAnalysisDetailPage({
         <MotorBlocksView
           view={blocks}
           destination={destinationRecord?.name ?? ""}
+        />
+      ) : null}
+
+      {blocks ? (
+        <MotorCommands
+          view={blocks}
+          destination={destinationRecord?.name ?? ""}
+          proposalHref={
+            header.proposal?.kind === "abrir" ? header.proposal.href : null
+          }
         />
       ) : null}
 

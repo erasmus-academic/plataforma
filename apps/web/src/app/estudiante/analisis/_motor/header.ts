@@ -51,7 +51,9 @@ export type MotorHeaderInput = OriginCoverageInput & {
  * The context proves which courses were selected; block edition IDs and the
  * input editions the analysis recorded prove their historical credits.
  */
-function verifiedOriginTotal(input: MotorHeaderInput) {
+export function verifiedOriginTotal(
+  input: OriginCoverageInput,
+): { credits: string; system: string } | null {
   const coverage = verifiedOriginCoverage(input);
   if (
     !coverage?.complete ||

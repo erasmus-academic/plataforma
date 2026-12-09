@@ -1,4 +1,4 @@
-import type { AnalysisBlockStatus, AnalysisStatus } from "@ea/engine";
+import type { AnalysisBlockStatus } from "@ea/engine";
 
 function StatusIcon({
   kind,
@@ -99,40 +99,6 @@ export function BlockStatusBadge({
       : status === "condicional"
         ? "border-foreground/40 bg-muted text-foreground"
         : "border-dashed border-foreground/30 bg-muted/50 text-muted-foreground";
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-medium ${styleClass}`}
-    >
-      <StatusIcon kind={iconKind} />
-      <span>{label}</span>
-    </span>
-  );
-}
-
-export function RunStatusBadge({
-  status,
-  label,
-}: {
-  status: AnalysisStatus;
-  label: string;
-}) {
-  const iconKind =
-    status === "completed"
-      ? "check"
-      : status === "needs_review"
-        ? "refresh"
-        : status === "failed"
-          ? "error"
-          : "pending";
-  const styleClass =
-    status === "completed"
-      ? "border-foreground/30 bg-background text-foreground"
-      : status === "needs_review"
-        ? "border-foreground/40 bg-muted text-foreground"
-        : status === "failed"
-          ? "border-destructive/50 bg-destructive/10 text-destructive"
-          : "border-dashed border-foreground/30 bg-muted/50 text-foreground";
 
   return (
     <span

@@ -115,6 +115,7 @@ export function CommandTrigger({ compact = false }: { compact?: boolean }) {
 
 const GROUP_LABEL = {
   acciones: "groupActions",
+  bloques: "groupBlocks",
   destinos: "groupDestinations",
   asignaturas: "groupCourses",
   celdas: "groupCells",

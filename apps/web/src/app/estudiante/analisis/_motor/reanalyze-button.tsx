@@ -8,14 +8,18 @@ import { Button } from "../../../../components/ui/button";
 /**
  * «Volver a analizar» (M6-09): asks for a new analysis of the same
  * destination through the existing request (I2-09). The engine reuses the
- * current one when nothing it depends on has changed, and says so.
+ * current one when nothing it depends on has changed, and says so. Without
+ * a current analysis it is «Analizar {destino}» (list of analyses).
  */
 export function ReanalyzeButton({
   destinationId,
   currentId,
+  destination,
 }: {
   destinationId: string;
-  currentId: string;
+  currentId: string | null;
+  /** Name of the destination, for «Analizar {destino}». */
+  destination?: string;
 }) {
   const t = useTranslations("StudentMotor");
   const router = useRouter();
@@ -60,7 +64,11 @@ export function ReanalyzeButton({
         aria-busy={state === "pending"}
         className="min-h-10 rounded-[9px] bg-surface px-3.5"
       >
-        {state === "pending" ? t("reanalyzing") : t("reanalyze")}
+        {state === "pending"
+          ? t("reanalyzing")
+          : currentId === null
+            ? t("analyze", { destination: destination ?? "" })
+            : t("reanalyze")}
       </Button>
       <p
         role="status"

@@ -220,6 +220,72 @@ test.describe("student home with the demo scenario (M6-04, blocks 3 to 5)", () =
     await expect(other).toBeHidden();
   });
 
+  test("the Motor opens on the cell's block, in a bottom sheet on a phone, and from the palette (M6-09)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const email = newEmail();
+    await signUpAndVerify(page, email);
+    await seedDemo(email, new Date());
+    await page.goto("/estudiante");
+
+    // «Abrir en el motor» opens the Motor on the block of the cell.
+    const evidence = page.getByRole("complementary", {
+      name: "Redes I frente a Reti di Calcolatori",
+    });
+    await evidence.getByRole("link", { name: "Abrir en el motor" }).click();
+    await expect(page).toHaveURL(
+      /\/estudiante\/analisis\/[0-9a-f-]{36}\?bloque=/,
+    );
+    const detail = page.locator("section[aria-labelledby=detalle]");
+    await expect(
+      detail.getByRole("heading", { level: 2, name: /^Redes I/ }),
+    ).toBeVisible();
+
+    // The palette lists the blocks and opens one with its detail focused.
+    const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+    const input = palette.getByRole("combobox");
+    await expect(async () => {
+      if (!(await palette.isVisible()))
+        await page.keyboard.press("ControlOrMeta+k");
+      await expect(input).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await input.fill("sistemas operativi");
+    await expect(
+      palette.getByRole("option", { name: /^Bloque 3: Sistemas Operativos/ }),
+    ).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Enter");
+    await expect(
+      detail.getByRole("heading", { level: 2, name: /^Sistemas Operativos/ }),
+    ).toBeFocused();
+
+    // On a phone the chosen block opens in the same bottom sheet as the home.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    const rows = page.locator("a[data-block-row]");
+    await expect(rows).toHaveCount(4);
+    await rows.filter({ hasText: "Ingeniería del Software" }).click();
+    const sheet = page.getByRole("dialog", {
+      name: "Ingeniería del Software en Bolonia (demostración)",
+    });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText(
+      "El motor no propone ninguna asignatura de Bolonia (demostración) con cita suficiente.",
+    );
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+
+    // «Tus análisis»: one row per destination in study, with its status.
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/estudiante/analisis");
+    const brno = page
+      .getByRole("listitem")
+      .filter({ hasText: "Brno (demostración)" });
+    await expect(brno).toContainText("A revisar");
+    await expectNoAxeViolations(page);
+  });
+
   test("the evidence adds its block to the proposal without saving a version (M6-05)", async ({
     page,
   }) => {

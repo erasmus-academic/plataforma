@@ -236,9 +236,11 @@ export function evidenceView(home: StudentHome): EvidenceView | null {
   const course = home.origin?.courses.find((c) => c.courseId === ev.courseId);
   if (!dest || !course) return null;
   const base = { destination: dest.name, course: course.title };
-  const engineHref = dest.analysis
-    ? `/estudiante/analisis/${dest.analysis.id}`
-    : "/estudiante/analisis";
+  // The Motor opens on the same block, or on the course without a block.
+  const engineHref = (bloque: string | null) =>
+    dest.analysis
+      ? `/estudiante/analisis/${dest.analysis.id}${bloque ? `?${new URLSearchParams({ bloque })}` : ""}`
+      : "/estudiante/analisis";
 
   switch (ev.cell) {
     case "sin_analisis":
@@ -251,10 +253,18 @@ export function evidenceView(home: StudentHome): EvidenceView | null {
     case "fallido":
       return { kind: ev.cell, ...base };
     case "sin_bloque":
-      return { kind: "sin_cubrir", ...base, engineHref };
+      return {
+        kind: "sin_cubrir",
+        ...base,
+        engineHref: engineHref(`curso-${ev.courseId}`),
+      };
     case "bloque":
       if (ev.blockIndex === null || ev.status === null)
-        return { kind: "sin_cubrir", ...base, engineHref };
+        return {
+          kind: "sin_cubrir",
+          ...base,
+          engineHref: engineHref(`curso-${ev.courseId}`),
+        };
       return {
         kind: "bloque",
         ...base,
@@ -307,7 +317,7 @@ export function evidenceView(home: StudentHome): EvidenceView | null {
         draftHref: home.proposal
           ? `/estudiante/propuestas/${home.proposal.draftId}`
           : null,
-        engineHref,
+        engineHref: engineHref(ev.blockId),
       };
   }
 }

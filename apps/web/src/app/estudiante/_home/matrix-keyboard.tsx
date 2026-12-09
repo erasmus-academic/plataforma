@@ -21,8 +21,10 @@ let focusEvidenceOnRender = false;
 
 const CELL = "[data-cell]";
 
-function focusEvidenceHeading() {
-  document.getElementById("evidencia")?.focus();
+const EVIDENCE_HEADING = "evidencia";
+
+function focusEvidenceHeading(id: string = EVIDENCE_HEADING) {
+  document.getElementById(id)?.focus();
 }
 
 export function MatrixGrid({
@@ -111,6 +113,9 @@ export function EvidenceRegion({
   selection,
   className,
   innerClassName,
+  headingId = EVIDENCE_HEADING,
+  landmark = "aside",
+  escapeTo = `${CELL}[aria-current="true"]`,
   children,
 }: {
   /** Changes whenever another cell is selected. */
@@ -118,6 +123,11 @@ export function EvidenceRegion({
   className?: string;
   /** Layout of the content, which fades in again for every selection. */
   innerClassName?: string;
+  /** Heading that names the region and takes the focus (the Motor reuses it). */
+  headingId?: string;
+  landmark?: "aside" | "section";
+  /** Element that gets the focus back on Escape: the current cell or row. */
+  escapeTo?: string;
   children: ReactNode;
 }) {
   const t = useTranslations("StudentHomeEvidence");
@@ -132,10 +142,8 @@ export function EvidenceRegion({
     if (phone) {
       if (sheet.current && !sheet.current.open) sheet.current.showModal();
     } else {
-      document
-        .getElementById("evidencia")
-        ?.scrollIntoView({ block: "nearest" });
-      focusEvidenceHeading();
+      document.getElementById(headingId)?.scrollIntoView({ block: "nearest" });
+      focusEvidenceHeading(headingId);
     }
   };
 
@@ -146,7 +154,7 @@ export function EvidenceRegion({
     const fromMatrix = focusEvidenceOnRender;
     focusEvidenceOnRender = false;
     if (takeEvidenceReveal()) reveal.current();
-    else if (fromMatrix) focusEvidenceHeading();
+    else if (fromMatrix) focusEvidenceHeading(headingId);
   }, [selection, search]);
 
   useEffect(() => {
@@ -219,9 +227,7 @@ export function EvidenceRegion({
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape") return;
-    const cell = document.querySelector<HTMLElement>(
-      `${CELL}[aria-current="true"]`,
-    );
+    const cell = document.querySelector<HTMLElement>(escapeTo);
     if (cell && cell.offsetParent !== null) {
       event.preventDefault();
       cell.focus();
@@ -230,7 +236,7 @@ export function EvidenceRegion({
 
   if (phone)
     return (
-      <dialog ref={sheet} aria-labelledby="evidencia" className="home-sheet">
+      <dialog ref={sheet} aria-labelledby={headingId} className="home-sheet">
         <div className="home-sheet-bar">
           <span aria-hidden="true" className="home-sheet-grip" />
           <button
@@ -270,15 +276,16 @@ export function EvidenceRegion({
       </dialog>
     );
 
+  const Landmark = landmark;
   return (
-    <aside
-      aria-labelledby="evidencia"
+    <Landmark
+      aria-labelledby={headingId}
       className={`home-evidence-inline ${className ?? ""}`}
       onKeyDown={onKeyDown}
     >
       <div key={selection} className={`home-fade ${innerClassName ?? ""}`}>
         {children}
       </div>
-    </aside>
+    </Landmark>
   );
 }
