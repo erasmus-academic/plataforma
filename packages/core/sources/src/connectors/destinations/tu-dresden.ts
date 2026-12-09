@@ -17,10 +17,10 @@ export const TU_DRESDEN_MIN_INTERVAL_SECONDS = 5;
 export const TU_DRESDEN_DEFAULT_BASE_URL =
   "https://tu-dresden.de/ing/informatik";
 export const TU_DRESDEN_LEGAL_NOTICE_URL = "https://tu-dresden.de/impressum";
-export const TU_DRESDEN_NORMALIZER_VERSION = "tu-dresden-pdf-norm@1.0.0";
+export const TU_DRESDEN_NORMALIZER_VERSION = "tu-dresden-pdf-norm@1.1.0";
 
 const TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN =
-  /language\s+of\s+instruction[^.\n]*?\b((?:English|German|GER|ENG)(?:\s*(?:\/|and|or|,)\s*(?:English|German|GER|ENG))*)\b/i;
+  /language\s+of\s+instruction[^.]*?\b((?:English|German|GER|ENG)(?:\s*(?:\/|and|or|,)\s*(?:English|German|GER|ENG))*)\b/i;
 
 /**
  * Deterministic extraction and PII removal profile for Technische Universität
@@ -38,19 +38,19 @@ const TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN =
  */
 export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
   profileId: TU_DRESDEN_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "pdf",
   sectionHeadingPatterns: [
-    /^Qualification\s+objectives\s*:?$/i,
-    /^Content\s*:?$/i,
-    /^Teaching\s+and\s+learning\s+methods\s*:?$/i,
-    /^Prerequisites\s+for\s+participation\s*:?$/i,
-    /^Applicability\s*:?$/i,
-    /^Requirements\s+for\s+earning\s+credit\s+points\s*:?$/i,
-    /^Credit\s+points\s+and\s+grades\s*:?$/i,
-    /^Module\s+frequency\s*:?$/i,
-    /^Workload\s*:?$/i,
-    /^Module\s+duration\s*:?$/i,
+    /^Qualification\s+objec(?:tives|-)(?:\s*:?$|\s+)/i,
+    /^Content(?:\s*:?$|\s+(?=[A-Z]))/,
+    /^Teaching\s+and(?:\s+learning\s+methods)?(?:\s*:?$|\s+)/i,
+    /^Prerequisites\s+for(?:\s+participation)?(?:\s*:?$|\s+)/i,
+    /^Applicability(?:\s*:?$|\s+)/i,
+    /^Requirements\s+for(?:\s+earning\s+credit\s+points)?(?:\s*:?$|\s+)/i,
+    /^Credit\s+points\s+and(?:\s+grades)?(?:\s*:?$|\s+)/i,
+    /^Module\s+frequency(?:\s*:?$|\s+)/i,
+    /^Workload(?:\s*:?$|\s+)/i,
+    /^Module\s+duration(?:\s*:?$|\s+)/i,
     /^Responsible\s+lecturer\s*:?$/i,
   ],
   pii: {
@@ -60,6 +60,10 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
       /^Lecturer(?:s)?$/i,
       /^Module\s+responsible$/i,
     ],
+    inlineLinePatterns: [
+      /^Responsible(?:\s+lecturer)?\s+\S/i,
+      /^lecturer(?:\s+\S*@|\s*$)/,
+    ],
     personalUrlPatterns: [
       /https?:\/\/tu-dresden\.de\/[^\s"'<>)]*(?:mitarbeiter|staff|professur\/[^\s"'<>)]*\/team)[^\s"'<>)]*/i,
     ],
@@ -68,15 +72,25 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
     code: [
       { labelPattern: /^Module\s+number$/i },
       { labelPattern: /^Module\s+code$/i },
+      {
+        labelPattern: /^Module\s+(?:number|code)\s+\S/i,
+        valuePattern: /^Module\s+(?:number|code)\s+(.+)$/i,
+      },
     ],
-    title: [{ labelPattern: /^Module\s+name$/i }],
+    title: [
+      { labelPattern: /^Module\s+name$/i },
+      {
+        labelPattern: /^Module\s+name\s+\S/i,
+        valuePattern: /^Module\s+name\s+(.+)$/i,
+      },
+    ],
     credits: [
       {
         labelPattern: /^Credit\s+points(?:\s+and\s+grades)?$/i,
         defaultCreditSystem: "CP",
       },
       {
-        sectionHeadingPattern: /^Credit\s+points(?:\s+and\s+grades)?\b/i,
+        sectionHeadingPattern: /^Credit\s+points(?:\s+and(?:\s+grades)?)?\b/i,
         valuePattern: /^[^\n]+/,
         defaultCreditSystem: "CP",
       },
@@ -95,7 +109,7 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
           /^(?:Language(?:\s+of\s+instruction)?|Teaching\s+language)$/i,
       },
       {
-        sectionHeadingPattern: /^Teaching\s+and\s+learning\s+methods\b/i,
+        sectionHeadingPattern: /^Teaching\s+and(?:\s+learning\s+methods)?\b/i,
         valuePattern: TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN,
       },
       {
@@ -104,7 +118,7 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     learningOutcomes: [
-      { sectionHeadingPattern: /^Qualification\s+objectives\b/i },
+      { sectionHeadingPattern: /^Qualification\s+objec(?:tives|-)?\b/i },
       { labelPattern: /^Qualification\s+objectives$/i },
     ],
     contents: [

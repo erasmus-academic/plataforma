@@ -21,7 +21,7 @@ export const JONKOPING_PORTAL_BASE_URL = "https://ju.se";
 export const JONKOPING_LEGAL_NOTICE_URL =
   "https://ju.se/en/about-us/about-the-website";
 export const JONKOPING_NORMALIZER_VERSION =
-  "jonkoping-syllabus-html-norm@1.0.0";
+  "jonkoping-syllabus-html-norm@1.1.0";
 /** FU-04: Jönköping publishes exact credits in Swedish higher education credits (`hp`). */
 export const JONKOPING_CREDIT_SYSTEM = "hp" as const;
 
@@ -36,7 +36,7 @@ export const JONKOPING_CREDIT_SYSTEM = "hp" as const;
  */
 export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
   profileId: JONKOPING_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer"],
@@ -68,11 +68,22 @@ export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
     ],
     title: [
       { labelPattern: /^(?:course\s+)?title$/i },
+      {
+        sectionHeadingPattern: /^course\s+syllabus\b/i,
+        valuePattern:
+          /^(.+?),\s*\d+(?:[.,]\d+)?\s*(?:credits?|hp|h[oö]gskolepo[aä]ng)\b/im,
+      },
       { selector: "main h1, article h1, h1" },
     ],
     credits: [
       {
         labelPattern: /^(?:higher\s+education\s+)?credits?$/i,
+        defaultCreditSystem: JONKOPING_CREDIT_SYSTEM,
+      },
+      {
+        sectionHeadingPattern: /^course\s+syllabus\b/i,
+        valuePattern:
+          /,\s*(\d+(?:[.,]\d+)?\s*(?:credits?|hp|h[oö]gskolepo[aä]ng))\b/i,
         defaultCreditSystem: JONKOPING_CREDIT_SYSTEM,
       },
       {
@@ -98,7 +109,7 @@ export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
     learningOutcomes: [
       {
         sectionHeadingPattern:
-          /^intended\s+learning\s+outcomes(?:\s*\(ilo\))?\b/i,
+          /^(?:intended\s+learning\s+outcomes(?:\s*\(ilo\))?|knowledge\s+and\s+understanding|skills\s+and\s+abilities|judgement\s+and\s+approach)\b/i,
       },
       { labelPattern: /^intended\s+learning\s+outcomes(?:\s*\(ilo\))?$/i },
     ],

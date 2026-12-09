@@ -15,7 +15,7 @@ export const PAZMANY_MIN_INTERVAL_SECONDS = 5;
 export const PAZMANY_DEFAULT_BASE_URL =
   "https://itk.ppke.hu/en/courses-in-english";
 export const PAZMANY_LEGAL_NOTICE_URL = "https://itk.ppke.hu/en/impressum";
-export const PAZMANY_NORMALIZER_VERSION = "pazmany-itk-pdf-norm@1.0.0";
+export const PAZMANY_NORMALIZER_VERSION = "pazmany-itk-pdf-norm@1.1.0";
 /** FU-06: pages 11–12 hold the coordinators directory ("COORDINATORS AND TUITION FEES"). */
 export const PAZMANY_PII_DIRECTORY_PAGES: readonly number[] = Object.freeze([
   11, 12,
@@ -36,7 +36,7 @@ export const PAZMANY_PII_DIRECTORY_PAGES: readonly number[] = Object.freeze([
  */
 export const pazmanyExtractionProfile: ConnectorExtractionProfile = {
   profileId: PAZMANY_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "pdf",
   piiPages: [...PAZMANY_PII_DIRECTORY_PAGES],
   sectionHeadingPatterns: [
@@ -50,17 +50,31 @@ export const pazmanyExtractionProfile: ConnectorExtractionProfile = {
       /^COORDINATORS?\b/i,
     ],
     inlineLabelPatterns: [/^LECTURER(?:S)?$/i, /^COORDINATOR(?:S)?$/i],
+    inlineLinePatterns: [/^LECTURER(?:S)?\s+\S/i, /^COORDINATOR(?:S)?\s+\S/i],
   },
   placeholderPatterns: [/^n\.?a\.?$/i, /^not\s+applicable\.?$/i],
   fields: {
     code: [
       { labelPattern: /^SUBJECT\s+CODE$/i },
       { labelPattern: /^COURSE\s+CODE$/i },
+      {
+        labelPattern: /^SUBJECT\s+CODE\s+\S/i,
+        valuePattern: /^SUBJECT\s+CODE\s+(.+)$/i,
+      },
+      {
+        labelPattern: /^COURSE\s+CODE\s+\S/i,
+        valuePattern: /^COURSE\s+CODE\s+(.+)$/i,
+      },
     ],
     title: [
       {
         labelPattern:
           /^(?:SUBJECT\s+NAME|COURSE\s+TITLE|COURSE\s+NAME|TITLE)$/i,
+      },
+      {
+        labelPattern: /^(?:SUBJECT\s+NAME|COURSE\s+TITLE|COURSE\s+NAME)\s+\S/i,
+        valuePattern:
+          /^(?:SUBJECT\s+NAME|COURSE\s+TITLE|COURSE\s+NAME)\s+(.+)$/i,
       },
     ],
     credits: [
@@ -69,11 +83,22 @@ export const pazmanyExtractionProfile: ConnectorExtractionProfile = {
         defaultCreditSystem: "ECTS",
       },
       {
+        labelPattern: /^ECTS\s+CREDIT\s+VALUE\s+\S/i,
+        valuePattern: /^ECTS\s+CREDIT\s+VALUE\s+(.+)$/i,
+        defaultCreditSystem: "ECTS",
+      },
+      {
         labelPattern: /^(?:ECTS\s+)?CREDITS?$/i,
         defaultCreditSystem: "ECTS",
       },
     ],
-    period: [{ labelPattern: /^SEMESTER$/i }],
+    period: [
+      { labelPattern: /^SEMESTER$/i },
+      {
+        labelPattern: /^SEMESTER\s+\S/i,
+        valuePattern: /^SEMESTER\s+(.+)$/i,
+      },
+    ],
     languages: [
       {
         labelPattern:
