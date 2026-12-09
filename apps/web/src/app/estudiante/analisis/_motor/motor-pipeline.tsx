@@ -48,9 +48,7 @@ function Step({
         {body}
       </span>
       {figure ? (
-        <span className="mt-auto font-mono text-xs text-ink-2">
-          {figure}
-        </span>
+        <span className="mt-auto font-mono text-xs text-ink-2">{figure}</span>
       ) : null}
     </li>
   );
