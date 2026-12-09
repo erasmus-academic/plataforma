@@ -87,6 +87,54 @@ describe("private FU-06 course boundaries", () => {
     ]);
     expect(output.fragments).toEqual([]);
   });
+
+  it("distinguishes table labels from description lines beginning with academic terms", async () => {
+    const output = await extract([
+      [
+        "Taller ficticio",
+        "SEMESTER SPRING",
+        "SUBJECT CODE X-SYN-A",
+        "COURSE DESCRIPTION",
+        "Language supports teamwork.",
+        "semester activities:",
+        "Otro taller ficticio",
+        "Semester: autumn",
+      ],
+      ["SUBJECT CODE X-SYN-B", "Language of instruction: Dutch"],
+    ]);
+    const cards = output.privateCourseCards ?? [];
+    expect(cards.map((card) => card.code)).toEqual(["X-SYN-A", "X-SYN-B"]);
+    expect(cards[0]?.quotes.filter((q) => q.field === "languages")).toEqual([]);
+    expect(cards[1]?.quotes).toEqual([
+      { field: "period", page: 1, text: "Semester: autumn" },
+      { field: "code", page: 2, text: "SUBJECT CODE X-SYN-B" },
+      { field: "languages", page: 2, text: "Language of instruction: Dutch" },
+    ]);
+    expect(output.fragments).toEqual([]);
+  });
+
+  it.each(["…", "..."])(
+    "withholds clipped codes ending in %s and matching full identifiers",
+    async (ellipsis) => {
+      const make = (code: string) =>
+        first.slice(1).map((line) => line.replace("X-SYN-A", code));
+      const output = await extract([
+        make(`X-SYN-A${ellipsis}`),
+        make("x-syn-a123"),
+        [...make(`X-SYN-A${ellipsis}`), ...make("X-SYN-B")],
+      ]);
+      expect(output.privateCourseCards?.map((card) => card.code)).toEqual([
+        "X-SYN-B",
+      ]);
+      expect(output.privateCourseCards?.[0]?.quotes).toContainEqual({
+        field: "code",
+        page: 3,
+        text: "SUBJECT CODE: X-SYN-B",
+      });
+      expect(output.fragments).toEqual([]);
+      expect(output.qualityReport.privateCourseCatalogue).toBe(true);
+    },
+  );
   it("drops lecturer names continued onto the next page and never quotes across redactions", async () => {
     const output = await extract([
       [...first.slice(0, -1), "COURSE DESCRIPTION", "LECTURER:"],

@@ -23,17 +23,25 @@ const quoteLimit = 200;
 function identify(text: string, page: number, section: string | null) {
   for (const [field, pattern] of labels) {
     const match = pattern.exec(text);
-    if (match)
-      return {
-        field,
-        text,
-        page,
-        section,
-        value: text
-          .slice(match[0].length)
-          .replace(/^\s*:\s*/, "")
-          .trim(),
-      };
+    if (!match) continue;
+    // The catalogue uses uppercase table labels even when it omits the colon.
+    // Running prose in descriptions also starts with "Semester" and "Language".
+    if (
+      (field === "period" || field === "languages") &&
+      match[0] !== match[0].toUpperCase() &&
+      !/^\s*:/.test(text.slice(match[0].length))
+    )
+      continue;
+    return {
+      field,
+      text,
+      page,
+      section,
+      value: text
+        .slice(match[0].length)
+        .replace(/^\s*:\s*/, "")
+        .trim(),
+    };
   }
   return { field: null, text, page, section, value: "" };
 }
@@ -80,14 +88,7 @@ function readCard(
       if (field === "code") return null;
       continue;
     }
-    if (field === "code") {
-      if (
-        !/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,63}$/u.test(value) ||
-        placeholder.test(value)
-      )
-        return null;
-      code = value;
-    }
+    if (field === "code") code = value;
     if (!value) continue;
     if (
       field !== "contents" &&
@@ -183,6 +184,7 @@ export function readPazmanyCards(
   )
     return [];
   const cards = new Map<string, PrivateCourseCard | null>();
+  const truncatedPrefixes = new Set<string>();
   for (const [i, start] of starts.entries()) {
     const card = readCard(
       lines.slice(start, starts[i + 1]),
@@ -191,9 +193,26 @@ export function readPazmanyCards(
     );
     if (!card) return [];
     const key = card.code.toUpperCase();
+    const truncated =
+      /^([\p{L}\p{N}][\p{L}\p{N}._/-]{0,62}?)(?:…|\.{3})$/u.exec(key);
+    if (truncated?.[1]) {
+      truncatedPrefixes.add(truncated[1]);
+      continue;
+    }
+    if (
+      !/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,63}$/u.test(card.code) ||
+      placeholder.test(card.code)
+    )
+      return [];
     // Both occurrences of a repeated code are ambiguous. A separate card
     // with an unambiguous boundary and a unique code still has an identity.
     cards.set(key, cards.has(key) ? null : card);
   }
-  return [...cards.values()].filter((card) => card !== null);
+  // An abbreviated identifier can also denote a fully printed sibling.
+  const prefixes = [...truncatedPrefixes];
+  return [...cards.values()].filter(
+    (card): card is PrivateCourseCard =>
+      card !== null &&
+      !prefixes.some((prefix) => card.code.toUpperCase().startsWith(prefix)),
+  );
 }
