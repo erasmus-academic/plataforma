@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { type AnalysisListInput, analysisList } from "./list";
+
+const at = (iso: string) => new Date(iso);
+
+const analysis = (
+  id: string,
+  destination: string,
+  over: Partial<AnalysisListInput["analyses"][number]> = {},
+): AnalysisListInput["analyses"][number] => ({
+  id,
+  destinationInstitutionId: destination,
+  status: "completed",
+  isPartial: false,
+  createdAt: at("2026-12-08T10:00:00Z"),
+  completedAt: at("2026-12-08T10:05:00Z"),
+  blocks: [
+    { status: "recomendada", originCreditsTotal: "12" },
+    { status: "condicional", originCreditsTotal: "6" },
+    { status: "recomendada", originCreditsTotal: "6" },
+  ],
+  ...over,
+});
+
+function input(over: Partial<AnalysisListInput> = {}): AnalysisListInput {
+  return {
+    interests: ["bo", "br", "lo"],
+    analyses: [
+      analysis("old", "bo", {
+        createdAt: at("2026-12-01T10:00:00Z"),
+        blocks: [],
+      }),
+      analysis("a-bo", "bo"),
+      analysis("a-br", "br", { status: "needs_review" }),
+      analysis("a-pz", "pz", { createdAt: at("2026-12-05T10:00:00Z") }),
+      analysis("a-tu", "tu", {
+        status: "failed",
+        completedAt: null,
+        createdAt: at("2026-12-07T10:00:00Z"),
+      }),
+    ],
+    institutions: [
+      { id: "bo", name: "Bolonia", code: "UNIBO" },
+      { id: "br", name: "Brno", code: "" },
+      { id: "lo", name: "Łódź", code: "PL LODZ01" },
+      { id: "pz", name: "Pázmány", code: "PPKE" },
+      { id: "tu", name: "TU Dresden", code: null },
+    ],
+    totals: new Map([
+      ["a-bo", { credits: "30", system: "ECTS" }],
+      ["a-br", { credits: "30", system: "ECTS" }],
+      ["a-pz", { credits: "30", system: "ECTS" }],
+    ]),
+    ...over,
+  };
+}
+
+describe("analysisList (M6-09, block 5)", () => {
+  it("lists the destinations in study first, then the other analysed ones", () => {
+    const rows = analysisList(input());
+    expect(rows.map((r) => [r.destinationId, r.inStudy, r.status])).toEqual([
+      ["bo", true, "completado"],
+      ["br", true, "a_revisar"],
+      ["lo", true, "sin_analisis"],
+      ["tu", false, "fallido"],
+      ["pz", false, "completado"],
+    ]);
+  });
+
+  it("opens the latest analysis and counts only recommended credits", () => {
+    const [bo, br, lo] = analysisList(input());
+    expect(bo).toEqual({
+      destinationId: "bo",
+      name: "Bolonia",
+      code: "UNIBO",
+      inStudy: true,
+      status: "completado",
+      completedAt: "2026-12-08T10:05:00.000Z",
+      figure: { recommended: "18", total: "30", system: "ECTS" },
+      href: "/estudiante/analisis/a-bo",
+    });
+    // Under review it still has its result; an empty code is no code.
+    expect(br).toMatchObject({ code: null, figure: { recommended: "18" } });
+    expect(lo).toMatchObject({ figure: null, href: null, completedAt: null });
+  });
+
+  it("gives no figure without AI, while analysing or without a proven total", () => {
+    const rows = analysisList(
+      input({
+        analyses: [
+          analysis("p", "bo", { isPartial: true }),
+          analysis("r", "br", { status: "running", completedAt: null }),
+        ],
+      }),
+    );
+    expect(rows.map((r) => [r.status, r.figure])).toEqual([
+      ["parcial", null],
+      ["analizando", null],
+      ["sin_analisis", null],
+    ]);
+    // The selection changed since the analysis: no figure at all, never the
+    // old recommended credits over today's total.
+    expect(
+      analysisList(input({ totals: new Map([["a-bo", null]]) }))[0]?.figure,
+    ).toBeNull();
+  });
+
+  it("does not repeat a destination listed twice", () => {
+    expect(
+      analysisList(input({ interests: ["bo", "bo"] })).filter(
+        (r) => r.destinationId === "bo",
+      ),
+    ).toHaveLength(1);
+  });
+});
