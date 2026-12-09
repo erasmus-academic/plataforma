@@ -1,5 +1,11 @@
-import { listEditionSnapshotsByIds } from "@ea/catalog";
-import { getDestinationAnalysis } from "@ea/engine";
+import {
+  listCurrentAnalysisEditions,
+  listEditionSnapshotsByIds,
+} from "@ea/catalog";
+import {
+  getDestinationAnalysis,
+  selectOneCurrentEditionPerCourse,
+} from "@ea/engine";
 import { listInstitutionsByIds } from "@ea/institutions";
 import { getStudentContext, listProposalDrafts } from "@ea/mobility";
 import { listFragmentsByIds } from "@ea/sources";
@@ -11,21 +17,17 @@ import {
   AlertDescription,
   AlertTitle,
 } from "../../../../components/ui/alert";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "../../../../components/ui/card";
 import { requireAccess } from "../../../../lib/access";
 import { publicSourceLink } from "../../../equipo/source-link";
 import { HomeNotice } from "../../_home/home-proposal";
+import { motorBlocks } from "../_motor/blocks";
 import { motorHeader } from "../_motor/header";
+import { MotorBlocksView } from "../_motor/motor-blocks";
 import { MotorHeaderView } from "../_motor/motor-header";
 import { MotorPipelineView } from "../_motor/motor-pipeline";
+import { verifiedOriginCoverage } from "../_motor/origin-coverage";
 import { motorPipeline } from "../_motor/pipeline";
 import { AnalysisProgressWatcher } from "../analysis-progress-watcher";
-import { BlockStatusBadge } from "../status-badge";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("StudentAnalysis");
@@ -34,16 +36,19 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type DetailPageProps = {
   params: Promise<{ analysisId: string }>;
+  searchParams: Promise<{ bloque?: string | string[] }>;
 };
 
 export default async function StudentAnalysisDetailPage({
   params,
+  searchParams,
 }: DetailPageProps) {
   const actor = await requireAccess(
     "student.area.enter",
     "/estudiante/analisis",
   );
   const { analysisId } = await params;
+  const { bloque } = await searchParams;
 
   const result = await getDestinationAnalysis(actor, analysisId);
   if (!result.ok) {
@@ -62,19 +67,55 @@ export default async function StudentAnalysisDetailPage({
     for (const claim of block.claims) fragmentIds.add(claim.fragmentId);
   }
 
-  const [institutions, editions, fragments, contextResult, draftsResult, t] =
-    await Promise.all([
-      listInstitutionsByIds([
-        analysis.originInstitutionId,
-        analysis.destinationInstitutionId,
-      ]),
-      listEditionSnapshotsByIds([...editionIds]),
-      listFragmentsByIds([...fragmentIds]),
-      getStudentContext(actor),
-      listProposalDrafts(actor),
-      getTranslations("StudentAnalysis"),
-    ]);
+  const [
+    institutions,
+    blockEditions,
+    fragments,
+    contextResult,
+    draftsResult,
+    t,
+  ] = await Promise.all([
+    listInstitutionsByIds([
+      analysis.originInstitutionId,
+      analysis.destinationInstitutionId,
+    ]),
+    listEditionSnapshotsByIds([...editionIds]),
+    listFragmentsByIds([...fragmentIds]),
+    getStudentContext(actor),
+    listProposalDrafts(actor),
+    getTranslations("StudentAnalysis"),
+  ]);
   const context = contextResult.ok ? contextResult.context : null;
+  // A chosen course without a block is proven by the edition the analysis
+  // recorded as input; those snapshots are read only when there is one.
+  const firstCoverage = verifiedOriginCoverage({
+    analysis,
+    editions: blockEditions,
+    originContext: context,
+  });
+  const editions =
+    firstCoverage && firstCoverage.uncoveredCourseIds.length > 0
+      ? [
+          ...blockEditions,
+          ...(await listEditionSnapshotsByIds(
+            (analysis.inputEditionIds ?? []).filter(
+              (id) => !editionIds.has(id),
+            ),
+          )),
+        ]
+      : blockEditions;
+  const coverage = verifiedOriginCoverage({
+    analysis,
+    editions,
+    originContext: context,
+  });
+  const drafts = draftsResult.ok ? draftsResult.drafts : [];
+  const draft =
+    drafts
+      .filter(
+        (d) => d.destinationInstitutionId === analysis.destinationInstitutionId,
+      )
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0] ?? null;
   const destinationRecord = institutions.find(
     (entry) => entry.id === analysis.destinationInstitutionId,
   );
@@ -89,13 +130,7 @@ export default async function StudentAnalysisDetailPage({
       : null,
     editions,
     originContext: context,
-    draftId:
-      (draftsResult.ok
-        ? draftsResult.drafts.find(
-            (d) =>
-              d.destinationInstitutionId === analysis.destinationInstitutionId,
-          )?.id
-        : null) ?? null,
+    draftId: draft?.id ?? null,
   });
 
   const pipeline = motorPipeline({
@@ -103,12 +138,53 @@ export default async function StudentAnalysisDetailPage({
     editions,
     originContext: context,
   });
-  const editionById = new Map(
-    editions.map((entry) => [entry.editionId, entry]),
+  // Chosen courses without a block, only when the context is unchanged: the
+  // edition the analysis read, or the current one when it read none.
+  const uncoveredIds = coverage?.uncoveredCourseIds ?? [];
+  const proven = new Map(
+    (coverage?.uncoveredEditions ?? []).map((e) => [e.courseId, e]),
   );
-  const fragmentSourceById = new Map(
-    fragments.map((entry) => [entry.id, entry.sourceUrl]),
+  const missing = uncoveredIds.filter((id) => !proven.has(id));
+  const current =
+    context && missing.length > 0
+      ? selectOneCurrentEditionPerCourse(
+          await listCurrentAnalysisEditions({
+            institutionId: context.institutionId,
+            courseIds: missing,
+          }),
+          context.academicYear,
+        )
+      : [];
+  const uncovered = uncoveredIds
+    .map((id) => proven.get(id) ?? current.find((e) => e.courseId === id))
+    .filter((e) => e !== undefined)
+    .map((e) => ({
+      courseId: e.courseId,
+      title: e.title,
+      creditsValue: e.creditsValue,
+      creditsSystem: e.creditsSystem,
+    }));
+  const originRecord = institutions.find(
+    (entry) => entry.id === analysis.originInstitutionId,
   );
+  const blocks = motorBlocks({
+    analysis,
+    destination: {
+      name: destinationRecord?.name ?? "",
+      code: destinationRecord?.code || null,
+    },
+    origin: {
+      name: originRecord?.name ?? "",
+      code: originRecord?.code || null,
+    },
+    editions,
+    fragments,
+    uncovered,
+    originTotal:
+      header.headline.kind === "resultado" ? header.headline.total : null,
+    drafts,
+    selected: typeof bloque === "string" ? bloque : null,
+  });
 
   return (
     <div className="flex flex-col gap-7">
@@ -119,6 +195,13 @@ export default async function StudentAnalysisDetailPage({
       />
 
       {pipeline ? <MotorPipelineView pipeline={pipeline} /> : null}
+
+      {blocks ? (
+        <MotorBlocksView
+          view={blocks}
+          destination={destinationRecord?.name ?? ""}
+        />
+      ) : null}
 
       <AnalysisProgressWatcher
         analysisId={analysis.id}
@@ -219,252 +302,6 @@ export default async function StudentAnalysisDetailPage({
           </ul>
         </section>
       ) : null}
-
-      <section aria-labelledby="analysis-blocks-heading" className="space-y-4">
-        <h2 id="analysis-blocks-heading" className="text-xl font-semibold">
-          {t("blocksHeading")}
-        </h2>
-        {analysis.blocks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("blocksEmpty")}</p>
-        ) : (
-          <div className="space-y-4">
-            {analysis.blocks.map((block) => (
-              <Card key={block.id}>
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-                  <CardTitle as="h3" className="text-lg">
-                    {t("blockTitle", { number: block.blockIndex + 1 })}
-                  </CardTitle>
-                  <BlockStatusBadge
-                    status={block.status}
-                    label={t("blockStatus", { value: block.status })}
-                  />
-                </CardHeader>
-                <CardContent className="space-y-5">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2 rounded-md border p-3">
-                      <h4 className="text-sm font-semibold">
-                        {t("originCoursesHeading")}
-                      </h4>
-                      <ul className="space-y-2 text-sm">
-                        {block.originCourseEditionIds.map((editionId) => {
-                          const edition = editionById.get(editionId);
-                          const sourceHref = edition
-                            ? publicSourceLink(edition.sourceUrl)
-                            : null;
-                          return (
-                            <li key={editionId} className="space-y-0.5">
-                              <div className="font-medium">
-                                {edition
-                                  ? `${edition.code} · ${edition.title}`
-                                  : t("unknownCourse", {
-                                      id: editionId.slice(0, 8),
-                                    })}
-                              </div>
-                              {edition ? (
-                                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                  <span>
-                                    {t("courseCredits", {
-                                      amount: edition.creditsValue,
-                                      system: edition.creditsSystem,
-                                    })}
-                                  </span>
-                                  {sourceHref ? (
-                                    <a
-                                      href={sourceHref}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="underline"
-                                    >
-                                      {t("originalGuideLink")}
-                                    </a>
-                                  ) : null}
-                                </div>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                      <p className="border-t pt-2 text-xs font-medium text-muted-foreground">
-                        {t("creditsTotal", {
-                          amount: block.originCreditsTotal,
-                          system: block.creditsSystem,
-                        })}
-                      </p>
-                    </div>
-
-                    <div className="space-y-2 rounded-md border p-3">
-                      <h4 className="text-sm font-semibold">
-                        {t("destinationCoursesHeading")}
-                      </h4>
-                      <ul className="space-y-2 text-sm">
-                        {block.destinationCourseEditionIds.map((editionId) => {
-                          const edition = editionById.get(editionId);
-                          const sourceHref = edition
-                            ? publicSourceLink(edition.sourceUrl)
-                            : null;
-                          return (
-                            <li key={editionId} className="space-y-0.5">
-                              <div className="font-medium">
-                                {edition
-                                  ? `${edition.code} · ${edition.title}`
-                                  : t("unknownCourse", {
-                                      id: editionId.slice(0, 8),
-                                    })}
-                              </div>
-                              {edition ? (
-                                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                  <span>
-                                    {t("courseCredits", {
-                                      amount: edition.creditsValue,
-                                      system: edition.creditsSystem,
-                                    })}
-                                  </span>
-                                  {sourceHref ? (
-                                    <a
-                                      href={sourceHref}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="underline"
-                                    >
-                                      {t("originalGuideLink")}
-                                    </a>
-                                  ) : null}
-                                </div>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                      <p className="border-t pt-2 text-xs font-medium text-muted-foreground">
-                        {t("creditsTotal", {
-                          amount: block.destinationCreditsTotal,
-                          system: block.creditsSystem,
-                        })}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold">
-                      {t("evidencesHeading")}
-                    </h4>
-                    {block.claims.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">
-                        {t("evidencesEmpty")}
-                      </p>
-                    ) : (
-                      <ul className="space-y-3">
-                        {block.claims.map((claim) => {
-                          const sourceHref = publicSourceLink(
-                            fragmentSourceById.get(claim.fragmentId) ?? null,
-                          );
-                          return (
-                            <li
-                              key={claim.id}
-                              className="rounded-md border p-3 text-sm space-y-2"
-                            >
-                              <p>{claim.rationale}</p>
-                              <blockquote className="border-l-2 pl-3 text-xs text-muted-foreground">
-                                {claim.quotedText}
-                              </blockquote>
-                              {sourceHref ? (
-                                <a
-                                  href={sourceHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-block text-xs underline"
-                                >
-                                  {t("citationSourceLink")}
-                                </a>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-
-                  {block.ruleVerdicts.length > 0 ? (
-                    <div className="space-y-2">
-                      <h4 className="text-sm font-semibold">
-                        {t("blockRulesHeading")}
-                      </h4>
-                      <ul className="space-y-2">
-                        {block.ruleVerdicts.map((verdict) => {
-                          const sourceHref = publicSourceLink(
-                            verdict.sourceUrl,
-                          );
-                          return (
-                            <li
-                              key={`${verdict.ruleId ?? "none"}:${verdict.type}:${verdict.verdict}:${verdict.sourceUrl ?? ""}`}
-                              className="rounded-md border p-3 text-sm space-y-1"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-medium">
-                                  {t("ruleType", { value: verdict.type })}
-                                </span>
-                                <span className="rounded border px-2 py-0.5 text-xs font-medium">
-                                  {t("ruleVerdict", { value: verdict.verdict })}
-                                </span>
-                              </div>
-                              {verdict.sourceQuote ? (
-                                <blockquote className="border-l-2 pl-3 text-xs text-muted-foreground">
-                                  {verdict.sourceQuote}
-                                </blockquote>
-                              ) : null}
-                              {sourceHref ? (
-                                <a
-                                  href={sourceHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-block text-xs underline"
-                                >
-                                  {t("ruleSourceLink")}
-                                </a>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  {block.doubts.length > 0 ? (
-                    <div className="space-y-2">
-                      <h4 className="text-sm font-semibold">
-                        {t("blockDoubtsHeading")}
-                      </h4>
-                      <ul className="space-y-2">
-                        {block.doubts.map((doubt) => {
-                          const sourceHref = publicSourceLink(doubt.sourceUrl);
-                          return (
-                            <li
-                              key={doubt.id}
-                              className="rounded-md border p-3 text-sm space-y-1"
-                            >
-                              <p>{doubt.message}</p>
-                              {sourceHref ? (
-                                <a
-                                  href={sourceHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-block text-xs underline"
-                                >
-                                  {t("doubtSourceLink")}
-                                </a>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  ) : null}
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </section>
 
       <HomeNotice />
     </div>
