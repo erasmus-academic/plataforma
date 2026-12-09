@@ -281,6 +281,9 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   await expect(page.getByText(PROPOSAL_RECOMMENDATION_NOTICE)).toBeVisible();
   await expect(page.getByTestId("draft-revision")).toHaveText("Revisión 1");
 
+  // «Datos de la propuesta» is folded (block 4): open it to edit the title.
+  await expect(page.getByLabel("Título de la propuesta")).toBeHidden();
+  await page.getByText("Datos de la propuesta", { exact: true }).click();
   // Edit title, add a block from the catalogue and a doubt, then save.
   await page.getByLabel("Título de la propuesta").fill("Mi propuesta ficticia");
   await page
@@ -407,11 +410,15 @@ test("student creates, edits, saves with conflict handling, versions, exports an
     bar.getByRole("button", { name: "Guardar como versión" }),
   ).toBeDisabled();
   await expect(bar).toContainText("Sin cambios desde la v1.");
-  const versionRow = page.getByRole("row").filter({
-    has: page.getByRole("rowheader", { name: "v1", exact: true }),
-  });
+  // The version is listed beside the blocks, with the draft unchanged since.
+  const versionsPanel = page.getByRole("region", { name: "Versiones" });
+  const versionRow = versionsPanel
+    .getByRole("listitem")
+    .filter({ hasText: "Versión 1 ·" });
   await expect(versionRow).toBeVisible();
-  await expect(versionRow.getByText(PROPOSAL_UNOFFICIAL_MARK)).toBeVisible();
+  await expect(versionsPanel).toContainText(
+    "Sin cambios en los bloques respecto a la v1.",
+  );
 
   // Export the «NO OFICIAL» PDF.
   const exportResponse = page.waitForResponse(
@@ -435,6 +442,18 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   await expect(
     page.getByText("PDF de la versión v1 descargado."),
   ).toBeVisible();
+
+  // The palette knows this proposal: it goes to its versions on this page.
+  const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+  const paletteInput = palette.getByRole("combobox");
+  await expect(async () => {
+    if (!(await palette.isVisible()))
+      await page.keyboard.press("ControlOrMeta+k");
+    await expect(paletteInput).toBeFocused({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await paletteInput.fill("versiones de esta propuesta");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#versiones$/);
 
   const bodyText = (await page.locator("body").textContent()) ?? "";
   expect(containsForbiddenAcademicStatusTerm(bodyText)).toBe(false);
