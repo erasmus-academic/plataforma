@@ -25,7 +25,13 @@ function clearMarks(root: HTMLElement, attribute: string) {
     el.removeAttribute(attribute);
 }
 
-export function HomeInteractions({ children }: { children: ReactNode }) {
+export function HomeInteractions({
+  className = "flex flex-col gap-8",
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
   const t = useTranslations("StudentHome");
   const root = useRef<HTMLDivElement>(null);
   const search = useSearchParams().toString();
@@ -124,7 +130,7 @@ export function HomeInteractions({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div ref={root} data-home="" className="flex flex-col gap-8">
+    <div ref={root} data-home="" className={className}>
       {pending ? (
         <div
           aria-hidden="true"
