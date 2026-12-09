@@ -127,6 +127,13 @@
       "when": 1796748981922,
       "tag": "0017_mobility_home_visit",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796779151544,
+      "tag": "0018_private_course_cards",
+      "breakpoints": true
     }
   ]
 }

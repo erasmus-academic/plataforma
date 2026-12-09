@@ -14,6 +14,7 @@ import {
   captureReview,
   extraction,
   fragment,
+  privateCourseCard,
   source,
 } from "../schema.ts";
 import { extractDocument } from "./extractor.ts";
@@ -37,6 +38,7 @@ export type ExtractCaptureInput = {
   captureId: string;
   profile: ConnectorExtractionProfile;
   files?: FileStore;
+  reuseSameVersion?: boolean;
 };
 
 export type ExtractCaptureResult = {
@@ -44,6 +46,7 @@ export type ExtractCaptureResult = {
   fragments: FragmentRecord[];
   review: CaptureReviewRecord | null;
   output: ExtractionOutput;
+  reused: boolean;
 };
 
 /**
@@ -78,6 +81,21 @@ export async function extractCapture(
   return executor.transaction(async (tx) => {
     // A review can only cover extractions committed before its decision.
     await lockCaptureOriginal(tx, fileKey);
+    if (input.reuseSameVersion) {
+      const current = await getLatestExtractionForCapture(cap.id, tx);
+      if (
+        current?.extractorVersion === output.extractorVersion &&
+        current.profileId === output.profileId
+      ) {
+        return {
+          extraction: current,
+          fragments: await listFragmentsForExtraction(current.id, tx),
+          review: await getLatestCaptureReview(cap.id, tx),
+          output,
+          reused: true,
+        };
+      }
+    }
     const [extractionRow] = await tx
       .insert(extraction)
       .values({
@@ -94,6 +112,15 @@ export async function extractCapture(
 
     if (!extractionRow) {
       throw new Error("extraction insert returned no row");
+    }
+
+    if (output.privateCourseCards?.length) {
+      await tx.insert(privateCourseCard).values(
+        output.privateCourseCards.map((card) => ({
+          ...card,
+          extractionId: extractionRow.id,
+        })),
+      );
     }
 
     let fragmentRows: FragmentRecord[] = [];
@@ -157,6 +184,7 @@ export async function extractCapture(
       fragments: fragmentRows,
       review: reviewRow,
       output,
+      reused: false,
     };
   });
 }
@@ -183,7 +211,12 @@ export async function getExtractionOrigin(
     .innerJoin(capture, eq(extraction.captureId, capture.id))
     .innerJoin(source, eq(capture.sourceId, source.id))
     .where(eq(extraction.id, extractionId));
-  if (row?.captureStatus !== "downloaded" || !row.fileKey) return null;
+  if (
+    row?.captureStatus !== "downloaded" ||
+    !row.fileKey ||
+    row.extraction.qualityReport.privateCourseCatalogue
+  )
+    return null;
 
   if (checkReview) await lockCaptureOriginal(tx, row.fileKey);
   const [review] = checkReview

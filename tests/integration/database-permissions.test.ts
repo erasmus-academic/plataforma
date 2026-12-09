@@ -1264,6 +1264,15 @@ describe("application database login (S-02)", () => {
       "UPDATE sources.fragment SET text = 'changed' WHERE false",
     ],
     ["delete fragments", "DELETE FROM sources.fragment WHERE false"],
+    [
+      "update private course cards",
+      "UPDATE sources.private_course_card SET title = 'changed' WHERE false",
+    ],
+    [
+      "delete private course cards",
+      "DELETE FROM sources.private_course_card WHERE false",
+    ],
+    ["truncate private course cards", "TRUNCATE sources.private_course_card"],
     ["create catalog objects", "CREATE TABLE catalog.forbidden (id integer)"],
     [
       "change course identity",

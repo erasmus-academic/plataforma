@@ -201,6 +201,7 @@ export async function extractCaptureWithConnector(
       captureId,
       profile,
       files: options.files,
+      reuseSameVersion: true,
     },
     db,
   );
@@ -208,7 +209,7 @@ export async function extractCaptureWithConnector(
     extraction: result.extraction,
     fragments: result.fragments,
     review: result.review,
-    reused: false,
+    reused: result.reused,
     connectorId: connector.id,
   };
 }

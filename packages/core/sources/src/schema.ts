@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -15,6 +16,7 @@ import type {
   FragmentField,
   FragmentLocator,
   PiiRemovalBreakdown,
+  PrivateCourseCard,
   QualityReport,
 } from "./extraction/types.ts";
 
@@ -248,6 +250,21 @@ export const extraction = sourcesSchema.table(
       sql`${table.piiRemovedCount} >= 0`,
     ),
   ],
+);
+
+// Read-only course cards never have extraction or fragment identities of their own.
+export const privateCourseCard = sourcesSchema.table(
+  "private_course_card",
+  {
+    extractionId: uuid("extraction_id")
+      .notNull()
+      .references(() => extraction.id, { onDelete: "restrict" }),
+    code: text("code").notNull(),
+    title: text("title"),
+    quotes: jsonb("quotes").$type<PrivateCourseCard["quotes"]>().notNull(),
+    quality: jsonb("quality").$type<QualityReport>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.extractionId, table.code] })],
 );
 
 // Immutable, append-only citable fragments — strictly PII-free (I1-06).

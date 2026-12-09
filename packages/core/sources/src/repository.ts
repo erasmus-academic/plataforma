@@ -255,18 +255,32 @@ export async function recordCaptureReview(
       throw new CaptureNotReviewableError(existing.status);
     }
     if (existing.fileKey) await lockCaptureOriginal(tx, existing.fileKey);
-    if (input.expectedExtractionId !== undefined) {
-      const latest = await getLatestCaptureReview(input.captureId, tx);
-      if (latest && latest.decision !== "in_review") {
-        throw new CaptureReviewConflictError();
-      }
+    if (
+      input.expectedExtractionId !== undefined ||
+      input.decision === "published"
+    ) {
       const [current] = await tx
-        .select({ id: extraction.id })
+        .select({ id: extraction.id, quality: extraction.qualityReport })
         .from(extraction)
         .where(eq(extraction.captureId, input.captureId))
         .orderBy(desc(extraction.extractedAt), desc(extraction.id))
         .limit(1);
-      if ((current?.id ?? null) !== input.expectedExtractionId) {
+      if (
+        current?.quality.privateCourseCatalogue &&
+        input.decision === "published"
+      ) {
+        throw new CaptureReviewConflictError();
+      }
+      if (
+        input.expectedExtractionId !== undefined &&
+        (current?.id ?? null) !== input.expectedExtractionId
+      ) {
+        throw new CaptureReviewConflictError();
+      }
+    }
+    if (input.expectedExtractionId !== undefined) {
+      const latest = await getLatestCaptureReview(input.captureId, tx);
+      if (latest && latest.decision !== "in_review") {
         throw new CaptureReviewConflictError();
       }
     }
