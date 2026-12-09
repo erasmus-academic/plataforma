@@ -3,18 +3,16 @@ import { listInstitutionsByIds } from "@ea/institutions";
 import {
   getProposalDraft,
   getStudentContext,
+  listProposalDrafts,
   listProposalVersions,
 } from "@ea/mobility";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "../../../../components/ui/alert";
 import { requireAccess } from "../../../../lib/access";
+import { HomeNotice } from "../../_home/home-proposal";
+import { proposalFrame } from "../_frame/frame";
+import { ProposalFrameView } from "../_frame/proposal-frame";
 import { ProposalDraftEditor } from "../proposal-draft-editor";
 import { itemFromCurrentEdition } from "../proposal-seed";
 import { ProposalVersionsTable } from "../proposal-versions-table";
@@ -44,16 +42,17 @@ export default async function StudentProposalDraftPage({
   }
   const draft = result.draft;
 
-  const [versionsResult, institutions, contextResult, t] = await Promise.all([
-    listProposalVersions(actor, {
-      destinationInstitutionId: draft.destinationInstitutionId,
-    }),
-    listInstitutionsByIds([
-      draft.originInstitutionId,
-      draft.destinationInstitutionId,
-    ]),
+  const [versionsResult, draftsResult, contextResult, t] = await Promise.all([
+    listProposalVersions(actor),
+    listProposalDrafts(actor),
     getStudentContext(actor),
     getTranslations("StudentProposals"),
+  ]);
+  const drafts = draftsResult.ok ? draftsResult.drafts : [draft];
+  const allVersions = versionsResult.ok ? versionsResult.versions : [];
+  const institutions = await listInstitutionsByIds([
+    draft.originInstitutionId,
+    ...new Set(drafts.map((d) => d.destinationInstitutionId)),
   ]);
 
   const context = contextResult.ok ? contextResult.context : null;
@@ -74,44 +73,19 @@ export default async function StudentProposalDraftPage({
     }),
   ]);
 
-  const versions = versionsResult.ok ? versionsResult.versions : [];
-  const institutionNameById = new Map(
-    institutions.map((entry) => [entry.id, entry.name]),
+  const versions = allVersions.filter(
+    (v) => v.destinationInstitutionId === draft.destinationInstitutionId,
   );
-  const originName =
-    institutionNameById.get(draft.originInstitutionId) ??
-    t("unknownInstitution");
-  const destinationName =
-    institutionNameById.get(draft.destinationInstitutionId) ??
-    t("unknownInstitution");
+  const frame = proposalFrame({
+    draft,
+    drafts,
+    versions: allVersions,
+    institutions,
+  });
 
   return (
-    <div className="space-y-6">
-      <Link href="/estudiante/propuestas" className="text-sm underline">
-        {t("backToList")}
-      </Link>
-
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold">
-          {t("editorHeading", { title: draft.title })}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t("editorSubtitle", {
-            destination: destinationName,
-            origin: originName,
-          })}
-        </p>
-      </div>
-
-      <Alert role="note">
-        <AlertTitle>{t("disclaimerTitle")}</AlertTitle>
-        <AlertDescription className="space-y-1">
-          <p>{t("disclaimer")}</p>
-          <p>
-            <strong>{t("unofficialMark")}</strong> · {t("unofficialNote")}
-          </p>
-        </AlertDescription>
-      </Alert>
+    <div className="flex flex-col gap-7">
+      <ProposalFrameView frame={frame} draftId={draft.id} />
 
       <ProposalDraftEditor
         key={draft.id}
@@ -133,6 +107,8 @@ export default async function StudentProposalDraftPage({
         headingId="draft-versions-heading"
         heading={t("versionsDestinationHeading")}
       />
+
+      <HomeNotice />
     </div>
   );
 }

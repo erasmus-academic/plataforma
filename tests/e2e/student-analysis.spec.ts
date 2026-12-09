@@ -30,6 +30,7 @@ import {
   newEmail,
   signUpAndVerify,
   test,
+  waitForAnimations,
 } from "./helpers.ts";
 
 const ANALYSIS_PATH = "/estudiante/analisis";
@@ -52,6 +53,7 @@ const profile: ConnectorExtractionProfile = {
 };
 
 async function checkAxe(page: Page) {
+  await waitForAnimations(page);
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
