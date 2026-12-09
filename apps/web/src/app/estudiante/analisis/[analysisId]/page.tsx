@@ -101,7 +101,7 @@ export default async function StudentAnalysisDetailPage({
   const pipeline = motorPipeline({
     analysis,
     editions,
-    originCourseIds: context?.originCourseIds ?? [],
+    originContext: context,
   });
   const editionById = new Map(
     editions.map((entry) => [entry.editionId, entry]),

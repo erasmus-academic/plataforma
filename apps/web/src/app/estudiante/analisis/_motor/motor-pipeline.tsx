@@ -38,7 +38,7 @@ function Step({
           {n}
         </span>
         <span
-          className={`font-mono text-[10px] tracking-[0.08em] uppercase ${TAG[kind]}`}
+          className={`font-mono text-xs tracking-[0.08em] uppercase ${TAG[kind]}`}
         >
           {tag}
         </span>
@@ -48,7 +48,7 @@ function Step({
         {body}
       </span>
       {figure ? (
-        <span className="mt-auto font-mono text-[11.5px] text-ink-2">
+        <span className="mt-auto font-mono text-xs text-ink-2">
           {figure}
         </span>
       ) : null}
@@ -68,6 +68,10 @@ export async function MotorPipelineView({
   const t = await getTranslations("StudentMotorPipeline");
   const p = pipeline;
   const changes = p.changes.guides + p.changes.rules;
+  const reading =
+    p.reading.kind === "activa"
+      ? t("readingFigure", { citations: p.reading.citations })
+      : t("readingOffFigure");
   return (
     <section aria-labelledby="pipeline" className="flex flex-col gap-3">
       <h2
@@ -116,12 +120,12 @@ export async function MotorPipelineView({
             p.reading.kind === "activa" ? "readingBody" : "readingOffBody",
           )}
           figure={
-            p.reading.kind === "activa"
-              ? t("readingFigure", {
-                  citations: p.reading.citations,
+            p.reading.withoutBlock === null
+              ? reading
+              : t("readingWithCoverage", {
+                  reading,
                   withoutBlock: p.reading.withoutBlock,
                 })
-              : t("readingOffFigure", { withoutBlock: p.reading.withoutBlock })
           }
         />
         <Step

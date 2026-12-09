@@ -1,4 +1,7 @@
-import type { AnalysisDetailRecord } from "@ea/engine";
+import {
+  type OriginCoverageInput,
+  verifiedOriginCoverage,
+} from "./origin-coverage";
 
 /**
  * «Cómo ha llegado el motor a este resultado» (M6-09, block 2; ficha
@@ -12,21 +15,15 @@ export type MotorPipeline = {
   sources: { guides: number; rules: number; fragments: number };
   rules: { checks: number; warnings: number };
   reading:
-    | { kind: "activa"; citations: number; withoutBlock: number }
-    | { kind: "apagada"; withoutBlock: number };
+    | { kind: "activa"; citations: number; withoutBlock: number | null }
+    | { kind: "apagada"; withoutBlock: number | null };
   changes: { guides: number; rules: number };
 };
 
-export type MotorPipelineInput = {
-  analysis: AnalysisDetailRecord;
-  /** Course of each cited edition (origin side is what matters here). */
-  editions: readonly { editionId: string; courseId: string }[];
-  /** The student's chosen origin courses. */
-  originCourseIds: readonly string[];
-};
-
 /** Null until there is an evaluated result to explain. */
-export function motorPipeline(input: MotorPipelineInput): MotorPipeline | null {
+export function motorPipeline(
+  input: OriginCoverageInput,
+): MotorPipeline | null {
   const a = input.analysis;
   if (a.status !== "completed" && a.status !== "needs_review") return null;
 
@@ -47,18 +44,7 @@ export function motorPipeline(input: MotorPipelineInput): MotorPipeline | null {
     verdicts.map((v) => v.ruleId).filter((id): id is string => id !== null),
   );
 
-  const courseOf = new Map(
-    input.editions.map((e) => [e.editionId, e.courseId]),
-  );
-  const covered = new Set(
-    a.blocks
-      .flatMap((b) => b.originCourseEditionIds)
-      .map((id) => courseOf.get(id))
-      .filter((id): id is string => id !== undefined),
-  );
-  const withoutBlock =
-    new Set(input.originCourseIds).size -
-    [...new Set(input.originCourseIds)].filter((id) => covered.has(id)).length;
+  const withoutBlock = verifiedOriginCoverage(input)?.withoutBlock ?? null;
 
   const changes = a.changes ?? [];
   return {

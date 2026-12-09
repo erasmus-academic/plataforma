@@ -1,7 +1,9 @@
-import type { EditionSnapshotRecord } from "@ea/catalog";
-import { type AnalysisDetailRecord, sumEditionCredits } from "@ea/engine";
-import type { StudentContextRecord } from "@ea/mobility";
+import { sumEditionCredits } from "@ea/engine";
 import { formatAcademicYear } from "../../_home/hero";
+import {
+  type OriginCoverageInput,
+  verifiedOriginCoverage,
+} from "./origin-coverage";
 
 /**
  * Header of the Motor (M6-09, ficha section 2, canvas `Motor.dc.html`): the
@@ -40,66 +42,27 @@ export type MotorHeader = {
   proposal: { kind: "abrir" | "crear"; href: string } | null;
 };
 
-type BlockEdition = Pick<
-  EditionSnapshotRecord,
-  | "editionId"
-  | "courseId"
-  | "institutionId"
-  | "academicYear"
-  | "creditsValue"
-  | "creditsSystem"
-  | "status"
-  | "publishedAt"
->;
-
-export type MotorHeaderInput = {
-  analysis: AnalysisDetailRecord;
+export type MotorHeaderInput = OriginCoverageInput & {
   destination: { id: string; name: string; code: string | null } | null;
-  editions: readonly BlockEdition[];
-  originContext: Pick<
-    StudentContextRecord,
-    "id" | "institutionId" | "originCourseIds" | "updatedAt"
-  > | null;
   draftId: string | null;
 };
 
 /** The context proves which courses were selected; only block edition IDs prove their historical credits. */
-function verifiedOriginTotal({
-  analysis,
-  originContext,
-  editions,
-}: MotorHeaderInput) {
+function verifiedOriginTotal(input: MotorHeaderInput) {
+  const coverage = verifiedOriginCoverage(input);
   if (
-    !originContext ||
-    originContext.id !== analysis.contextId ||
-    originContext.institutionId !== analysis.originInstitutionId ||
-    originContext.updatedAt >= analysis.createdAt
+    !coverage ||
+    coverage.withoutBlock > 0 ||
+    !coverage.blockEditions.length ||
+    coverage.blockEditions.some(
+      (e) => !e.creditsValue.trim() || !e.creditsSystem.trim(),
+    )
   )
     return null;
 
-  const remaining = new Set(originContext.originCourseIds);
-  const snapshots = new Map(editions.map((e) => [e.editionId, e]));
-  const originIds = new Set(
-    analysis.blocks.flatMap((b) => b.originCourseEditionIds),
+  const { total, system, mixedSystems } = sumEditionCredits(
+    coverage.blockEditions,
   );
-  const origins: BlockEdition[] = [];
-  for (const id of originIds) {
-    const edition = snapshots.get(id);
-    if (
-      !edition ||
-      edition.institutionId !== analysis.originInstitutionId ||
-      edition.status !== "published" ||
-      !edition.publishedAt ||
-      edition.publishedAt > analysis.createdAt ||
-      !edition.creditsValue.trim() ||
-      !edition.creditsSystem.trim() ||
-      !remaining.delete(edition.courseId)
-    )
-      return null;
-    origins.push(edition);
-  }
-  if (remaining.size || !origins.length) return null;
-  const { total, system, mixedSystems } = sumEditionCredits(origins);
   return mixedSystems ? null : { credits: total, system };
 }
 

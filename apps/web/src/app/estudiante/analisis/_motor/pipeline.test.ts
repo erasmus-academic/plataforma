@@ -4,7 +4,8 @@ import type {
   AnalysisRuleVerdict,
 } from "@ea/engine";
 import { describe, expect, it } from "vitest";
-import { type MotorPipelineInput, motorPipeline } from "./pipeline";
+import type { OriginCoverageInput } from "./origin-coverage";
+import { motorPipeline } from "./pipeline";
 
 const verdict = (
   ruleId: string | null,
@@ -66,7 +67,7 @@ function analysis(
     createdAt: new Date("2026-12-08T10:00:00Z"),
     completedAt: new Date("2026-12-08T10:05:00Z"),
     blocks: [
-      block(0, ["e-est", "e-ia"], ["e-sl"], {
+      block(0, ["e-est", "e-ia"], ["e-sl", "e-lab"], {
         ruleVerdicts: [verdict("r1"), verdict("r2")],
         claims: [claim("c1", "f1"), claim("c2", "f2")],
       }),
@@ -81,17 +82,27 @@ function analysis(
   };
 }
 
-function input(over: Partial<MotorPipelineInput> = {}): MotorPipelineInput {
+const context = {
+  id: "c1",
+  institutionId: "o",
+  updatedAt: new Date("2026-12-08T09:00:00Z"),
+  originCourseIds: ["est", "ia", "red", "so", "is"],
+};
+
+function input(over: Partial<OriginCoverageInput> = {}): OriginCoverageInput {
   return {
     analysis: analysis(),
-    editions: [
-      { editionId: "e-est", courseId: "est" },
-      { editionId: "e-ia", courseId: "ia" },
-      { editionId: "e-red", courseId: "red" },
-      { editionId: "e-sl", courseId: "sl" },
-      { editionId: "e-reti", courseId: "reti" },
-    ],
-    originCourseIds: ["est", "ia", "red", "so", "is"],
+    editions: ["est", "ia", "red", "sl", "lab", "reti"].map((courseId) => ({
+      editionId: `e-${courseId}`,
+      courseId,
+      institutionId: context.originCourseIds.includes(courseId) ? "o" : "bo",
+      status: "published",
+      publishedAt: new Date("2026-09-01T10:00:00Z"),
+      academicYear: "2026-27",
+      creditsValue: "6",
+      creditsSystem: "ECTS",
+    })),
+    originContext: context,
     ...over,
   };
 }
@@ -99,8 +110,8 @@ function input(over: Partial<MotorPipelineInput> = {}): MotorPipelineInput {
 describe("motorPipeline (M6-09, block 2)", () => {
   it("counts only what the analysis used", () => {
     expect(motorPipeline(input())).toEqual({
-      // 5 distinct editions, 3 sourced rules, 2 distinct fragments.
-      sources: { guides: 5, rules: 3, fragments: 2 },
+      // 6 distinct editions in two disjoint blocks, 3 sourced rules, 2 distinct fragments.
+      sources: { guides: 6, rules: 3, fragments: 2 },
       // 1 proposal verdict + 4 block verdicts; 2 are not «cumple».
       rules: { checks: 5, warnings: 2 },
       // 3 verified citations; «so» and «is» have no block.
@@ -156,9 +167,61 @@ describe("motorPipeline (M6-09, block 2)", () => {
       ).toBeNull();
   });
 
-  it("does not count a chosen course twice", () => {
-    expect(
-      motorPipeline(input({ originCourseIds: ["est", "est", "so"] }))?.reading,
-    ).toMatchObject({ withoutBlock: 1 });
-  });
+  describe.each([false, true])(
+    "historical selection, partial = %s",
+    (isPartial) => {
+      const result = analysis({ isPartial });
+      const later = new Date("2026-12-09T10:00:00Z");
+      const selection = (originContext: OriginCoverageInput["originContext"]) =>
+        motorPipeline(input({ analysis: result, originContext }))?.reading;
+
+      it("proves zero when the blocks cover the whole selection, even with repeated courses", () => {
+        expect(
+          selection({
+            ...context,
+            originCourseIds: ["est", "ia", "red", "ia"],
+          }),
+        ).toMatchObject({ withoutBlock: 0 });
+      });
+
+      it.each([
+        ["deleted", null],
+        ["recreated", { ...context, id: "another" }],
+        ["different institution", { ...context, institutionId: "another" }],
+        ["edited at request time", { ...context, updatedAt: result.createdAt }],
+        [
+          "expanded later",
+          {
+            ...context,
+            originCourseIds: [...context.originCourseIds, "other"],
+            updatedAt: later,
+          },
+        ],
+        [
+          "emptied later",
+          { ...context, originCourseIds: [], updatedAt: later },
+        ],
+      ] satisfies [string, OriginCoverageInput["originContext"]][])(
+        "retains the reading without a count when the selection was %s",
+        (_, originContext) => {
+          expect(selection(originContext)).toEqual(
+            isPartial
+              ? { kind: "apagada", withoutBlock: null }
+              : { kind: "activa", citations: 3, withoutBlock: null },
+          );
+        },
+      );
+
+      it("keeps a missing historical block edition distinct from an uncovered course", () => {
+        const { editions } = input();
+        const snapshots = editions.map((e) =>
+          e.courseId === "est" ? { ...e, editionId: "new-edition-of-est" } : e,
+        );
+        expect(
+          motorPipeline(input({ analysis: result, editions: snapshots }))
+            ?.reading,
+        ).toMatchObject({ withoutBlock: null });
+      });
+    },
+  );
 });
