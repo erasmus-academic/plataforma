@@ -506,8 +506,21 @@ test("student launches an analysis, sees progress, reads verified evidence and d
     },
   });
   expect(updatedContextRes.status()).toBe(200);
+  // «Tus análisis» (block 5): one row per destination with its latest
+  // analysis; the name opens its Motor.
   await page.goto(ANALYSIS_PATH);
-  await page.getByRole("link", { name: "Ver análisis" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Tus análisis" }),
+  ).toBeVisible();
+  const listRow = page
+    .getByRole("listitem")
+    .filter({ hasText: scenario.destinationName });
+  await expect(listRow).toContainText("Completado");
+  await expect(listRow).toContainText("Fuera de tus destinos");
+  await checkAxe(page);
+  await listRow
+    .getByRole("link", { name: scenario.destinationName, exact: true })
+    .click();
   await expectPath(page, `${ANALYSIS_PATH}/${analysisId}`);
   await expect(
     reading.getByText("1 cita verificada", { exact: true }),
@@ -686,7 +699,9 @@ test("the partial reading keeps its evidence when the student deletes the select
   const deleted = await page.request.delete("/api/estudiante/contexto");
   expect(deleted.status()).toBe(200);
   await page.goto(ANALYSIS_PATH);
-  await page.getByRole("link", { name: "Ver análisis" }).click();
+  await page
+    .getByRole("link", { name: scenario.destinationName, exact: true })
+    .click();
   await expectPath(page, detailPath);
   await expect(reading.getByText("Sin IA", { exact: true })).toBeVisible();
   await expect(reading).not.toContainText(
