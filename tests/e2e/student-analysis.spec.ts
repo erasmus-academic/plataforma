@@ -418,6 +418,27 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   await expect(
     page.getByRole("link", { name: "Pasar a mi propuesta" }),
   ).toHaveAttribute("href", `/estudiante/propuestas?analysisId=${analysisId}`);
+  // «Cómo ha llegado el motor» with the figures the analysis stores (block 2).
+  const pipeline = page.getByRole("list", {
+    name: "Cómo ha llegado el motor a este resultado",
+  });
+  await expect(pipeline.getByRole("listitem")).toHaveCount(5);
+  await expect(pipeline).toContainText("2 guías");
+  const reading = pipeline
+    .getByRole("listitem")
+    .filter({ hasText: "Lectura y bloques" });
+  await expect(
+    reading.getByText("1 cita verificada · 0 asignaturas sin bloque", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(pipeline).toContainText(
+    "Sin cambios registrados en este análisis",
+  );
+  // The number of candidates is not stored, so that step shows none.
+  await expect(pipeline.getByRole("listitem").nth(1)).not.toContainText(
+    /\d+ candidatas/,
+  );
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Bloque 1", level: 3 }),
@@ -469,7 +490,15 @@ test("student launches an analysis, sees progress, reads verified evidence and d
     },
   });
   expect(updatedContextRes.status()).toBe(200);
-  await page.reload();
+  await page.goto(ANALYSIS_PATH);
+  await page.getByRole("link", { name: "Ver análisis" }).click();
+  await expectPath(page, `${ANALYSIS_PATH}/${analysisId}`);
+  await expect(
+    reading.getByText("1 cita verificada", { exact: true }),
+  ).toBeVisible();
+  await expect(reading).not.toContainText(
+    /\d+ (?:asignaturas? sin bloque|abstenci)/,
+  );
   await expect(
     page.getByRole("heading", {
       level: 1,
@@ -503,4 +532,79 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   } finally {
     await otherContext.close();
   }
+});
+
+test("the partial reading keeps its evidence when the student deletes the selection and returns", async ({
+  page,
+}, testInfo) => {
+  const scenario = await seedAnalysisScenario();
+  await signUpAndVerify(page, newEmail());
+  const saved = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.degreeId,
+      studyPlanId: scenario.studyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [
+        scenario.originGuide.courseId,
+        scenario.secondOriginGuide.courseId,
+      ],
+    },
+  });
+  expect(saved.status()).toBe(201);
+  const requested = await page.request.post("/api/estudiante/analisis", {
+    data: { destinationInstitutionId: scenario.destinationInstitutionId },
+  });
+  expect(requested.status()).toBe(201);
+  const { analysis } = await requested.json();
+  try {
+    await runDestinationAnalysis(analysis.id, {
+      aiPort: createAiPort({
+        adapter: new FakeAiAdapter(),
+        config: {
+          aiEnabled: false,
+          monthlyBudgetMicroEur: 0,
+          budgetWarningRatio: 0.8,
+        },
+      }),
+    });
+  } finally {
+    await closeDb();
+  }
+  const detailPath = `${ANALYSIS_PATH}/${analysis.id}`;
+  const pipeline = page.getByRole("list", {
+    name: "Cómo ha llegado el motor a este resultado",
+  });
+  const reading = pipeline
+    .getByRole("listitem")
+    .filter({ hasText: "Lectura y bloques" });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.goto(detailPath);
+      await expect(page.locator("html")).toHaveAttribute("lang", /^es(?:-|$)/);
+      const figure = reading.getByText("Sin IA · 1 asignatura sin bloque", {
+        exact: true,
+      });
+      await figure.scrollIntoViewIfNeeded();
+      await expect(figure).toBeInViewport();
+      await checkAxe(page);
+      await testInfo.attach(`motor-${width}-${colorScheme}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+    }
+  }
+  const deleted = await page.request.delete("/api/estudiante/contexto");
+  expect(deleted.status()).toBe(200);
+  await page.goto(ANALYSIS_PATH);
+  await page.getByRole("link", { name: "Ver análisis" }).click();
+  await expectPath(page, detailPath);
+  await expect(reading.getByText("Sin IA", { exact: true })).toBeVisible();
+  await expect(reading).not.toContainText(
+    /\d+ (?:asignaturas? sin bloque|abstenci)/,
+  );
 });

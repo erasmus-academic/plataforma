@@ -18,11 +18,7 @@ import {
 import type { ActiveMembership, Actor } from "@ea/identity";
 import { saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
-import {
-  getAnalysisMemory,
-  listAnalysisDependencies,
-  markCourseEditionSuperseded,
-} from "@ea/memory";
+import * as memory from "@ea/memory";
 import { saveStudentContext } from "@ea/mobility";
 import {
   type ConnectorExtractionProfile,
@@ -30,7 +26,7 @@ import {
   recordCaptureReview,
   registerSource,
 } from "@ea/sources";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { createHandlers } from "../../apps/worker/src/handlers.ts";
 import { closeSql, sql } from "./helpers.ts";
 
@@ -517,9 +513,11 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     ).toBe(true);
 
     // Partial memory record exists with its own partial fingerprint and dependencies.
-    const partialMemory = await getAnalysisMemory(partialRequest.analysis.id);
+    const partialMemory = await memory.getAnalysisMemory(
+      partialRequest.analysis.id,
+    );
     expect(partialMemory?.isPartial).toBe(true);
-    const partialDeps = await listAnalysisDependencies(
+    const partialDeps = await memory.listAnalysisDependencies(
       partialRequest.analysis.id,
     );
     expect(partialDeps.some((d) => d.dependencyKind === "course_edition")).toBe(
@@ -703,6 +701,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(activeAdapter.callCount).toBe(1);
 
     // 5. Negative authorization checks per actor (UserResource).
+    using eventReads = vi.spyOn(memory, "listInvalidationEvents");
     expect(
       await getDestinationAnalysis({ kind: "visitor" }, complete.id),
     ).toEqual({ ok: false, error: "unauthenticated" });
@@ -747,6 +746,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       ok: false,
       error: "forbidden",
     });
+    expect(eventReads).not.toHaveBeenCalled();
 
     // Tampered contextId or foreign ownerUserId on request/list is denied.
     expect(
@@ -760,7 +760,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     ).toEqual({ ok: false, error: "forbidden" });
 
     // 6. Memory invalidation transitions analysis view to needs_review.
-    await markCourseEditionSuperseded({
+    await memory.markCourseEditionSuperseded({
       previousEditionId: destAlgoPartA.editionId,
       newEditionId: randomUUID(),
       actorUserId: teamActorId,
@@ -770,6 +770,10 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       complete.id,
     );
     expect(afterInvalidation.ok).toBe(true);
+    expect(eventReads).toHaveBeenCalledExactlyOnceWith(
+      complete.id,
+      expect.anything(),
+    );
     if (afterInvalidation.ok) {
       expect(afterInvalidation.analysis.status).toBe("needs_review");
     }
