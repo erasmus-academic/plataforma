@@ -9,10 +9,15 @@ export function DestinationInterestToggle({
   destinationInstitutionId,
   offerId,
   interestId,
+  appearance = "button",
+  destination,
 }: {
   destinationInstitutionId: string;
   offerId: string | null;
   interestId: string | null;
+  /** «bookmark»: the Explorer's ribbon, named with the destination (M6-10). */
+  appearance?: "button" | "bookmark";
+  destination?: string;
 }) {
   const router = useRouter();
   const t = useTranslations("StudentComparison");
@@ -55,6 +60,43 @@ export function DestinationInterestToggle({
     : busy
       ? t("addingInterest")
       : t("addInterest");
+
+  if (appearance === "bookmark")
+    return (
+      <span className="flex flex-col items-center">
+        <button
+          type="button"
+          onClick={handleClick}
+          disabled={busy}
+          aria-pressed={interestId !== null}
+          aria-label={t(
+            interestId ? "removeInterestNamed" : "addInterestNamed",
+            {
+              destination: destination ?? "",
+            },
+          )}
+          className="flex size-10 items-center justify-center rounded-md text-accent-text hover:bg-background disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <svg width="16" height="21" viewBox="0 0 30 40" aria-hidden="true">
+            <path
+              d="M2 3a3 3 0 0 1 3-3h15l8 8v31l-13-8.4L2 39z"
+              fill={interestId ? "currentColor" : "none"}
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+            />
+            {interestId ? (
+              <path d="M20 0l8 8h-6a2 2 0 0 1-2-2z" fill="var(--color-gold)" />
+            ) : null}
+          </svg>
+        </button>
+        {error ? (
+          <span role="alert" className="sr-only">
+            {error}
+          </span>
+        ) : null}
+      </span>
+    );
 
   return (
     <div className="space-y-1">
