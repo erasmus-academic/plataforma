@@ -152,3 +152,21 @@ export async function activateMfa(page: Page) {
   await page.getByRole("button", { name: "Confirmar y activar" }).click();
   await page.getByRole("button", { name: "Ya los he guardado" }).click();
 }
+
+/**
+ * Waits until the finite animations of the page have finished, so axe
+ * measures colours as they end up and not halfway through a fade (the
+ * evidence of the home and the detail of the Motor fade in). Infinite ones,
+ * such as skeletons, are not waited for.
+ */
+export async function waitForAnimations(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (a) =>
+          a.playState !== "running" ||
+          a.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+      ),
+  );
+}
