@@ -11,7 +11,13 @@ import {
   latestCaptureReviewQuery,
   listCaptureReviews,
 } from "./repository.ts";
-import { capture, extraction, fetchAttempt, source } from "./schema.ts";
+import {
+  capture,
+  extraction,
+  fetchAttempt,
+  privateCourseCard,
+  source,
+} from "./schema.ts";
 
 export function listSourceSummaries() {
   const db = getDb();
@@ -45,7 +51,7 @@ export function listSourceSummaries() {
 
 function latestExtractedFields() {
   return getDb()
-    .select({ fields: extraction.extractedFields })
+    .select({ id: extraction.id, fields: extraction.extractedFields })
     .from(extraction)
     .where(eq(extraction.captureId, capture.id))
     .orderBy(desc(extraction.extractedAt), desc(extraction.id))
@@ -79,7 +85,31 @@ export function listReviewQueue() {
     .orderBy(asc(capture.capturedAt), asc(capture.id));
 }
 
-export async function getReviewDetail(captureId: string) {
+/** Closed captures stay out of the action queue. Their private cards remain
+ * discoverable, including after a later extraction of an already reviewed PDF. */
+export function listClosedPrivateCatalogues() {
+  const db = getDb();
+  const latest = latestExtractedFields();
+  const review = latestCaptureReviewQuery(db);
+  return db
+    .select({
+      id: capture.id,
+      url: capture.sourceUrl,
+      capturedAt: capture.capturedAt,
+    })
+    .from(capture)
+    .innerJoinLateral(latest, sql`true`)
+    .innerJoinLateral(review, sql`true`)
+    .where(
+      and(
+        or(eq(review.decision, "published"), eq(review.decision, "rejected")),
+        sql`exists (select 1 from ${privateCourseCard} where ${privateCourseCard.extractionId} = ${latest.id})`,
+      ),
+    )
+    .orderBy(desc(capture.capturedAt), asc(capture.id));
+}
+
+export async function getReviewDetail(captureId: string, cardCode?: string) {
   return getDb().transaction(
     async (tx) => {
       const [record] = await tx
@@ -95,12 +125,37 @@ export async function getReviewDetail(captureId: string) {
         );
       if (!record) return null;
       const latest = await getLatestExtractionForCapture(captureId, tx);
+      const cards = latest?.qualityReport.privateCourseCatalogue
+        ? await tx
+            .select({
+              code: privateCourseCard.code,
+              title: privateCourseCard.title,
+            })
+            .from(privateCourseCard)
+            .where(eq(privateCourseCard.extractionId, latest.id))
+            .orderBy(asc(privateCourseCard.code))
+        : [];
+      const [card] =
+        cardCode && latest?.qualityReport.privateCourseCatalogue
+          ? await tx
+              .select()
+              .from(privateCourseCard)
+              .where(
+                and(
+                  eq(privateCourseCard.extractionId, latest.id),
+                  eq(privateCourseCard.code, cardCode),
+                ),
+              )
+          : [];
+      if (cardCode !== undefined && !card) return null;
       const fragments = latest
         ? await listFragmentsForExtraction(latest.id, tx)
         : [];
       return {
         ...record,
         extraction: latest,
+        cards,
+        card: card ?? null,
         fragments: fragments.map(({ locator, ...fragment }) => ({
           ...fragment,
           // Source HTML IDs can contain personal identifiers. Keep the clean

@@ -3,6 +3,7 @@ import { listPublicInstitutions, listStudyPlanLabels } from "@ea/institutions";
 import {
   getReviewDetail,
   getReviewOriginalStatus,
+  listClosedPrivateCatalogues,
   listReviewQueue,
 } from "@ea/sources";
 import Link from "next/link";
@@ -11,6 +12,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { requireAccess } from "../../../lib/access";
 import { publicSourceLink } from "../source-link";
 import { isCaptureId } from "./capture-id";
+import { CourseCards } from "./course-cards";
 import { ReviewExtraction } from "./extraction";
 import { PublishReviewForm, ReviewNoteForm } from "./review-forms";
 
@@ -42,10 +44,11 @@ async function SelectedCapture({
   institution: string;
 }) {
   const decision = detail.reviews[0]?.decision ?? "pending";
+  const catalogue = detail.extraction?.qualityReport.privateCourseCatalogue;
   const reviewable = decision === "pending" || decision === "in_review";
   const [original, plans, t, common, format] = await Promise.all([
     getReviewOriginalStatus(captureId),
-    canPublish && reviewable && detail.extraction
+    canPublish && reviewable && detail.extraction && !catalogue
       ? listStudyPlanLabels(detail.institutionId)
       : [],
     getTranslations("ReviewQueue"),
@@ -82,10 +85,18 @@ async function SelectedCapture({
         </p>
       )}
       <div className="grid gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <ReviewExtraction
-          extraction={detail.extraction}
-          fragments={detail.fragments}
-        />
+        {catalogue ? (
+          <CourseCards
+            captureId={captureId}
+            cards={detail.cards}
+            card={detail.card}
+          />
+        ) : (
+          <ReviewExtraction
+            extraction={detail.extraction}
+            fragments={detail.fragments}
+          />
+        )}
         <section
           aria-labelledby="original-heading"
           className="self-start space-y-3 rounded-md border p-4 text-sm"
@@ -128,13 +139,14 @@ async function SelectedCapture({
           )}
         </section>
       </div>
-      {reviewable && (
+      {reviewable && !detail.card && (
         <div className="grid gap-5 border-y py-5">
           <ReviewNoteForm
             captureId={captureId}
             extractionId={detail.extraction?.id ?? null}
           />
           {canPublish &&
+            !catalogue &&
             (detail.extraction ? (
               <PublishReviewForm
                 captureId={captureId}
@@ -197,16 +209,26 @@ export default async function ReviewPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const actor = await requireAccess("team.catalog.review", path);
-  const { captura: captureId, resultado } = await searchParams;
+  const { captura: captureId, ficha: cardCode, resultado } = await searchParams;
   if (captureId !== undefined && !isCaptureId(captureId)) notFound();
-  const [queue, detail, institutions, t, common, format] = await Promise.all([
-    listReviewQueue(),
-    captureId ? getReviewDetail(captureId) : null,
-    listPublicInstitutions(),
-    getTranslations("ReviewQueue"),
-    getTranslations("ReviewCommon"),
-    getFormatter(),
-  ]);
+  if (
+    cardCode !== undefined &&
+    (!captureId ||
+      typeof cardCode !== "string" ||
+      !cardCode.length ||
+      cardCode.length > 64)
+  )
+    notFound();
+  const [queue, closedCatalogues, detail, institutions, t, common, format] =
+    await Promise.all([
+      listReviewQueue(),
+      listClosedPrivateCatalogues(),
+      captureId ? getReviewDetail(captureId, cardCode) : null,
+      listPublicInstitutions(),
+      getTranslations("ReviewQueue"),
+      getTranslations("ReviewCommon"),
+      getFormatter(),
+    ]);
   if (captureId && !detail) notFound();
   const names = new Map(institutions.map(({ id, name }) => [id, name]));
   const canPublish = authorize(
@@ -256,6 +278,29 @@ export default async function ReviewPage({
           )}
         </ul>
       </section>
+      {closedCatalogues.length > 0 && (
+        <section aria-labelledby="closed-catalogues">
+          <h2 id="closed-catalogues" className="text-xl font-semibold">
+            {t("closedCatalogues")}
+          </h2>
+          <ul>
+            {closedCatalogues.map((catalogue) => (
+              <li key={catalogue.id}>
+                <Link
+                  prefetch={false}
+                  className="break-all underline"
+                  href={`${path}?captura=${catalogue.id}#course-cards`}
+                >
+                  {catalogue.url} ·{" "}
+                  {format.dateTime(catalogue.capturedAt, {
+                    dateStyle: "medium",
+                  })}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {captureId && detail && (
         <SelectedCapture
           key={captureId}
