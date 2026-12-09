@@ -4,6 +4,7 @@ import {
   getProposalDraft,
   saveProposalDraft,
 } from "@ea/mobility";
+import { honestDraftBody } from "../../../../../estudiante/propuestas/honest-status-service";
 
 const PRIVATE_HEADERS = {
   "cache-control": "private, no-store",
@@ -80,7 +81,12 @@ export async function PUT(
   } catch {
     return jsonError("invalid", 400);
   }
-  const result = await saveProposalDraft(actor, body, { draftId });
+  // A student never chooses a block's status (M6-11, decision 4).
+  const result = await saveProposalDraft(
+    actor,
+    await honestDraftBody(actor, body),
+    { draftId },
+  );
   if (!result.ok) {
     if (result.error === "conflict") {
       return jsonError("conflict", 409, {
