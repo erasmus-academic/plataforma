@@ -77,6 +77,7 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
   it("parses URJC subject XML and mostrarGuias status HTML cleanly", () => {
     const xml = `<?xml version="1.0" encoding="ISO-8859-1"?>
       <asignaturas>
+        <asignatura cod='Todas'>Todas</asignatura>
         <asignatura cod='2034030'>CALIDAD DEL SOFTWARE &amp; PRUEBAS</asignatura>
         <asignatura cod="2034031">ARQUITECTURA DEL SOFTWARE</asignatura>
         <asignatura cod='2034030'>DUPLICADA</asignatura>
@@ -276,6 +277,217 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
     expect(output.fields.contents).toContain("Modelo relacional");
     expect(JSON.stringify(output.document)).not.toContain("615737c54f3ee12b");
     expect(JSON.stringify(output.document)).not.toContain("Fecha firma");
+  });
+
+  it("extracts live-shaped URJC cover-page title and sourceUrl code when the PDF omits code/title labels and strips Vicerrectorado page footers (FU-01)", async () => {
+    const buildLiveCoverPdf = (signatureTimestamp: string, hash: string) =>
+      buildSyntheticPdf({
+        pages: [
+          [
+            "GUÍA DOCENTE",
+            "ANÁLISIS E INGENIERÍA DE REQUISITOS FICTICIA",
+            "GRADO EN INGENIERÍA DEL SOFTWARE",
+            "CURSO 2026-27",
+            `Q2803011B UNIVERSIDAD REY JUAN CARLOSFecha firma: ${signatureTimestamp} | Hash: ${hash}.`,
+            "Fecha de publicación: 30-06-2026",
+            "Vicerrectorado de Calidad, Títulaciones y Enseñanzas Propias",
+          ],
+          [
+            "ANÁLISIS E INGENIERÍA DE REQUISITOS FICTICIA",
+            "I.-Identificación de la Asignatura",
+            "Tipo OBLIGATORIA",
+            "Período de impartición 2 curso, 2Q semestre",
+            "Nº de créditos 6",
+            "Idioma en el que se imparte Castellano",
+            "III.-Resultados de Aprendizaje",
+            "CG01. Concebir y planificar sistemas software ficticios.",
+            "IV.-Contenido",
+            "IV.A.-Temario de la asignatura",
+            "Tema 1. Fundamentos de ingeniería de requisitos ficticios.",
+            `Q2803011B UNIVERSIDAD REY JUAN CARLOSFecha firma: ${signatureTimestamp} | Hash: ${hash}.`,
+            "Vicerrectorado de Calidad, Títulaciones y Enseñanzas Propias Página 2",
+          ],
+          [
+            "IX.-Profesorado",
+            "Nombre y apellidos: Prof. Docente Ficticio URJC",
+            "Correo electrónico: docente.ficticio@urjc.test",
+            `Q2803011B UNIVERSIDAD REY JUAN CARLOSFecha firma: ${signatureTimestamp} | Hash: ${hash}.`,
+            "Vicerrectorado de Calidad, Títulaciones y Enseñanzas Propias Página 3",
+          ],
+        ],
+      });
+
+    const pdf1 = buildLiveCoverPdf(
+      "09/12/2026 01:40",
+      "11111111222222223333333344444444",
+    );
+    const pdf2 = buildLiveCoverPdf(
+      "09/12/2026 01:45",
+      "55555555666666667777777788888888",
+    );
+    const canonicalUrl = buildUrjcGuideUrl({
+      academicYear: "2026-27",
+      planCode: "2034",
+      subjectCode: "2034016",
+    });
+
+    const output = await extractDocument(
+      {
+        bytes: pdf1,
+        contentType: "application/pdf;charset=UTF-8",
+        sourceUrl: canonicalUrl,
+      },
+      urjcExtractionProfile,
+    );
+
+    expect(output.fields.code).toBe("2034016");
+    expect(output.fields.title).toBe(
+      "ANÁLISIS E INGENIERÍA DE REQUISITOS FICTICIA",
+    );
+    expect(output.fields.credits).toEqual({
+      value: "6",
+      system: "ECTS",
+      raw: "6",
+    });
+    expect(output.fields.period).toBe("2 curso, 2Q semestre");
+    expect(output.fields.languages).toEqual(["Castellano"]);
+    expect(output.fields.learningOutcomes).toContain("CG01.");
+    expect(output.fields.contents).toContain("Tema 1.");
+    expect(output.qualityReport.needsReview).toBe(false);
+    expect(output.qualityReport.missingFields).toEqual([]);
+    expect(output.qualityReport.doubtfulFields).toEqual([]);
+
+    const codeFrag = output.fragments.find((f) => f.field === "code");
+    expect(codeFrag).toMatchObject({
+      field: "code",
+      text: "2034016",
+      locator: {
+        page: null,
+        section: "source_url",
+        selector: "query:txtAsignatura",
+      },
+    });
+    const titleFrag = output.fragments.find((f) => f.field === "title");
+    expect(titleFrag).toMatchObject({
+      field: "title",
+      text: "ANÁLISIS E INGENIERÍA DE REQUISITOS FICTICIA",
+      locator: {
+        page: 1,
+        section: "GUÍA DOCENTE",
+      },
+    });
+
+    const serialized = JSON.stringify({
+      fields: output.fields,
+      fragments: output.fragments,
+      document: output.document,
+    });
+    for (const forbidden of [
+      "Página 2",
+      "Página 3",
+      "Fecha firma",
+      "1111111122222222",
+      "IX.-Profesorado",
+      "Docente Ficticio URJC",
+      "docente.ficticio@urjc.test",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+
+    // Wildcard sourceUrl parameter ("Todas") must never be accepted as a course code.
+    const wildcardOutput = await extractDocument(
+      {
+        bytes: pdf1,
+        contentType: "application/pdf",
+        sourceUrl: buildUrjcGuideUrl({
+          academicYear: "2026-27",
+          planCode: "2034",
+          subjectCode: "Todas",
+        }),
+      },
+      urjcExtractionProfile,
+    );
+    expect(wildcardOutput.fields.code).toBeNull();
+    expect(wildcardOutput.qualityReport.needsReview).toBe(true);
+    expect(wildcardOutput.qualityReport.missingFields).toContain("code");
+
+    // AR-13 dedup remains deterministic across differently signed downloads.
+    const fp1 = await computeFingerprints(
+      { bytes: pdf1, contentType: "application/pdf", url: canonicalUrl },
+      urjcPdfNormalizer,
+    );
+    const fp2 = await computeFingerprints(
+      { bytes: pdf2, contentType: "application/pdf", url: canonicalUrl },
+      urjcPdfNormalizer,
+    );
+    expect(fp1.fileSha256).not.toBe(fp2.fileSha256);
+    expect(fp1.normalizedTextSha256).toBe(fp2.normalizedTextSha256);
+    expect(fp1.normalizerVersion).toBe(URJC_NORMALIZER_VERSION);
+  });
+
+  it("normalizes a wrapped two-line URJC cover title into a single-line field while keeping literal page-1 fragment text (FU-01)", async () => {
+    const wrappedTitlePdf = buildSyntheticPdf({
+      pages: [
+        [
+          "GUÍA DOCENTE",
+          "PROGRAMACIÓN DECLARATIVA Y",
+          "CONCURRENTE FICTICIA",
+          "GRADO EN INGENIERÍA DEL SOFTWARE",
+          "CURSO 2026-27",
+          "Fecha de publicación: 30-06-2026",
+        ],
+        [
+          "I.-Identificación de la Asignatura",
+          "Tipo OBLIGATORIA",
+          "Período de impartición 3 curso, 2Q semestre",
+          "Nº de créditos 6",
+          "Idioma en el que se imparte Castellano",
+          "IV.-Contenido",
+          "Tema 1. Concurrencia, actores y programación funcional ficticia.",
+        ],
+      ],
+    });
+
+    const canonicalUrl = buildUrjcGuideUrl({
+      academicYear: "2026-27",
+      planCode: "2034",
+      subjectCode: "2034031",
+    });
+
+    const output = await extractDocument(
+      {
+        bytes: wrappedTitlePdf,
+        contentType: "application/pdf",
+        sourceUrl: canonicalUrl,
+      },
+      urjcExtractionProfile,
+    );
+
+    expect(output.fields.code).toBe("2034031");
+    expect(output.fields.title).toBe(
+      "PROGRAMACIÓN DECLARATIVA Y CONCURRENTE FICTICIA",
+    );
+    expect(output.qualityReport.needsReview).toBe(false);
+
+    const titleFrag = output.fragments.find((f) => f.field === "title");
+    expect(titleFrag).toMatchObject({
+      field: "title",
+      text: "PROGRAMACIÓN DECLARATIVA Y\nCONCURRENTE FICTICIA",
+      locator: {
+        page: 1,
+        section: "GUÍA DOCENTE",
+        startOffset: 0,
+      },
+    });
+    const coverSection = output.document.sections.find(
+      (s) => s.page === 1 && s.heading === "GUÍA DOCENTE",
+    );
+    expect(
+      coverSection?.text.slice(
+        titleFrag?.locator.startOffset ?? 0,
+        titleFrag?.locator.endOffset ?? 0,
+      ),
+    ).toBe(titleFrag?.text);
   });
 });
 
