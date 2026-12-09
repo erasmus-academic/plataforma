@@ -295,6 +295,9 @@ export function ProposalDraftEditor({
       setSavedJson(JSON.stringify(payload));
       setConflictRevision(null);
       setStatusMessage(t("savedStatus", { revision: nextRevision }));
+      // The frame's balance and the checks are computed on the saved draft.
+      setRemoved(null);
+      router.refresh();
     } catch {
       setErrors(errorFor(undefined));
     } finally {

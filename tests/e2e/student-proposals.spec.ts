@@ -323,6 +323,14 @@ test("student creates, edits, saves with conflict handling, versions, exports an
 
   await page.getByRole("button", { name: "Guardar borrador" }).click();
   await expect(page.getByText("Borrador guardado. Revisión 2.")).toBeVisible();
+  // «Comprobaciones» (block 3) follow the saved draft: one block, no course
+  // twice, and the open doubt just added.
+  const checksPanel = page.getByRole("region", { name: "Comprobaciones" });
+  await expect(checksPanel).toContainText(
+    "Sin doble conteo: ninguna asignatura de origen aparece en dos bloques.",
+  );
+  await expect(checksPanel).toContainText("Dudas abiertas: 1 por resolver.");
+  await expect(checksPanel).toContainText("Créditos por bloque:");
   await expect(page.getByTestId("draft-revision")).toHaveText("Revisión 2");
   await checkAxe(page);
 
