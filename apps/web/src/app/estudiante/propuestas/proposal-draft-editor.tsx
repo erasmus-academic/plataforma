@@ -9,7 +9,7 @@ import type {
 } from "@ea/mobility";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import {
   FormErrorSummary,
   type FormErrors,
@@ -29,6 +29,7 @@ import {
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import { BlockStatusBadge } from "../analisis/status-badge";
+import { setDraftDirty } from "./_frame/draft-dirty";
 import {
   BLOCK_STATUS_OPTIONS,
   PERIOD_OPTIONS,
@@ -180,10 +181,6 @@ export function ProposalDraftEditor({
     setStatusMessage("");
   }
 
-  const [savingVersion, setSavingVersion] = useState(false);
-  const [versionError, setVersionError] = useState<string | null>(null);
-  const versionKey = useRef<string | null>(null);
-
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -196,7 +193,13 @@ export function ProposalDraftEditor({
 
   const payload = toPayload({ title, academicYear, period, blocks, doubts });
   const dirty = JSON.stringify(payload) !== savedJson;
-  const busy = saving || savingVersion || deleting;
+  const busy = saving || deleting;
+
+  // The frame's «Guardar como versión» waits for these changes (M6-11).
+  useEffect(() => {
+    setDraftDirty(dirty);
+  }, [dirty]);
+  useEffect(() => () => setDraftDirty(false), []);
 
   function updateBlock(id: string, change: Partial<ProposalBlock>) {
     setBlocks((current) =>
@@ -312,43 +315,6 @@ export function ProposalDraftEditor({
       setErrors(errorFor(undefined));
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleSaveVersion() {
-    if (busy || dirty) return;
-    setSavingVersion(true);
-    setVersionError(null);
-    setStatusMessage("");
-    versionKey.current ??= crypto.randomUUID();
-    try {
-      const response = await fetch("/api/estudiante/propuestas/versiones", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          draftId: draft.id,
-          idempotencyKey: versionKey.current,
-        }),
-      });
-      const result = (await response.json().catch(() => null)) as {
-        version?: { versionNumber?: number };
-      } | null;
-      if (
-        (response.status !== 200 && response.status !== 201) ||
-        typeof result?.version?.versionNumber !== "number"
-      ) {
-        setVersionError(t("versionError"));
-        return;
-      }
-      versionKey.current = null;
-      setStatusMessage(
-        t("versionSaved", { number: result.version.versionNumber }),
-      );
-      router.refresh();
-    } catch {
-      setVersionError(t("versionError"));
-    } finally {
-      setSavingVersion(false);
     }
   }
 
@@ -792,35 +758,6 @@ export function ProposalDraftEditor({
               {t("addBlockUnavailable")}
             </p>
           )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("saveVersionHeading")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            {t("saveVersionDescription")}
-          </p>
-          {dirty ? (
-            <p id="save-version-needs-save" className="text-sm">
-              {t("saveVersionNeedsSave")}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            onClick={handleSaveVersion}
-            disabled={busy || dirty}
-            aria-describedby={dirty ? "save-version-needs-save" : undefined}
-          >
-            {savingVersion ? t("savingVersion") : t("saveVersion")}
-          </Button>
-          {versionError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {versionError}
-            </p>
-          ) : null}
         </CardContent>
       </Card>
 
