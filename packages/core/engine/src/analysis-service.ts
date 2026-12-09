@@ -14,6 +14,7 @@ import {
   computeAnalysisFingerprint,
   findReusableAnalysis,
   getAnalysisMemory,
+  listInvalidationEvents,
   registerAnalysisMemory,
 } from "@ea/memory";
 import {
@@ -1052,8 +1053,20 @@ export async function getDestinationAnalysis(
     return { ok: false, error: decision.reason };
   }
 
-  const detail = await hydrateAnalysisDetail(row, executor);
-  const memoryRecord = await getAnalysisMemory(row.id, executor);
+  const [hydrated, memoryRecord, events] = await Promise.all([
+    hydrateAnalysisDetail(row, executor),
+    getAnalysisMemory(row.id, executor),
+    listInvalidationEvents(row.id, executor),
+  ]);
+  const detail = {
+    ...hydrated,
+    changes: events.map((e) => ({
+      kind: e.triggerKind,
+      previousVersionId: e.previousVersionId,
+      newVersionId: e.newVersionId,
+      at: e.createdAt,
+    })),
+  };
   if (memoryRecord?.reviewStatus === "needs_review") {
     return {
       ok: true,

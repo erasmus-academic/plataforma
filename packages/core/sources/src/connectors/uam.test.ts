@@ -400,6 +400,208 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     expect(fp1.normalizedTextSha256).toBe(fp2.normalizedTextSha256);
     expect(fp1.normalizerVersion).toBe(UAM_NORMALIZER_VERSION);
   });
+
+  it("extracts and normalizes live-shaped UAM SIGMA Bootstrap #pilles/#accordiones guides strictly from the Spanish tab (FU-02)", async () => {
+    const buildLiveShapedSigmaHtml = (options: {
+      englishNoise: string;
+      coordinatorName: string;
+    }) => {
+      const html = `<!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=ISO-8859-1">
+        <title>Guía Docente SIGMA Ficticia</title>
+      </head>
+      <body>
+        <div id="content">
+          <div id="pillen" class="tab-pane fade in ">
+            <div id="accordionen" class="panel-group">
+              <p>${options.englishNoise}</p>
+              <h2>99999 - WRONG ENGLISH MACHINE TRANSLATION</h2>
+              <div><h3>1.5. Semester</h3><p>Second semester (wrong)</p></div>
+              <div><h3>1.6. Number of ECTS credits</h3><p>99.0</p></div>
+              <div><h3>1.7. Language of instruction</h3><p>English</p></div>
+              <div><h3>1.13. Course contents</h3><p>Wrong English contents.</p></div>
+            </div>
+          </div>
+          <div id="pilles" class="tab-pane fade in active">
+            <div id="accordiones" class="panel-group">
+              <div><strong>Curso Académico:</strong> 2026/27</div>
+              <h2>Guía Docente</h2>
+              <h2><strong>20054 - ÁLGEBRA LINEAL FICTICIA</strong></h2>
+              <div>
+                <h3><strong>Información de la Guía Docente</strong></h3>
+                <p><strong>Código - Nombre:</strong> 20054 - ÁLGEBRA LINEAL FICTICIA</p>
+                <p><strong>Titulación:</strong> 771 - Graduado/a en Ciencia e Ingeniería de Datos</p>
+              </div>
+              <div><h3><strong>1. Detalles de la asignatura</strong></h3></div>
+              <div><h3><strong>1.1. Materia</strong></h3><p>Matemáticas</p></div>
+              <div><h3><strong>1.5. Semestre</strong></h3><p>Primer semestre</p></div>
+              <div><h3><strong>1.6. Número de créditos ECTS</strong></h3><p>6.0</p></div>
+              <div><h3><strong>1.7. Idioma</strong></h3><p>Español</p></div>
+              <div>
+                <h3><strong>1.11. Coordinador/a de la asignatura</strong></h3>
+                <div><a href="https://autoservicio.uam.es/paginas-blancas/ver?id=42">${options.coordinatorName}</a></div>
+              </div>
+              <div><h3><strong>1.12. Competencias y resultados del aprendizaje</strong></h3></div>
+              <div>
+                <h3><strong>1.12.1. Competencias / Resultados del proceso de formación y aprendizaje</strong></h3>
+                <p>CG1 - Resolver problemas matemáticos con rigor.</p>
+              </div>
+              <div>
+                <h3><strong>1.12.2. Resultados de aprendizaje</strong></h3>
+                <p>Aplicar espacios vectoriales y transformaciones lineales en ciencia de datos.</p>
+              </div>
+              <div>
+                <h3><strong>1.12.4. El uso de tecnologías de Inteligencia Artificial Generativa (IAGen) en esta asignatura</strong></h3>
+                <p>Política de uso de IAGen ficticia que no es un resultado de aprendizaje.</p>
+              </div>
+              <div>
+                <h3><strong>1.13. Contenidos del programa</strong></h3>
+                <p>Tema 1: Sistemas lineales, matrices y factorizaciones ortogonales.</p>
+                <p>Tema 2: Autovalores, autovectores y descomposición en valores singulares.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </body>
+      </html>`;
+      return new Uint8Array(Buffer.from(html, "latin1"));
+    };
+
+    const bytes1 = buildLiveShapedSigmaHtml({
+      englishNoise: "This is a non-sworn machine translation build A.",
+      coordinatorName: "Prof. Coordinador Ficticio Uno",
+    });
+    const bytes2 = buildLiveShapedSigmaHtml({
+      englishNoise: "This is a non-sworn machine translation build B.",
+      coordinatorName: "Dra. Coordinadora Ficticia Dos",
+    });
+
+    const output = await extractDocument(
+      { bytes: bytes1, contentType: "text/html; charset=ISO-8859-1" },
+      uamExtractionProfile,
+    );
+
+    expect(output.fields.code).toBe("20054");
+    expect(output.fields.title).toBe("ÁLGEBRA LINEAL FICTICIA");
+    expect(output.fields.credits).toEqual({
+      value: "6.0",
+      system: "ECTS",
+      raw: "6.0",
+    });
+    expect(output.fields.period).toBe("Primer semestre");
+    expect(output.fields.languages).toEqual(["Español"]);
+    expect(output.fields.learningOutcomes).toContain("CG1 - Resolver");
+    expect(output.fields.learningOutcomes).toContain("espacios vectoriales");
+    expect(output.fields.learningOutcomes).not.toContain("IAGen");
+    expect(output.fields.contents).toContain("factorizaciones ortogonales");
+    expect(output.qualityReport.needsReview).toBe(false);
+    expect(output.qualityReport.missingFields).toEqual([]);
+    expect(output.qualityReport.doubtfulFields).toEqual([]);
+    expect(output.fragments.length).toBeGreaterThanOrEqual(7);
+
+    const serialized = JSON.stringify({
+      fields: output.fields,
+      fragments: output.fragments,
+      document: output.document,
+    });
+    for (const forbidden of [
+      "WRONG ENGLISH",
+      "99999",
+      "99.0",
+      "English",
+      "non-sworn machine translation",
+      "Coordinador Ficticio Uno",
+      "paginas-blancas",
+      "1.11",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+
+    const fp1 = await computeFingerprints(
+      {
+        bytes: bytes1,
+        contentType: "text/html; charset=ISO-8859-1",
+        url: "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs",
+      },
+      uamHtmlNormalizer,
+    );
+    const fp2 = await computeFingerprints(
+      {
+        bytes: bytes2,
+        contentType: "text/html; charset=ISO-8859-1",
+        url: "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs",
+      },
+      uamHtmlNormalizer,
+    );
+
+    expect(fp1.fileSha256).not.toBe(fp2.fileSha256);
+    expect(fp1.normalizedTextSha256).toBe(fp2.normalizedTextSha256);
+    expect(fp1.normalizedTextSha256).not.toBe(fp1.fileSha256);
+    expect(fp1.normalizerVersion).toBe(UAM_NORMALIZER_VERSION);
+  });
+
+  it("strips nested teacher sub-tables inside the live 'Grupos de la asignatura e Idioma' column (FU-02, D18)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi"><input type="hidden" name="_anoAcademico" value="2026" /></form>
+      <input type="hidden" id="_numGrupos20054" value="711" />
+      <input type="hidden" id="_centroDesc20054" value="350" />
+      <input type="hidden" id="_estudioDesc20054" value="2061" />
+      <input type="hidden" id="_codigoPlan20054" value="771" />
+      <input type="hidden" id="_codigoCurso20054" value="1" />
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Centro</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>350</td>
+            <td>20054</td>
+            <td>ÁLGEBRA LINEAL FICTICIA</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table>
+                <tr>
+                  <td>711 - TEORÍA</td>
+                  <td>Primer semestre</td>
+                  <td>Prof. Docente Anidado Ficticio</td>
+                  <td>Castellano</td>
+                  <td></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026",
+      planCode: "771",
+    });
+
+    expect(parsed.droppedTeacherCells).toBe(1);
+    expect(parsed.guides).toHaveLength(1);
+    expect(parsed.guides[0]).toMatchObject({
+      code: "20054",
+      title: "ÁLGEBRA LINEAL FICTICIA",
+      credits: "6.0",
+      period: "Primer semestre",
+    });
+    expect(JSON.stringify(parsed)).not.toContain("Docente Anidado Ficticio");
+  });
 });
 
 describe("discoverUamGuides against a local simulated HTTP server (I1-09)", () => {
