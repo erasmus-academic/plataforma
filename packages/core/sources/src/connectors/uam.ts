@@ -398,6 +398,7 @@ function directRowCells(row: HTMLElement): HTMLElement[] {
 
 type HiddenInputsResult = {
   fields: Record<string, string>;
+  conflictingFields: Set<string>;
   hasConflict: boolean;
 };
 
@@ -406,7 +407,7 @@ function readHiddenInputs(
   options: { excludeTableRows?: boolean } = {},
 ): HiddenInputsResult {
   const fields: Record<string, string> = {};
-  let hasConflict = false;
+  const conflictingFields = new Set<string>();
   for (const input of container.querySelectorAll("input")) {
     if (options.excludeTableRows && input.closest("tr") !== null) continue;
     const type = (input.getAttribute("type") ?? "text").trim().toLowerCase();
@@ -424,14 +425,20 @@ function readHiddenInputs(
       uamExtractionProfile.pii,
     ).text;
     if (!cleaned) continue;
+    if (conflictingFields.has(name)) continue;
     const existing = fields[name];
     if (existing !== undefined && existing !== cleaned) {
-      hasConflict = true;
+      delete fields[name];
+      conflictingFields.add(name);
       continue;
     }
     fields[name] = cleaned;
   }
-  return { fields, hasConflict };
+  return {
+    fields,
+    conflictingFields,
+    hasConflict: conflictingFields.size > 0,
+  };
 }
 
 type ParsedSuffixedField = {
@@ -671,6 +678,23 @@ function resolveValidatedSuffixedFields(input: {
   return { ok: true, fields: merged };
 }
 
+function mergeCourseSpecificFields(
+  suffixedFields: Record<string, string>,
+  rowFormFields: Record<string, string>,
+  code: string,
+): { ok: true; fields: Record<string, string> } | { ok: false } {
+  const merged: Record<string, string> = { ...suffixedFields };
+  for (const [key, value] of Object.entries(rowFormFields)) {
+    const existing = merged[key];
+    if (existing !== undefined && existing !== value) {
+      return { ok: false };
+    }
+    merged[key] = value;
+  }
+  merged._codAsignatura = code;
+  return { ok: true, fields: merged };
+}
+
 function stripTeacherColumnsFromListing(root: HTMLElement): {
   droppedTeacherCells: number;
   rowScopedSuffixedByRow: Map<HTMLElement, SuffixedFieldBag>;
@@ -811,9 +835,15 @@ export function parseUamListingHtml(
         action.includes("mostrarpubguiadocas"))
     );
   });
-  const sharedFormFields = sharedForm
-    ? readHiddenInputs(sharedForm, { excludeTableRows: true }).fields
-    : {};
+  const sharedHidden = sharedForm
+    ? readHiddenInputs(sharedForm, { excludeTableRows: true })
+    : {
+        fields: {} as Record<string, string>,
+        conflictingFields: new Set<string>(),
+        hasConflict: false,
+      };
+  const sharedFormFields = sharedHidden.fields;
+  const sharedConflictingFields = sharedHidden.conflictingFields;
 
   const guides: UamDiscoveredGuide[] = [];
   const seenCodes = new Set<string>();
@@ -966,6 +996,27 @@ export function parseUamListingHtml(
       });
       if (!suffixedResolution.ok) continue;
 
+      // Reject the row if its two per-course sources (suffixed hidden fields
+      // and row-level form fields) disagree on any field for the same course.
+      const courseSpecific = mergeCourseSpecificFields(
+        suffixedResolution.fields,
+        rowFormFields,
+        code,
+      );
+      if (!courseSpecific.ok) continue;
+
+      // Never inherit an ambiguous field from the shared form; preserve rows
+      // that supply their own unambiguous value for every conflicting shared
+      // field, and fail closed on rows that would depend on it.
+      let dependsOnAmbiguousSharedField = false;
+      for (const conflictingField of sharedConflictingFields) {
+        if (courseSpecific.fields[conflictingField] === undefined) {
+          dependsOnAmbiguousSharedField = true;
+          break;
+        }
+      }
+      if (dependsOnAmbiguousSharedField) continue;
+
       seenCodes.add(code);
 
       const courseYear = cellTextFrom(cells, courseYearCol);
@@ -975,9 +1026,7 @@ export function parseUamListingHtml(
 
       const mergedFields: Record<string, string> = {
         ...sharedFormFields,
-        ...suffixedResolution.fields,
-        ...rowFormFields,
-        _codAsignatura: code,
+        ...courseSpecific.fields,
       };
       if (!mergedFields._anoAcademico && options.academicYear) {
         mergedFields._anoAcademico = toSigmaAcademicYear(options.academicYear);
