@@ -64,6 +64,7 @@ export {
   type AnalysisBlockDraft,
   type AnalysisBlockRecord,
   type AnalysisBlockStatus,
+  type AnalysisChangeRecord,
   type AnalysisClaimRecord,
   type AnalysisContextSummary,
   type AnalysisCreditAmount,

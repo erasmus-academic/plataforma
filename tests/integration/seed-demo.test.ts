@@ -1,4 +1,5 @@
 import { closeDb } from "@ea/db";
+import { getDestinationAnalysis } from "@ea/engine";
 import { getAuth, loadUserActorByEmail } from "@ea/identity";
 import { closeJobs } from "@ea/jobs";
 import { afterAll, describe, expect, it } from "vitest";
@@ -86,6 +87,27 @@ describe("seed:demo (M6-03b)", () => {
       expect.arrayContaining(["plazo", "guia_cambiada"]),
     );
     expect(home.nextStep.rule).toBe("plazo_cercano");
+
+    // The Motor reads what changed (M6-09): Brno's guide superseded an
+    // edition the analysis used; Bologna has no change.
+    const actor = await loadUserActorByEmail(email);
+    const brnoId = home.destinations[1]?.analysis?.id ?? "";
+    const brno = await getDestinationAnalysis(actor, brnoId);
+    if (!brno.ok) throw new Error(brno.error);
+    expect(brno.analysis.changes).toEqual([
+      expect.objectContaining({ kind: "course_edition_superseded" }),
+    ]);
+    // Written in the same marking, a few milliseconds apart.
+    expect(
+      Math.abs(
+        (brno.analysis.changes?.[0]?.at.getTime() ?? 0) -
+          (brno.analysis.reviewMarkedAt?.getTime() ?? 0),
+      ),
+    ).toBeLessThan(1_000);
+    const boId = home.destinations[0]?.analysis?.id ?? "";
+    const bologna2 = await getDestinationAnalysis(actor, boId);
+    if (!bologna2.ok) throw new Error(bologna2.error);
+    expect(bologna2.analysis.changes).toEqual([]);
 
     // Focus on the last completed analysis: Bologna, with its proposal.
     expect(home.focus.destinationId).toBe(bo);
