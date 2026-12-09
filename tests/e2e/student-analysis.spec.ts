@@ -15,6 +15,7 @@ import {
   runDestinationAnalysis,
 } from "@ea/engine";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
+import { markAffectedAnalysesForReview } from "@ea/memory";
 import {
   type ConnectorExtractionProfile,
   extractCapture,
@@ -521,6 +522,46 @@ test("student launches an analysis, sees progress, reads verified evidence and d
       exact: true,
     }),
   ).toBeVisible();
+
+  // A new version of the destination guide puts the analysis under review
+  // (block 4): the band names the guide, the block is marked «A revisar»,
+  // its timeline shows the change and it can no longer be added.
+  try {
+    await markAffectedAnalysesForReview({
+      triggerKind: "course_edition_superseded",
+      previousVersionId: scenario.destGuide.editionId,
+      newVersionId: randomUUID(),
+      reason: "e2e: guía de destino actualizada",
+      actorUserId: "e2e",
+    });
+  } finally {
+    await closeDb();
+  }
+  await page.reload();
+  const band = page.locator("section[aria-labelledby=revision]");
+  await expect(band).toContainText(
+    `La guía de Database Systems E2E, de ${scenario.destinationName}, cambió el`,
+  );
+  const reviewRows = page
+    .getByRole("list", {
+      name: `Bloques y asignaturas de ${scenario.destinationName}`,
+    })
+    .getByRole("link");
+  await expect(reviewRows.first()).toContainText("A revisar");
+  const reviewDetail = page.locator("section[aria-labelledby=detalle]");
+  await expect(
+    reviewDetail.getByRole("heading", { name: "Cambios en el tiempo" }),
+  ).toBeVisible();
+  await expect(reviewDetail).toContainText(
+    "Cambio en destino: la guía de Database Systems E2E tiene una versión nueva.",
+  );
+  await expect(
+    reviewDetail.getByRole("button", { name: /propuesta/ }),
+  ).toHaveCount(0);
+  await expect(reviewDetail).toContainText(
+    "Vuelve a analizarlo antes de añadir este bloque.",
+  );
+  await checkAxe(page);
 
   // Negative actor: another student gets homogeneous 403 on foreign and nonexistent IDs.
   const otherContext = await browser.newContext();
