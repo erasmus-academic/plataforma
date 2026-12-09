@@ -20,6 +20,7 @@ import {
   fetchRegisteredSourceWithConnector,
   getLatestCaptureReview,
   getLatestExtractionForCapture,
+  getReviewDetail,
   HostRateLimiter,
   JONKOPING_CONNECTOR_ID,
   JONKOPING_CREDIT_SYSTEM,
@@ -40,6 +41,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHandlers } from "../../apps/worker/src/handlers.ts";
 import { buildSyntheticPdf } from "../../packages/core/sources/src/extraction/test-pdf.ts";
+import { buildPrivateCataloguePdf } from "../fixtures/private-course-cards.ts";
 import { closeSql } from "./helpers.ts";
 
 type RouteHandler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -453,6 +455,45 @@ describe("Destination connectors FU-03..FU-10 and worker fetch/extract pipeline 
     expect(pazExt?.piiRemovedCount).toBeGreaterThanOrEqual(2);
     const pazReview = await getLatestCaptureReview(pazCapId);
     expect(pazReview?.decision).toBe("in_review");
+  });
+
+  it("FU-06 chains a single local PDF download to independently readable private evidence", async () => {
+    routes.clear();
+    routes.set("/robots.txt", (_req, res) =>
+      res.end("User-agent: *\nAllow: /"),
+    );
+    routes.set("/annual.pdf", (_req, res) => {
+      res.writeHead(200, { "content-type": "application/pdf" });
+      res.end(Buffer.from(buildPrivateCataloguePdf()));
+    });
+    const files = getCaptureFileStore({
+      FILES_DRIVER: "local",
+      FILES_LOCAL_DIR: filesDir,
+    });
+    const source = await registerSource({
+      institutionId: randomUUID(),
+      connector: PAZMANY_CONNECTOR_ID,
+      url: `${serverUrl}/annual.pdf`,
+      kind: "pdf",
+      allowPrivateAddresses: true,
+    });
+    const handlers = createHandlers({
+      sourceFetch: { files, allowPrivateAddresses: true, ...virtualClock() },
+      sourceExtract: { files },
+    });
+    await enqueue(sourceFetchJob, { sourceId: source.id });
+    await drain(handlers, { pollIntervalMs: 25 });
+    const captures = await listCapturesForSource(source.id);
+    expect(captures).toHaveLength(1);
+    const id = captures[0]?.id ?? "";
+    expect((await getReviewDetail(id))?.cards.map((c) => c.code)).toEqual([
+      "X-SYN-A",
+      "X-SYN-B",
+    ]);
+    expect((await getReviewDetail(id, "X-SYN-A"))?.card?.quotes).toContainEqual(
+      { field: "contents", page: 14, text: "Contenido exclusivo alfa." },
+    );
+    expect((await getLatestCaptureReview(id))?.decision).toBe("in_review");
   });
 
   it("FU-03 Brno, FU-07 AGH, FU-08 TU Dresden and FU-10 Lodz execute cleanly through worker fetch + extract", async () => {
