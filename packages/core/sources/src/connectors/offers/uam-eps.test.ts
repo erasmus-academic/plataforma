@@ -249,6 +249,20 @@ describe("UAM EPS landing HTML discovery (FU-11, offline local server)", () => {
     await closeServer();
   });
 
+  it("ignores the separate master-only workbook even in the requested academic year", () => {
+    const result = parseUamEpsLandingHtml(
+      `<a href="/eps/media/doc/offer-erasmus-master-2027-28.xlsx">Descargar</a>
+       <a href="/eps/media/doc/listado-destinos-convocatoria-2027-28.xlsx">Descargar</a>`,
+      { academicYear: "2027/28" },
+    );
+
+    expect(result.candidates).toHaveLength(1);
+    expect(result.selected?.url).toBe(
+      "https://www.uam.es/eps/media/doc/listado-destinos-convocatoria-2027-28.xlsx",
+    );
+    expect(result.status).toBe("matched");
+  });
+
   it("parses 2027/28 XLSX offer link, rejects stale 2026/27 edition and flags text/URL year conflicts", () => {
     const html2027 = `<!doctype html><html><body>
       <a href="/eps/media/doc/999/calendario-examenes.xlsx">Calendario exámenes</a>

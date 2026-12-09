@@ -132,8 +132,25 @@ export type FieldExtractionRule = {
   sectionHeadingPattern?: RegExp;
   /** Matches a key-value pair label or `Label: Value` line. */
   labelPattern?: RegExp;
+  /**
+   * Query parameter read exclusively from the raw query string of
+   * `ExtractionInput.sourceUrl` when the document omits an identifier.
+   *
+   * Locator offsets (`startOffset`, `endOffset`) always point inside that
+   * parameter's raw value in `sourceUrl` (the exact literal substring when
+   * unencoded, or the full raw percent-encoded value span when URL-encoded;
+   * never the path or another query key). Conflicting duplicate parameters
+   * fail closed and leave the field unasserted.
+   */
+  sourceUrlParam?: string;
   /** Optional regex applied to the matched text; capturing group 1 is returned if present. */
   valuePattern?: RegExp;
+  /**
+   * When true on a single-value field rule (such as a multi-line PDF cover
+   * title), collapses internal line breaks on the structured field value while
+   * preserving the literal fragment text and offsets.
+   */
+  collapseWhitespace?: boolean;
   /** Default credit system when the value omits an explicit unit (credits field only). */
   defaultCreditSystem?: string;
 };
@@ -195,6 +212,8 @@ export type ConnectorExtractionProfile = {
 export type ExtractionInput = {
   bytes: Uint8Array;
   contentType?: string | null;
+  /** Optional canonical capture URL for connectors whose official document omits a query-encoded identifier. */
+  sourceUrl?: string | null;
 };
 
 export type ExtractionOutput = {

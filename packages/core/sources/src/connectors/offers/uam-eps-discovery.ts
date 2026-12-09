@@ -17,6 +17,8 @@ export const UAM_EPS_OFFER_MIN_INTERVAL_SECONDS = 5;
 
 const OFFER_LINK_HINT_PATTERN =
   /\b(?:plazas|destinos|oferta|erasmus|convocatoria|listado|movilidad)\b/i;
+const MASTER_ONLY_FILENAME_PATTERN =
+  /(?:^|[/_-])m[aá]ster[-_]\d{4}[-_]\d{2,4}\.xlsx$/i;
 
 export type UamEpsDiscoveredOfferWorkbook = OfferDiscoveryCandidate & {
   readonly linkTextAcademicYear: string | null;
@@ -113,6 +115,9 @@ export function parseUamEpsLandingHtml(
         return resolved.pathname;
       }
     })();
+
+    // The EPS landing page also links a separate extraordinary master's offer.
+    if (MASTER_ONLY_FILENAME_PATTERN.test(decodedPathname)) continue;
 
     if (
       !OFFER_LINK_HINT_PATTERN.test(combinedLabel) &&

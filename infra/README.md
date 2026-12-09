@@ -46,6 +46,97 @@ Lanzamiento manual: pestaña Actions, flujo `deploy`, «Run workflow» sobre `ma
 
 Dar o quitar el rol de equipo en la nube: la persona se registra antes en la web y confirma su correo. Un propietario guarda su correo en el secreto `ADMIN_TARGET_EMAIL` del entorno `pruebas` (`gh secret set ADMIN_TARGET_EMAIL --env pruebas`) y lanza el flujo `admin-team-role` (Actions → «Run workflow», operación `grant` o `revoke`). El correo nunca aparece en el registro, que es público, y el flujo abre y cierra una regla temporal del cortafuegos para llegar a la base de datos.
 
+## Primera guía UAM en pruebas (I1-14)
+
+El equipo da de alta la universidad con su propia sesión y 2FA en `/equipo/instituciones`. Copia el UUID desde su enlace en `/catalogo`. Comprueba en SIGMA el plan, el curso y la asignatura, así como las condiciones de FU-02. Conserva la `guideUrl` exacta que devuelve el descubrimiento para esa asignatura en español. La ficha de alta y el estado de la primera muestra están en [#24](https://github.com/erasmust/plataforma/issues/24). [Condiciones de las fuentes](../docs/DECISIONES.md#fuentes)
+
+En una ventana coordinada, el operador ejecuta este bloque desde la raíz de la revisión desplegada, con Node 24, las dependencias instaladas y acceso autorizado a PostgreSQL de **pruebas**. La sesión debe tener ya configurada `DATABASE_URL` con el rol de aplicación `ea_app`. El comando usa la cola de ese entorno. La imagen del worker solo contiene su ejecutable compilado.
+
+```bash
+read -r -p 'UUID de la UAM en este entorno: ' INSTITUTION_ID
+read -r -p 'guideUrl de la guía seleccionada: ' GUIDE_URL
+export INSTITUTION_ID GUIDE_URL
+pnpm --filter @ea/worker exec node --import tsx --input-type=module <<'JS'
+import assert, { AssertionError } from "node:assert/strict";
+import { closeDb } from "@ea/db";
+import { listInstitutionsByIds } from "@ea/institutions";
+import { closeJobs, enqueue } from "@ea/jobs";
+import {
+  buildUamGuideUrl, listSourceSummaries, parseUamGuideUrl, registerSource,
+  sourceFetchJob, UAM_CONNECTOR_ID, UAM_LEGAL_NOTICE_URL, UAM_MIN_INTERVAL_SECONDS,
+} from "@ea/sources";
+
+try {
+  const { DATABASE_URL, INSTITUTION_ID, GUIDE_URL } = process.env;
+  assert(DATABASE_URL && new URL(DATABASE_URL).username === "ea_app", "Se necesita la conexión de ea_app.");
+  assert(INSTITUTION_ID, "Falta el UUID de la institución.");
+  const [issuer] = await listInstitutionsByIds([INSTITUTION_ID]);
+  const domain = url => new URL(url).hostname.replace(/^www\./, "");
+  assert(issuer && domain(issuer.website) === domain(UAM_LEGAL_NOTICE_URL),
+    "Comprueba el UUID y la web oficial de la UAM en el registro de este entorno.");
+  const guide = parseUamGuideUrl(GUIDE_URL);
+  assert(guide?.formFields.idiomaPais === "es.ES" && buildUamGuideUrl({ formFields: guide.formFields }) === GUIDE_URL,
+    "Usa la URL canónica del descubrimiento de FU-02 en español.");
+
+  let source;
+  let previous;
+  try {
+    source = await registerSource({
+      institutionId: INSTITUTION_ID, url: GUIDE_URL, kind: "html", connector: UAM_CONNECTOR_ID,
+      minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS, legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
+    });
+  } catch (error) {
+    if (error.cause?.code !== "23505") throw error;
+    previous = (await listSourceSummaries()).find(row => row.source.url === GUIDE_URL);
+    source = previous?.source;
+  }
+  assert(source?.institutionId === INSTITUTION_ID && source.kind === "html" && source.connector === UAM_CONNECTOR_ID,
+    "El registro existente no corresponde a esta institución y conector.");
+  assert(source.status === "active" && source.tdmReservation !== "reserved" && source.robotsStatus !== "disallowed"
+    && source.minIntervalSeconds >= UAM_MIN_INTERVAL_SECONDS && source.legalNoticeUrl === UAM_LEGAL_NOTICE_URL,
+    "Revisa las condiciones de la fuente en /equipo/fuentes.");
+  if (previous?.lastAttempt?.attemptedAt || previous?.captureCount) {
+    console.log({ sourceId: source.id, outcome: "already_attempted" });
+  } else {
+    const result = await enqueue(sourceFetchJob, { sourceId: source.id });
+    console.log({ sourceId: source.id, ...result });
+  }
+} catch (error) {
+  console.error(error instanceof AssertionError ? error.message : error.name);
+  process.exitCode = 1;
+} finally {
+  await closeJobs();
+  await closeDb();
+}
+JS
+```
+
+La URL es única en el registro. Si el proceso se interrumpe tras crearla, repetir el bloque recupera la misma fuente. `enqueued: true` devuelve el `jobId`. `duplicate` indica que la cola ya tiene un trabajo pendiente, activo o en reintento para ese `sourceId`. `already_attempted` indica que ya hay un intento o una captura y corresponde revisar su resultado en `/equipo/fuentes`.
+
+### Comprobar la captura y publicar la edición
+
+Anota el SHA realmente desplegado en pruebas. La corrección de la muestra SIGMA 20054 se sigue en [la PR #202](https://github.com/erasmust/plataforma/pull/202). Registra en [#19](https://github.com/erasmust/plataforma/issues/19) el resultado de la extracción real en esa revisión.
+
+1. Guarda el `sourceId` y el `jobId` de la primera ejecución. El worker procesa la cola en su ejecución programada. Si el equipo acuerda adelantarla, el operador puede usar el lanzamiento manual descrito en [Despliegue](#despliegue). El worker procesará también los demás trabajos pendientes.
+2. Desde el mismo checkout y la misma conexión de aplicación, el operador puede consultar el `jobId` de captura con este bloque de lectura.
+
+   ```bash
+   read -r -p 'jobId de sources.fetch: ' FETCH_JOB_ID
+   export FETCH_JOB_ID
+   pnpm --filter @ea/worker exec node --import tsx --input-type=module -e '
+   import { closeJobs, getJobInfo } from "@ea/jobs";
+   import { sourceFetchJob } from "@ea/sources";
+   try {
+     const job = await getJobInfo(sourceFetchJob, process.env.FETCH_JOB_ID);
+     console.log(job?.status ?? "not_found");
+   } finally {
+     await closeJobs();
+   }'
+   ```
+
+3. En `/equipo/fuentes`, comprueba el resultado del último intento. Un trabajo puede terminar con `done` aunque la guía devuelva 404. Una descarga nueva y utilizable encola `sources.extract` para su `captureId`. Verifica en `/equipo/revision` que hay extracción, que las citas corresponden a los campos y que se han eliminado los datos personales.
+4. El equipo con 2FA contrasta los campos con el original, comprueba el curso, el periodo y la asociación a la versión vigente del plan, y toma la decisión de publicación o rechazo en `/equipo/revision`. Para la edición publicada, abre la titulación en `/catalogo` como visitante y verifica la fecha de captura y el enlace oficial.
+
 ## Retención de originales de fuentes (I1-16)
 
 - Para descargar originales desde `/equipo/revision`, configura en la web el mismo almacenamiento privado que en el worker. En local, usa una ruta absoluta común en `FILES_LOCAL_DIR`. En Azure, la web necesita el adaptador `azure` y acceso al contenedor privado. Si la web carece de almacenamiento configurado, el detalle sigue mostrando la URL pública y los fragmentos limpios.

@@ -18,7 +18,7 @@ export const UAM_MIN_INTERVAL_SECONDS = 5;
 export const UAM_DEFAULT_BASE_URL =
   "https://secretaria-virtual.uam.es/doa/consultaPublica";
 export const UAM_LEGAL_NOTICE_URL = "https://www.uam.es/uam/aviso-legal";
-export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.0.0";
+export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.1.0";
 
 const UAM_PII_PARAM_NAME_PATTERN =
   /(?:docent|profesor|coord|email|mail|telef|phone|persona|usuario|teacher|lecturer)/i;
@@ -40,10 +40,12 @@ const UAM_LISTING_TEACHER_COLUMN_PATTERN =
  */
 export const uamExtractionProfile: ConnectorExtractionProfile = {
   profileId: UAM_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "html",
   defaultEncoding: "iso-8859-1",
   rootSelector: [
+    "body #pilles",
+    "body #accordiones",
     "body #tab-es",
     "body #tabs-es",
     "body #tab_es",
@@ -56,6 +58,8 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
     "body section[lang='es']",
   ].join(", "),
   excludeSelectors: [
+    "#pillen",
+    "#accordionen",
     "#tab-en",
     "#tabs-en",
     "#tab_en",
@@ -70,13 +74,14 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
   pii: {
     sectionSelectors: ["[data-section='1.11']", ".coordinador", "#coordinador"],
     sectionHeadingPatterns: [
+      /^1\.11(?:\.\d+)?\.?\b/i,
       /^1\.11\.?\s*coordinador/i,
       /\bcoordinador(?:\/a|a)?\s+de\s+la\s+asignatura\b/i,
       /^(?:equipo\s+docente|profesorado|docentes)\b/i,
     ],
     tableColumnPatterns: [UAM_LISTING_TEACHER_COLUMN_PATTERN],
     inlineLabelPatterns: [
-      /^1\.11\.?\s*coordinador/i,
+      /^1\.11(?:\.\d+)?\.?\s*coordinador/i,
       /^coordinador(?:\/a|a)?(?:\s+de\s+la\s+asignatura)?$/i,
       /^(?:docente(?:s)?|profesor(?:a|ado)?)$/i,
     ],
@@ -91,10 +96,22 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
         labelPattern: /^(?:1\.0\.?\s*)?c[oó]digo(?:\s+de\s+la\s+asignatura)?$/i,
       },
       { selector: "[data-field='code'], .codigo-asignatura" },
+      {
+        selector: "h2",
+        valuePattern: /^([A-Za-z0-9]*\d[A-Za-z0-9]*)\s*[-–—]\s+\S/,
+      },
+      {
+        sourceUrlParam: "_codAsignatura",
+        valuePattern: /^([A-Za-z0-9_-]{3,20})$/,
+      },
     ],
     title: [
       { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
       { selector: "h1, .titulo-asignatura" },
+      {
+        selector: "h2",
+        valuePattern: /^[A-Za-z0-9]*\d[A-Za-z0-9]*\s*[-–—]\s+(.+)$/,
+      },
     ],
     credits: [
       {
@@ -111,11 +128,20 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
         labelPattern: /^(?:1\.6\.?\s*)?cr[eé]ditos(?:\s+ects)?$/i,
         defaultCreditSystem: "ECTS",
       },
+      {
+        sectionHeadingPattern:
+          /^1\.6\.?\s*(?:n[uú]mero\s+de\s+|n\.?[º°o.]?\s*(?:de\s+)?)?cr[eé]ditos(?:\s+ects)?$/i,
+        defaultCreditSystem: "ECTS",
+      },
     ],
     period: [
       {
         labelPattern:
           /^(?:1\.5\.?\s*)?(?:semestre|cuatrimestre|per[ií]odo(?:\s+de\s+impartici[oó]n)?)$/i,
+      },
+      {
+        sectionHeadingPattern:
+          /^1\.5\.?\s*(?:semestre|cuatrimestre|per[ií]odo(?:\s+de\s+impartici[oó]n)?)$/i,
       },
     ],
     languages: [
@@ -123,20 +149,29 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
         labelPattern:
           /^(?:1\.7\.?\s*)?idioma(?:s)?(?:\s+de\s+impartici[oó]n)?$/i,
       },
+      {
+        sectionHeadingPattern:
+          /^1\.7\.?\s*idioma(?:s)?(?:\s+de\s+impartici[oó]n)?$/i,
+      },
     ],
     learningOutcomes: [
       {
         sectionHeadingPattern:
-          /^1\.12\.?\s*(?:competencias|resultados\s+de\s+aprendizaje)/i,
+          /^1\.12(?:\.[123])?\.?\s*(?:competencias|resultados\s+de(?:l)?\s+aprendizaje|objetivos)/i,
       },
       {
         labelPattern:
-          /^1\.12\.?\s*(?:competencias|resultados\s+de\s+aprendizaje)/i,
+          /^1\.12(?:\.[123])?\.?\s*(?:competencias|resultados\s+de(?:l)?\s+aprendizaje|objetivos)/i,
       },
     ],
     contents: [
-      { sectionHeadingPattern: /^1\.13\.?\s*contenidos?/i },
-      { labelPattern: /^1\.13\.?\s*contenidos?/i },
+      {
+        sectionHeadingPattern:
+          /^1\.13(?:\.\d+)?\.?\s*(?:contenidos?|temario|programa)/i,
+      },
+      {
+        labelPattern: /^1\.13(?:\.\d+)?\.?\s*(?:contenidos?|temario|programa)/i,
+      },
     ],
   },
   criticalFields: ["code", "title", "credits", "contents"],
@@ -373,23 +408,41 @@ function stripTeacherColumnsFromListing(root: HTMLElement): number {
     if (!headerRow) continue;
 
     const teacherColIndexes = new Set<number>();
+    const groupColIndexes = new Set<number>();
     directRowCells(headerRow).forEach((cell, idx) => {
-      if (UAM_LISTING_TEACHER_COLUMN_PATTERN.test(normalizeLine(cell.text))) {
+      const header = normalizeLine(cell.text);
+      if (UAM_LISTING_TEACHER_COLUMN_PATTERN.test(header)) {
         teacherColIndexes.add(idx);
+      } else if (/\bgrupos?\b/i.test(header)) {
+        groupColIndexes.add(idx);
       }
     });
-    if (teacherColIndexes.size === 0) continue;
+    if (teacherColIndexes.size === 0 && groupColIndexes.size === 0) continue;
 
     for (const row of rows) {
       const cells = directRowCells(row);
       const isHeader = row === headerRow;
       cells.forEach((cell, idx) => {
-        if (!teacherColIndexes.has(idx)) return;
-        if (!isHeader && normalizeLine(cell.text).length > 0) {
-          droppedCells++;
+        if (teacherColIndexes.has(idx)) {
+          if (!isHeader && normalizeLine(cell.text).length > 0) {
+            droppedCells++;
+          }
+          cell.remove();
         }
-        cell.remove();
       });
+      if (!isHeader && groupColIndexes.size > 0) {
+        // Live UAM SIGMA nests teacher names inside group sub-tables under
+        // "Grupos de la asignatura e Idioma" (even across colspan cells)
+        // without a "Docentes" header; strip all nested tables before parsing.
+        for (const nestedTable of row.querySelectorAll("table")) {
+          for (const nestedRow of nestedTable.querySelectorAll("tr")) {
+            if (directRowCells(nestedRow).length >= 3) {
+              droppedCells++;
+            }
+          }
+          nestedTable.remove();
+        }
+      }
     }
   }
 
