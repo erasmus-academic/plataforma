@@ -1,5 +1,5 @@
 import type { AnalysisDetailRecord } from "@ea/engine";
-import { sumExactCredits } from "@ea/engine";
+import { parseExactDecimalUnits, sumExactCredits } from "@ea/engine";
 import type { CallDeadline } from "@ea/institutions";
 import type { MobilityPeriod, ProposalBlock } from "@ea/mobility";
 import type {
@@ -33,6 +33,8 @@ export type HomeSources = {
   } | null;
   /** One current edition per origin course (same choice as the analysis). */
   originEditions: readonly EditionInput[];
+  /** Titles from the public catalogue, for chosen courses without edition. */
+  courseTitles?: ReadonlyMap<string, string>;
   interests: readonly {
     destinationInstitutionId: string;
     priority: number | null;
@@ -55,6 +57,14 @@ export type HomeSources = {
   analyses: readonly AnalysisDetailRecord[];
   /** End of the previous visit to the home (M6-08); absent or null at first. */
   lastVisitSince?: Date | null;
+  /**
+   * Origin total each analysis can prove, by analysis id (Motor rule:
+   * recorded editions and an unchanged selection). Missing means unproven.
+   */
+  provenTotals?: ReadonlyMap<
+    string,
+    { credits: string; system: string } | null
+  >;
   /** Editions referenced by the blocks of the analyses. */
   editions: readonly EditionInput[];
   fragments: readonly {
@@ -246,7 +256,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
         courseId,
         editionId: e?.editionId ?? null,
         code: e?.code ?? "",
-        title: e?.title ?? "",
+        title: e?.title ?? sources.courseTitles?.get(courseId) ?? "",
         credits: e?.creditsValue ?? null,
         creditsSystem: e?.creditsSystem ?? null,
       };
@@ -260,6 +270,24 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
   );
   const originSystem: string | null =
     systems.size === 1 ? ([...systems][0] ?? null) : null;
+  const originCredits = originCourses
+    .map((c) => c.credits)
+    .filter((v): v is string => v !== null);
+  // Today's origin total, only when every chosen course has its credits.
+  const originTotalNow =
+    originSystem && originCredits.length === originCourses.length
+      ? sum(originCredits)
+      : null;
+  const comparableWithToday = (analysisId: string) => {
+    const proven = sources.provenTotals?.get(analysisId);
+    return (
+      !!proven &&
+      originTotalNow !== null &&
+      proven.system === originSystem &&
+      parseExactDecimalUnits(proven.credits) ===
+        parseExactDecimalUnits(originTotalNow)
+    );
+  };
   const creditsOf = (courseId: string) =>
     originByCourse.get(courseId)?.creditsValue ?? null;
 
@@ -312,6 +340,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
         ),
         destino: sum(analysis.blocks.map((b) => b.destinationCreditsTotal)),
         system: originSystem ?? analysis.blocks[0]?.creditsSystem ?? "",
+        comparable: comparableWithToday(analysis.id),
       };
     }
     return {

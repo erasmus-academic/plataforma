@@ -41,6 +41,12 @@ export type HomeDestinationTotals = {
   sinBloque: Decimal;
   destino: Decimal;
   system: string;
+  /**
+   * The analysis proves the origin total it was computed for, and it is the
+   * same as today's (same rule as the Motor headline). Otherwise its figures
+   * are not compared with today's credits: old and current data never mix.
+   */
+  comparable: boolean;
 };
 
 export type HomeDestination = {

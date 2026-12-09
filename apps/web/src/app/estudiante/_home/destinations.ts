@@ -1,5 +1,6 @@
 import { parseExactDecimalUnits, sumExactCredits } from "@ea/engine";
 import { formatCredits } from "./hero";
+import { missingGuideTitles } from "./missing-guides";
 import type { Decimal, HomeDestination, StudentHome } from "./types";
 
 /**
@@ -13,6 +14,10 @@ export type TabMetric =
   | { kind: "parcial" }
   | { kind: "analizando" }
   | { kind: "fallido" }
+  /** Its figures cannot be compared with today's credits (Motor rule). */
+  | { kind: "sin_comparar" }
+  /** A chosen course has no published guide: no figure, no new analysis. */
+  | { kind: "sin_guias" }
   | { kind: "sin_analisis" };
 
 export type DestinationTab = {
@@ -72,19 +77,33 @@ export type Balance =
     }
   | { kind: "analizando"; destination: string }
   | { kind: "fallido"; destination: string }
+  /** Not compared with today's credits; the Motor still has the analysis. */
+  | { kind: "sin_comparar"; destination: string; engineHref: string }
+  | {
+      kind: "sin_guias";
+      destination: string;
+      courses: string[];
+      engineHref: string;
+    }
   | {
       kind: "sin_analisis";
       destination: string;
       coverage: "disponible" | "parcial" | "sin_guias" | "desconocida";
     };
 
-function metricOf(d: HomeDestination, total: Decimal): TabMetric {
+function metricOf(
+  d: HomeDestination,
+  total: Decimal,
+  missingGuides: boolean,
+): TabMetric {
   const a = d.analysis;
   if (!a) return { kind: "sin_analisis" };
   if (a.status === "queued" || a.status === "running")
     return { kind: "analizando" };
   if (a.status === "failed" || !d.totals) return { kind: "fallido" };
   if (a.isPartial) return { kind: "parcial" };
+  if (!d.totals.comparable)
+    return { kind: missingGuides ? "sin_guias" : "sin_comparar" };
   return {
     kind: "resultado",
     recommended: d.totals.recomendada,
@@ -100,7 +119,7 @@ export function destinationTabs(home: StudentHome): DestinationTab[] {
     name: d.name,
     href: `/estudiante?${new URLSearchParams({ destino: d.institutionId })}`,
     current: d.institutionId === home.focus.destinationId,
-    metric: metricOf(d, total),
+    metric: metricOf(d, total, missingGuideTitles(home).length > 0),
   }));
 }
 
@@ -192,6 +211,13 @@ export function balanceFor(home: StudentHome): Balance | null {
     return { kind: "fallido", destination };
 
   const t = focus.totals;
+  if (!t.comparable) {
+    const engineHref = `/estudiante/analisis/${a.id}`;
+    const courses = missingGuideTitles(home);
+    return courses.length > 0
+      ? { kind: "sin_guias", destination, courses, engineHref }
+      : { kind: "sin_comparar", destination, engineHref };
+  }
   const all: [SegmentKind, Decimal][] = [
     ["recomendada", t.recomendada],
     ["condicional", t.condicional],

@@ -1,3 +1,4 @@
+import { missingGuideTitles } from "./missing-guides";
 import type { NextStep, StudentHome } from "./types";
 
 /**
@@ -44,6 +45,10 @@ export type Headline =
   | { kind: "sin_analisis"; destination: string; coverage: Coverage }
   | { kind: "analizando"; destination: string }
   | { kind: "fallido"; destination: string }
+  /** The analysis cannot be compared with today's credits (Motor rule). */
+  | { kind: "sin_comparar"; destination: string }
+  /** A chosen course has no published guide: analysing again won't help. */
+  | { kind: "sin_guias"; destination: string; courses: string[] }
   | {
       kind: "parcial";
       destination: string;
@@ -88,6 +93,13 @@ export function headlineFor(home: StudentHome): Headline {
     return { kind: "analizando", destination };
   if (analysis.status === "failed" || !focus.totals)
     return { kind: "fallido", destination };
+
+  if (!focus.totals.comparable) {
+    const courses = missingGuideTitles(home);
+    return courses.length > 0
+      ? { kind: "sin_guias", destination, courses }
+      : { kind: "sin_comparar", destination };
+  }
 
   const total = home.origin?.creditsTotal ?? "0";
   if (analysis.isPartial)

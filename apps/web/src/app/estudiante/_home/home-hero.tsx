@@ -11,6 +11,7 @@ import {
   resultDetails,
 } from "./hero";
 import { HomeSince } from "./home-since";
+import { formatCourseList } from "./missing-guides";
 import type { StudentHome } from "./types";
 
 const listFormat = new Intl.ListFormat("es", {
@@ -74,8 +75,18 @@ async function HeadlineText({ headline }: { headline: Headline }) {
         title: t("sin_analisis", { destination: headline.destination }),
         sub: [t("sin_analisisSub", { coverage: headline.coverage })],
       };
+    case "sin_guias":
+      return {
+        title: t("sin_guias", {
+          destination: headline.destination,
+          courses: formatCourseList(headline.courses),
+          count: headline.courses.length,
+        }),
+        sub: [t("sin_guiasSub", { count: headline.courses.length })],
+      };
     case "analizando":
     case "fallido":
+    case "sin_comparar":
       return {
         title: t(headline.kind, { destination: headline.destination }),
         sub: [t(`${headline.kind}Sub`)],

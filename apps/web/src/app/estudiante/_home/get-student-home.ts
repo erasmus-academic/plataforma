@@ -1,8 +1,10 @@
 import {
   listCurrentAnalysisEditions,
   listEditionSnapshotsByIds,
+  listPlanCourses,
 } from "@ea/catalog";
 import {
+  getDestinationAnalysis,
   listDestinationAnalyses,
   screenDestinationsForStudent,
   selectOneCurrentEditionPerCourse,
@@ -17,6 +19,8 @@ import {
   listProposalVersions,
 } from "@ea/mobility";
 import { listFragmentsByIds } from "@ea/sources";
+import { verifiedOriginTotal } from "../analisis/_motor/header";
+import { latestByDestination } from "../analisis/_motor/list";
 import { buildStudentHome, madridDate } from "./build-home";
 import type { StudentHome } from "./types";
 
@@ -118,6 +122,54 @@ export async function getStudentHome(
   ]);
   const screening = unwrap("screening", screeningResult).screening;
 
+  // The origin total each latest analysis can prove (Motor rule, M6-09):
+  // the home compares an analysis with today's credits only when they match.
+  const readable = [...latestByDestination(analyses).values()].filter(
+    (a) =>
+      destinationIds.includes(a.destinationInstitutionId) &&
+      (a.status === "completed" || a.status === "needs_review"),
+  );
+  const details = context
+    ? await Promise.all(
+        readable.map((a) => getDestinationAnalysis(actor, a.id)),
+      )
+    : [];
+  const proven = details.flatMap((r) => (r.ok ? [r.analysis] : []));
+  const provenEditions = await listEditionSnapshotsByIds(
+    proven.flatMap((a) => [
+      ...a.blocks.flatMap((b) => b.originCourseEditionIds),
+      ...(a.inputEditionIds ?? []),
+    ]),
+  );
+  const provenTotals = new Map(
+    proven.map((a) => [
+      a.id,
+      verifiedOriginTotal({
+        analysis: a,
+        editions: provenEditions,
+        originContext: context,
+      }),
+    ]),
+  );
+
+  // A chosen course without a current edition still has its catalogue
+  // title; the home names it when its guide is missing.
+  const originEditions = selectOneCurrentEditionPerCourse(
+    rawOriginEditions,
+    context?.academicYear ?? null,
+  );
+  const withEdition = new Set(originEditions.map((e) => e.courseId));
+  const courseTitles =
+    context?.studyPlanId &&
+    context.originCourseIds.some((id) => !withEdition.has(id))
+      ? new Map(
+          (await listPlanCourses(context.studyPlanId)).map((row) => [
+            row.course.id,
+            row.course.title,
+          ]),
+        )
+      : undefined;
+
   return buildStudentHome({
     now,
     query,
@@ -131,10 +183,8 @@ export async function getStudentHome(
           originCourseIds: context.originCourseIds,
         }
       : null,
-    originEditions: selectOneCurrentEditionPerCourse(
-      rawOriginEditions,
-      context?.academicYear ?? null,
-    ),
+    originEditions,
+    courseTitles,
     interests,
     institutions,
     screening: screening?.destinations ?? [],
@@ -144,5 +194,6 @@ export async function getStudentHome(
     drafts,
     versions,
     lastVisitSince,
+    provenTotals,
   });
 }

@@ -70,6 +70,9 @@ describe("seed:demo (M6-03b)", () => {
       recomendada: "18",
       condicional: "6",
       sinBloque: "6",
+      // Same selection and recorded editions: the home may compare it with
+      // today's 30 ECTS, with the same rule as the Motor headline.
+      comparable: true,
     });
     const nm = home.matrix
       .flatMap((row) => row.cells)

@@ -53,6 +53,7 @@ const totals = (over: Partial<NonNullable<HomeDestination["totals"]>>) => ({
   sinBloque: "6",
   destino: "24",
   system: "ECTS",
+  comparable: true,
   ...over,
 });
 
@@ -159,6 +160,52 @@ describe("headlineFor", () => {
       "analizando",
     );
     expect(focusOn({ ...completed("a"), status: "failed" })).toBe("fallido");
+  });
+
+  it("does not compare an analysis with today's credits it cannot prove", () => {
+    expect(
+      headlineFor(
+        home({
+          destinations: [
+            destination(
+              "bo",
+              "Bolonia",
+              completed("a"),
+              totals({ comparable: false }),
+            ),
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "sin_comparar", destination: "Bolonia" });
+  });
+
+  it("names the missing guide instead of asking for an analysis that would not help", () => {
+    const base = home({
+      destinations: [
+        destination(
+          "bo",
+          "Bolonia",
+          completed("a"),
+          totals({ comparable: false }),
+        ),
+      ],
+    });
+    const origin = base.origin;
+    if (!origin) throw new Error("expected an origin");
+    const withoutGuide = {
+      ...base,
+      origin: {
+        ...origin,
+        courses: origin.courses.map((c, i) =>
+          i === 0 ? { ...c, editionId: null, credits: null } : c,
+        ),
+      },
+    };
+    expect(headlineFor(withoutGuide)).toEqual({
+      kind: "sin_guias",
+      destination: "Bolonia",
+      courses: [origin.courses[0]?.title],
+    });
   });
 
   it("with AI off shows candidates without evaluating them", () => {

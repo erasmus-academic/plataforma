@@ -13,6 +13,7 @@ import {
   type SegmentKind,
 } from "./destinations";
 import { formatCredits } from "./hero";
+import { formatCourseList } from "./missing-guides";
 import { STATUS_TEXT, StatusIcon, TabBookmark } from "./status-icon";
 import type { Decimal, StudentHome } from "./types";
 
@@ -234,6 +235,39 @@ async function BalanceBody({
           <p className="text-[13px] text-muted-foreground">
             {t("analizando", { destination: balance.destination })}
           </p>
+        </div>
+      );
+    case "sin_guias":
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-[60ch] text-sm text-pretty text-ink-2">
+            {t("sin_guias", {
+              courses: formatCourseList(balance.courses),
+              count: balance.courses.length,
+            })}
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="min-h-10 rounded-md px-4"
+          >
+            <Link href={balance.engineHref}>{t("sin_compararCta")}</Link>
+          </Button>
+        </div>
+      );
+    case "sin_comparar":
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-[60ch] text-sm text-pretty text-ink-2">
+            {t("sin_comparar", { destination: balance.destination })}
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="min-h-10 rounded-md px-4"
+          >
+            <Link href={balance.engineHref}>{t("sin_compararCta")}</Link>
+          </Button>
         </div>
       );
     case "fallido":
