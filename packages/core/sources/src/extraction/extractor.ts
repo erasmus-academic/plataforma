@@ -270,25 +270,7 @@ export async function extractDocument(
     });
   };
 
-  // Fail closed when a single capture contains multiple distinct course codes
-  // (e.g. a multi-course catalogue PDF): never expose mixed fields or mixed
-  // field fragments as if the capture were a single course guide.
   let hasMultipleCourseCodes = false;
-  const codeRules = profile.fields.code;
-  if (codeRules && codeRules.length > 0) {
-    const distinctCodes = new Set<string>();
-    for (const rule of codeRules) {
-      const found = findRuleMatches(rule, cleanDoc, htmlResult, profile);
-      for (const match of found) {
-        if (isPlaceholder(match.text, profile.placeholderPatterns)) continue;
-        distinctCodes.add(normalizeLine(match.text).toUpperCase());
-      }
-    }
-    if (distinctCodes.size > 1) {
-      hasMultipleCourseCodes = true;
-      doubtfulFields.push({ field: "code", reason: "multiple_course_codes" });
-    }
-  }
 
   for (const field of ALL_FIELDS) {
     if (hasMultipleCourseCodes) break;
@@ -298,15 +280,40 @@ export async function extractDocument(
     let matchedRule: FieldExtractionRule | null = null;
     let matches: CandidateMatch[] = [];
     for (const rule of rules) {
+      const isDocumentRule = Boolean(
+        rule.selector || rule.sectionHeadingPattern || rule.labelPattern,
+      );
+      if (matchedRule && !isDocumentRule) continue;
       const found = findRuleMatches(rule, cleanDoc, htmlResult, profile);
       if (found.length > 0) {
-        matchedRule = rule;
-        matches = found;
-        break;
+        if (!matchedRule) {
+          matchedRule = rule;
+          matches = found;
+        } else {
+          matches = [...matches, ...found];
+        }
+        if (field !== "code") break;
       }
     }
 
     if (matches.length === 0 || !matchedRule) continue;
+
+    if (field === "code") {
+      // Fail closed when a single capture contains multiple distinct course
+      // codes (e.g. a multi-course catalogue PDF): never expose mixed fields or
+      // mixed field fragments as if the capture were a single course guide.
+      const validCodeMatches = matches.filter(
+        (m) => !isPlaceholder(m.text, profile.placeholderPatterns),
+      );
+      const distinctCodes = new Set(
+        validCodeMatches.map((m) => normalizeLine(m.text).toUpperCase()),
+      );
+      if (distinctCodes.size > 1) {
+        hasMultipleCourseCodes = true;
+        doubtfulFields.push({ field: "code", reason: "multiple_course_codes" });
+        break;
+      }
+    }
 
     if (field === "credits") {
       const first = matches[0] as CandidateMatch;
