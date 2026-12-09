@@ -1,0 +1,198 @@
+import { parseExactCredits } from "../../extraction/credits.ts";
+import type {
+  ExtractedFieldName,
+  PrivateCourseCard,
+  QualityIssue,
+  StructuredDocument,
+} from "../../extraction/types.ts";
+
+// Capture the original label/value on a physical line. An unlabelled title above
+// SEMESTER cannot be distinguished reliably from the preceding description.
+const labels: [ExtractedFieldName, RegExp][] = [
+  ["title", /^(?:SUBJECT NAME|COURSE TITLE|COURSE NAME|TITLE)\b/i],
+  ["period", /^SEMESTER\b/i],
+  ["code", /^(?:SUBJECT|COURSE) CODE\b/i],
+  ["credits", /^(?:ECTS CREDIT VALUE|(?:ECTS )?CREDITS?)\b/i],
+  ["languages", /^(?:LANGUAGE(?: OF INSTRUCTION)?|TEACHING LANGUAGE)\b/i],
+  ["contents", /^COURSE DESCRIPTION\b/i],
+  ["learningOutcomes", /^LEARNING OUTCOMES?\b/i],
+];
+const placeholder = /^(?:n\.?\/?a\.?|not applicable\.?|-+)$/i;
+const quoteLimit = 200;
+
+function identify(text: string, page: number, section: string | null) {
+  for (const [field, pattern] of labels) {
+    const match = pattern.exec(text);
+    if (match)
+      return {
+        field,
+        text,
+        page,
+        section,
+        value: text
+          .slice(match[0].length)
+          .replace(/^\s*:\s*/, "")
+          .trim(),
+      };
+  }
+  return { field: null, text, page, section, value: "" };
+}
+type Line = ReturnType<typeof identify>;
+
+type OriginalLine = (page: number, text: string) => boolean;
+
+function readCard(
+  lines: Line[],
+  labelledTitle: boolean,
+  isOriginalLine: OriginalLine,
+): PrivateCourseCard | null {
+  const quotes: PrivateCourseCard["quotes"] = [];
+  const doubtfulFields: QualityIssue[] = [];
+  const seen = new Set<ExtractedFieldName>();
+  const supported = new Set<ExtractedFieldName>();
+  let code = "";
+  let title = null;
+  for (const [index, line] of lines.entries()) {
+    const previous = lines[index - 1];
+    if (previous && line.page > previous.page + 1) return null;
+    const { field } = line;
+    if (!field) continue;
+    if (seen.has(field)) return null;
+    seen.add(field);
+    let value = line.value;
+    let evidence: Line = line;
+    if (!value && (field === "contents" || field === "learningOutcomes")) {
+      const next = lines[index + 1];
+      // Quote at most the first body line. With bare course titles a stray line
+      // could belong to the next card. Only an explicit placeholder is safe then.
+      if (
+        next &&
+        !next.field &&
+        next.section === line.text &&
+        next.page <= line.page + 1 &&
+        (labelledTitle || placeholder.test(next.text))
+      ) {
+        evidence = next;
+        value = next.text;
+      }
+    }
+    if (!isOriginalLine(evidence.page, evidence.text)) {
+      if (field === "code") return null;
+      continue;
+    }
+    if (field === "code") {
+      if (
+        !/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,63}$/u.test(value) ||
+        placeholder.test(value)
+      )
+        return null;
+      code = value;
+    }
+    if (!value) continue;
+    if (
+      field !== "contents" &&
+      field !== "learningOutcomes" &&
+      evidence.text.length > quoteLimit
+    )
+      continue;
+    // Keep an exact, bounded quotation and its physical page. These are solely
+    // team consultation records, with no reusable sources.fragment identifier.
+    quotes.push({
+      field,
+      page: evidence.page,
+      text: evidence.text.slice(0, quoteLimit),
+    });
+    if (placeholder.test(value)) {
+      doubtfulFields.push({ field, reason: "placeholder" });
+      continue;
+    }
+    if (field === "credits") {
+      const parsed = parseExactCredits(value, "ECTS");
+      if (!parsed.ok) {
+        doubtfulFields.push({ field, reason: parsed.reason });
+        continue;
+      }
+    }
+    if (field === "title") title = value;
+    supported.add(field);
+  }
+  if (!code || !seen.has("period")) return null;
+  const missingFields = labels
+    .map(([field]) => field)
+    .filter((field) => !supported.has(field));
+  const critical = new Set(["code", "title", "credits", "contents"]);
+  const reasons = [
+    ...missingFields
+      .filter((field) => critical.has(field))
+      .map((field) => `missing:${field}`),
+    ...doubtfulFields
+      .filter(({ field }) => critical.has(field))
+      .map(({ field, reason }) => `doubtful:${field}:${reason}`),
+  ];
+  return {
+    code,
+    title,
+    quotes,
+    quality: {
+      missingFields,
+      doubtfulFields,
+      needsReview: reasons.length > 0,
+      reasons,
+    },
+  };
+}
+
+/** null preserves the single-guide contract. An empty array keeps an ambiguous
+ * catalogue blocked and exposes no potentially mixed evidence. */
+export function readPazmanyCards(
+  document: StructuredDocument,
+  isOriginalLine: OriginalLine,
+): PrivateCourseCard[] | null {
+  const lines = document.sections.flatMap((section) => {
+    const page = section.page;
+    if (page === null) return [];
+    const physical =
+      section.headingOnPage && section.heading
+        ? [section.heading, ...section.lines]
+        : section.lines;
+    return physical.map((text) => identify(text, page, section.heading));
+  });
+  const titles = lines.filter((line) => line.field === "title").length;
+  const periods = lines.filter((line) => line.field === "period").length;
+  const codes = lines.filter((line) => line.field === "code").length;
+  // Two table cells flattened onto the same line cannot establish a boundary.
+  if (
+    lines.some((line) =>
+      /\b(?:SUBJECT CODE|SUBJECT NAME|COURSE CODE|COURSE TITLE|COURSE NAME)\b/i.test(
+        line.field ? line.value : line.text,
+      ),
+    )
+  )
+    return [];
+  if (Math.max(titles, periods, codes) < 2) return null;
+  const boundary = titles ? "title" : "period";
+  const starts = lines.flatMap((line, index) =>
+    line.field === boundary ? [index] : [],
+  );
+  const first = starts[0];
+  if (
+    first === undefined ||
+    starts.length < 2 ||
+    starts.length !== codes ||
+    lines.slice(0, first).some((line) => line.field !== null)
+  )
+    return [];
+  const cards: PrivateCourseCard[] = [];
+  const seenCodes = new Set<string>();
+  for (const [i, start] of starts.entries()) {
+    const card = readCard(
+      lines.slice(start, starts[i + 1]),
+      titles > 0,
+      isOriginalLine,
+    );
+    if (!card || seenCodes.has(card.code.toUpperCase())) return [];
+    seenCodes.add(card.code.toUpperCase());
+    cards.push(card);
+  }
+  return cards;
+}

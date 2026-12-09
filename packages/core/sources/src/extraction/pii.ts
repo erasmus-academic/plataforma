@@ -184,11 +184,11 @@ export function stripInlinePiiLines(
   lines: string[],
   patterns?: RegExp[],
   linePatterns?: RegExp[],
+  awaitingValue = false,
 ) {
   const kept: string[] = [];
   const removed = new Set<string>();
   let count = 0;
-  let awaitingValue = false;
   for (const rawLine of lines) {
     for (const line of rawLine.split("\n")) {
       if (!line.trim()) continue;
@@ -208,7 +208,7 @@ export function stripInlinePiiLines(
       }
     }
   }
-  return { kept, removed, count };
+  return { kept, removed, count, awaitingValue };
 }
 
 export type SanitizedDocumentResult = {
@@ -233,6 +233,7 @@ export function sanitizeDocumentPii(
   breakdown.inlineZones = document.droppedPiiInlineZonesCount ?? 0;
 
   const cleanSections: StructuredSection[] = [];
+  let pendingPersonalValue = false;
 
   for (const section of document.sections) {
     const headingMatchesPii =
@@ -241,6 +242,7 @@ export function sanitizeDocumentPii(
       section.path.some((h) => matchesAny(h, rules?.sectionHeadingPatterns));
 
     if (headingMatchesPii) {
+      pendingPersonalValue = false;
       breakdown.sections++;
       continue;
     }
@@ -251,11 +253,13 @@ export function sanitizeDocumentPii(
         : { text: "", breakdown: emptyPiiBreakdown() };
     addPiiBreakdown(breakdown, cleanHeading.breakdown);
 
-    const { kept, removed, count } = stripInlinePiiLines(
+    const { kept, removed, count, awaitingValue } = stripInlinePiiLines(
       section.lines,
       rules?.inlineLabelPatterns,
       rules?.inlineLinePatterns,
+      pendingPersonalValue && !section.headingOnPage,
     );
+    pendingPersonalValue = !!rules?.continueInlineAcrossPages && awaitingValue;
     breakdown.inlineZones += count;
     const cleanLines: string[] = [];
     for (const line of kept) {
