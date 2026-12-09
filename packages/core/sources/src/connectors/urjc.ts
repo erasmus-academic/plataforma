@@ -19,7 +19,7 @@ export const URJC_CONNECTOR_ID = "urjc-guias-pdf" as const;
 export const URJC_MIN_INTERVAL_SECONDS = 10;
 export const URJC_DEFAULT_BASE_URL = "https://servicios.urjc.es/guiasdocentes";
 export const URJC_LEGAL_NOTICE_URL = "https://www.urjc.es/aviso-legal-urjc";
-export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.0.0";
+export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.1.0";
 
 const URJC_SIGNATURE_LINE_PATTERN =
   /^(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
@@ -27,6 +27,8 @@ const URJC_SIGNATURE_INLINE_PATTERN =
   /(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?\bFecha\s+firma\s*:[^\n]*(?:\|\s*Hash\s*:[^\n]*)?/gi;
 const URJC_HASH_LINE_PATTERN = /^Hash\s*:\s*[0-9a-f]{8,}$/i;
 const URJC_PAGE_NUMBER_PATTERN = /^P[aá]gina\s+\d+\s+de\s+\d+$/i;
+const URJC_FOOTER_PAGE_PATTERN =
+  /^Vicerrectorado\s+de\s+.*?\s+P[aá]gina\s+\d+(?:\s+de\s+\d+)?$/i;
 
 /**
  * Deterministic extraction and PII removal profile for URJC PDF teaching guides
@@ -40,14 +42,16 @@ const URJC_PAGE_NUMBER_PATTERN = /^P[aá]gina\s+\d+\s+de\s+\d+$/i;
  */
 export const urjcExtractionProfile: ConnectorExtractionProfile = {
   profileId: URJC_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "pdf",
   excludeLinePatterns: [
     URJC_SIGNATURE_LINE_PATTERN,
     URJC_HASH_LINE_PATTERN,
     URJC_PAGE_NUMBER_PATTERN,
+    URJC_FOOTER_PAGE_PATTERN,
   ],
   sectionHeadingPatterns: [
+    /^GU[IÍ]A\s+DOCENTE$/i,
     /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
   ],
   pii: {
@@ -66,11 +70,21 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     code: [
       { labelPattern: /^c[oó]digo(?:\s+de\s+la\s+asignatura)?$/i },
       { labelPattern: /^cod\.?\s*asignatura$/i },
+      {
+        sourceUrlParam: "txtAsignatura",
+        valuePattern: /^(\d{4,12})$/,
+      },
     ],
     title: [
       { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
       { labelPattern: /^denominaci[oó]n$/i },
       { labelPattern: /^t[ií]tulo\s+de\s+la\s+asignatura$/i },
+      {
+        sectionHeadingPattern: /^gu[ií]a\s+docente$/i,
+        valuePattern:
+          /^([\s\S]+?)(?=\n(?:(?:doble\s+)?grado|m[aá]ster|curso\s+\d{4}|fecha\s+de\s+publicaci[oó]n|vicerrectorado)\b|$)/i,
+        collapseWhitespace: true,
+      },
     ],
     credits: [
       {
@@ -300,7 +314,7 @@ export function parseUrjcSubjectsXml(xmlText: string): UrjcSubjectEntry[] {
   for (const match of xmlText.matchAll(ASIGNATURA_XML_PATTERN)) {
     const code = normalizeLine(decodeXmlEntities(match[1] ?? match[2] ?? ""));
     const title = normalizeLine(decodeXmlEntities(match[3] ?? ""));
-    if (!code || !title || seen.has(code)) continue;
+    if (!code || !title || /^todas$/i.test(code) || seen.has(code)) continue;
     seen.add(code);
     subjects.push({ code, title });
   }
