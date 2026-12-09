@@ -1,5 +1,4 @@
-import { listEditionSnapshotsByIds } from "@ea/catalog";
-import { getDestinationAnalysis, listDestinationAnalyses } from "@ea/engine";
+import { listDestinationAnalyses } from "@ea/engine";
 import {
   listInstitutionsByIds,
   listPublicInstitutions,
@@ -13,13 +12,12 @@ import { AnalyzedAt } from "../_home/analyzed-at";
 import { formatCredits } from "../_home/hero";
 import { HomeNotice } from "../_home/home-proposal";
 import { STATUS_TEXT, StatusIcon, TabBookmark } from "../_home/status-icon";
-import { verifiedOriginTotal } from "./_motor/header";
 import {
   type AnalysisListRow,
   analysisList,
   type ListStatus,
-  latestByDestination,
 } from "./_motor/list";
+import { provenTotalsFor } from "./_motor/proven-totals";
 import { ReanalyzeButton } from "./_motor/reanalyze-button";
 import { AnalysisRequestForm } from "./analysis-request-form";
 
@@ -149,35 +147,14 @@ export default async function StudentAnalysisListPage() {
       ...analyses.map((a) => a.destinationInstitutionId),
     ]),
   ];
-  // The figure of each row uses the total its analysis can prove, with the
-  // same rule as the Motor headline: the editions the analysis recorded and
-  // a selection that has not changed since. Never today's total.
-  const withResult = [...latestByDestination(analyses).values()].filter(
-    (a) =>
-      (a.status === "completed" || a.status === "needs_review") && !a.isPartial,
-  );
-  const [institutions, details, t] = await Promise.all([
+  // The figure of each row uses the total its analysis can prove (D20).
+  const [institutions, totals, t] = await Promise.all([
     listInstitutionsByIds(
       context ? [context.institutionId, ...destinationIds] : destinationIds,
     ),
-    context
-      ? Promise.all(withResult.map((a) => getDestinationAnalysis(actor, a.id)))
-      : Promise.resolve([]),
+    provenTotalsFor(actor, analyses, context),
     getTranslations("StudentMotorList"),
   ]);
-  const proven = details.flatMap((r) => (r.ok ? [r.analysis] : []));
-  const editions = await listEditionSnapshotsByIds(
-    proven.flatMap((a) => [
-      ...a.blocks.flatMap((b) => b.originCourseEditionIds),
-      ...(a.inputEditionIds ?? []),
-    ]),
-  );
-  const totals = new Map(
-    proven.map((a) => [
-      a.id,
-      verifiedOriginTotal({ analysis: a, editions, originContext: context }),
-    ]),
-  );
 
   const rows = analysisList({
     interests,
