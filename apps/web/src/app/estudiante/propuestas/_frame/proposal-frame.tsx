@@ -4,6 +4,7 @@ import { formatBalanceCredits } from "../../_home/destinations";
 import { TabBookmark } from "../../_home/status-icon";
 import { ProposalExportButton } from "../proposal-export-button";
 import type { ProposalFrame } from "./frame";
+import { MobileBalance } from "./mobile-balance";
 import { SaveVersionButton } from "./save-version-button";
 
 /**
@@ -89,6 +90,7 @@ export async function ProposalFrameView({
       </header>
 
       <section
+        id="balance"
         aria-label={t("balanceLabel", { destination: frame.destination })}
         className="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-[14px] border bg-surface px-5 py-4"
       >
@@ -175,6 +177,19 @@ export async function ProposalFrameView({
           · {tp("unofficialNote")}
         </p>
       </section>
+      {b.kind === "exacto" ? (
+        <MobileBalance
+          barId="balance"
+          summary={t("mobileSummary", {
+            origin: formatBalanceCredits(b.origin),
+            destination: formatBalanceCredits(b.destination),
+            sign: SIGN[b.difference.sign],
+            difference: formatBalanceCredits(b.difference.value),
+            system: b.system,
+          })}
+          label={t("mobileSee")}
+        />
+      ) : null}
     </div>
   );
 }
