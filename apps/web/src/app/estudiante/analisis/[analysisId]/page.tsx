@@ -12,19 +12,20 @@ import { listFragmentsByIds } from "@ea/sources";
 import type { Metadata } from "next";
 import { forbidden, notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "../../../../components/ui/alert";
 import { requireAccess } from "../../../../lib/access";
-import { publicSourceLink } from "../../../equipo/source-link";
 import { HomeNotice } from "../../_home/home-proposal";
-import { motorBlocks } from "../_motor/blocks";
+import { motorBlocks, proposalChecks } from "../_motor/blocks";
+import { motorReview } from "../_motor/changes";
 import { motorHeader } from "../_motor/header";
 import { MotorBlocksView } from "../_motor/motor-blocks";
 import { MotorHeaderView } from "../_motor/motor-header";
 import { MotorPipelineView } from "../_motor/motor-pipeline";
+import { MotorReviewBand } from "../_motor/motor-review";
+import {
+  MotorFailed,
+  MotorProposalChecks,
+  MotorSkeleton,
+} from "../_motor/motor-states";
 import { verifiedOriginCoverage } from "../_motor/origin-coverage";
 import { motorPipeline } from "../_motor/pipeline";
 import { AnalysisProgressWatcher } from "../analysis-progress-watcher";
@@ -66,25 +67,22 @@ export default async function StudentAnalysisDetailPage({
     for (const id of block.destinationCourseEditionIds) editionIds.add(id);
     for (const claim of block.claims) fragmentIds.add(claim.fragmentId);
   }
+  // Guides a change replaced, to name them in the «A revisar» band.
+  for (const change of analysis.changes ?? [])
+    if (change.kind === "course_edition_superseded")
+      editionIds.add(change.previousVersionId);
 
-  const [
-    institutions,
-    blockEditions,
-    fragments,
-    contextResult,
-    draftsResult,
-    t,
-  ] = await Promise.all([
-    listInstitutionsByIds([
-      analysis.originInstitutionId,
-      analysis.destinationInstitutionId,
-    ]),
-    listEditionSnapshotsByIds([...editionIds]),
-    listFragmentsByIds([...fragmentIds]),
-    getStudentContext(actor),
-    listProposalDrafts(actor),
-    getTranslations("StudentAnalysis"),
-  ]);
+  const [institutions, blockEditions, fragments, contextResult, draftsResult] =
+    await Promise.all([
+      listInstitutionsByIds([
+        analysis.originInstitutionId,
+        analysis.destinationInstitutionId,
+      ]),
+      listEditionSnapshotsByIds([...editionIds]),
+      listFragmentsByIds([...fragmentIds]),
+      getStudentContext(actor),
+      listProposalDrafts(actor),
+    ]);
   const context = contextResult.ok ? contextResult.context : null;
   // A chosen course without a block is proven by the edition the analysis
   // recorded as input; those snapshots are read only when there is one.
@@ -186,6 +184,10 @@ export default async function StudentAnalysisDetailPage({
     selected: typeof bloque === "string" ? bloque : null,
   });
 
+  const review = motorReview({ analysis, editions });
+  const checks = proposalChecks(analysis);
+  const running = analysis.status === "queued" || analysis.status === "running";
+
   return (
     <div className="flex flex-col gap-7">
       <MotorHeaderView
@@ -193,6 +195,21 @@ export default async function StudentAnalysisDetailPage({
         analysisId={analysis.id}
         now={new Date()}
       />
+
+      {review && review.length > 0 ? (
+        <MotorReviewBand
+          items={review}
+          origin={originRecord?.name ?? ""}
+          destination={destinationRecord?.name ?? ""}
+        />
+      ) : null}
+
+      <AnalysisProgressWatcher
+        analysisId={analysis.id}
+        initialStatus={analysis.status}
+      />
+      {running ? <MotorSkeleton /> : null}
+      {analysis.status === "failed" ? <MotorFailed /> : null}
 
       {pipeline ? <MotorPipelineView pipeline={pipeline} /> : null}
 
@@ -203,105 +220,7 @@ export default async function StudentAnalysisDetailPage({
         />
       ) : null}
 
-      <AnalysisProgressWatcher
-        analysisId={analysis.id}
-        initialStatus={analysis.status}
-      />
-
-      {analysis.isPartial ? (
-        <Alert role="status">
-          <AlertTitle>{t("partialTitle")}</AlertTitle>
-          <AlertDescription>{t("partialBody")}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {analysis.status === "needs_review" ? (
-        <Alert role="status">
-          <AlertTitle>{t("needsReviewTitle")}</AlertTitle>
-          <AlertDescription>{t("needsReviewBody")}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {analysis.status === "failed" ? (
-        <Alert variant="destructive" role="alert">
-          <AlertTitle>{t("failedTitle")}</AlertTitle>
-          <AlertDescription>{t("failedBody")}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {analysis.ruleVerdicts.length > 0 ? (
-        <section aria-labelledby="proposal-rules-heading" className="space-y-3">
-          <h2 id="proposal-rules-heading" className="text-xl font-semibold">
-            {t("proposalRulesHeading")}
-          </h2>
-          <ul className="space-y-2">
-            {analysis.ruleVerdicts.map((verdict) => {
-              const sourceHref = publicSourceLink(verdict.sourceUrl);
-              return (
-                <li
-                  key={`${verdict.ruleId ?? "none"}:${verdict.type}:${verdict.verdict}:${verdict.sourceUrl ?? ""}`}
-                  className="rounded-md border p-3 text-sm space-y-1"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {t("ruleType", { value: verdict.type })}
-                    </span>
-                    <span className="rounded border px-2 py-0.5 text-xs font-medium">
-                      {t("ruleVerdict", { value: verdict.verdict })}
-                    </span>
-                  </div>
-                  {verdict.sourceQuote ? (
-                    <blockquote className="border-l-2 pl-3 text-xs text-muted-foreground">
-                      {verdict.sourceQuote}
-                    </blockquote>
-                  ) : null}
-                  {sourceHref ? (
-                    <a
-                      href={sourceHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-block text-xs underline"
-                    >
-                      {t("ruleSourceLink")}
-                    </a>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-
-      {analysis.doubts.length > 0 ? (
-        <section aria-labelledby="general-doubts-heading" className="space-y-3">
-          <h2 id="general-doubts-heading" className="text-xl font-semibold">
-            {t("generalDoubtsHeading")}
-          </h2>
-          <ul className="space-y-2">
-            {analysis.doubts.map((doubt) => {
-              const sourceHref = publicSourceLink(doubt.sourceUrl);
-              return (
-                <li
-                  key={doubt.id}
-                  className="rounded-md border p-3 text-sm space-y-1"
-                >
-                  <p>{doubt.message}</p>
-                  {sourceHref ? (
-                    <a
-                      href={sourceHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-block text-xs underline"
-                    >
-                      {t("doubtSourceLink")}
-                    </a>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
+      <MotorProposalChecks rules={checks.rules} doubts={checks.doubts} />
 
       <HomeNotice />
     </div>
