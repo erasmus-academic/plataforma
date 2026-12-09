@@ -26,6 +26,41 @@ const UAM_PII_PARAM_NAME_PATTERN =
 const UAM_LISTING_TEACHER_COLUMN_PATTERN =
   /\b(?:docente(?:s)?|profesor(?:a|ado)?|coordinador(?:\/a|a)?|teacher(?:s)?|lecturer(?:s)?)\b/i;
 
+const UAM_LIVE_SUFFIXED_HIDDEN_FIELDS = [
+  "_numGrupos",
+  "_centroDesc",
+  "_estudioDesc",
+  "_codigoPlan",
+  "_codigoCurso",
+] as const;
+
+type UamSuffixedFieldName = (typeof UAM_LIVE_SUFFIXED_HIDDEN_FIELDS)[number];
+
+/**
+ * Explicit allowlist of public academic parameters accepted by SIGMA's
+ * `MostrarPubGuiaDocAs` endpoint (`FU-02`, D18). Any other hidden or query
+ * parameter (including PII or suffixed raw keys) is discarded.
+ */
+const UAM_ALLOWED_PUBLIC_FORM_FIELDS = new Set<string>([
+  "_anoAcademico",
+  "_centroDesc",
+  "_codAsignatura",
+  "_codigoCurso",
+  "_codigoPlan",
+  "_estudioDesc",
+  "_numGrupos",
+  "entradaPublica",
+  "idiomaPais",
+  "incomingStudent",
+]);
+
+const UAM_SUFFIXED_HIDDEN_FIELD_PATTERN = new RegExp(
+  `^(${UAM_LIVE_SUFFIXED_HIDDEN_FIELDS.join("|")})([A-Za-z0-9_-]+)$`,
+);
+
+const UAM_LANZAR_URL_CODE_PATTERN =
+  /lanzarUrl\s*\(\s*['"][^'"]*MostrarPubGuiaDocAs[^'"]*['"]\s*,\s*['"][^'"]*['"]\s*,\s*['"]([^'"]+)['"]\s*\)/gi;
+
 /**
  * Deterministic extraction and PII removal profile for UAM SIGMA HTML teaching
  * guides (`FU-02`, `DOMINIO.md` §5.1).
@@ -296,7 +331,13 @@ function sanitizeFormFields(
   const safe: Record<string, string> = {};
   for (const key of Object.keys(fields).sort()) {
     const trimmedKey = key.trim();
-    if (!trimmedKey || UAM_PII_PARAM_NAME_PATTERN.test(trimmedKey)) continue;
+    if (
+      !trimmedKey ||
+      !UAM_ALLOWED_PUBLIC_FORM_FIELDS.has(trimmedKey) ||
+      UAM_PII_PARAM_NAME_PATTERN.test(trimmedKey)
+    ) {
+      continue;
+    }
     const rawValue = fields[key];
     if (rawValue === undefined) continue;
     const cleaned = scrubPiiText(
@@ -355,50 +396,291 @@ function directRowCells(row: HTMLElement): HTMLElement[] {
   );
 }
 
-function readHiddenInputs(container: HTMLElement): Record<string, string> {
+type HiddenInputsResult = {
+  fields: Record<string, string>;
+  hasConflict: boolean;
+};
+
+function readHiddenInputs(
+  container: HTMLElement,
+  options: { excludeTableRows?: boolean } = {},
+): HiddenInputsResult {
   const fields: Record<string, string> = {};
+  let hasConflict = false;
   for (const input of container.querySelectorAll("input")) {
+    if (options.excludeTableRows && input.closest("tr") !== null) continue;
     const type = (input.getAttribute("type") ?? "text").trim().toLowerCase();
     if (type !== "hidden") continue;
     const name = input.getAttribute("name")?.trim();
-    if (!name || UAM_PII_PARAM_NAME_PATTERN.test(name)) continue;
-    const value = input.getAttribute("value") ?? "";
-    fields[name] = value;
+    if (
+      !name ||
+      !UAM_ALLOWED_PUBLIC_FORM_FIELDS.has(name) ||
+      UAM_PII_PARAM_NAME_PATTERN.test(name)
+    ) {
+      continue;
+    }
+    const cleaned = scrubPiiText(
+      normalizeLine(input.getAttribute("value") ?? ""),
+      uamExtractionProfile.pii,
+    ).text;
+    if (!cleaned) continue;
+    const existing = fields[name];
+    if (existing !== undefined && existing !== cleaned) {
+      hasConflict = true;
+      continue;
+    }
+    fields[name] = cleaned;
   }
-  return fields;
+  return { fields, hasConflict };
 }
 
-const UAM_LIVE_SUFFIXED_HIDDEN_FIELDS = [
-  "_numGrupos",
-  "_centroDesc",
-  "_estudioDesc",
-  "_codigoPlan",
-  "_codigoCurso",
-] as const;
+type ParsedSuffixedField = {
+  fieldName: UamSuffixedFieldName;
+  code: string;
+  value: string;
+};
+
+type SuffixedInputParseResult =
+  | { kind: "none" }
+  | { kind: "field"; field: ParsedSuffixedField }
+  | { kind: "conflict"; codes: string[] };
+
+type SuffixedFieldBag = {
+  fieldsByCode: Map<string, Partial<Record<UamSuffixedFieldName, string>>>;
+  conflictingCodes: Set<string>;
+};
+
+function createSuffixedFieldBag(): SuffixedFieldBag {
+  return {
+    fieldsByCode: new Map(),
+    conflictingCodes: new Set(),
+  };
+}
 
 /**
- * Reads SIGMA's per-course hidden inputs (`id="_numGrupos<code>"`, etc.) used by
- * live `lanzarUrl('look[conpub]MostrarPubGuiaDocAs', ...)` shared-form tables.
+ * Parses one `<input type="hidden">` matching SIGMA's allowlisted per-course
+ * suffixed academic fields (`_numGrupos<code>`, `_centroDesc<code>`,
+ * `_estudioDesc<code>`, `_codigoPlan<code>`, `_codigoCurso<code>`).
+ *
+ * Non-hidden inputs and non-allowlisted / PII inputs are discarded. If both
+ * `id` and `name` are present and disagree when one matches an allowlisted
+ * field, a conflict is flagged so the caller fails closed.
  */
-function readSuffixedHiddenInputs(
-  root: HTMLElement,
-  code: string,
-): Record<string, string> {
-  if (!/^[A-Za-z0-9_-]+$/.test(code)) return {};
-  const fields: Record<string, string> = {};
-  for (const fieldName of UAM_LIVE_SUFFIXED_HIDDEN_FIELDS) {
-    const input = root.querySelector(`#${fieldName}${code}`);
-    if (!input) continue;
-    const value = input.getAttribute("value") ?? "";
-    if (value) fields[fieldName] = value;
+function parseSuffixedHiddenInput(
+  input: HTMLElement,
+): SuffixedInputParseResult {
+  const type = (input.getAttribute("type") ?? "text").trim().toLowerCase();
+  if (type !== "hidden") return { kind: "none" };
+
+  const rawId = input.getAttribute("id")?.trim() ?? "";
+  const rawName = input.getAttribute("name")?.trim() ?? "";
+  if (!rawId && !rawName) return { kind: "none" };
+
+  const idMatch = rawId ? UAM_SUFFIXED_HIDDEN_FIELD_PATTERN.exec(rawId) : null;
+  const nameMatch = rawName
+    ? UAM_SUFFIXED_HIDDEN_FIELD_PATTERN.exec(rawName)
+    : null;
+
+  if (!idMatch && !nameMatch) return { kind: "none" };
+
+  if (rawId && rawName) {
+    if (
+      !idMatch ||
+      !nameMatch ||
+      idMatch[1] !== nameMatch[1] ||
+      idMatch[2] !== nameMatch[2]
+    ) {
+      const codes = new Set<string>();
+      if (idMatch?.[2]) codes.add(idMatch[2]);
+      if (nameMatch?.[2]) codes.add(nameMatch[2]);
+      return { kind: "conflict", codes: [...codes] };
+    }
   }
-  return fields;
+
+  const match = idMatch ?? nameMatch;
+  if (!match?.[1] || !match[2]) return { kind: "none" };
+
+  const value = scrubPiiText(
+    normalizeLine(input.getAttribute("value") ?? ""),
+    uamExtractionProfile.pii,
+  ).text;
+  if (!value) return { kind: "none" };
+
+  return {
+    kind: "field",
+    field: {
+      fieldName: match[1] as UamSuffixedFieldName,
+      code: match[2],
+      value,
+    },
+  };
 }
 
-function stripTeacherColumnsFromListing(root: HTMLElement): number {
+function recordParsedSuffixedInput(
+  bag: SuffixedFieldBag,
+  parsed: Exclude<SuffixedInputParseResult, { kind: "none" }>,
+): void {
+  if (parsed.kind === "conflict") {
+    for (const code of parsed.codes) {
+      bag.conflictingCodes.add(code);
+    }
+    return;
+  }
+  const { fieldName, code, value } = parsed.field;
+  let entry = bag.fieldsByCode.get(code);
+  if (!entry) {
+    entry = {};
+    bag.fieldsByCode.set(code, entry);
+  }
+  const existing = entry[fieldName];
+  if (existing !== undefined && existing !== value) {
+    bag.conflictingCodes.add(code);
+    return;
+  }
+  entry[fieldName] = value;
+}
+
+function recordSuffixedInputInRow(
+  map: Map<HTMLElement, SuffixedFieldBag>,
+  row: HTMLElement,
+  input: HTMLElement,
+): void {
+  const parsed = parseSuffixedHiddenInput(input);
+  if (parsed.kind === "none") return;
+  let bag = map.get(row);
+  if (!bag) {
+    bag = createSuffixedFieldBag();
+    map.set(row, bag);
+  }
+  recordParsedSuffixedInput(bag, parsed);
+}
+
+function recordSuffixedInput(bag: SuffixedFieldBag, input: HTMLElement): void {
+  const parsed = parseSuffixedHiddenInput(input);
+  if (parsed.kind === "none") return;
+  recordParsedSuffixedInput(bag, parsed);
+}
+
+function findAncestorListingRow(
+  el: HTMLElement,
+  listingDataRows: Set<HTMLElement>,
+): HTMLElement | null {
+  let cur: HTMLElement | null = el.parentNode;
+  while (cur) {
+    if (listingDataRows.has(cur)) return cur;
+    cur = cur.parentNode;
+  }
+  return null;
+}
+
+function extractLanzarUrlCodes(row: HTMLElement): string[] {
+  const codes: string[] = [];
+  const elements = [row, ...row.querySelectorAll("a, button, td, span, input")];
+  for (const el of elements) {
+    for (const attr of ["href", "onclick"] as const) {
+      const raw = el.getAttribute(attr);
+      if (!raw?.includes("lanzarUrl")) continue;
+      UAM_LANZAR_URL_CODE_PATTERN.lastIndex = 0;
+      let match = UAM_LANZAR_URL_CODE_PATTERN.exec(raw);
+      while (match) {
+        const candidate = normalizeLine(match[1] ?? "");
+        if (candidate) codes.push(candidate);
+        match = UAM_LANZAR_URL_CODE_PATTERN.exec(raw);
+      }
+    }
+  }
+  return codes;
+}
+
+type RowIdentityResult =
+  | { kind: "empty" }
+  | { kind: "conflict" }
+  | { kind: "ok"; code: string };
+
+function resolveRowCourseIdentity(
+  row: HTMLElement,
+  cellCode: string | null,
+  rowFormCode: string | null,
+): RowIdentityResult {
+  const signals = new Set<string>();
+  if (cellCode) signals.add(cellCode);
+  if (rowFormCode) signals.add(rowFormCode);
+  for (const linkCode of extractLanzarUrlCodes(row)) {
+    signals.add(linkCode);
+  }
+  if (signals.size === 0) return { kind: "empty" };
+  if (signals.size > 1) return { kind: "conflict" };
+  const [code] = signals;
+  if (!code || !/^[A-Za-z0-9_-]+$/.test(code)) return { kind: "conflict" };
+  return { kind: "ok", code };
+}
+
+function extractAccordionTargetId(row: HTMLElement): string | null {
+  for (const el of row.querySelectorAll("[data-target]")) {
+    const raw = el.getAttribute("data-target")?.trim() ?? "";
+    const match = /^#([A-Za-z0-9_-]+)$/.exec(raw);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function resolveValidatedSuffixedFields(input: {
+  code: string;
+  documentBag: SuffixedFieldBag;
+  rowBag?: SuffixedFieldBag;
+  childBag?: SuffixedFieldBag;
+}): { ok: true; fields: Record<string, string> } | { ok: false } {
+  const { code, documentBag, rowBag, childBag } = input;
+
+  if (documentBag.conflictingCodes.has(code)) {
+    return { ok: false };
+  }
+
+  for (const scopedBag of [rowBag, childBag]) {
+    if (!scopedBag) continue;
+    if (scopedBag.conflictingCodes.size > 0) {
+      return { ok: false };
+    }
+    for (const bagCode of scopedBag.fieldsByCode.keys()) {
+      if (bagCode !== code) {
+        return { ok: false };
+      }
+    }
+  }
+
+  const merged: Record<string, string> = {};
+  const sources = [
+    documentBag.fieldsByCode.get(code),
+    rowBag?.fieldsByCode.get(code),
+    childBag?.fieldsByCode.get(code),
+  ];
+
+  for (const source of sources) {
+    if (!source) continue;
+    for (const fieldName of UAM_LIVE_SUFFIXED_HIDDEN_FIELDS) {
+      const val = source[fieldName];
+      if (!val) continue;
+      const existing = merged[fieldName];
+      if (existing !== undefined && existing !== val) {
+        return { ok: false };
+      }
+      merged[fieldName] = val;
+    }
+  }
+
+  return { ok: true, fields: merged };
+}
+
+function stripTeacherColumnsFromListing(root: HTMLElement): {
+  droppedTeacherCells: number;
+  rowScopedSuffixedByRow: Map<HTMLElement, SuffixedFieldBag>;
+} {
   let droppedCells = 0;
+  const rowScopedSuffixedByRow = new Map<HTMLElement, SuffixedFieldBag>();
 
   for (const table of root.querySelectorAll("table")) {
+    if (table.parentNode?.closest("table") !== null) continue;
+
     const rows = table
       .querySelectorAll("tr")
       .filter((row) => row.closest("table") === table);
@@ -432,11 +714,23 @@ function stripTeacherColumnsFromListing(root: HTMLElement): number {
       });
       if (!isHeader && groupColIndexes.size > 0) {
         // Live UAM SIGMA nests teacher names inside group sub-tables under
-        // "Grupos de la asignatura e Idioma" (even across colspan cells)
-        // without a "Docentes" header; strip all nested tables before parsing.
-        for (const nestedTable of row.querySelectorAll("table")) {
+        // "Grupos de la asignatura e Idioma" (including tablesorter-childRow
+        // colspan cells) alongside per-course suffixed hidden inputs. Preserve
+        // ONLY allowlisted public academic suffixed hidden inputs scoped to
+        // this outer row, then strip the entire nested table before parsing.
+        const nestedTables = row
+          .querySelectorAll("table")
+          .filter((nested) => nested.parentNode?.closest("table") === table);
+        for (const nestedTable of nestedTables) {
+          for (const input of nestedTable.querySelectorAll("input")) {
+            recordSuffixedInputInRow(rowScopedSuffixedByRow, row, input);
+          }
           for (const nestedRow of nestedTable.querySelectorAll("tr")) {
-            if (directRowCells(nestedRow).length >= 3) {
+            const nestedCells = directRowCells(nestedRow);
+            if (
+              nestedCells.length >= 3 &&
+              nestedCells.some((cell) => cell.tagName === "TD")
+            ) {
               droppedCells++;
             }
           }
@@ -446,13 +740,15 @@ function stripTeacherColumnsFromListing(root: HTMLElement): number {
     }
   }
 
-  return droppedCells;
+  return { droppedTeacherCells: droppedCells, rowScopedSuffixedByRow };
 }
 
 /**
  * Parses the UAM SIGMA listing HTML (`look[conpub]BuscarPubGuiaDocAs`) after
- * completely removing the teachers/docentes column (`FU-02`, D18) so teacher
- * names are never read or persisted in metadata or form fields.
+ * completely removing the teachers/docentes column and nested teacher
+ * sub-tables (`FU-02`, D18) so teacher names are never read or persisted in
+ * metadata or form fields, while preserving allowlisted per-course academic
+ * hidden fields scoped strictly to their owning course row.
  */
 export function parseUamListingHtml(
   htmlText: string,
@@ -465,8 +761,41 @@ export function parseUamListingHtml(
   const baseUrl = trimTrailingSlash(options.baseUrl ?? UAM_DEFAULT_BASE_URL);
   const root = parse(htmlText, { comment: false });
 
-  // Strip the teachers column from the DOM BEFORE reading any row data (FU-02, D18).
-  const droppedTeacherCells = stripTeacherColumnsFromListing(root);
+  // Strip teachers columns and nested teacher sub-tables from the DOM BEFORE
+  // reading any row data (FU-02, D18), preserving only allowlisted academic
+  // suffixed hidden inputs scoped to each outer table row.
+  const { droppedTeacherCells, rowScopedSuffixedByRow } =
+    stripTeacherColumnsFromListing(root);
+
+  const topLevelTables = root
+    .querySelectorAll("table")
+    .filter((table) => table.parentNode?.closest("table") === null);
+
+  const listingDataRows = new Set<HTMLElement>();
+  for (const table of topLevelTables) {
+    const rows = table
+      .querySelectorAll("tr")
+      .filter((row) => row.closest("table") === table);
+    for (const row of rows) {
+      const cells = directRowCells(row);
+      if (cells.length > 0 && !cells.every((cell) => cell.tagName === "TH")) {
+        listingDataRows.add(row);
+      }
+    }
+  }
+
+  // Index remaining allowlisted suffixed hidden inputs outside nested tables:
+  // inputs inside a listing data row remain scoped to that row; inputs outside
+  // listing tables (e.g. top-level <body>) go into documentSuffixedBag.
+  const documentSuffixedBag = createSuffixedFieldBag();
+  for (const input of root.querySelectorAll("input")) {
+    const ownerRow = findAncestorListingRow(input, listingDataRows);
+    if (ownerRow) {
+      recordSuffixedInputInRow(rowScopedSuffixedByRow, ownerRow, input);
+    } else {
+      recordSuffixedInput(documentSuffixedBag, input);
+    }
+  }
 
   // Locate a shared top-level `formu_Edi` form if SIGMA uses a single form outside the rows.
   const allForms = root.querySelectorAll("form");
@@ -482,12 +811,14 @@ export function parseUamListingHtml(
         action.includes("mostrarpubguiadocas"))
     );
   });
-  const sharedFormFields = sharedForm ? readHiddenInputs(sharedForm) : {};
+  const sharedFormFields = sharedForm
+    ? readHiddenInputs(sharedForm, { excludeTableRows: true }).fields
+    : {};
 
   const guides: UamDiscoveredGuide[] = [];
   const seenCodes = new Set<string>();
 
-  for (const table of root.querySelectorAll("table")) {
+  for (const table of topLevelTables) {
     const rows = table
       .querySelectorAll("tr")
       .filter((row) => row.closest("table") === table);
@@ -500,7 +831,23 @@ export function parseUamListingHtml(
     let periodCol = -1;
     let languageCol = -1;
 
-    for (const row of rows) {
+    const cellTextFrom = (
+      rowCells: HTMLElement[],
+      idx: number,
+    ): string | null => {
+      if (idx < 0) return null;
+      const cell = rowCells[idx];
+      if (!cell) return null;
+      const cleaned = scrubPiiText(
+        normalizeLine(cell.text),
+        uamExtractionProfile.pii,
+      ).text;
+      return cleaned.length > 0 ? cleaned : null;
+    };
+
+    for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+      const row = rows[rowIdx];
+      if (!row) continue;
       const cells = directRowCells(row);
       if (cells.length === 0) continue;
 
@@ -548,35 +895,87 @@ export function parseUamListingHtml(
       }
 
       const rowForm = row.querySelector("form");
-      const rowFormFields = rowForm
+      const rowHidden = rowForm
         ? readHiddenInputs(rowForm)
         : readHiddenInputs(row);
+      if (rowHidden.hasConflict) continue;
+      const rowFormFields = rowHidden.fields;
 
-      const cellText = (idx: number): string | null => {
-        if (idx < 0) return null;
-        const cell = cells[idx];
-        if (!cell) return null;
-        const cleaned = scrubPiiText(
-          normalizeLine(cell.text),
-          uamExtractionProfile.pii,
-        ).text;
-        return cleaned.length > 0 ? cleaned : null;
-      };
+      const identity = resolveRowCourseIdentity(
+        row,
+        cellTextFrom(cells, codeCol),
+        rowFormFields._codAsignatura?.trim() || null,
+      );
+      if (identity.kind !== "ok") continue;
+      const code = identity.code;
 
-      const code =
-        rowFormFields._codAsignatura?.trim() || cellText(codeCol) || "";
-      const title = cellText(titleCol) || "";
-      if (!code || !title || seenCodes.has(code)) continue;
+      const title = cellTextFrom(cells, titleCol) || "";
+      if (!title || seenCodes.has(code)) continue;
+
+      // Pair an immediately following detail/child row (e.g. SIGMA's
+      // `tablesorter-childRow`) only when it is not a header or another course
+      // row, and validate accordion `data-target` linkage when declared.
+      let pairedChildRow: HTMLElement | undefined;
+      const nextRow = rows[rowIdx + 1];
+      if (nextRow) {
+        const nextCells = directRowCells(nextRow);
+        const nextIsHeader =
+          nextCells.length > 0 &&
+          nextCells.every((cell) => cell.tagName === "TH");
+        if (!nextIsHeader) {
+          const nextForm = nextRow.querySelector("form");
+          const nextHidden = nextForm
+            ? readHiddenInputs(nextForm)
+            : readHiddenInputs(nextRow);
+          const nextIdentity = resolveRowCourseIdentity(
+            nextRow,
+            cellTextFrom(nextCells, codeCol),
+            nextHidden.fields._codAsignatura?.trim() || null,
+          );
+          const nextTitle = cellTextFrom(nextCells, titleCol);
+          const nextIsDetailRow = nextIdentity.kind === "empty" && !nextTitle;
+          if (nextIsDetailRow) {
+            const targetId = extractAccordionTargetId(row);
+            if (targetId) {
+              const matchesTarget =
+                nextRow.getAttribute("id")?.trim() === targetId ||
+                nextRow.querySelector(`#${targetId}`) !== null;
+              if (matchesTarget) {
+                pairedChildRow = nextRow;
+              } else {
+                const nextHasOtherId =
+                  Boolean(nextRow.getAttribute("id")?.trim()) ||
+                  nextRow.querySelector("[id]") !== null ||
+                  rowScopedSuffixedByRow.has(nextRow);
+                if (nextHasOtherId) continue;
+              }
+            } else {
+              pairedChildRow = nextRow;
+            }
+          }
+        }
+      }
+
+      const suffixedResolution = resolveValidatedSuffixedFields({
+        code,
+        documentBag: documentSuffixedBag,
+        rowBag: rowScopedSuffixedByRow.get(row),
+        childBag: pairedChildRow
+          ? rowScopedSuffixedByRow.get(pairedChildRow)
+          : undefined,
+      });
+      if (!suffixedResolution.ok) continue;
+
       seenCodes.add(code);
 
-      const courseYear = cellText(courseYearCol);
-      const credits = cellText(creditsCol);
-      const period = cellText(periodCol);
-      const language = cellText(languageCol);
+      const courseYear = cellTextFrom(cells, courseYearCol);
+      const credits = cellTextFrom(cells, creditsCol);
+      const period = cellTextFrom(cells, periodCol);
+      const language = cellTextFrom(cells, languageCol);
 
       const mergedFields: Record<string, string> = {
         ...sharedFormFields,
-        ...readSuffixedHiddenInputs(root, code),
+        ...suffixedResolution.fields,
         ...rowFormFields,
         _codAsignatura: code,
       };
