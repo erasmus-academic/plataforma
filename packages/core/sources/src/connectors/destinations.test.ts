@@ -631,11 +631,18 @@ describe("FU-05 · University of Bergen connector (bergen-uib-html)", () => {
     const drupalCardHtml = `<html><body><main>
       <h1 class="course-title">Concurrent Programming (Synthetic)</h1>
       <dl class="gallery-flex-gutter course-summary">
-        <div><dt>ECTS credits</dt><dd>10</dd></div>
-        <div><dt>Teaching semesters</dt>Autumn</div>
-        <div><dt>Course code</dt><dd>SYN214</dd></div>
+        <div>
+          <dt>ECTS credits</dt><dd>10</dd>
+          <dt>Course Coordinator</dt>
+          <dd>Prof. Hidden Bergen Uno<br/>Dra. Hidden Bergen Dos</dd>
+          <dd>Dr. Hidden Bergen Tres</dd>
+        </div>
+        <div>
+          <dt>Course Coordinator</dt><dd>Prof. Hidden Summary Coordinator</dd>
+          <dt>Teaching semesters</dt>Autumn
+          <dt>Course code</dt><dd>SYN214</dd>
+        </div>
         <div><dt>Teaching language</dt><dd>English</dd></div>
-        <div><dt>Course Coordinator</dt><dd>Prof. Hidden Summary Coordinator</dd></div>
       </dl>
       <h2>Objectives and Content</h2>
       <p>Threads, locks, actors and memory models.</p>
@@ -662,9 +669,11 @@ describe("FU-05 · University of Bergen connector (bergen-uib-html)", () => {
     });
     expect(extracted.fields.period).toBe("Autumn");
     expect(extracted.fields.languages).toEqual(["English"]);
-    expect(allExtractedText(extracted)).not.toContain(
-      "Hidden Summary Coordinator",
-    );
+    const bergenSerialized = allExtractedText(extracted);
+    expect(bergenSerialized).not.toContain("Hidden Summary Coordinator");
+    expect(bergenSerialized).not.toContain("Hidden Bergen Uno");
+    expect(bergenSerialized).not.toContain("Hidden Bergen Dos");
+    expect(bergenSerialized).not.toContain("Hidden Bergen Tres");
   });
 });
 
@@ -815,6 +824,60 @@ describe("FU-06 · Pázmány ITK connector (pazmany-itk-pdf)", () => {
     const spaceText = allExtractedText(spaceRes);
     expect(spaceText).not.toContain("HIDDEN SPACE LECTURER");
     expect(spaceText).toContain("ASSESSMENT TYPE PRACTICAL MARK");
+
+    // 4. Multi-course Pázmány PDF with two complete courses (both titled, distinct credits):
+    // must fail closed with needsReview=true and never emit mixed fields or mixed fragments.
+    const pdfMultiCourse = buildSyntheticPdf({
+      author: "Hidden Multi Author",
+      pages: [
+        [
+          "SUBJECT NAME Synthetic Machine Learning",
+          "SEMESTER AUTUMN",
+          "SUBJECT CODE P-SYN-0101",
+          "ECTS CREDIT VALUE 3 CREDITS",
+          "LECTURER DR. HIDDEN FIRST LECTURER",
+          "COURSE DESCRIPTION",
+          "Supervised learning, cross-validation and decision trees.",
+        ],
+        [
+          "SUBJECT NAME Synthetic Embedded Systems",
+          "SEMESTER SPRING",
+          "SUBJECT CODE P-SYN-0202",
+          "ECTS CREDIT VALUE 5 CREDITS",
+          "LECTURER PROF. HIDDEN SECOND LECTURER",
+          "COURSE DESCRIPTION",
+          "Microcontroller interrupts, timers and real-time scheduling.",
+        ],
+      ],
+    });
+
+    const multiRes = await extractDocument(
+      { bytes: pdfMultiCourse },
+      pazmanyExtractionProfile,
+    );
+    expect(multiRes.qualityReport.needsReview).toBe(true);
+    expect(multiRes.qualityReport.doubtfulFields).toEqual([
+      { field: "code", reason: "multiple_course_codes" },
+    ]);
+    expect(multiRes.qualityReport.reasons).toContain(
+      "doubtful:code:multiple_course_codes",
+    );
+    expect(multiRes.fields).toEqual({
+      code: null,
+      title: null,
+      credits: null,
+      period: null,
+      languages: [],
+      contents: null,
+      learningOutcomes: null,
+    });
+    expect(multiRes.fragments).toEqual([]);
+    expect(multiRes.pii.breakdown.metadata).toBe(1);
+    expect(multiRes.pii.breakdown.inlineZones).toBe(2);
+    const multiText = allExtractedText(multiRes);
+    expect(multiText).not.toContain("Hidden Multi Author");
+    expect(multiText).not.toContain("HIDDEN FIRST LECTURER");
+    expect(multiText).not.toContain("HIDDEN SECOND LECTURER");
   });
 });
 

@@ -661,4 +661,234 @@ describe("quality report flags incomplete or doubtful guides for review (I1-06)"
     expect(pdfRes.pii.breakdown.inlineZones).toBe(1);
     expect(JSON.stringify(pdfRes)).not.toContain("Hidden Space Teacher");
   });
+
+  it("strips multi-line teacher PII across multiple <dt>/<dd> groups inside <dl><div> without losing academic fields or leaking into normalized fingerprints", async () => {
+    const mixedDlProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-mixed-dl-div-html",
+      version: "1.0.0",
+      format: "html",
+      pii: {
+        inlineLabelPatterns: [/^Course Coordinator$/i, /^Lecturer$/i],
+      },
+      fields: {
+        code: [{ labelPattern: /^Course code$/i }],
+        title: [{ selector: "h1" }],
+        credits: [
+          { labelPattern: /^ECTS credits$/i, defaultCreditSystem: "ECTS" },
+        ],
+        period: [{ labelPattern: /^Teaching semesters$/i }],
+        languages: [{ labelPattern: /^Teaching language$/i }],
+        contents: [{ sectionHeadingPattern: /^Content$/i }],
+        learningOutcomes: [{ sectionHeadingPattern: /^Learning Outcomes$/i }],
+      },
+    };
+
+    const buildHtml = (suffix: string) =>
+      new TextEncoder().encode(`<html><body><main>
+        <h1>Synthetic Distributed Systems</h1>
+        <dl class="course-summary">
+          <div>
+            <dt>ECTS credits</dt><dd>10</dd>
+            <dt>Course Coordinator</dt>
+            <dd>Prof. Ficticio Primero ${suffix}<br/>Dra. Ficticia Segunda ${suffix}</dd>
+            <dd>Dr. Ficticio Tercero ${suffix}</dd>
+          </div>
+          <div>
+            <dt>Lecturer</dt>
+            <dd>Ing. Ficticio Cuarto ${suffix}<br/>Mgr. Ficticia Quinta ${suffix}</dd>
+            <dd>Dr. Ficticio Sexto ${suffix}</dd>
+            <dt>Course code</dt><dd>SYN-310</dd>
+            <dt>Teaching semesters</dt>Autumn
+          </div>
+          <div>
+            <dt>Course Coordinator</dt>
+            Prof. Ficticio Suelto ${suffix}<br/>Dra. Ficticia Suelta ${suffix}
+            <dt>Teaching language</dt><dd>English</dd>
+          </div>
+        </dl>
+        <h2>Content</h2>
+        <p>Consensus protocols, replicated logs and failure detectors.</p>
+        <h2>Learning Outcomes</h2>
+        <p>Design fault-tolerant distributed services.</p>
+      </main></body></html>`);
+
+    const bytesA = buildHtml("Alfa");
+    const bytesB = buildHtml("Beta");
+
+    const extracted = await extractDocument(
+      { bytes: bytesA, contentType: "text/html; charset=utf-8" },
+      mixedDlProfile,
+    );
+
+    expect(extracted.qualityReport.needsReview).toBe(false);
+    expect(extracted.qualityReport.missingFields).toEqual([]);
+    expect(extracted.fields.code).toBe("SYN-310");
+    expect(extracted.fields.title).toBe("Synthetic Distributed Systems");
+    expect(extracted.fields.credits).toEqual({
+      value: "10",
+      system: "ECTS",
+      raw: "10",
+    });
+    expect(extracted.fields.period).toBe("Autumn");
+    expect(extracted.fields.languages).toEqual(["English"]);
+    expect(extracted.fields.contents).toContain("replicated logs");
+    expect(extracted.fragments.map((f) => f.field)).toEqual(
+      expect.arrayContaining([
+        "code",
+        "title",
+        "credits",
+        "period",
+        "languages",
+        "contents",
+      ]),
+    );
+
+    const normalizer = createExtractionNormalizer(mixedDlProfile);
+    const normA = await normalizer.normalize({
+      url: "https://ficticia.test/courses/syn-310",
+      bytes: bytesA,
+      contentType: "text/html; charset=utf-8",
+    });
+    const normB = await normalizer.normalize({
+      url: "https://ficticia.test/courses/syn-310",
+      bytes: bytesB,
+      contentType: "text/html; charset=utf-8",
+    });
+
+    expect(normA).toBe(normB);
+
+    const serialized = JSON.stringify({
+      fields: extracted.fields,
+      fragments: extracted.fragments,
+      document: extracted.document,
+      normalized: normA,
+    });
+    for (const leaked of [
+      "Ficticio Primero",
+      "Ficticia Segunda",
+      "Ficticio Tercero",
+      "Ficticio Cuarto",
+      "Ficticia Quinta",
+      "Ficticio Sexto",
+      "Ficticio Suelto",
+      "Ficticia Suelta",
+      "Alfa",
+      "Beta",
+    ]) {
+      expect(serialized).not.toContain(leaked);
+    }
+  });
+
+  it("refuses to collapse a multi-course document with distinct course codes into a single mixed card while preserving single-course guides", async () => {
+    const multiProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-multi-course-pdf",
+      version: "1.0.0",
+      format: "pdf",
+      sectionHeadingPatterns: [/^DESCRIPTION$/i],
+      pii: {
+        inlineLinePatterns: [/^LECTURER\s+\S/i],
+      },
+      fields: {
+        code: [
+          {
+            labelPattern: /^SUBJECT CODE\s+\S/i,
+            valuePattern: /^SUBJECT CODE\s+(.+)$/i,
+          },
+        ],
+        title: [
+          {
+            labelPattern: /^SUBJECT NAME\s+\S/i,
+            valuePattern: /^SUBJECT NAME\s+(.+)$/i,
+          },
+        ],
+        credits: [
+          {
+            labelPattern: /^ECTS CREDIT VALUE\s+\S/i,
+            valuePattern: /^ECTS CREDIT VALUE\s+(.+)$/i,
+            defaultCreditSystem: "ECTS",
+          },
+        ],
+        contents: [{ sectionHeadingPattern: /^DESCRIPTION$/i }],
+      },
+    };
+
+    const twoCoursePdf = buildSyntheticPdf({
+      pages: [
+        [
+          "SUBJECT NAME Synthetic Algorithms",
+          "SUBJECT CODE SYN-CAT-01",
+          "ECTS CREDIT VALUE 3 CREDITS",
+          "LECTURER Prof. Ficticio Uno",
+          "DESCRIPTION",
+          "Graph traversal and shortest paths.",
+        ],
+        [
+          "SUBJECT NAME Synthetic Compilers",
+          "SUBJECT CODE SYN-CAT-02",
+          "ECTS CREDIT VALUE 5 CREDITS",
+          "LECTURER Dra. Ficticia Dos",
+          "DESCRIPTION",
+          "Lexical analysis, parsing and code generation.",
+        ],
+      ],
+    });
+
+    const multiRes = await extractDocument(
+      { bytes: twoCoursePdf },
+      multiProfile,
+    );
+    expect(multiRes.qualityReport.needsReview).toBe(true);
+    expect(multiRes.qualityReport.doubtfulFields).toEqual([
+      { field: "code", reason: "multiple_course_codes" },
+    ]);
+    expect(multiRes.qualityReport.reasons).toContain(
+      "doubtful:code:multiple_course_codes",
+    );
+    expect(multiRes.fields).toEqual({
+      code: null,
+      title: null,
+      credits: null,
+      period: null,
+      languages: [],
+      contents: null,
+      learningOutcomes: null,
+    });
+    expect(multiRes.fragments).toEqual([]);
+    expect(multiRes.pii.breakdown.inlineZones).toBe(2);
+    expect(JSON.stringify(multiRes)).not.toContain("Ficticio Uno");
+    expect(JSON.stringify(multiRes)).not.toContain("Ficticia Dos");
+
+    // Repeating the same course code on a second page still extracts cleanly as a single guide.
+    const singleRepeatedCodePdf = buildSyntheticPdf({
+      pages: [
+        [
+          "SUBJECT NAME Synthetic Algorithms",
+          "SUBJECT CODE SYN-CAT-01",
+          "ECTS CREDIT VALUE 3 CREDITS",
+          "LECTURER Prof. Ficticio Uno",
+          "DESCRIPTION",
+          "Graph traversal and shortest paths.",
+        ],
+        [
+          "SUBJECT CODE SYN-CAT-01",
+          "Dynamic programming and amortized complexity.",
+        ],
+      ],
+    });
+    const singleRes = await extractDocument(
+      { bytes: singleRepeatedCodePdf },
+      multiProfile,
+    );
+    expect(singleRes.qualityReport.needsReview).toBe(false);
+    expect(singleRes.fields.code).toBe("SYN-CAT-01");
+    expect(singleRes.fields.title).toBe("Synthetic Algorithms");
+    expect(singleRes.fields.credits).toEqual({
+      value: "3",
+      system: "ECTS",
+      raw: "3 CREDITS",
+    });
+    expect(singleRes.fields.contents).toContain("Graph traversal");
+    expect(singleRes.fragments.length).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(singleRes)).not.toContain("Ficticio Uno");
+  });
 });
