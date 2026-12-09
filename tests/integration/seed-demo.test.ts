@@ -108,6 +108,13 @@ describe("seed:demo (M6-03b)", () => {
     const bologna2 = await getDestinationAnalysis(actor, boId);
     if (!bologna2.ok) throw new Error(bologna2.error);
     expect(bologna2.analysis.changes).toEqual([]);
+    // The analysis recorded the origin edition of every chosen course, also
+    // of the one without a block, so the Motor can prove the 30 ECTS.
+    const originEditions = (home.origin?.courses ?? []).map((c) => c.editionId);
+    expect(originEditions).toHaveLength(5);
+    expect(bologna2.analysis.inputEditionIds).toEqual(
+      expect.arrayContaining(originEditions),
+    );
 
     // Focus on the last completed analysis: Bologna, with its proposal.
     expect(home.focus.destinationId).toBe(bo);

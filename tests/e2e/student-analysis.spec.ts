@@ -440,19 +440,34 @@ test("student launches an analysis, sees progress, reads verified evidence and d
     /\d+ candidatas/,
   );
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+  // Blocks and detail (block 3): the only block opens by default, with the
+  // destination quote on its side, its layers, verdict and open doubt.
+  const rows = page
+    .getByRole("list", {
+      name: `Bloques y asignaturas de ${scenario.destinationName}`,
+    })
+    .getByRole("link");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+  const detail = page.locator("section[aria-labelledby=detalle]");
   await expect(
-    page.getByRole("heading", { name: "Bloque 1", level: 3 }),
+    detail.getByRole("heading", { level: 2, name: /Database Systems E2E/ }),
   ).toBeVisible();
-  await expect(page.getByText("Recomendada", { exact: true })).toBeVisible();
-  await expect(page.getByText(scenario.destinationQuote)).toBeVisible();
+  await expect(detail.getByText("Recomendada", { exact: true })).toBeVisible();
+  await expect(detail.getByText(scenario.destinationQuote)).toBeVisible();
+  await expect(detail).toContainText("Las dos capas del veredicto");
+  await expect(detail).toContainText("Recomendada: hay citas verificadas");
   await expect(
-    page.getByText(
+    detail.getByText(
       "Confirmar con coordinación el idioma de las sesiones prácticas.",
     ),
   ).toBeVisible();
+  await expect(
+    detail.getByRole("button", { name: "Crear propuesta con este bloque" }),
+  ).toBeVisible();
 
-  const sourceLink = page
-    .getByRole("link", { name: "Consultar fuente original" })
+  const sourceLink = detail
+    .getByRole("link", { name: /^Ver la fuente/ })
     .first();
   await expect(sourceLink).toHaveAttribute(
     "href",
@@ -598,6 +613,35 @@ test("the partial reading keeps its evidence when the student deletes the select
       });
     }
   }
+  // The list keeps the selection in the URL and works with the keyboard:
+  // arrows move between rows, Enter opens one and focuses its detail.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(detailPath);
+  const rows = page
+    .getByRole("list", {
+      name: `Bloques y asignaturas de ${scenario.destinationName}`,
+    })
+    .getByRole("link");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+  await expect(rows.nth(1)).toContainText("Sin bloque");
+  await expect(page.locator("section[aria-labelledby=detalle]")).toContainText(
+    "Sin evaluar: la IA estaba apagada",
+  );
+  await rows.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\?bloque=curso-/);
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#detalle")).toBeFocused();
+  await expect(page.locator("section[aria-labelledby=detalle]")).toContainText(
+    `El motor no propone ninguna asignatura de ${scenario.destinationName} con cita suficiente.`,
+  );
+  await checkAxe(page);
+  await page.goBack();
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+
   const deleted = await page.request.delete("/api/estudiante/contexto");
   expect(deleted.status()).toBe(200);
   await page.goto(ANALYSIS_PATH);

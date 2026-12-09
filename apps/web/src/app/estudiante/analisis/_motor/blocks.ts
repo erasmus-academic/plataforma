@@ -1,0 +1,464 @@
+import type { EditionSnapshotRecord } from "@ea/catalog";
+import {
+  type AnalysisBlockRecord,
+  type AnalysisBlockStatus,
+  type AnalysisDetailRecord,
+  type AnalysisRuleVerdict,
+  sumExactCredits,
+} from "@ea/engine";
+import type { ProposalBlock } from "@ea/mobility";
+import type { FragmentSnapshotRecord } from "@ea/sources";
+import { httpUrl } from "../../_home/alerts";
+import { isOpenQuestion } from "../../_home/build-home";
+import { formatAcademicYear } from "../../_home/hero";
+
+/**
+ * Blocks and detail of the Motor (M6-09, block 3; ficha sections 2 and 3,
+ * canvas `Motor.dc.html`). The list has one row per block and one per chosen
+ * course without a block; the detail shows the two guides side by side with
+ * their verified quotes, the two layers of the verdict (rules and reading),
+ * an honest sentence per status, the open doubts and «Añadir a mi propuesta».
+ * The selection lives in `?bloque=`. No term highlighting and no precedents:
+ * the analysis stores neither (decisions 1 and 2).
+ */
+
+type Edition = Pick<
+  EditionSnapshotRecord,
+  | "editionId"
+  | "courseId"
+  | "code"
+  | "title"
+  | "academicYear"
+  | "creditsValue"
+  | "creditsSystem"
+  | "periodNormalized"
+  | "languages"
+  | "extractionId"
+  | "sourceUrl"
+  | "capturedAt"
+>;
+
+type Fragment = Pick<
+  FragmentSnapshotRecord,
+  "id" | "extractionId" | "sourceUrl"
+>;
+
+type Draft = {
+  id: string;
+  revision: number;
+  updatedAt: Date;
+  destinationInstitutionId: string;
+  blocks: readonly Pick<ProposalBlock, "analysisId" | "originItems">[];
+};
+
+export type MotorBlocksInput = {
+  analysis: AnalysisDetailRecord;
+  destination: { name: string; code: string | null };
+  origin: { name: string; code: string | null };
+  /** Editions the blocks cite (origin and destination). */
+  editions: readonly Edition[];
+  fragments: readonly Fragment[];
+  /** Chosen courses without a block, only when the context is verified. */
+  uncovered: readonly Pick<
+    Edition,
+    "courseId" | "title" | "creditsValue" | "creditsSystem"
+  >[];
+  /** Total origin credits of the student's context (header), if known. */
+  originTotal: { credits: string; system: string } | null;
+  drafts: readonly Draft[];
+  /** Raw `?bloque=` value. */
+  selected: string | null;
+};
+
+export type MotorCourse = {
+  editionId: string;
+  code: string;
+  title: string;
+  credits: string;
+  system: string;
+  period: Edition["periodNormalized"];
+  languages: string[];
+};
+
+export type MotorRow =
+  | {
+      kind: "bloque";
+      key: string;
+      index: number;
+      /** «1:2» when the block is not one course for one course. */
+      shape: string | null;
+      status: AnalysisBlockStatus;
+      origin: string[];
+      destination: string[];
+      credits: { origin: string; destination: string; system: string };
+      inProposal: boolean;
+      href: string;
+      selected: boolean;
+    }
+  | {
+      kind: "sin_bloque";
+      key: string;
+      course: string;
+      credits: { origin: string; system: string };
+      href: string;
+      selected: boolean;
+    };
+
+export type MotorCitation = {
+  n: number;
+  quotedText: string;
+  href: string | null;
+};
+
+export type MotorGuide = {
+  year: string;
+  capturedAt: string | null;
+  href: string | null;
+};
+
+export type MotorSide = {
+  side: "origen" | "destino";
+  institution: string;
+  courses: MotorCourse[];
+  citations: MotorCitation[];
+  guides: MotorGuide[];
+};
+
+export type MotorRule = {
+  type: AnalysisRuleVerdict["type"];
+  verdict: AnalysisRuleVerdict["verdict"];
+  reason: string | null;
+  quote: string | null;
+  href: string | null;
+};
+
+/** Why the block has its status, from the stored facts only. */
+export type MotorVerdict =
+  | { kind: "recomendada"; checks: number }
+  | { kind: "condicional_reglas"; warnings: number; checks: number }
+  | { kind: "condicional_sin_reglas" }
+  | { kind: "condicional_lectura"; checks: number }
+  | { kind: "sin_evaluar_ia" }
+  | { kind: "sin_evaluar" };
+
+export type MotorDetail =
+  | {
+      kind: "bloque";
+      blockId: string;
+      index: number;
+      shape: string | null;
+      status: AnalysisBlockStatus;
+      origin: string[];
+      destination: string[];
+      sides: [MotorSide, MotorSide];
+      /** Quotes whose fragment is in neither guide of the block. */
+      otherCitations: MotorCitation[];
+      rules: MotorRule[];
+      reading:
+        | { kind: "activa"; items: { n: number; rationale: string }[] }
+        | { kind: "apagada" };
+      verdict: MotorVerdict;
+      doubts: { key: string; message: string; href: string | null }[];
+      inProposal: boolean;
+      draftHref: string | null;
+      add: {
+        analysisId: string;
+        blockId: string;
+        expectedRevision: number | null;
+        conflictBlock: number | null;
+      } | null;
+      /** Why it cannot be added, when it cannot. */
+      cannotAdd: "sin_evaluar" | "a_revisar" | null;
+    }
+  | { kind: "sin_bloque"; course: string; destination: string };
+
+export type MotorBlocks = {
+  rows: MotorRow[];
+  /** Origin credits with a block, and the context total when proven. */
+  coverage: { covered: string; total: string | null; system: string } | null;
+  detail: MotorDetail | null;
+};
+
+const link = (url: string | null) => (url ? httpUrl(url) : null);
+
+const COURSE_PREFIX = "curso-";
+
+function sameSet(left: readonly (string | null)[], right: readonly string[]) {
+  const a = new Set(left.filter((v): v is string => v !== null));
+  return a.size === right.length && right.every((v) => a.has(v));
+}
+
+function shapeOf(block: AnalysisBlockRecord): string | null {
+  const o = block.originCourseEditionIds.length;
+  const d = block.destinationCourseEditionIds.length;
+  return o === 1 && d === 1 ? null : `${o}:${d}`;
+}
+
+function verdictOf(
+  block: AnalysisBlockRecord,
+  status: AnalysisBlockStatus,
+  partial: boolean,
+): MotorVerdict {
+  const checks = block.ruleVerdicts.length;
+  const warnings = block.ruleVerdicts.filter(
+    (v) => v.verdict !== "cumple",
+  ).length;
+  if (status === "recomendada") return { kind: "recomendada", checks };
+  if (status === "sin_evaluar")
+    return partial ? { kind: "sin_evaluar_ia" } : { kind: "sin_evaluar" };
+  if (checks === 0) return { kind: "condicional_sin_reglas" };
+  if (warnings > 0) return { kind: "condicional_reglas", warnings, checks };
+  return { kind: "condicional_lectura", checks };
+}
+
+export function motorBlocks(input: MotorBlocksInput): MotorBlocks | null {
+  const a = input.analysis;
+  if (a.status !== "completed" && a.status !== "needs_review") return null;
+
+  const editionById = new Map(input.editions.map((e) => [e.editionId, e]));
+  const fragmentById = new Map(input.fragments.map((f) => [f.id, f]));
+  const statusOf = (b: AnalysisBlockRecord): AnalysisBlockStatus =>
+    a.isPartial ? "sin_evaluar" : b.status;
+  const titles = (ids: readonly string[]) =>
+    ids.map((id) => editionById.get(id)?.title ?? "");
+  const courseIds = (b: AnalysisBlockRecord) =>
+    b.originCourseEditionIds
+      .map((id) => editionById.get(id)?.courseId)
+      .filter((id): id is string => id !== undefined);
+
+  // The student's draft for this destination: the most recently edited one.
+  const draft =
+    [...input.drafts]
+      .filter((d) => d.destinationInstitutionId === a.destinationInstitutionId)
+      .sort((x, y) => y.updatedAt.getTime() - x.updatedAt.getTime())[0] ?? null;
+  const inProposal = (b: AnalysisBlockRecord) =>
+    (draft?.blocks ?? []).some(
+      (pb) =>
+        pb.analysisId === a.id &&
+        sameSet(
+          pb.originItems.map((item) => item.editionId),
+          b.originCourseEditionIds,
+        ),
+    );
+
+  const blocks = [...a.blocks].sort((x, y) => x.blockIndex - y.blockIndex);
+  const rowKeys = [
+    ...blocks.map((b) => b.id),
+    ...input.uncovered.map((c) => `${COURSE_PREFIX}${c.courseId}`),
+  ];
+  // Without a valid `?bloque=`: the first conditional block, else the first row.
+  const selected =
+    input.selected && rowKeys.includes(input.selected)
+      ? input.selected
+      : (blocks.find((b) => statusOf(b) === "condicional")?.id ??
+        rowKeys[0] ??
+        null);
+  const href = (key: string) =>
+    `/estudiante/analisis/${a.id}?${new URLSearchParams({ bloque: key })}`;
+
+  const rows: MotorRow[] = [
+    ...blocks.map(
+      (b): MotorRow => ({
+        kind: "bloque",
+        key: b.id,
+        index: b.blockIndex + 1,
+        shape: shapeOf(b),
+        status: statusOf(b),
+        origin: titles(b.originCourseEditionIds),
+        destination: titles(b.destinationCourseEditionIds),
+        credits: {
+          origin: b.originCreditsTotal,
+          destination: b.destinationCreditsTotal,
+          system: b.creditsSystem,
+        },
+        inProposal: inProposal(b),
+        href: href(b.id),
+        selected: b.id === selected,
+      }),
+    ),
+    ...input.uncovered.map((c): MotorRow => {
+      const key = `${COURSE_PREFIX}${c.courseId}`;
+      return {
+        kind: "sin_bloque",
+        key,
+        course: c.title,
+        credits: { origin: c.creditsValue, system: c.creditsSystem },
+        href: href(key),
+        selected: key === selected,
+      };
+    }),
+  ];
+
+  // Origin credits with a block; against the header total only when the
+  // header could prove it (every chosen course has a block).
+  const systems = new Set(blocks.map((b) => b.creditsSystem));
+  const [system] = [...systems];
+  const total = input.originTotal;
+  const coverage =
+    systems.size === 1 && system
+      ? {
+          covered: sumExactCredits(blocks.map((b) => b.originCreditsTotal)),
+          total: total && total.system === system ? total.credits : null,
+          system,
+        }
+      : null;
+
+  return { rows, coverage, detail: detailOf(selected) };
+
+  function detailOf(key: string | null): MotorDetail | null {
+    if (!key) return null;
+    if (key.startsWith(COURSE_PREFIX)) {
+      const course = input.uncovered.find(
+        (c) => `${COURSE_PREFIX}${c.courseId}` === key,
+      );
+      return course
+        ? {
+            kind: "sin_bloque",
+            course: course.title,
+            destination: input.destination.name,
+          }
+        : null;
+    }
+    const b = blocks.find((x) => x.id === key);
+    if (!b) return null;
+    const status = statusOf(b);
+
+    const extractionsOf = (ids: readonly string[]) =>
+      new Set(
+        ids
+          .map((id) => editionById.get(id)?.extractionId)
+          .filter((id): id is string => id !== undefined),
+      );
+    const originExtractions = extractionsOf(b.originCourseEditionIds);
+    const destExtractions = extractionsOf(b.destinationCourseEditionIds);
+    const citations = b.claims.map((claim, i) => {
+      const fragment = fragmentById.get(claim.fragmentId);
+      const side = !fragment
+        ? null
+        : originExtractions.has(fragment.extractionId)
+          ? "origen"
+          : destExtractions.has(fragment.extractionId)
+            ? "destino"
+            : null;
+      return {
+        side,
+        citation: {
+          n: i + 1,
+          quotedText: claim.quotedText,
+          href: link(fragment?.sourceUrl ?? null),
+        },
+      };
+    });
+
+    const sideOf = (
+      side: "origen" | "destino",
+      ids: readonly string[],
+      institution: { name: string; code: string | null },
+    ): MotorSide => {
+      const editions = ids
+        .map((id) => editionById.get(id))
+        .filter((e): e is Edition => e !== undefined);
+      return {
+        side,
+        institution: institution.code || institution.name,
+        courses: editions.map((e) => ({
+          editionId: e.editionId,
+          code: e.code,
+          title: e.title,
+          credits: e.creditsValue,
+          system: e.creditsSystem,
+          period: e.periodNormalized,
+          languages: e.languages,
+        })),
+        citations: citations
+          .filter((c) => c.side === side)
+          .map((c) => c.citation),
+        guides: editions.map((e) => ({
+          year: formatAcademicYear(e.academicYear),
+          capturedAt: e.capturedAt?.toISOString() ?? null,
+          href: link(e.sourceUrl),
+        })),
+      };
+    };
+
+    // A block whose courses overlap another block of the draft.
+    const blockCourses = new Set(courseIds(b));
+    const conflictIndex = (draft?.blocks ?? []).findIndex(
+      (pb) =>
+        !(
+          pb.analysisId === a.id &&
+          sameSet(
+            pb.originItems.map((item) => item.editionId),
+            b.originCourseEditionIds,
+          )
+        ) &&
+        pb.originItems.some(
+          (item) =>
+            (item.courseId !== null && blockCourses.has(item.courseId)) ||
+            (item.editionId !== null &&
+              b.originCourseEditionIds.includes(item.editionId)),
+        ),
+    );
+    const isIn = inProposal(b);
+    const cannotAdd = isIn
+      ? null
+      : status === "sin_evaluar"
+        ? "sin_evaluar"
+        : a.status === "needs_review"
+          ? "a_revisar"
+          : null;
+
+    return {
+      kind: "bloque",
+      blockId: b.id,
+      index: b.blockIndex + 1,
+      shape: shapeOf(b),
+      status,
+      origin: titles(b.originCourseEditionIds),
+      destination: titles(b.destinationCourseEditionIds),
+      sides: [
+        sideOf("origen", b.originCourseEditionIds, input.origin),
+        sideOf("destino", b.destinationCourseEditionIds, input.destination),
+      ],
+      otherCitations: citations
+        .filter((c) => c.side === null)
+        .map((c) => c.citation),
+      rules: b.ruleVerdicts.map((r) => ({
+        type: r.type,
+        verdict: r.verdict,
+        reason: r.reason ?? null,
+        quote: r.sourceQuote,
+        href: link(r.sourceUrl),
+      })),
+      reading: a.isPartial
+        ? { kind: "apagada" }
+        : {
+            kind: "activa",
+            items: b.claims.map((c, i) => ({
+              n: i + 1,
+              rationale: c.rationale,
+            })),
+          },
+      verdict: verdictOf(b, status, a.isPartial),
+      doubts: a.isPartial
+        ? []
+        : b.doubts.filter(isOpenQuestion).map((d, i) => ({
+            key: `${d.code}:${i}`,
+            message: d.message,
+            href: link(d.sourceUrl),
+          })),
+      inProposal: isIn,
+      draftHref: draft ? `/estudiante/propuestas/${draft.id}` : null,
+      add:
+        isIn || cannotAdd || a.status !== "completed"
+          ? null
+          : {
+              analysisId: a.id,
+              blockId: b.id,
+              expectedRevision: draft?.revision ?? null,
+              conflictBlock: conflictIndex >= 0 ? conflictIndex + 1 : null,
+            },
+      cannotAdd,
+    };
+  }
+}

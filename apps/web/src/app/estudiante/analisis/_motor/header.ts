@@ -47,22 +47,25 @@ export type MotorHeaderInput = OriginCoverageInput & {
   draftId: string | null;
 };
 
-/** The context proves which courses were selected; only block edition IDs prove their historical credits. */
+/**
+ * The context proves which courses were selected; block edition IDs and the
+ * input editions the analysis recorded prove their historical credits.
+ */
 function verifiedOriginTotal(input: MotorHeaderInput) {
   const coverage = verifiedOriginCoverage(input);
   if (
-    !coverage ||
-    coverage.withoutBlock > 0 ||
+    !coverage?.complete ||
     !coverage.blockEditions.length ||
-    coverage.blockEditions.some(
+    [...coverage.blockEditions, ...coverage.uncoveredEditions].some(
       (e) => !e.creditsValue.trim() || !e.creditsSystem.trim(),
     )
   )
     return null;
 
-  const { total, system, mixedSystems } = sumEditionCredits(
-    coverage.blockEditions,
-  );
+  const { total, system, mixedSystems } = sumEditionCredits([
+    ...coverage.blockEditions,
+    ...coverage.uncoveredEditions,
+  ]);
   return mixedSystems ? null : { credits: total, system };
 }
 

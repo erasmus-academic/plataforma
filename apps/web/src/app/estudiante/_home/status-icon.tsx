@@ -1,4 +1,4 @@
-import type { CellStatus } from "./matrix";
+import type { CellStatus, RuleView } from "./matrix";
 
 /** Colour of the status word and icon. */
 export const STATUS_TEXT: Record<CellStatus, string> = {
@@ -126,6 +126,54 @@ export function TabBookmark({ on, size = 11 }: { on: boolean; size?: number }) {
         d="M20 0l8 8h-5.5A2.5 2.5 0 0 1 20 5.5z"
         style={{ fill: on ? "var(--logo-gold)" : "var(--brand-border)" }}
       />
+    </svg>
+  );
+}
+
+/** Status pill: soft background, border and text (canvas). */
+export const STATUS_BADGE: Record<string, string> = {
+  recomendada:
+    "border-status-recommended-border bg-status-recommended-bg text-status-recommended",
+  condicional:
+    "border-status-conditional-border bg-status-conditional-bg text-status-conditional",
+  sin_evaluar:
+    "border-status-not-evaluated-border bg-status-not-evaluated-bg text-status-not-evaluated",
+  sin_cubrir:
+    "border-dashed border-status-not-evaluated-border bg-status-not-evaluated-bg text-status-not-evaluated",
+};
+
+/** Colour of a rule verdict. */
+export const VERDICT_TEXT: Record<RuleView["verdict"], string> = {
+  cumple: "text-status-recommended",
+  no_cumple: "text-status-unconfirmed",
+  no_se_puede_comprobar: "text-status-not-evaluated",
+};
+
+/** Icon of a rule verdict, beside its word. */
+export function VerdictIcon({ verdict }: { verdict: RuleView["verdict"] }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      {verdict === "cumple" ? (
+        <path d="M3.5 8.4l3 3 6-6.4" />
+      ) : verdict === "no_cumple" ? (
+        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="6.4" strokeDasharray="2.4 2" />
+          <path d="M8 10.8h.01M6.6 6.3a1.5 1.5 0 1 1 1.9 1.5c-.4.2-.5.5-.5.9" />
+        </>
+      )}
     </svg>
   );
 }

@@ -200,6 +200,13 @@ export type AnalysisDetailRecord = {
    * Only `getDestinationAnalysis` reads them (one analysis at a time).
    */
   changes?: AnalysisChangeRecord[];
+  /**
+   * Course editions (origin and destination) the analysis read as input,
+   * from its `@ea/memory` dependencies. They prove which edition of a chosen
+   * course was used even when the course got no block. Only
+   * `getDestinationAnalysis` reads them; empty when no memory was recorded.
+   */
+  inputEditionIds?: string[];
   blocks: AnalysisBlockRecord[];
   doubts: AnalysisDoubtRecord[];
 };

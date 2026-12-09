@@ -117,7 +117,7 @@ function daysBetween(fromIsoDate: string, toIso: string): number {
  * `rule_<type>_not_verifiable`) repeat what the rules list already says, so
  * the home only counts and shows the questions to ask coordination.
  */
-function isOpenQuestion(doubt: { code: string }): boolean {
+export function isOpenQuestion(doubt: { code: string }): boolean {
   return !/^rule_[a-z_]+_(not_met|not_verifiable)$/.test(doubt.code);
 }
 

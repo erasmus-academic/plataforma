@@ -325,5 +325,26 @@ describe("motorHeader (M6-09)", () => {
       blocks: 3,
       total: { credits: "33", system: "ECTS" },
     });
+
+    // The edition the analysis recorded as input proves an uncovered course.
+    const recorded = (ids: string[], over: Partial<typeof previous> = {}) =>
+      motorHeader({
+        ...selection,
+        editions: [...editions, { ...previous, ...over }, current],
+        analysis: analysis({ inputEditionIds: ["e-est", ...ids] }),
+      }).headline;
+    expect(recorded(["is-2025"])).toMatchObject({
+      blocks: 2,
+      total: { credits: "33", system: "ECTS" },
+    });
+    // Two recorded editions of one course prove neither.
+    expect(recorded(["is-2025", "is-2026"])).toMatchObject({ total: null });
+    // Not an origin edition, or published after the analysis: not proof.
+    expect(recorded(["is-2025"], { institutionId: "bo" })).toMatchObject({
+      total: null,
+    });
+    expect(
+      recorded(["is-2025"], { publishedAt: new Date("2026-12-09T00:00:00Z") }),
+    ).toMatchObject({ total: null });
   });
 });
