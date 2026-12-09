@@ -108,6 +108,7 @@ function findRuleMatches(
       const safeLines = stripInlinePiiLines(
         hit.text.split("\n"),
         profile.pii?.inlineLabelPatterns,
+        profile.pii?.inlineLinePatterns,
       ).kept;
       const scrubbed = scrubPiiText(safeLines.join("\n"), profile.pii);
       if (!scrubbed.text) continue;
@@ -164,8 +165,13 @@ function findRuleMatches(
       for (const line of section.lines) {
         if (matchesRegex(line, rule.labelPattern)) {
           const colonIdx = line.indexOf(":");
-          const rawVal =
-            colonIdx > 0 ? line.slice(colonIdx + 1).trim() : line.trim();
+          let rawVal: string | null = null;
+          if (colonIdx > 0) {
+            rawVal = line.slice(colonIdx + 1).trim();
+          } else if (rule.valuePattern) {
+            rawVal = line.trim();
+          }
+          if (!rawVal) continue;
           const extracted = applyValuePattern(rawVal, rule.valuePattern);
           if (!extracted) continue;
           candidates.push({

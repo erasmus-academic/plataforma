@@ -136,6 +136,8 @@ export type PiiProfileRules = {
   tableColumnPatterns?: RegExp[];
   /** Inline label patterns (key-value pairs or `Label: value` lines) containing personal names. */
   inlineLabelPatterns?: RegExp[];
+  /** Single-line inline PII patterns (e.g. space-delimited `LECTURER <Name>`) dropped without consuming the next line. */
+  inlineLinePatterns?: RegExp[];
   /** Personal directory or profile URL patterns to strip from text. */
   personalUrlPatterns?: RegExp[];
 };
@@ -152,6 +154,8 @@ export type ConnectorExtractionProfile = {
   rootSelector?: string;
   /** Non-PII structural noise selectors (nav, breadcrumbs, footers) stripped before parsing. */
   excludeSelectors?: string[];
+  /** CSS selectors (HTML) for non-h1..h6 elements acting as section headings. */
+  headingSelectors?: string[];
   /** Dynamic noise lines (e.g. per-download signature footers or print dates) stripped before parsing. */
   excludeLinePatterns?: RegExp[];
   /** 1-based PDF page numbers to skip entirely as declared PII directories. */
