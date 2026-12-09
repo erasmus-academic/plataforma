@@ -169,10 +169,10 @@ function extractFootnoteRefs(text: string): string[] {
     refs.push(normalized);
   };
 
-  for (const m of text.matchAll(/\(\s*(\d{1,2}|\*{1,3})\s*\)/g)) {
+  for (const m of text.matchAll(/\(\s*(?:nota\s+)?(\d{1,2}|\*{1,3})\s*\)/gi)) {
     pushRef(m[1] as string);
   }
-  for (const m of text.matchAll(/\[\s*(\d{1,2}|\*{1,3})\s*\]/g)) {
+  for (const m of text.matchAll(/\[\s*(?:nota\s+)?(\d{1,2}|\*{1,3})\s*\]/gi)) {
     pushRef(m[1] as string);
   }
   for (const m of text.matchAll(/(?:^|[^*])(\*{1,3})(?!\*)/g)) {
@@ -182,13 +182,14 @@ function extractFootnoteRefs(text: string): string[] {
     const mapped = SUPERSCRIPT_DIGIT_MAP[m[0]];
     if (mapped) pushRef(mapped);
   }
+  // A directive can cite a note in the middle of a sentence. A grade can
+  // follow the same verb, including decimal, percentage and scale notation.
   for (const m of text.matchAll(
-    /\b(?:ver|v[eé]ase|consultar)\s+nota\b(?:\s+(\d{1,2})\b)?/gi,
+    /\b(?:ver|v[eé]ase|consultar)\s+nota(?:\s+(\d{1,2})\b(?!\s*(?:[-.,/]\s*\d|%|puntos?\b|(?:de|sobre)\s+\d))|(?=\s*(?:[)\].,;:]|$)))/gi,
   )) {
     pushRef(m[1] ?? "nota");
   }
-  const standaloneNote = /^nota(?:\s+(\d{1,2}))?$/i.exec(text);
-  if (standaloneNote) pushRef(standaloneNote[1] ?? "nota");
+  if (/^nota$/i.test(text)) pushRef("nota");
 
   return refs;
 }

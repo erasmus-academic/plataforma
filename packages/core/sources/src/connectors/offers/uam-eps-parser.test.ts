@@ -124,13 +124,22 @@ describe("UAM EPS offer XLSX parser (FU-11, DOMINIO §5.3)", () => {
               cells: {
                 A: "N FICTICIO02",
                 B: "Universidad de Ejemplo",
-                K: "Ver nota 2.",
+                I: "Certificado B2 (nota 2)",
+                K: "Las condiciones [nota 3] se completan con el certificado; véase nota 4 antes de solicitar.",
               },
             },
             { rowNumber: 5, cells: { A: "** Consultar el catálogo vigente." } },
             {
               rowNumber: 6,
               cells: { A: "(2) Solicitar el certificado correspondiente." },
+            },
+            {
+              rowNumber: 7,
+              cells: { A: "[3] Confirmar las condiciones con el destino." },
+            },
+            {
+              rowNumber: 8,
+              cells: { A: "(4) Comprobar la vigencia del documento." },
             },
           ],
         },
@@ -140,14 +149,85 @@ describe("UAM EPS offer XLSX parser (FU-11, DOMINIO §5.3)", () => {
     const [sheet] = parseUamEpsOfferWorkbook(bytes).sheets;
     expect(sheet?.rows[0]?.footnoteRefs).toEqual(["*"]);
     expect(sheet?.rows[0]?.resolvedFootnotes).toEqual([]);
-    expect(
-      sheet?.rows[1]?.resolvedFootnotes.map((note) => note.locator.cell),
-    ).toEqual(["GCID!A6"]);
+    expect(sheet?.rows[1]?.languageCertificateFootnoteRefs).toEqual(["2"]);
+    expect(sheet?.rows[1]?.resolvedFootnotes).toEqual([
+      {
+        marker: "2",
+        text: "Solicitar el certificado correspondiente.",
+        locator: { sheet: "GCID", cell: "GCID!A6" },
+      },
+      {
+        marker: "3",
+        text: "Confirmar las condiciones con el destino.",
+        locator: { sheet: "GCID", cell: "GCID!A7" },
+      },
+      {
+        marker: "4",
+        text: "Comprobar la vigencia del documento.",
+        locator: { sheet: "GCID", cell: "GCID!A8" },
+      },
+    ]);
     expect(
       sheet?.warnings.filter(
         (warning) => warning.code === "unresolved_footnote_ref",
       ),
     ).toEqual([expect.objectContaining({ cell: "GCID!I3" })]);
+  });
+
+  it("keeps grades out of footnote references even when matching notes exist", () => {
+    const bytes = buildSyntheticXlsx({
+      sheets: [
+        {
+          name: "GCID",
+          rows: [
+            { rowNumber: 1, cells: { A: "Oferta de plazas 2027/28" } },
+            { rowNumber: 2, cells: STANDARD_HEADERS },
+            {
+              rowNumber: 3,
+              cells: {
+                A: "N FICTICIO01",
+                B: "Universidad Ficticia",
+                I: "Certificado B2 (nota 8/10)",
+                K: "Consultar nota media del expediente e indicar si supera la nota 7,5.",
+              },
+            },
+            {
+              rowNumber: 4,
+              cells: {
+                A: "N FICTICIO02",
+                B: "Universidad de Ejemplo",
+                K: "Nota 8",
+              },
+            },
+            {
+              rowNumber: 5,
+              cells: {
+                A: "N FICTICIO03",
+                B: "Universidad de Muestra",
+                K: "Consultar nota 7,5, ver nota 8 sobre 10 y consultar nota 7 puntos antes de solicitar.",
+              },
+            },
+            {
+              rowNumber: 6,
+              cells: { A: "(7) Consultar el catálogo vigente." },
+            },
+            { rowNumber: 7, cells: { A: "(8) Adjuntar el certificado." } },
+            {
+              rowNumber: 8,
+              cells: { A: "Nota: Solicitar información adicional." },
+            },
+          ],
+        },
+      ],
+    });
+
+    const [sheet] = parseUamEpsOfferWorkbook(bytes).sheets;
+    expect(sheet?.rows.map((row) => row.footnoteRefs)).toEqual([[], [], []]);
+    expect(sheet?.rows.map((row) => row.resolvedFootnotes)).toEqual([
+      [],
+      [],
+      [],
+    ]);
   });
 
   it("parses GII, GITT, GIB and GCID with dynamic header rows (5, 4, 3, 6), country separators, explicit 0 vs empty null, full-year flag and footnotes", () => {
