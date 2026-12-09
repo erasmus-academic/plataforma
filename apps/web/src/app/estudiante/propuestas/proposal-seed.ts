@@ -6,6 +6,7 @@ import type {
   ProposalCitation,
   ProposalDoubt,
 } from "@ea/mobility";
+import { isOpenQuestion } from "../_home/build-home";
 import { safeSourceHref } from "./proposal-ui";
 
 /** Fragment provenance needed to cite a claim (subset of `@ea/sources`). */
@@ -142,7 +143,9 @@ export function buildProposalSeed(
     ...analysis.blocks.flatMap((block) => block.doubts),
   ];
   for (const doubt of allDoubts) {
-    if (seenDoubtIds.has(doubt.id)) continue;
+    // A doubt that only repeats a rule verdict is already in «Comprobaciones»
+    // with its quote; the draft keeps the questions for coordination.
+    if (seenDoubtIds.has(doubt.id) || !isOpenQuestion(doubt)) continue;
     seenDoubtIds.add(doubt.id);
     doubts.push({
       id: doubt.id,
