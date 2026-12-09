@@ -35,6 +35,8 @@ export type StructuredPage = {
 export type StructuredSection = {
   id: string;
   heading: string | null;
+  /** A PDF continuation may inherit its heading from a previous page. */
+  headingOnPage?: boolean;
   path: string[];
   page: number | null;
   selector: string | null;
@@ -112,6 +114,15 @@ export type QualityReport = {
   doubtfulFields: QualityIssue[];
   needsReview: boolean;
   reasons: string[];
+  /** The capture contains multiple course cards and cannot be published as an edition. */
+  privateCourseCatalogue?: true;
+};
+
+export type PrivateCourseCard = {
+  code: string;
+  title: string | null;
+  quotes: { field: ExtractedFieldName; page: number; text: string }[];
+  quality: QualityReport;
 };
 
 export type FieldExtractionRule = {
@@ -145,6 +156,8 @@ export type FieldExtractionRule = {
 };
 
 export type PiiProfileRules = {
+  /** PDF tables may put a personal value on the page after its bare label. */
+  continueInlineAcrossPages?: boolean;
   /** CSS selectors (HTML) for blocks containing faculty/staff personal data. */
   sectionSelectors?: string[];
   /** Section heading patterns whose entire section must be discarded as PII. */
@@ -189,6 +202,11 @@ export type ConnectorExtractionProfile = {
   placeholderPatterns?: RegExp[];
   /** Whether to also emit clean section-level citable fragments alongside field fragments. */
   includeSectionFragments?: boolean;
+  /** Multi-course consultation only. null means a normal single-document extraction. */
+  privateCourseCards?: (
+    cleanDocument: StructuredDocument,
+    isOriginalLine: (page: number, text: string) => boolean,
+  ) => PrivateCourseCard[] | null;
 };
 
 export type ExtractionInput = {
@@ -206,4 +224,5 @@ export type ExtractionOutput = {
   fragments: ExtractedFragment[];
   pii: PiiRemovalSummary;
   qualityReport: QualityReport;
+  privateCourseCards?: PrivateCourseCard[];
 };

@@ -3,7 +3,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { closeDb } from "@ea/db";
 import { getFileStore } from "@ea/files";
 import { grantTeamRole } from "@ea/identity";
+import { extractCaptureWithConnector, listCaptureReviews } from "@ea/sources";
 import { expect, type Page } from "@playwright/test";
+import { privateCatalogueFixture } from "../fixtures/private-course-cards.ts";
 import {
   removedEmail,
   seedReviewBackoffice,
@@ -23,6 +25,7 @@ const paths = [
 ] as const;
 const originalPath = (id: string) => `/api/equipo/revision/${id}/original`;
 const detailPath = (id: string) => `/equipo/revision?captura=${id}`;
+const privateCardPath = `${detailPath(randomUUID())}&ficha=X-SYN-A`;
 
 async function checkAxe(page: Page) {
   const { violations } = await new AxeBuilder({ page })
@@ -41,6 +44,8 @@ test("a visitor must sign in to use all review routes", async ({ page }) => {
     await expectPath(page, "/entrar");
     expect(new URL(page.url()).searchParams.get("siguiente")).toBe(path);
   }
+  await page.goto(privateCardPath);
+  await expectPath(page, "/entrar");
   expect((await page.request.get(originalPath(randomUUID()))).status()).toBe(
     401,
   );
@@ -49,6 +54,7 @@ test("a visitor must sign in to use all review routes", async ({ page }) => {
 test("a signed-in student cannot use any review route", async ({ page }) => {
   await signUpAndVerify(page, newEmail());
   for (const path of paths) expect((await page.goto(path))?.status()).toBe(403);
+  expect((await page.goto(privateCardPath))?.status()).toBe(403);
   expect((await page.request.get(originalPath(randomUUID()))).status()).toBe(
     403,
   );
@@ -62,6 +68,8 @@ test("team without MFA is gated on all review routes", async ({ page }) => {
     await page.goto(path);
     await expect(page).toHaveURL(/\/cuenta\/seguridad\?motivo=equipo$/);
   }
+  await page.goto(privateCardPath);
+  await expect(page).toHaveURL(/\/cuenta\/seguridad\?motivo=equipo$/);
   expect((await page.request.get(originalPath(randomUUID()))).status()).toBe(
     403,
   );
@@ -228,4 +236,43 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   await expect(
     page.getByRole("heading", { name: new RegExp(fixture.rejected.title) }),
   ).toHaveCount(0);
+});
+
+test("team with MFA reads private course evidence without changing the capture review", async ({
+  page,
+}) => {
+  const { captureId, source } = await privateCatalogueFixture();
+  await extractCaptureWithConnector(captureId);
+  const before = await listCaptureReviews(captureId);
+  const email = newEmail();
+  await signUpAndVerify(page, email);
+  await grantTeamRole({ email });
+  await page.goto("/cuenta/seguridad");
+  await activateMfa(page);
+  await page.goto("/equipo/revision");
+  await page.getByRole("link").filter({ hasText: source.url }).click();
+  await expect(
+    page.getByRole("button", { name: "Publicar", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("link", { name: "X-SYN-A · Taller I", exact: true })
+    .click();
+  const card = page.getByRole("region", {
+    name: "X-SYN-A · Taller I",
+    exact: true,
+  });
+  await expect(card.getByText("Contenidos · Página 14")).toBeVisible();
+  await expect(card.getByText("Contenido exclusivo alfa.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Rechazar", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("link", { name: "X-SYN-B · Taller II", exact: true })
+    .click();
+  await expect(
+    page.getByText("COURSE DESCRIPTION: NA.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Contenido exclusivo alfa.")).toHaveCount(0);
+  await checkAxe(page);
+  expect(await listCaptureReviews(captureId).finally(closeDb)).toEqual(before);
 });

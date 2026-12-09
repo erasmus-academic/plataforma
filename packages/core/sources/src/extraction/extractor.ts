@@ -392,7 +392,18 @@ export async function extractDocument(
     });
   };
 
-  let hasMultipleCourseCodes = false;
+  const cards =
+    profile.privateCourseCards?.(
+      cleanDoc,
+      (page, text) =>
+        parsedDoc.pages
+          .find((p) => p.pageNumber === page)
+          ?.lines.includes(text) ?? false,
+    ) ?? null;
+  let hasMultipleCourseCodes = cards !== null;
+  if (hasMultipleCourseCodes) {
+    doubtfulFields.push({ field: "code", reason: "multiple_course_codes" });
+  }
 
   for (const field of ALL_FIELDS) {
     if (hasMultipleCourseCodes) break;
@@ -560,6 +571,9 @@ export async function extractDocument(
     doubtfulFields,
     needsReview: reasons.length > 0,
     reasons,
+    ...(hasMultipleCourseCodes && profile.privateCourseCards
+      ? { privateCourseCatalogue: true as const }
+      : {}),
   };
 
   return {
@@ -573,6 +587,7 @@ export async function extractDocument(
       breakdown,
     },
     qualityReport,
+    ...(cards ? { privateCourseCards: cards } : {}),
   };
 }
 

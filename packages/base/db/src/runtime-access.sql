@@ -96,6 +96,7 @@ CREATE POLICY app_instance_prune ON jobs.instance TO ea_app USING (true) WITH CH
 GRANT SELECT, INSERT, UPDATE ON sources.source TO ea_app;
 GRANT SELECT, INSERT ON sources.capture, sources.capture_review, sources.fetch_attempt TO ea_app;
 GRANT SELECT, INSERT ON sources.extraction, sources.fragment TO ea_app;
+GRANT SELECT, INSERT ON sources.private_course_card TO ea_app;
 -- Original deletion is recorded without mutating the capture (I1-16).
 GRANT SELECT, INSERT ON sources.capture_purge TO ea_app;
 

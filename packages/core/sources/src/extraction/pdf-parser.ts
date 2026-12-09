@@ -181,10 +181,14 @@ export async function parsePdfDocument(
 
       let currentSection: StructuredSection | null = null;
 
-      const startSection = (heading: string | null): StructuredSection => {
+      const startSection = (
+        heading: string | null,
+        headingOnPage = false,
+      ): StructuredSection => {
         const sec: StructuredSection = {
           id: `p${pageNumber}-s${sectionSeq++}`,
           heading,
+          headingOnPage,
           path: heading ? [heading] : [],
           page: pageNumber,
           selector: null,
@@ -204,7 +208,7 @@ export async function parsePdfDocument(
         );
         if (headingMatch) {
           activeHeading = headingMatch.heading;
-          const sec = startSection(activeHeading);
+          const sec = startSection(activeHeading, true);
           if (headingMatch.remainder) {
             sec.lines.push(headingMatch.remainder);
             const kv = extractInlineKeyValue(

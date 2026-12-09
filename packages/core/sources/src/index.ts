@@ -378,6 +378,7 @@ export {
   getReviewOriginalStatus,
   listActiveSourceCounts,
   listCaptureCoverage,
+  listClosedPrivateCatalogues,
   listReviewQueue,
   listSourceSummaries,
   readReviewOriginal,

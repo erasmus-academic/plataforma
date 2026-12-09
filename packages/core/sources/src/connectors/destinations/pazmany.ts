@@ -8,6 +8,7 @@ import {
 } from "../../http-polite.ts";
 import { createConfigurableConnector } from "../configurable.ts";
 import type { SourceConnector } from "../types.ts";
+import { readPazmanyCards } from "./pazmany-cards.ts";
 
 export const PAZMANY_CONNECTOR_ID = "pazmany-itk-pdf" as const;
 /** FU-06: 1 request every 5 seconds with conditional `ETag`/`Last-Modified`. */
@@ -15,7 +16,7 @@ export const PAZMANY_MIN_INTERVAL_SECONDS = 5;
 export const PAZMANY_DEFAULT_BASE_URL =
   "https://itk.ppke.hu/en/courses-in-english";
 export const PAZMANY_LEGAL_NOTICE_URL = "https://itk.ppke.hu/en/impressum";
-export const PAZMANY_NORMALIZER_VERSION = "pazmany-itk-pdf-norm@1.1.0";
+export const PAZMANY_NORMALIZER_VERSION = "pazmany-itk-pdf-norm@1.2.0";
 /** FU-06: pages 11–12 hold the coordinators directory ("COORDINATORS AND TUITION FEES"). */
 export const PAZMANY_PII_DIRECTORY_PAGES: readonly number[] = Object.freeze([
   11, 12,
@@ -36,7 +37,7 @@ export const PAZMANY_PII_DIRECTORY_PAGES: readonly number[] = Object.freeze([
  */
 export const pazmanyExtractionProfile: ConnectorExtractionProfile = {
   profileId: PAZMANY_CONNECTOR_ID,
-  version: "1.1.0",
+  version: "1.2.1",
   format: "pdf",
   piiPages: [...PAZMANY_PII_DIRECTORY_PAGES],
   sectionHeadingPatterns: [
@@ -45,12 +46,13 @@ export const pazmanyExtractionProfile: ConnectorExtractionProfile = {
     /^LEARNING\s+OUTCOMES?$/i,
   ],
   pii: {
+    continueInlineAcrossPages: true,
     sectionHeadingPatterns: [
       /^COORDINATORS?\s+AND\s+TUITION\s+FEES\b/i,
       /^COORDINATORS?\b/i,
     ],
     inlineLabelPatterns: [/^LECTURER(?:S)?$/i, /^COORDINATOR(?:S)?$/i],
-    inlineLinePatterns: [/^LECTURER(?:S)?\s+\S/i, /^COORDINATOR(?:S)?\s+\S/i],
+    inlineLinePatterns: [/\b(?:LECTURERS?|COORDINATORS?)(?:\s*:\s*|\s+)\S/i],
   },
   placeholderPatterns: [/^n\.?a\.?$/i, /^not\s+applicable\.?$/i],
   fields: {
@@ -115,6 +117,7 @@ export const pazmanyExtractionProfile: ConnectorExtractionProfile = {
     ],
   },
   criticalFields: ["code", "title", "credits", "contents"],
+  privateCourseCards: readPazmanyCards,
 };
 
 export const pazmanyConnector: SourceConnector<typeof PAZMANY_CONNECTOR_ID> =
