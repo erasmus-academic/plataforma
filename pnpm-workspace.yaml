@@ -12,3 +12,8 @@ allowBuilds:
   better-sqlite3: false
   # Pulled by next-intl for its message extractor, which we do not use.
   "@parcel/watcher": false
+
+overrides:
+  # Drizzle Kit 0.31.11 uses tsx but still declares the old loader, which pulls in esbuild 0.18.20.
+  # When upgrading Drizzle Kit, recheck the dependency tree and remove this override once the affected chain is gone.
+  "drizzle-kit@0.31.11>@esbuild-kit/esm-loader": "-"
