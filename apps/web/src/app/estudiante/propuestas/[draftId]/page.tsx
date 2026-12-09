@@ -1,6 +1,17 @@
-import { listCurrentAnalysisEditions } from "@ea/catalog";
-import { listDestinationAnalyses } from "@ea/engine";
-import { listInstitutionsByIds } from "@ea/institutions";
+import {
+  listCurrentAnalysisEditions,
+  listEditionSnapshotsByIds,
+  listPlanCourses,
+} from "@ea/catalog";
+import {
+  listDestinationAnalyses,
+  selectOneCurrentEditionPerCourse,
+} from "@ea/engine";
+import {
+  getDegreeCentreId,
+  listInstitutionsByIds,
+  listPublishedRulesForInstitution,
+} from "@ea/institutions";
 import {
   getProposalDraft,
   getStudentContext,
@@ -11,9 +22,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../../../lib/access";
+import { madridDate } from "../../_home/build-home";
 import { HomeNotice } from "../../_home/home-proposal";
 import { latestByDestination } from "../../analisis/_motor/list";
+import { draftChecks } from "../_frame/checks";
 import { proposalFrame } from "../_frame/frame";
+import { ProposalChecks } from "../_frame/proposal-checks";
 import { ProposalFrameView } from "../_frame/proposal-frame";
 import { ProposalDraftEditor } from "../proposal-draft-editor";
 import { itemFromCurrentEdition } from "../proposal-seed";
@@ -92,6 +106,64 @@ export default async function StudentProposalDraftPage({
     }),
   ]);
 
+  // «Comprobaciones» (block 3): the centre's rules in force evaluated on the
+  // saved draft, against today's selection and declared languages.
+  const sameOrigin =
+    context !== null && context.institutionId === draft.originInstitutionId;
+  const selected = sameOrigin
+    ? selectOneCurrentEditionPerCourse(originEditions, context.academicYear)
+    : [];
+  const withEdition = new Set(selected.map((e) => e.courseId));
+  const [rules, centreId, destinationSnapshots, planCourses] =
+    await Promise.all([
+      listPublishedRulesForInstitution(draft.originInstitutionId),
+      sameOrigin
+        ? getDegreeCentreId(draft.originInstitutionId, context.degreeId)
+        : Promise.resolve(null),
+      listEditionSnapshotsByIds(
+        draft.blocks.flatMap((b) =>
+          b.destinationItems.flatMap((i) => (i.editionId ? [i.editionId] : [])),
+        ),
+      ),
+      sameOrigin &&
+      context.studyPlanId &&
+      context.originCourseIds.some((id) => !withEdition.has(id))
+        ? listPlanCourses(context.studyPlanId)
+        : Promise.resolve([]),
+    ]);
+  const planTitle = new Map(
+    planCourses.map((r) => [r.course.id, r.course.title]),
+  );
+  const checks = draftChecks({
+    blocks: draft.blocks,
+    doubts: draft.doubts,
+    period: draft.period,
+    rules,
+    scope: {
+      institutionId: draft.originInstitutionId,
+      centreId,
+      degreeId: sameOrigin ? context.degreeId : null,
+      studyPlanId: sameOrigin ? context.studyPlanId : null,
+    },
+    asOf: madridDate(new Date()),
+    declaredLanguages: sameOrigin ? context.languages : [],
+    editionLanguages: new Map(
+      destinationSnapshots.map((e) => [e.editionId, e.languages]),
+    ),
+    selection: sameOrigin
+      ? context.originCourseIds.map((courseId) => {
+          const e = selected.find((x) => x.courseId === courseId);
+          return {
+            courseId,
+            editionId: e?.editionId ?? null,
+            title: e?.title ?? planTitle.get(courseId) ?? "",
+            credits: e?.creditsValue ?? null,
+            system: e?.creditsSystem ?? null,
+          };
+        })
+      : [],
+  });
+
   const versions = allVersions.filter(
     (v) => v.destinationInstitutionId === draft.destinationInstitutionId,
   );
@@ -106,22 +178,29 @@ export default async function StudentProposalDraftPage({
     <div className="flex flex-col gap-7">
       <ProposalFrameView frame={frame} draftId={draft.id} />
 
-      <ProposalDraftEditor
-        key={draft.id}
-        draft={{
-          id: draft.id,
-          title: draft.title,
-          academicYear: draft.academicYear,
-          period: draft.period,
-          revision: draft.revision,
-          blocks: draft.blocks,
-          doubts: draft.doubts,
-        }}
-        originOptions={originEditions.map(itemFromCurrentEdition)}
-        destinationOptions={destinationEditions.map(itemFromCurrentEdition)}
-        reviewAnalysisIds={reviewAnalysisIds}
-        motorHref={motorHref}
-      />
+      <div className="flex flex-wrap items-start gap-7">
+        <div className="min-w-0 flex-[999_1_560px]">
+          <ProposalDraftEditor
+            key={draft.id}
+            draft={{
+              id: draft.id,
+              title: draft.title,
+              academicYear: draft.academicYear,
+              period: draft.period,
+              revision: draft.revision,
+              blocks: draft.blocks,
+              doubts: draft.doubts,
+            }}
+            originOptions={originEditions.map(itemFromCurrentEdition)}
+            destinationOptions={destinationEditions.map(itemFromCurrentEdition)}
+            reviewAnalysisIds={reviewAnalysisIds}
+            motorHref={motorHref}
+          />
+        </div>
+        <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 lg:sticky lg:top-6">
+          <ProposalChecks checks={checks} />
+        </aside>
+      </div>
 
       <ProposalVersionsTable
         versions={versions}
