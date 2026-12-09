@@ -149,19 +149,22 @@ function findRuleMatches(
   }
 
   if (rule.labelPattern) {
+    const pairCandidates: CandidateMatch[] = [];
     for (const section of cleanDoc.sections) {
       for (const pair of section.pairs) {
         if (matchesRegex(pair.label, rule.labelPattern)) {
           const extracted = applyValuePattern(pair.value, rule.valuePattern);
           if (!extracted) continue;
-          candidates.push({
+          pairCandidates.push({
             text: extracted,
             locator: computeLocator(section, extracted, pair.selector),
           });
         }
       }
-      if (candidates.length > 0) return candidates;
+    }
+    if (pairCandidates.length > 0) return pairCandidates;
 
+    for (const section of cleanDoc.sections) {
       for (const line of section.lines) {
         if (matchesRegex(line, rule.labelPattern)) {
           const colonIdx = line.indexOf(":");
@@ -180,8 +183,8 @@ function findRuleMatches(
           });
         }
       }
-      if (candidates.length > 0) return candidates;
     }
+    if (candidates.length > 0) return candidates;
   }
 
   return candidates;
@@ -267,7 +270,28 @@ export async function extractDocument(
     });
   };
 
+  // Fail closed when a single capture contains multiple distinct course codes
+  // (e.g. a multi-course catalogue PDF): never expose mixed fields or mixed
+  // field fragments as if the capture were a single course guide.
+  let hasMultipleCourseCodes = false;
+  const codeRules = profile.fields.code;
+  if (codeRules && codeRules.length > 0) {
+    const distinctCodes = new Set<string>();
+    for (const rule of codeRules) {
+      const found = findRuleMatches(rule, cleanDoc, htmlResult, profile);
+      for (const match of found) {
+        if (isPlaceholder(match.text, profile.placeholderPatterns)) continue;
+        distinctCodes.add(normalizeLine(match.text).toUpperCase());
+      }
+    }
+    if (distinctCodes.size > 1) {
+      hasMultipleCourseCodes = true;
+      doubtfulFields.push({ field: "code", reason: "multiple_course_codes" });
+    }
+  }
+
   for (const field of ALL_FIELDS) {
+    if (hasMultipleCourseCodes) break;
     const rules = profile.fields[field];
     if (!rules || rules.length === 0) continue;
 
@@ -344,7 +368,7 @@ export async function extractDocument(
     pushFragment(field, first.text, first.locator);
   }
 
-  if (profile.includeSectionFragments) {
+  if (profile.includeSectionFragments && !hasMultipleCourseCodes) {
     const existingKeys = new Set(
       fragments.map(
         (f) => `${f.locator.page ?? ""}|${f.locator.section ?? ""}|${f.text}`,
@@ -386,7 +410,10 @@ export async function extractDocument(
   }
 
   for (const issue of doubtfulFields) {
-    if (criticalSet.has(issue.field)) {
+    if (
+      criticalSet.has(issue.field) ||
+      issue.reason === "multiple_course_codes"
+    ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);
     }
   }
