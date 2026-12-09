@@ -7,6 +7,7 @@
 
 export type CommandGroup =
   | "acciones"
+  | "bloques"
   | "destinos"
   | "asignaturas"
   | "celdas"
@@ -22,12 +23,13 @@ export type Command = {
   href: string;
   /** Extra words that should find it (codes, country, city). */
   keywords?: string[];
-  /** On the home, open the evidence after navigating (cells). */
+  /** Open the evidence after navigating (home cells, Motor blocks). */
   reveal?: boolean;
 };
 
 export const GROUP_ORDER: readonly CommandGroup[] = [
   "acciones",
+  "bloques",
   "destinos",
   "asignaturas",
   "celdas",
@@ -37,6 +39,7 @@ export const GROUP_ORDER: readonly CommandGroup[] = [
 /** Without a query: everything but the cells, which only make sense typed. */
 const WITHOUT_QUERY: ReadonlySet<CommandGroup> = new Set([
   "acciones",
+  "bloques",
   "destinos",
   "asignaturas",
   "secciones",
