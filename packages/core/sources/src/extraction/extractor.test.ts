@@ -556,4 +556,220 @@ describe("quality report flags incomplete or doubtful guides for review (I1-06)"
       "doubtful:contents:placeholder",
     );
   });
+
+  it("extracts a canonical sourceUrlParam fallback with exact parameter offsets, handles percent-encoding, rejects conflicting duplicates, and keeps document-text priority", async () => {
+    const urlFallbackProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-url-param-html",
+      version: "1.0.0",
+      format: "html",
+      fields: {
+        code: [
+          { labelPattern: /^Code$/i },
+          { sourceUrlParam: "courseId", valuePattern: /^(\d{4,12})$/ },
+        ],
+        title: [{ selector: "h1" }],
+        credits: [{ labelPattern: /^Credits$/i, defaultCreditSystem: "ECTS" }],
+        contents: [{ sectionHeadingPattern: /^Description$/i }],
+      },
+    };
+
+    const htmlWithoutCode = `<html><body>
+      <h1>Distributed Systems Fictitious</h1>
+      <p>Credits: 6 ECTS</p>
+      <h2>Description</h2>
+      <p>Replication, consensus and fault tolerance.</p>
+    </body></html>`;
+    const bytesWithoutCode = new TextEncoder().encode(htmlWithoutCode);
+
+    // 1. Repeated number earlier in the URL path and another query key: offsets must point exclusively to courseId.
+    const repeatedUrl =
+      "https://catalogue.university.test/2034099/guide?other=2034099&courseId=2034099&year=2026-27";
+    const repeated = await extractDocument(
+      {
+        bytes: bytesWithoutCode,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl: repeatedUrl,
+      },
+      urlFallbackProfile,
+    );
+    expect(repeated.fields.code).toBe("2034099");
+    expect(repeated.qualityReport.needsReview).toBe(false);
+    const repeatedFrag = repeated.fragments.find((f) => f.field === "code");
+    const expectedRepeatedStart =
+      repeatedUrl.indexOf("courseId=") + "courseId=".length;
+    expect(repeatedFrag).toMatchObject({
+      field: "code",
+      text: "2034099",
+      locator: {
+        page: null,
+        section: "source_url",
+        selector: "query:courseId",
+        startOffset: expectedRepeatedStart,
+        endOffset: expectedRepeatedStart + "2034099".length,
+      },
+    });
+    expect(
+      repeatedUrl.slice(
+        repeatedFrag?.locator.startOffset ?? 0,
+        repeatedFrag?.locator.endOffset ?? 0,
+      ),
+    ).toBe("2034099");
+
+    // 2. Percent-encoded parameter value: offsets span the exact encoded value in courseId (never 0 or earlier path/key).
+    const encodedValue = "%32%30%33%34%30%39%39";
+    const encodedUrl = `https://catalogue.university.test/2034099/guide?other=2034099&courseId=${encodedValue}#top`;
+    const encoded = await extractDocument(
+      {
+        bytes: bytesWithoutCode,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl: encodedUrl,
+      },
+      urlFallbackProfile,
+    );
+    expect(encoded.fields.code).toBe("2034099");
+    expect(encoded.qualityReport.needsReview).toBe(false);
+    const encodedFrag = encoded.fragments.find((f) => f.field === "code");
+    const expectedEncodedStart =
+      encodedUrl.indexOf("courseId=") + "courseId=".length;
+    expect(encodedFrag).toMatchObject({
+      field: "code",
+      text: "2034099",
+      locator: {
+        page: null,
+        section: "source_url",
+        selector: "query:courseId",
+        startOffset: expectedEncodedStart,
+        endOffset: expectedEncodedStart + encodedValue.length,
+      },
+    });
+    expect(
+      encodedUrl.slice(
+        encodedFrag?.locator.startOffset ?? 0,
+        encodedFrag?.locator.endOffset ?? 0,
+      ),
+    ).toBe(encodedValue);
+    expect(
+      decodeURIComponent(
+        encodedUrl.slice(
+          encodedFrag?.locator.startOffset ?? 0,
+          encodedFrag?.locator.endOffset ?? 0,
+        ),
+      ),
+    ).toBe("2034099");
+
+    // 3. Conflicting duplicate parameter values fail closed and leave code unasserted.
+    const conflicting = await extractDocument(
+      {
+        bytes: bytesWithoutCode,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl:
+          "https://catalogue.university.test/guide?courseId=2034099&courseId=2034011",
+      },
+      urlFallbackProfile,
+    );
+    expect(conflicting.fields.code).toBeNull();
+    expect(conflicting.qualityReport.needsReview).toBe(true);
+    expect(conflicting.qualityReport.missingFields).toContain("code");
+    expect(
+      conflicting.fragments.find((f) => f.field === "code"),
+    ).toBeUndefined();
+
+    const mixedInvalidDuplicate = await extractDocument(
+      {
+        bytes: bytesWithoutCode,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl:
+          "https://catalogue.university.test/guide?courseId=2034099&courseId=Todas",
+      },
+      urlFallbackProfile,
+    );
+    expect(mixedInvalidDuplicate.fields.code).toBeNull();
+    expect(mixedInvalidDuplicate.qualityReport.needsReview).toBe(true);
+
+    // 4. Non-matching single parameter value is rejected.
+    const invalid = await extractDocument(
+      {
+        bytes: bytesWithoutCode,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl:
+          "https://catalogue.university.test/guide?courseId=Todas&year=2026-27",
+      },
+      urlFallbackProfile,
+    );
+    expect(invalid.fields.code).toBeNull();
+    expect(invalid.qualityReport.needsReview).toBe(true);
+    expect(invalid.qualityReport.missingFields).toContain("code");
+
+    // 5. Document text keeps priority over sourceUrlParam (even if sourceUrl has conflicting duplicates).
+    const htmlWithCode = `<html><body>
+      <h1>Distributed Systems Fictitious</h1>
+      <p>Code: 2034088</p>
+      <p>Credits: 6 ECTS</p>
+      <h2>Description</h2>
+      <p>Replication, consensus and fault tolerance.</p>
+    </body></html>`;
+    const docWins = await extractDocument(
+      {
+        bytes: new TextEncoder().encode(htmlWithCode),
+        contentType: "text/html; charset=utf-8",
+        sourceUrl:
+          "https://catalogue.university.test/guide?courseId=2034099&courseId=2034011",
+      },
+      urlFallbackProfile,
+    );
+    expect(docWins.fields.code).toBe("2034088");
+    expect(docWins.qualityReport.needsReview).toBe(false);
+    expect(
+      docWins.fragments.find((f) => f.field === "code")?.locator.section,
+    ).not.toBe("source_url");
+  });
+
+  it("collapses multi-line single-value fields only when collapseWhitespace is opted in", async () => {
+    const html = `<html><body>
+      <h1>Line One Fictitious<br>Line Two Fictitious</h1>
+      <p>Code: ML-101</p>
+      <p>Credits: 6 ECTS</p>
+      <h2>Description</h2>
+      <p>Syllabus content.</p>
+    </body></html>`;
+    const bytes = new TextEncoder().encode(html);
+
+    const defaultProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-multiline-default",
+      version: "1.0.0",
+      format: "html",
+      fields: {
+        code: [{ labelPattern: /^Code$/i }],
+        title: [{ selector: "h1" }],
+        credits: [{ labelPattern: /^Credits$/i, defaultCreditSystem: "ECTS" }],
+        contents: [{ sectionHeadingPattern: /^Description$/i }],
+      },
+    };
+    const defaultOut = await extractDocument(
+      { bytes, contentType: "text/html; charset=utf-8" },
+      defaultProfile,
+    );
+    expect(defaultOut.fields.title).toBe(
+      "Line One Fictitious\nLine Two Fictitious",
+    );
+
+    const optInProfile: ConnectorExtractionProfile = {
+      ...defaultProfile,
+      profileId: "fictitious-multiline-opt-in",
+      fields: {
+        ...defaultProfile.fields,
+        title: [{ selector: "h1", collapseWhitespace: true }],
+      },
+    };
+    const optInOut = await extractDocument(
+      { bytes, contentType: "text/html; charset=utf-8" },
+      optInProfile,
+    );
+    expect(optInOut.fields.title).toBe(
+      "Line One Fictitious Line Two Fictitious",
+    );
+    expect(optInOut.fragments.find((f) => f.field === "title")?.text).toBe(
+      "Line One Fictitious\nLine Two Fictitious",
+    );
+  });
 });

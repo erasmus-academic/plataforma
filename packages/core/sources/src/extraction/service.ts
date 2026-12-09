@@ -71,7 +71,7 @@ export async function extractCapture(
   const fileKey = cap.fileKey;
   const bytes = await files.get(fileKey);
   const output = await extractDocument(
-    { bytes, contentType: cap.contentType },
+    { bytes, contentType: cap.contentType, sourceUrl: cap.sourceUrl },
     input.profile,
   );
 

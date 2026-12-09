@@ -29,6 +29,207 @@ describe("UAM EPS offer XLSX parser (FU-11, DOMINIO §5.3)", () => {
     expect(normalizeAcademicYear("Sin año")).toBeNull();
   });
 
+  it("keeps offer rows with punctuation or irregular spacing in Erasmus codes", () => {
+    const bytes = buildSyntheticXlsx({
+      sheets: [
+        {
+          name: "GII",
+          rows: [
+            { rowNumber: 1, cells: { A: "Oferta de plazas 2027/28" } },
+            { rowNumber: 2, cells: STANDARD_HEADERS },
+            { rowNumber: 3, cells: { A: "Italia" } },
+            {
+              rowNumber: 4,
+              cells: {
+                A: "I L'INVENTO01",
+                B: "Università Fittizia Uno",
+                E: 5,
+                F: 2,
+                I: "B2**",
+              },
+            },
+            {
+              rowNumber: 5,
+              cells: {
+                A: "IFICCIONE02",
+                B: "Università Fittizia Due",
+                E: 10,
+                F: 1,
+              },
+            },
+            { rowNumber: 6, cells: { A: "Turquía" } },
+            {
+              rowNumber: 7,
+              cells: {
+                A: "TR FICTICIO 04",
+                B: "Fictitious University",
+                E: 5,
+                F: 3,
+              },
+            },
+            {
+              rowNumber: 8,
+              cells: {
+                A: "RESUMEN01",
+                B: "Fila de resumen con texto que termina en punto.",
+              },
+            },
+            {
+              rowNumber: 9,
+              cells: {
+                A: "**",
+                B: "Consultar la ficha antes de solicitar la plaza.",
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const [sheet] = parseUamEpsOfferWorkbook(bytes).sheets;
+    expect(sheet?.rows.map((row) => [row.erasmusCode, row.country])).toEqual([
+      ["I L'INVENTO01", "Italia"],
+      ["IFICCIONE02", "Italia"],
+      ["TR FICTICIO 04", "Turquía"],
+    ]);
+    expect(sheet?.rows[1]?.fieldLocators.erasmusCode).toBe("GII!A5");
+    expect(sheet?.footnotes.map((note) => note.locator.cell)).toEqual([
+      "GII!A9",
+    ]);
+    expect(sheet?.rows[0]?.resolvedFootnotes).toEqual(sheet?.footnotes);
+    expect(sheet?.warnings).toContainEqual(
+      expect.objectContaining({ code: "unrecognized_row", cell: "GII!A8" }),
+    );
+  });
+
+  it("only treats an explicit reference to a note as a footnote callout", () => {
+    const bytes = buildSyntheticXlsx({
+      sheets: [
+        {
+          name: "GCID",
+          rows: [
+            { rowNumber: 1, cells: { A: "Oferta de plazas 2027/28" } },
+            { rowNumber: 2, cells: STANDARD_HEADERS },
+            {
+              rowNumber: 3,
+              cells: {
+                A: "N FICTICIO01",
+                B: "Universidad Ficticia",
+                I: "B2*",
+                K: "Se exige una nota media mínima en el expediente.",
+              },
+            },
+            {
+              rowNumber: 4,
+              cells: {
+                A: "N FICTICIO02",
+                B: "Universidad de Ejemplo",
+                I: "Certificado B2 (nota 2)",
+                K: "Las condiciones [nota 3] se completan con el certificado; véase nota 4 antes de solicitar.",
+              },
+            },
+            { rowNumber: 5, cells: { A: "** Consultar el catálogo vigente." } },
+            {
+              rowNumber: 6,
+              cells: { A: "(2) Solicitar el certificado correspondiente." },
+            },
+            {
+              rowNumber: 7,
+              cells: { A: "[3] Confirmar las condiciones con el destino." },
+            },
+            {
+              rowNumber: 8,
+              cells: { A: "(4) Comprobar la vigencia del documento." },
+            },
+          ],
+        },
+      ],
+    });
+
+    const [sheet] = parseUamEpsOfferWorkbook(bytes).sheets;
+    expect(sheet?.rows[0]?.footnoteRefs).toEqual(["*"]);
+    expect(sheet?.rows[0]?.resolvedFootnotes).toEqual([]);
+    expect(sheet?.rows[1]?.languageCertificateFootnoteRefs).toEqual(["2"]);
+    expect(sheet?.rows[1]?.resolvedFootnotes).toEqual([
+      {
+        marker: "2",
+        text: "Solicitar el certificado correspondiente.",
+        locator: { sheet: "GCID", cell: "GCID!A6" },
+      },
+      {
+        marker: "3",
+        text: "Confirmar las condiciones con el destino.",
+        locator: { sheet: "GCID", cell: "GCID!A7" },
+      },
+      {
+        marker: "4",
+        text: "Comprobar la vigencia del documento.",
+        locator: { sheet: "GCID", cell: "GCID!A8" },
+      },
+    ]);
+    expect(
+      sheet?.warnings.filter(
+        (warning) => warning.code === "unresolved_footnote_ref",
+      ),
+    ).toEqual([expect.objectContaining({ cell: "GCID!I3" })]);
+  });
+
+  it("keeps grades out of footnote references even when matching notes exist", () => {
+    const bytes = buildSyntheticXlsx({
+      sheets: [
+        {
+          name: "GCID",
+          rows: [
+            { rowNumber: 1, cells: { A: "Oferta de plazas 2027/28" } },
+            { rowNumber: 2, cells: STANDARD_HEADERS },
+            {
+              rowNumber: 3,
+              cells: {
+                A: "N FICTICIO01",
+                B: "Universidad Ficticia",
+                I: "Certificado B2 (nota 8/10)",
+                K: "Consultar nota media del expediente e indicar si supera la nota 7,5.",
+              },
+            },
+            {
+              rowNumber: 4,
+              cells: {
+                A: "N FICTICIO02",
+                B: "Universidad de Ejemplo",
+                K: "Nota 8",
+              },
+            },
+            {
+              rowNumber: 5,
+              cells: {
+                A: "N FICTICIO03",
+                B: "Universidad de Muestra",
+                K: "Consultar nota 7,5, ver nota 8 sobre 10 y consultar nota 7 puntos antes de solicitar.",
+              },
+            },
+            {
+              rowNumber: 6,
+              cells: { A: "(7) Consultar el catálogo vigente." },
+            },
+            { rowNumber: 7, cells: { A: "(8) Adjuntar el certificado." } },
+            {
+              rowNumber: 8,
+              cells: { A: "Nota: Solicitar información adicional." },
+            },
+          ],
+        },
+      ],
+    });
+
+    const [sheet] = parseUamEpsOfferWorkbook(bytes).sheets;
+    expect(sheet?.rows.map((row) => row.footnoteRefs)).toEqual([[], [], []]);
+    expect(sheet?.rows.map((row) => row.resolvedFootnotes)).toEqual([
+      [],
+      [],
+      [],
+    ]);
+  });
+
   it("parses GII, GITT, GIB and GCID with dynamic header rows (5, 4, 3, 6), country separators, explicit 0 vs empty null, full-year flag and footnotes", () => {
     const bytes = buildSyntheticXlsx({
       coreProperties: {
