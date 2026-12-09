@@ -4,9 +4,15 @@ import { Button } from "../../../components/ui/button";
 import { AddToProposal } from "./add-to-proposal";
 import { AnalyzedAt } from "./analyzed-at";
 import { formatBalanceCredits } from "./destinations";
-import { type EvidenceView, evidenceView, type RuleView } from "./matrix";
+import { type EvidenceView, evidenceView } from "./matrix";
 import { EvidenceRegion } from "./matrix-keyboard";
-import { STATUS_TEXT, StatusIcon } from "./status-icon";
+import {
+  STATUS_BADGE,
+  STATUS_TEXT,
+  StatusIcon,
+  VERDICT_TEXT,
+  VerdictIcon,
+} from "./status-icon";
 import type { StudentHome } from "./types";
 
 const KNOWN_REASONS = new Set([
@@ -16,21 +22,6 @@ const KNOWN_REASONS = new Set([
   "exception_met",
   "credits_system_mismatch",
 ]);
-
-const BADGE: Record<string, string> = {
-  recomendada:
-    "border-status-recommended-border bg-status-recommended-bg text-status-recommended",
-  condicional:
-    "border-status-conditional-border bg-status-conditional-bg text-status-conditional",
-  sin_evaluar:
-    "border-status-not-evaluated-border bg-status-not-evaluated-bg text-status-not-evaluated",
-};
-
-const VERDICT_TEXT: Record<RuleView["verdict"], string> = {
-  cumple: "text-status-recommended",
-  no_cumple: "text-status-unconfirmed",
-  no_se_puede_comprobar: "text-status-not-evaluated",
-};
 
 const linkClass =
   "rounded-sm text-xs font-medium text-accent-text underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -47,34 +38,6 @@ async function SourceLink({ href, label }: { href: string; label: string }) {
       {label}
       <span className="sr-only"> {t("externalHint")}</span>
     </a>
-  );
-}
-
-function VerdictIcon({ verdict }: { verdict: RuleView["verdict"] }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      {verdict === "cumple" ? (
-        <path d="M3.5 8.4l3 3 6-6.4" />
-      ) : verdict === "no_cumple" ? (
-        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-      ) : (
-        <>
-          <circle cx="8" cy="8" r="6.4" strokeDasharray="2.4 2" />
-          <path d="M8 10.8h.01M6.6 6.3a1.5 1.5 0 1 1 1.9 1.5c-.4.2-.5.5-.5.9" />
-        </>
-      )}
-    </svg>
   );
 }
 
@@ -310,7 +273,7 @@ export async function HomeEvidence({
         </span>
         {status ? (
           <span
-            className={`inline-flex items-center gap-[5px] rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE[status]}`}
+            className={`inline-flex items-center gap-[5px] rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE[status]}`}
           >
             <span className={STATUS_TEXT[status]}>
               <StatusIcon status={status} size={12} />
