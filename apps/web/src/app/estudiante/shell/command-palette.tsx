@@ -194,6 +194,11 @@ function CommandDialog({
     const here = new URL(window.location.href);
     const sameSelection =
       target.pathname === here.pathname && target.search === here.search;
+    // A place on this very page (#comprobaciones, a block): just go there.
+    if (sameSelection && target.hash && !command.reveal) {
+      window.location.hash = target.hash;
+      return;
+    }
     if (command.reveal) requestEvidenceReveal(sameSelection);
     if (!sameSelection) router.push(command.href, { scroll: !command.reveal });
   }

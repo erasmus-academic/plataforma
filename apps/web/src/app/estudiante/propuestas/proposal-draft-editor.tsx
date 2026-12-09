@@ -143,6 +143,9 @@ export function ProposalDraftEditor({
 
   const [newOrigin, setNewOrigin] = useState("");
   const [newDestination, setNewDestination] = useState("");
+  // «Datos de la propuesta» stays folded unless the student opens it or one
+  // of its fields has an error (ficha, section 3).
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // The last block removed, until the student undoes it or moves on.
   const [removed, setRemoved] = useState<{
     block: ProposalBlock;
@@ -287,6 +290,7 @@ export function ProposalDraftEditor({
       }
       if (!response.ok || typeof result?.draft?.revision !== "number") {
         setErrors(errorFor(result?.error));
+        setDetailsOpen(true);
         return;
       }
       const nextRevision = result.draft.revision;
@@ -355,17 +359,28 @@ export function ProposalDraftEditor({
       <form onSubmit={handleSave} className="space-y-6">
         <FormErrorSummary id="proposal-draft-errors" errors={errors} />
 
-        <Card>
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-            <CardTitle>{t("detailsHeading")}</CardTitle>
+        <details
+          open={detailsOpen}
+          onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+          className="rounded-[14px] border bg-surface"
+        >
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-5 py-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-2">
+              <span aria-hidden="true" className="text-muted-foreground">
+                {detailsOpen ? "▾" : "▸"}
+              </span>
+              <h2 className="font-serif text-[18px] font-semibold text-foreground">
+                {t("detailsHeading")}
+              </h2>
+            </span>
             <span
               data-testid="draft-revision"
               className="rounded border px-2 py-0.5 text-xs font-medium"
             >
               {t("revisionValue", { number: revision })}
             </span>
-          </CardHeader>
-          <CardContent className="space-y-4">
+          </summary>
+          <div className="space-y-4 border-t border-stone px-5 py-4">
             <div className="space-y-2">
               <Label htmlFor="draft-title">{t("titleLabel")}</Label>
               <Input
@@ -416,8 +431,8 @@ export function ProposalDraftEditor({
                 </select>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </details>
 
         <section aria-labelledby="draft-blocks-heading" className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-3">

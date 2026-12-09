@@ -28,10 +28,12 @@ import { latestByDestination } from "../../analisis/_motor/list";
 import { draftChecks } from "../_frame/checks";
 import { proposalFrame } from "../_frame/frame";
 import { ProposalChecks } from "../_frame/proposal-checks";
+import { ProposalCommands } from "../_frame/proposal-commands";
 import { ProposalFrameView } from "../_frame/proposal-frame";
+import { ProposalVersions } from "../_frame/proposal-versions";
+import { versionChanges, versionList } from "../_frame/versions";
 import { ProposalDraftEditor } from "../proposal-draft-editor";
 import { itemFromCurrentEdition } from "../proposal-seed";
-import { ProposalVersionsTable } from "../proposal-versions-table";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("StudentProposals");
@@ -58,13 +60,12 @@ export default async function StudentProposalDraftPage({
   }
   const draft = result.draft;
 
-  const [versionsResult, draftsResult, contextResult, analysesResult, t] =
+  const [versionsResult, draftsResult, contextResult, analysesResult] =
     await Promise.all([
       listProposalVersions(actor),
       listProposalDrafts(actor),
       getStudentContext(actor),
       listDestinationAnalyses(actor),
-      getTranslations("StudentProposals"),
     ]);
   // Blocks whose analysis changed since (needs review), and the Motor of
   // this destination to add blocks from it.
@@ -199,13 +200,17 @@ export default async function StudentProposalDraftPage({
         </div>
         <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 lg:sticky lg:top-6">
           <ProposalChecks checks={checks} />
+          <ProposalVersions
+            versions={versionList(versions)}
+            changes={versionChanges(draft.blocks, versions)}
+          />
         </aside>
       </div>
 
-      <ProposalVersionsTable
-        versions={versions}
-        headingId="draft-versions-heading"
-        heading={t("versionsDestinationHeading")}
+      <ProposalCommands
+        frame={frame}
+        draftId={draft.id}
+        blocks={draft.blocks}
       />
 
       <HomeNotice />
