@@ -146,6 +146,16 @@ const analysis: AnalysisDetailRecord = {
       message: "Revisar el calendario del destino.",
       sourceUrl: null,
     },
+    {
+      // Repeats a rule verdict, already shown in «Comprobaciones».
+      id: "d-rule",
+      analysisId: ANALYSIS,
+      blockId: null,
+      code: "rule_minimum_load_not_verifiable",
+      message:
+        "No consta una norma vigente con fuente para comprobar carga mínima.",
+      sourceUrl: null,
+    },
   ],
 };
 
@@ -198,7 +208,7 @@ describe("buildProposalSeed (I2-10)", () => {
     ]);
   });
 
-  it("copies every doubt as open, unlinking blocks that were left out and unsafe URLs", () => {
+  it("copies the open questions, unlinking blocks that were left out and unsafe URLs, and leaves out rule verdicts", () => {
     expect(seed.doubts).toEqual([
       {
         id: "d-general",

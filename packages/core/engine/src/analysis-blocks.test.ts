@@ -492,6 +492,16 @@ describe("analysis-blocks (disjoint N:M blocks, rules, and honest statuses)", ()
     expect(
       result.blocks[1]?.doubts.some((d) => d.code === "no_verified_citation"),
     ).toBe(true);
+    // Doubts reach the student: rule types and reasons in words, no codes.
+    expect(
+      result.blocks[0]?.doubts.find(
+        (d) => d.code === "rule_block_credits_not_verifiable",
+      )?.message,
+    ).toBe(
+      "No se puede comprobar la norma de créditos por bloque: no se sabe si se da la condición de la norma.",
+    );
+    for (const doubt of result.blocks.flatMap((b) => b.doubts))
+      expect(doubt.message).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
   });
 
   it("forces every block to sin_evaluar with zero claims in partial mode (AI disabled)", () => {
