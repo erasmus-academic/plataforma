@@ -1,4 +1,8 @@
-import type { AnalysisDetailRecord, AnalysisRuleVerdict } from "@ea/engine";
+import {
+  type AnalysisDetailRecord,
+  type AnalysisRuleVerdict,
+  selectOneCurrentEditionPerCourse,
+} from "@ea/engine";
 import { describe, expect, it } from "vitest";
 import { type MotorHeaderInput, motorHeader } from "./header";
 
@@ -58,21 +62,52 @@ function analysis(
   };
 }
 
+type Edition = MotorHeaderInput["editions"][number];
+
+function edition(
+  editionId: string,
+  courseId: string,
+  creditsValue: string,
+  over: Partial<Edition> = {},
+): Edition {
+  return {
+    editionId,
+    courseId,
+    creditsValue,
+    creditsSystem: "ECTS",
+    institutionId: "o",
+    academicYear: "2026-27",
+    status: "published",
+    publishedAt: new Date("2026-09-01T08:00:00Z"),
+    ...over,
+  };
+}
+
+const context = {
+  id: "c1",
+  institutionId: "o",
+  originCourseIds: ["est", "ia", "red"],
+  updatedAt: new Date("2026-12-08T09:50:00Z"),
+};
+const est = edition("e-est", "est", "6");
+const editions = [
+  est,
+  edition("e-ia", "ia", "12"),
+  edition("e-red", "red", "12"),
+  edition("e-sl", "sl", "6", { institutionId: "bo" }),
+  edition("e-reti", "reti", "12", {
+    institutionId: "bo",
+    academicYear: "2025-26",
+  }),
+  edition("e-unused", "unused", "9", { academicYear: "2019-20" }),
+];
+
 function input(over: Partial<MotorHeaderInput> = {}): MotorHeaderInput {
   return {
     analysis: analysis(),
     destination: { id: "bo", name: "Bolonia", code: "UNIBO" },
-    editions: [
-      { editionId: "e-est", academicYear: "2026-27" },
-      { editionId: "e-sl", academicYear: "2026-27" },
-      { editionId: "e-reti", academicYear: "2025-26" },
-      { editionId: "e-unused", academicYear: "2019-20" },
-    ],
-    originCredits: [
-      { credits: "6", system: "ECTS" },
-      { credits: "12", system: "ECTS" },
-      { credits: "12", system: "ECTS" },
-    ],
+    editions,
+    originContext: context,
     draftId: null,
     ...over,
   };
@@ -113,22 +148,6 @@ describe("motorHeader (M6-09)", () => {
       kind: "abrir",
       href: "/estudiante/propuestas/d1",
     });
-  });
-
-  it("gives no total when the origin credits cannot be added up", () => {
-    const mixed = motorHeader(
-      input({
-        originCredits: [
-          { credits: "6", system: "ECTS" },
-          { credits: "3", system: "CFU" },
-        ],
-      }),
-    );
-    expect(mixed.headline).toMatchObject({ total: null });
-    const missing = motorHeader(
-      input({ originCredits: [{ credits: null, system: "ECTS" }] }),
-    );
-    expect(missing.headline).toMatchObject({ total: null });
   });
 
   it("says when a change asks for review, and does not create a draft then", () => {
@@ -178,5 +197,133 @@ describe("motorHeader (M6-09)", () => {
     expect(
       motorHeader(input({ analysis: analysis({ isPartial: true }) })).ai,
     ).toBe("apagada");
+  });
+
+  it.each([
+    ["no context", null],
+    ["recreated context", { ...context, id: "c2" }],
+    ["different institution", { ...context, institutionId: "other" }],
+    ["empty selection", { ...context, originCourseIds: [] }],
+    [
+      "selected course without an edition",
+      { ...context, originCourseIds: [...context.originCourseIds, "missing"] },
+    ],
+    [
+      "selection reduced after the request",
+      {
+        ...context,
+        originCourseIds: ["est", "ia"],
+        updatedAt: new Date("2026-12-08T11:00:00Z"),
+      },
+    ],
+    [
+      "same selection saved later",
+      { ...context, updatedAt: new Date("2026-12-08T11:00:00Z") },
+    ],
+    [
+      "ambiguous update in the same millisecond",
+      { ...context, updatedAt: analysis().createdAt },
+    ],
+  ] satisfies [string, MotorHeaderInput["originContext"]][])(
+    "shows only the block count with %s",
+    (_, originContext) => {
+      expect(motorHeader(input({ originContext })).headline).toMatchObject({
+        blocks: 2,
+        total: null,
+      });
+    },
+  );
+
+  it.each([
+    ["absent snapshot", []],
+    [
+      "different edition of the same course",
+      [{ ...est, editionId: "e-est-v2" }],
+    ],
+    ["another institution", [{ ...est, institutionId: "other" }]],
+    ["two editions of one course", [{ ...est, courseId: "ia" }]],
+    ["draft", [{ ...est, status: "draft" as const }]],
+    ["missing publication date", [{ ...est, publishedAt: null }]],
+    [
+      "publication after the request",
+      [{ ...est, publishedAt: new Date("2026-12-08T11:00:00Z") }],
+    ],
+    ["mixed credit systems", [{ ...est, creditsSystem: "CFU" }]],
+    ["missing credit system", [{ ...est, creditsSystem: "" }]],
+    ["missing credit amount", [{ ...est, creditsValue: "" }]],
+  ] as const)("omits the total for %s", (_, replacement) => {
+    const snapshots = [
+      ...replacement,
+      ...editions.filter((e) => e.editionId !== est.editionId),
+    ];
+    expect(motorHeader(input({ editions: snapshots })).headline).toMatchObject({
+      blocks: 2,
+      total: null,
+    });
+  });
+
+  it("counts a selected course only once", () => {
+    const originContext = {
+      ...context,
+      originCourseIds: [...context.originCourseIds, "est"],
+    };
+    expect(motorHeader(input({ originContext })).headline).toMatchObject({
+      total: { credits: "30", system: "ECTS" },
+    });
+  });
+
+  it("omits the total when two published years disagree for an uncovered course", () => {
+    const previous = {
+      ...edition("is-2025", "is", "3", { academicYear: "2025-26" }),
+      code: "IS",
+      title: "IS",
+      periodRaw: null,
+      periodNormalized: "S1" as const,
+      languages: [],
+      contents: null,
+      learningOutcomes: null,
+      extractionId: "x",
+      fieldFragmentRefs: {},
+      sourceUrl: null,
+    };
+    const current = {
+      ...previous,
+      editionId: "is-2026",
+      academicYear: "2026-27",
+      creditsValue: "6",
+    };
+    const catalog = [previous, current];
+    expect(selectOneCurrentEditionPerCourse(catalog, "2025-26")).toEqual([
+      previous,
+    ]);
+    expect(selectOneCurrentEditionPerCourse(catalog, "2026-27")).toEqual([
+      current,
+    ]);
+
+    const selection = input({
+      originContext: {
+        ...context,
+        originCourseIds: [...context.originCourseIds, "is"],
+      },
+      editions: [...editions, ...catalog],
+    });
+    expect(motorHeader(selection).headline).toMatchObject({
+      blocks: 2,
+      total: null,
+    });
+
+    // If a block names the earlier edition, its three credits are provable.
+    const withBlock = analysis({
+      blocks: [
+        ...selection.analysis.blocks,
+        block(2, [previous.editionId], ["e-other"]),
+      ],
+    });
+    expect(
+      motorHeader({ ...selection, analysis: withBlock }).headline,
+    ).toMatchObject({
+      blocks: 3,
+      total: { credits: "33", system: "ECTS" },
+    });
   });
 });

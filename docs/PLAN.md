@@ -1,4 +1,4 @@
-# Erasmus Academic · Plan de construcción
+# Erasmust · Plan de construcción
 
 **v1 · 30/11/2026 · Documento vivo.** Dice **qué se construye, en qué orden y cuándo está hecho**. Cómo es la plataforma está en [ARQUITECTURA.md](ARQUITECTURA.md); por qué, en [DECISIONES.md](DECISIONES.md); en qué punto estamos, en [ESTADO.md](ESTADO.md).
 
@@ -488,7 +488,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 | ID | Entregable | Hecho cuando |
 | --- | --- | --- |
 | **M0 · Organización** | Herramienta elegida; carpeta `brand/` creada; quién decide y cómo se registra | Decisión `MA-01` registrada |
-| **M1 · Nombre** | Criterios; 5–10 candidatos; búsqueda en EUIPO y OEPM; dominios (`.es`, `.com`, `.eu`) y redes; **riesgo de usar «Erasmus»**, marca de la Comisión Europea; consulta legal (I-06) | Nombre elegido (`MA-02`) y dominio reservado con el visto bueno de los dos. Hasta entonces, «Erasmus Academic» sigue siendo temporal |
+| **M1 · Nombre** | Criterios; 5–10 candidatos; búsqueda en EUIPO y OEPM; dominios (`.es`, `.com`, `.eu`) y redes; **riesgo de usar «Erasmus»**, marca de la Comisión Europea; consulta legal (I-06) | Nombre elegido (`MA-02`) y dominio reservado con el visto bueno de los dos. Nombre ratificado: Erasmust. Sigue pendiente verificar la reserva del dominio |
 | **M2 · Estrategia y voz** | Propósito, público, personalidad, voz y tono en español (y en inglés), mensajes clave y **palabras prohibidas** (aprobado, convalidado, reconocido, garantizado…) | `brand/README.md`, primera versión |
 | **M3 · Identidad visual** | Logo (versiones, mínimos, favicon e icono), color con contraste AA comprobado, tipografía de licencia abierta, iconografía y estilo de ilustración o fotografía | Archivos finales en `brand/` |
 | **M4 · Sistema de diseño** | Tokens (color, tipografía, espaciado, radios, sombras, modo claro y modo oscuro) en `brand/tokens.json`; inventario de componentes; **representación de los estados académicos** (recomendada, condicional, sin evaluar, a revisar) con texto, icono y color, nunca solo color | Tokens listos para M6 |
@@ -534,8 +534,8 @@ Concreta M6 a partir de la propuesta de UI y UX (#148). Cada sección sigue el m
 | Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
 | Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02b, I2-05 e I2-06b (`I2-02a` e `I2-06a` desbloqueados sin proveedor real, AR-15 y AR-16) | Decidir con números (I2-01, #25) | Fernán y Juan |
 | Q-04 | Herramienta de diseño | M1–M4 | **Decidida (MA-01):** Figma Education como espacio compartido de trabajo (con verificación SheerID y uso no comercial mientras seamos estudiantes) y `brand/` en Git como única fuente de verdad | Fernán y Juan, 01/12/2026 |
-| Q-05 | Nombre definitivo | S-13, dominio y correo propio | Evitar «Erasmus» en la marca si la consulta lo desaconseja | Fernán y Juan |
-| Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
+| Q-05 | Nombre definitivo | S-13, dominio y correo propio | **Decidida:** Erasmust (MA-02) | Fernán y Juan |
+| Q-06 | Consulta legal sobre la ingesta y el nombre (D13, I-06) | Lanzamiento público | Nombre ratificado. La consulta sobre ingesta sigue pendiente antes de abrir a estudiantes fuera de las pruebas | Fernán y Juan |
 | Q-07 | Formato de exportación | I2-10 | **Decidida (D19):** PDF marcado «No oficial»; DOCX y XLSX solo si la coordinación lo pide | Fernán, 02/12/2026 |
 | Q-08 | Tercera persona | — | — | Equipo |
 | Q-09 | Plazos de retención de las guías originales | I1-16 | **Decidida:** 30 días tras publicar o rechazar, con un máximo de 90 desde la captura y una red de seguridad a los 120 (D18). Se revisa en la consulta legal (Q-06) | Fernán y Juan, 30/11/2026 |

@@ -193,6 +193,106 @@
 }
 
 /* Editorial landing interactions (M6-06): GPU-only, 1px borders, zero shadows/gradients */
+/* Scoped MA-03 dark-surface tokens for photography-backed hero and transparent header over hero. */
+.landing-hero-surface {
+  color-scheme: dark;
+  --brand-background: #161618;
+  --surface: #1f1f22;
+  --stone: #2a2a2e;
+  --brand-border: #3a3a3e;
+  --border-strong: #585450;
+  --brand-foreground: #f7f4ee;
+  --ink-2: #d9d4ca;
+  --ink-muted: #bdb7ac;
+  --burgundy: #6b1d2f;
+  --burgundy-hover: #8e2a40;
+  --on-burgundy: #fffdf9;
+  --accent-text: #e6cf9e;
+  --accent-hover: #f4e7c9;
+  --focus: #c9a256;
+  --gold: #c9a256;
+  --gold-text: #c9a256;
+  --gold-accent: #c9a256;
+  --logo-cap: #f7f4ee;
+  --logo-gold: #c9a256;
+  --background: var(--brand-background);
+  --foreground: var(--brand-foreground);
+  --muted-foreground: var(--ink-muted);
+  --border: var(--brand-border);
+  --ring: var(--focus);
+}
+
+.landing-hero-heading-area {
+  top: 4.375rem; /* Clear the fixed 70px navigation before centering in the sky. */
+  height: calc(33.333% - 4.375rem);
+  align-items: safe center;
+}
+
+.landing-hero-heading {
+  font-size: clamp(2rem, min(10.7vw, 9.5svh), 6.25rem);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.landing-hero-entry-line {
+  display: block;
+  padding: 0.04em 0.09em 0.08em;
+}
+
+.landing-hero-entry-accent {
+  color: var(--accent-hover);
+}
+
+@keyframes landing-hero-curtain-drop {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes landing-hero-line-drop {
+  from {
+    transform: translateY(-102%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes landing-hero-tools-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-hero-entry-photo {
+    animation: landing-hero-curtain-drop 950ms cubic-bezier(0.65, 0, 0.2, 1)
+      backwards;
+  }
+  .landing-hero-entry-line {
+    animation: landing-hero-line-drop 680ms cubic-bezier(0.16, 1, 0.3, 1) 240ms
+      backwards;
+  }
+  .landing-hero-entry-accent {
+    animation-delay: 340ms;
+  }
+  .landing-hero-entry-tools {
+    animation: landing-hero-tools-in 420ms ease-out 620ms backwards;
+  }
+  .landing-hero-entry-tools:focus-within {
+    animation: none;
+  }
+}
+
+body:has(#landing-drawer[aria-hidden="false"]) a[href="#contenido"] {
+  display: none;
+}
+
 .landing-nav-group:hover .landing-nav-link:not(:hover):not(:focus-visible) {
   opacity: 0.35;
 }
@@ -349,21 +449,6 @@
   animation: landing-cap-badge-pop 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes landing-pill-enter {
-  from {
-    transform: translateY(105%);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0%);
-    opacity: 1;
-  }
-}
-
-.landing-pill-enter {
-  animation: landing-pill-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 @keyframes landing-tab-enter {
   from {
     opacity: 0;
@@ -439,6 +524,60 @@
 .landing-principle-exit-down {
   animation: landing-principle-exit-down 500ms cubic-bezier(0.16, 1, 0.3, 1)
     both;
+}
+
+@media (width < 640px) {
+  .landing-hero-entry-photo {
+    --paris-focus: 80%;
+  }
+}
+
+/* Keep the cream italic legible against the brighter clouds above Dorigny. */
+@media (width < 1024px) {
+  .landing-hero-entry-photo img[src$="/hero-03.webp"] {
+    filter: brightness(0.86);
+  }
+}
+
+@keyframes landing-scene-in {
+  from {
+    transform: translateY(calc(100% * var(--scene-direction)));
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes landing-scene-image {
+  from {
+    transform: translateY(calc(-30% * var(--scene-direction))) scale(1.06);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes landing-scene-out {
+  to {
+    transform: translateY(calc(-18% * var(--scene-direction)));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-scene-in,
+  .landing-scene-in > div,
+  .landing-scene-out {
+    animation: var(--scene-duration) cubic-bezier(0.1, 0.98, 0.23, 0.9) both;
+  }
+  .landing-scene-in {
+    animation-name: landing-scene-in;
+  }
+  .landing-scene-in > div {
+    animation-name: landing-scene-image;
+  }
+  .landing-scene-out {
+    animation-name: landing-scene-out;
+  }
 }
 
 @keyframes landing-hero-progress {

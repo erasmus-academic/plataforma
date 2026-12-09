@@ -4,7 +4,7 @@ export type HomeMessageKey = keyof typeof messages.Home;
 
 /**
  * Architectural/editorial SVG plate variants rendered only as fallback if
- * `src` is `null`. All 17 landing slots below point to curated local `.webp`
+ * `src` is `null`. Landing slots below point to local product captures and
  * photography under `apps/web/public/images/landing/`.
  */
 export type LandingMediaVariant =
@@ -34,15 +34,14 @@ export interface HeroSlideConfig extends LandingMediaSlot {
   index: string;
   titleKey: HomeMessageKey;
   captionKey: HomeMessageKey;
+  photoBy: string;
+  photoSource: string;
 }
 
 export interface ShowcaseSceneConfig extends LandingMediaSlot {
-  index: string;
   tagKey: HomeMessageKey;
   titleKey: HomeMessageKey;
   captionKey: HomeMessageKey;
-  /** Desktop 12-column grid placement for the asymmetric editorial layout. */
-  gridClassName: string;
 }
 
 export interface CapabilityItemConfig extends LandingMediaSlot {
@@ -70,8 +69,9 @@ export interface DrawerLinkConfig {
 
 /** Centralized motion timings and thresholds for the public landing. */
 export const LANDING_MOTION = {
-  heroAutoAdvanceMs: 6_500,
-  heroTransitionMs: 1_000,
+  heroFirstSceneMs: 12_800,
+  heroAutoAdvanceMs: 10_500,
+  heroTransitionMs: 1_350,
   principlesAutoAdvanceMs: 7_500,
   headerScrolledY: 32,
   headerMinifyScrollY: 80,
@@ -85,102 +85,78 @@ export const HERO_SLIDES = [
     id: "hero-01",
     index: "01",
     src: "/images/landing/hero-01.webp",
-    objectPosition: "50% 42%",
+    objectPosition: "var(--paris-focus, 62%) 52%",
     variant: "cloister-arches",
     altKey: "heroSlide1Alt",
     titleKey: "heroSlide1Title",
     captionKey: "heroSlide1Caption",
+    photoBy: "Guilhem Vellut",
+    photoSource:
+      "https://commons.wikimedia.org/wiki/File:Maison_Internationale_@_Cit%C3%A9_internationale_universitaire_@_Paris_(32313304432).jpg",
   },
   {
     id: "hero-02",
     index: "02",
     src: "/images/landing/hero-02.webp",
-    objectPosition: "50% 38%",
+    objectPosition: "42% 50%",
     variant: "campus-courtyard",
     altKey: "heroSlide2Alt",
     titleKey: "heroSlide2Title",
     captionKey: "heroSlide2Caption",
+    photoBy: "ESO",
+    photoSource: "https://www.eso.org/public/images/esopia00001sites/",
   },
   {
     id: "hero-03",
     index: "03",
     src: "/images/landing/hero-03.webp",
-    objectPosition: "50% 45%",
+    objectPosition: "85% 0%",
     variant: "reading-room",
     altKey: "heroSlide3Alt",
     titleKey: "heroSlide3Title",
     captionKey: "heroSlide3Caption",
+    photoBy: "1904.CC",
+    photoSource:
+      "https://commons.wikimedia.org/wiki/File:UNIL_Dorigny_Unicentre.jpg",
   },
 ] as const satisfies readonly HeroSlideConfig[];
-
-export const MANIFESTO_MEDIA: LandingMediaSlot = {
-  id: "manifesto-01",
-  src: "/images/landing/manifesto-01.webp",
-  objectPosition: "50% 45%",
-  variant: "desk-blueprint",
-  altKey: "manifestoMediaAlt",
-};
-
-export const SHOWCASE_INTRO_MEDIA: LandingMediaSlot = {
-  id: "showcase-intro",
-  src: "/images/landing/showcase-intro.webp",
-  objectPosition: "50% 40%",
-  variant: "editorial-atlas",
-  altKey: "showcaseIntroAlt",
-};
 
 export const SHOWCASE_SCENES = [
   {
     id: "showcase-01",
-    index: "01",
-    src: "/images/landing/showcase-01.webp",
-    objectPosition: "50% 48%",
+    src: "/images/landing/journey-profile.webp",
     variant: "study-grid",
     altKey: "showcaseScene1Alt",
     tagKey: "showcaseScene1Tag",
     titleKey: "showcaseScene1Title",
     captionKey: "showcaseScene1Caption",
-    gridClassName:
-      "md:col-start-1 md:col-span-8 lg:row-start-1 lg:col-start-5 lg:col-span-4",
   },
   {
     id: "showcase-02",
-    index: "02",
-    src: "/images/landing/showcase-02.webp",
-    objectPosition: "50% 42%",
+    src: "/images/landing/journey-destinations.webp",
     variant: "corridor-perspective",
     altKey: "showcaseScene2Alt",
     tagKey: "showcaseScene2Tag",
     titleKey: "showcaseScene2Title",
     captionKey: "showcaseScene2Caption",
-    gridClassName:
-      "md:col-start-5 md:col-span-8 lg:row-start-2 lg:col-start-2 lg:col-span-5",
   },
   {
     id: "showcase-03",
-    index: "03",
-    src: "/images/landing/showcase-03.webp",
-    objectPosition: "50% 42%",
+    src: "/images/landing/journey-proposal.webp",
     variant: "syllabus-columns",
     altKey: "showcaseScene3Alt",
     tagKey: "showcaseScene3Tag",
     titleKey: "showcaseScene3Title",
     captionKey: "showcaseScene3Caption",
-    gridClassName:
-      "md:col-start-1 md:col-span-7 lg:row-start-3 lg:col-start-7 lg:col-span-5",
   },
   {
     id: "showcase-04",
-    index: "04",
-    src: "/images/landing/showcase-04.webp",
-    objectPosition: "50% 45%",
+    src: "/images/landing/journey-chat.webp",
     variant: "faculty-facade",
     altKey: "showcaseScene4Alt",
     tagKey: "showcaseScene4Tag",
     titleKey: "showcaseScene4Title",
     captionKey: "showcaseScene4Caption",
-    gridClassName:
-      "md:col-start-6 md:col-span-7 lg:row-start-4 lg:col-start-3 lg:col-span-6",
   },
 ] as const satisfies readonly ShowcaseSceneConfig[];
 

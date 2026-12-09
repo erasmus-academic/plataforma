@@ -2,7 +2,7 @@
 
 Esta carpeta es la **única fuente de verdad** de marca e identidad visual del proyecto ([PR-15](../docs/DECISIONES.md), [MA-01](../docs/DECISIONES.md)).
 
-> **Estado actual (04/12/2026):** la identidad visual y los tokens están aprobados ([MA-03](../docs/DECISIONES.md)), en **modo claro y modo oscuro**, y se aplican en `apps/web` sección a sección ([PLAN.md](../docs/PLAN.md), apartado 7.3). Los valores salen del prototipo aprobado (canvas «Erasmust · Propuesta de portada»): si el prototipo y este archivo no coinciden, se corrige aquí. El nombre del producto sigue pendiente (M1, Q-05 y consulta legal Q-06): «Erasmus Academic» es el nombre temporal de la interfaz y «erasmust» es la palabra del logotipo.
+> **Estado actual (08/12/2026):** la identidad visual y los tokens están aprobados ([MA-03](../docs/DECISIONES.md)), en **modo claro y modo oscuro**, y se aplican en `apps/web` sección a sección ([PLAN.md](../docs/PLAN.md), apartado 7.3). Los valores salen del prototipo aprobado (canvas «Erasmust · Propuesta de portada»): si el prototipo y este archivo no coinciden, se corrige aquí. El nombre público es **Erasmust** (M1, MA-02). En el logotipo se escribe «erasmust».
 
 ## Reglas de gobierno
 
@@ -119,7 +119,7 @@ Pendiente: llevar a `Aprobado` el logo con birrete y el modo oscuro para que Fig
 
 ## Índice de la guía
 
-1. **Nombre** (M1 · `#58`): pendiente (Q-05 y Q-06).
+1. **Nombre** (M1 · `#58`): Erasmust, ratificado por Fernán y Juan (MA-02).
 2. **Estrategia y voz** (M2 · `#59`): pendiente. Palabras prohibidas ya vigentes: «aprobado», «convalidado», «reconocido» y «garantizado». Aviso fijo: «Esto es una recomendación. Decide tu universidad.»
 3. **Identidad visual** (M3 · `#60`): logo (claro y oscuro), color y tipografía aprobados (MA-03). Pendiente: iconografía, versión sobre burdeos y área de respeto.
 4. **Sistema de diseño** (M4 · `#61`): tokens en claro y oscuro en `brand/tokens.json` y estados académicos (MA-03). Pendiente: inventario de componentes.

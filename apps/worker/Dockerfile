@@ -24,7 +24,7 @@ RUN pnpm --filter @ea/worker run build
 
 # The build is a single bundle: the runtime image needs no node_modules.
 FROM node:24-slim AS runner
-LABEL org.opencontainers.image.source="https://github.com/erasmus-academic/plataforma"
+LABEL org.opencontainers.image.source="https://github.com/erasmust/plataforma"
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/worker/dist ./dist

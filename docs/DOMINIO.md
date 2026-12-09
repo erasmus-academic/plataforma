@@ -1,4 +1,4 @@
-# Erasmus Academic · Dominio
+# Erasmust · Dominio
 
 Recoge lo que el código necesita saber del dominio:
 - cómo funciona la movilidad en general;

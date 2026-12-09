@@ -11,7 +11,7 @@ param location string = 'spaincentral'
 @description('Name prefix; must match the one used for platform.bicep.')
 param prefix string = 'ea-pruebas'
 
-@description('Full image reference, for example ghcr.io/erasmus-academic/plataforma-web:<git sha>.')
+@description('Full image reference, for example ghcr.io/erasmust/plataforma-web:<git sha>.')
 param image string
 
 @description('Password of the PostgreSQL application login ea_app.')

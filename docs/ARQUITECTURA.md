@@ -1,4 +1,4 @@
-# Erasmus Academic · Arquitectura
+# Erasmust · Arquitectura
 
 **v1 · 30/11/2026 · Documento vivo.** Explica **cómo es y cómo se construye** la plataforma. **Qué se hace y en qué orden** está en [PLAN.md](PLAN.md); lo decidido, en [DECISIONES.md](DECISIONES.md).
 
@@ -37,7 +37,7 @@ flowchart LR
   C[Coordinación] --> EA
   U["Universidad / ORI"] --> EA
   T[Equipo] --> EA
-  EA[[Erasmus Academic]]
+  EA[[Erasmust]]
   EA -->|lee| W["Webs universitarias:<br/>guías, planes, oferta, convocatorias"]
   EA -->|analiza, sin datos personales| IA[Proveedor de IA]
   EA -->|avisa| M[Correo]
@@ -329,7 +329,7 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 - **Sin claves foráneas entre esquemas** (ADR-014).
 - **Créditos:** `numeric` exacto más su sistema. Nunca `float` (DOMINIO, lección 2).
 - **Lo versionado** (capturas, extracciones, ediciones publicadas, análisis y versiones de propuesta) **no se actualiza**: se inserta una fila nueva.
-- **Datos personales y retención (S-07 y S-17):** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA. El usuario puede borrar su cuenta desde `/cuenta/seguridad` (con contraseña) eliminando en cascada sesiones, credenciales, 2FA, membresías y verificaciones pendientes; antes de borrar `identity.user`, `@ea/identity` ejecuta las limpiezas registradas (`registerAccountDeletionCleanup`, ADR-014) y `@ea/mobility` elimina de forma atómica e idempotente `mobility.student_context`, `mobility.destination_interest`, `mobility.proposal_draft` y `mobility.home_visit` (`purgeMutableStudentDataForUser`). `mobility.home_visit` (M6-08) guarda solo dos instantes por estudiante (la última vez que abrió el Inicio y el final de la visita anterior), se sobrescribe en cada visita, nunca acumula historial y se borra con la cuenta. El worker limpia a diario `session`, `verification` y `rate_limit` caducados (`identity.prune_expired`). La auditoría (`audit.event`, que solo contiene identificadores opacos) y las versiones inmutables de propuesta (`mobility.proposal_version`, `mobility.proposal_export` y blobs `exports/` en `@ea/files`) no se borran ni debilitan en esta fase; su conservación y eventual borrado quedan pendientes de `Q-06` y la vía privilegiada excepcional por obligación legal está documentada en el `README.md`.
+- **Datos personales y retención (S-07 y S-17):** solo los de `identity.user` (correo). Nunca en `audit`, en los registros ni en las llamadas al proveedor de IA. El usuario puede borrar su cuenta desde `/cuenta/seguridad` (con contraseña) eliminando en cascada sesiones, credenciales, 2FA, membresías y verificaciones pendientes; antes de borrar `identity.user`, `@ea/identity` ejecuta las limpiezas registradas (`registerAccountDeletionCleanup`, ADR-014) y `@ea/mobility` elimina de forma atómica e idempotente `mobility.student_context`, `mobility.destination_interest`, `mobility.proposal_draft` y `mobility.home_visit` (`purgeMutableStudentDataForUser`). `mobility.home_visit` (M6-08) guarda solo dos instantes por estudiante (la última vez que abrió el Inicio y el final de la visita anterior), se sobrescribe en cada visita, nunca acumula historial y se borra con la cuenta. El worker limpia a diario `session`, `verification` y `rate_limit` caducados (`identity.prune_expired`). La auditoría (`audit.event`, que solo contiene identificadores opacos) y las versiones inmutables de propuesta (`mobility.proposal_version`, `mobility.proposal_export` y blobs `exports/` en `@ea/files`) no se borran ni debilitan en esta fase; su conservación y eventual borrado quedan pendientes de `Q-06` y la vía privilegiada excepcional por obligación legal está documentada en la [guía de operación](../infra/README.md#retención-y-borrado-de-cuentas-s-07).
 - **Cuentas de PostgreSQL (S-02):** `DATABASE_ADMIN_URL` conecta al propietario (`ea` en local, `eaadmin` en `pruebas`) para migraciones y administración. `DATABASE_URL` conecta la web y el worker como `ea_app`, con permisos por tabla y operación. `pnpm db:migrate` aplica `packages/base/db/src/runtime-access.sql` después de Drizzle y pg-boss y verifica la conexión de `ea_app`. Los objetos nuevos quedan sin concesiones para ese rol hasta que el paquete que los añade justifique las operaciones que necesita.
 
 ### 12.5 Permisos
@@ -391,7 +391,7 @@ Los secretos están solo en el entorno `pruebas` de GitHub y en Azure: `PG_ADMIN
 
 En `pruebas`, AR-14 permite temporalmente las conexiones desde todo Azure y exige TLS con `sslmode=verify-full` en los clientes. La web y el worker usan `ea_app`. Las migraciones usan la cuenta separada `eaadmin`, que cumple la función de `ea_migrator` en AR-14. Antes de las pruebas de humo de la web y del worker, `check` exige la regla `AllowAllAzureServicesAndResourcesWithinAzureIps` con sus dos extremos en `0.0.0.0`, borra las reglas antiguas `ea-outbound-*` y espera a que se propaguen esos borrados si los hubo. Cualquier otra regla que abra más de una IP hace fallar la comprobación. Los runners de migración, pruebas del worker y administración usan aperturas temporales `/32`. S-13 debe entregar la red privada antes de I2-12 y de incorporar datos de estudiantes reales en cualquier entorno.
 
-La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en el README.
+La captura de errores se activa en ejecución tras validar el formato de `SENTRY_DSN` antes de inicializar el SDK. La configuración de Sentry y su residencia en la UE se documentan en la [guía de operación](../infra/README.md#despliegue).
 
 La prueba de restauración de copias (`S-10`, RPO de 24 h) se ejecuta de forma manual sobre `main` con el flujo `backup-restore-drill` (`infra/postgres-restore-drill.mjs` e `infra/verify-restored-db.mjs`): comprueba la retención de PostgreSQL y el borrado reversible de Blob Storage, restaura un servidor temporal aislado (`ea-pruebas-pg-restore-*`) sin tocar el servidor vivo, reaplica `require_secure_transport = on` (Azure no copia parámetros ni cortafuegos al restaurar), verifica esquemas, migraciones, disparadores de inmutabilidad y permisos mínimos de `ea_app` sobre TLS y elimina siempre el servidor temporal al terminar.
 
