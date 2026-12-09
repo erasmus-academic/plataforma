@@ -113,6 +113,30 @@ JS
 
 La URL es única en el registro. Si el proceso se interrumpe tras crearla, repetir el bloque recupera la misma fuente. `enqueued: true` devuelve el `jobId`. `duplicate` indica que la cola ya tiene un trabajo pendiente, activo o en reintento para ese `sourceId`. `already_attempted` indica que ya hay un intento o una captura y corresponde revisar su resultado en `/equipo/fuentes`.
 
+### Comprobar la captura y publicar la edición
+
+Anota el SHA realmente desplegado en pruebas. La corrección de la muestra SIGMA 20054 se sigue en [la PR #202](https://github.com/erasmust/plataforma/pull/202). Registra en [#19](https://github.com/erasmust/plataforma/issues/19) el resultado de la extracción real en esa revisión.
+
+1. Guarda el `sourceId` y el `jobId` de la primera ejecución. El worker procesa la cola en su ejecución programada. Si el equipo acuerda adelantarla, el operador puede usar el lanzamiento manual descrito en [Despliegue](#despliegue). El worker procesará también los demás trabajos pendientes.
+2. Desde el mismo checkout y la misma conexión de aplicación, el operador puede consultar el `jobId` de captura con este bloque de lectura.
+
+   ```bash
+   read -r -p 'jobId de sources.fetch: ' FETCH_JOB_ID
+   export FETCH_JOB_ID
+   pnpm --filter @ea/worker exec node --import tsx --input-type=module -e '
+   import { closeJobs, getJobInfo } from "@ea/jobs";
+   import { sourceFetchJob } from "@ea/sources";
+   try {
+     const job = await getJobInfo(sourceFetchJob, process.env.FETCH_JOB_ID);
+     console.log(job?.status ?? "not_found");
+   } finally {
+     await closeJobs();
+   }'
+   ```
+
+3. En `/equipo/fuentes`, comprueba el resultado del último intento. Un trabajo puede terminar con `done` aunque la guía devuelva 404. Una descarga nueva y utilizable encola `sources.extract` para su `captureId`. Verifica en `/equipo/revision` que hay extracción, que las citas corresponden a los campos y que se han eliminado los datos personales.
+4. El equipo con 2FA contrasta los campos con el original, comprueba el curso, el periodo y la asociación a la versión vigente del plan, y toma la decisión de publicación o rechazo en `/equipo/revision`. Para la edición publicada, abre la titulación en `/catalogo` como visitante y verifica la fecha de captura y el enlace oficial.
+
 ## Retención de originales de fuentes (I1-16)
 
 - Para descargar originales desde `/equipo/revision`, configura en la web el mismo almacenamiento privado que en el worker. En local, usa una ruta absoluta común en `FILES_LOCAL_DIR`. En Azure, la web necesita el adaptador `azure` y acceso al contenedor privado. Si la web carece de almacenamiento configurado, el detalle sigue mostrando la URL pública y los fragmentos limpios.
