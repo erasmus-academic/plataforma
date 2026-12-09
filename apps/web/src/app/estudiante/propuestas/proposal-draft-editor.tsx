@@ -4,9 +4,9 @@ import type {
   MobilityPeriod,
   ProposalBlock,
   ProposalBlockItem,
-  ProposalBlockStatus,
   ProposalDoubt,
 } from "@ea/mobility";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useState } from "react";
@@ -28,14 +28,9 @@ import {
 } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { BlockStatusBadge } from "../analisis/status-badge";
+import { BlockCard } from "./_frame/block-card";
 import { setDraftDirty } from "./_frame/draft-dirty";
-import {
-  BLOCK_STATUS_OPTIONS,
-  PERIOD_OPTIONS,
-  SELECT_CLASS,
-  safeSourceHref,
-} from "./proposal-ui";
+import { PERIOD_OPTIONS, SELECT_CLASS, safeSourceHref } from "./proposal-ui";
 
 export type EditableDraft = {
   id: string;
@@ -71,59 +66,20 @@ function toPayload(fields: DraftFields) {
   };
 }
 
-function CourseList({
-  heading,
-  items,
-}: {
-  heading: string;
-  items: readonly ProposalBlockItem[];
-}) {
-  const t = useTranslations("StudentProposals");
-  return (
-    <div className="space-y-2 rounded-md border p-3">
-      <h4 className="text-sm font-semibold">{heading}</h4>
-      <ul className="space-y-2 text-sm">
-        {items.map((item) => {
-          const href = safeSourceHref(item.sourceUrl);
-          const name = `${item.code} · ${item.title}`;
-          return (
-            <li key={item.editionId ?? name} className="space-y-0.5">
-              <div className="font-medium">{name}</div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>
-                  {t("courseCredits", {
-                    amount: item.creditsValue,
-                    system: item.creditsSystem,
-                  })}
-                </span>
-                {href ? (
-                  <a
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
-                    aria-label={t("originalGuideLinkNamed", { course: name })}
-                  >
-                    {t("originalGuideLink")}
-                  </a>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 export function ProposalDraftEditor({
   draft,
   originOptions,
   destinationOptions,
+  reviewAnalysisIds = [],
+  motorHref,
 }: {
   draft: EditableDraft;
   originOptions: readonly ProposalBlockItem[];
   destinationOptions: readonly ProposalBlockItem[];
+  /** Analyses of its blocks that changed since (needs review). */
+  reviewAnalysisIds?: readonly string[];
+  /** The Motor of this destination, to add blocks from it. */
+  motorHref: string;
 }) {
   const router = useRouter();
   const t = useTranslations("StudentProposals");
@@ -187,8 +143,12 @@ export function ProposalDraftEditor({
 
   const [newOrigin, setNewOrigin] = useState("");
   const [newDestination, setNewDestination] = useState("");
-  const [newStatus, setNewStatus] =
-    useState<ProposalBlockStatus>("sin_evaluar");
+  // The last block removed, until the student undoes it or moves on.
+  const [removed, setRemoved] = useState<{
+    block: ProposalBlock;
+    index: number;
+    doubtIds: string[];
+  } | null>(null);
   const [newDoubt, setNewDoubt] = useState("");
 
   const payload = toPayload({ title, academicYear, period, blocks, doubts });
@@ -210,12 +170,36 @@ export function ProposalDraftEditor({
   }
 
   function removeBlock(id: string) {
-    setBlocks((current) => current.filter((block) => block.id !== id));
+    const index = blocks.findIndex((block) => block.id === id);
+    const block = blocks[index];
+    if (!block) return;
+    setRemoved({
+      block,
+      index,
+      doubtIds: doubts.filter((d) => d.blockId === id).map((d) => d.id),
+    });
+    setBlocks((current) => current.filter((b) => b.id !== id));
     setDoubts((current) =>
       current.map((doubt) =>
         doubt.blockId === id ? { ...doubt, blockId: null } : doubt,
       ),
     );
+  }
+
+  function undoRemove() {
+    if (!removed) return;
+    const { block, index, doubtIds } = removed;
+    setBlocks((current) => [
+      ...current.slice(0, index),
+      block,
+      ...current.slice(index),
+    ]);
+    setDoubts((current) =>
+      current.map((doubt) =>
+        doubtIds.includes(doubt.id) ? { ...doubt, blockId: block.id } : doubt,
+      ),
+    );
+    setRemoved(null);
   }
 
   function addBlock(event: FormEvent<HTMLFormElement>) {
@@ -229,7 +213,8 @@ export function ProposalDraftEditor({
       ...current,
       {
         id: crypto.randomUUID(),
-        status: newStatus,
+        // Added by hand: the engine did not evaluate it (decision 4).
+        status: "sin_evaluar",
         originItems: [origin],
         destinationItems: [destination],
         analysisId: null,
@@ -240,7 +225,6 @@ export function ProposalDraftEditor({
     ]);
     setNewOrigin("");
     setNewDestination("");
-    setNewStatus("sin_evaluar");
   }
 
   function addDoubt(event: FormEvent<HTMLFormElement>) {
@@ -433,95 +417,64 @@ export function ProposalDraftEditor({
         </Card>
 
         <section aria-labelledby="draft-blocks-heading" className="space-y-4">
-          <h2 id="draft-blocks-heading" className="text-xl font-semibold">
-            {t("blocksHeading")}
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h2
+              id="draft-blocks-heading"
+              className="font-serif text-[22px] font-semibold text-foreground"
+            >
+              {t("blocksHeading")}
+            </h2>
+            <Link
+              href={motorHref}
+              className="rounded-sm text-[13.5px] font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("addFromMotor")}
+            </Link>
+          </div>
+          <p
+            role="status"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-ink-2 empty:hidden"
+          >
+            {removed ? (
+              <>
+                <span>
+                  {t("blockRemoved", {
+                    courses: removed.block.originItems
+                      .map((i) => i.title)
+                      .join(" + "),
+                  })}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={undoRemove}
+                  disabled={busy}
+                >
+                  {t("undoRemove")}
+                </Button>
+              </>
+            ) : null}
+          </p>
           {blocks.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("blocksEmpty")}</p>
           ) : (
-            blocks.map((block, index) => {
-              const number = index + 1;
-              return (
-                <Card key={block.id}>
-                  <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-                    <CardTitle as="h3" className="text-lg">
-                      {t("blockTitle", { number })}
-                    </CardTitle>
-                    <BlockStatusBadge
-                      status={block.status}
-                      label={t("blockStatus", { value: block.status })}
-                    />
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <CourseList
-                        heading={t("originCoursesHeading")}
-                        items={block.originItems}
-                      />
-                      <CourseList
-                        heading={t("destinationCoursesHeading")}
-                        items={block.destinationItems}
-                      />
-                    </div>
-                    {block.citations.length > 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        {t("blockCitations", {
-                          count: block.citations.length,
-                        })}
-                      </p>
-                    ) : null}
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor={`block-status-${block.id}`}>
-                          {t("blockStatusLabel", { number })}
-                        </Label>
-                        <select
-                          id={`block-status-${block.id}`}
-                          value={block.status}
-                          onChange={(event) =>
-                            updateBlock(block.id, {
-                              status: event.target.value as ProposalBlockStatus,
-                            })
-                          }
-                          disabled={busy}
-                          className={SELECT_CLASS}
-                        >
-                          {BLOCK_STATUS_OPTIONS.map((value) => (
-                            <option key={value} value={value}>
-                              {t("blockStatus", { value })}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor={`block-notes-${block.id}`}>
-                          {t("blockNotesLabel", { number })}
-                        </Label>
-                        <textarea
-                          id={`block-notes-${block.id}`}
-                          value={block.notes ?? ""}
-                          onChange={(event) =>
-                            updateBlock(block.id, { notes: event.target.value })
-                          }
-                          maxLength={1000}
-                          disabled={busy}
-                          className={TEXTAREA_CLASS}
-                        />
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => removeBlock(block.id)}
-                      disabled={busy}
-                    >
-                      {t("removeBlock", { number })}
-                    </Button>
-                  </CardContent>
-                </Card>
-              );
-            })
+            <div className="flex flex-col gap-3">
+              {blocks.map((block, index) => (
+                <BlockCard
+                  key={block.id}
+                  block={block}
+                  number={index + 1}
+                  review={
+                    block.analysisId !== null &&
+                    reviewAnalysisIds.includes(block.analysisId)
+                  }
+                  busy={busy}
+                  onNotes={(notes) => updateBlock(block.id, { notes })}
+                  onRemove={() => removeBlock(block.id)}
+                />
+              ))}
+            </div>
           )}
         </section>
 
@@ -724,26 +677,6 @@ export function ProposalDraftEditor({
                     ))}
                   </select>
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="new-block-status">
-                  {t("addBlockStatusLabel")}
-                </Label>
-                <select
-                  id="new-block-status"
-                  value={newStatus}
-                  onChange={(event) =>
-                    setNewStatus(event.target.value as ProposalBlockStatus)
-                  }
-                  disabled={busy}
-                  className={SELECT_CLASS}
-                >
-                  {BLOCK_STATUS_OPTIONS.map((value) => (
-                    <option key={value} value={value}>
-                      {t("blockStatus", { value })}
-                    </option>
-                  ))}
-                </select>
               </div>
               <Button
                 type="submit"
