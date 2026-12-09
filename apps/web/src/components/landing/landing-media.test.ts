@@ -9,7 +9,6 @@ import {
   GUIDE_ROWS,
   HERO_SLIDES,
   type LandingMediaSlot,
-  SHOWCASE_INTRO_MEDIA,
   SHOWCASE_SCENES,
 } from "./landing-media";
 
@@ -48,7 +47,6 @@ function hasWebpExifChunk(bytes: Buffer): boolean {
 function collectAllLandingMediaSlots(): readonly LandingMediaSlot[] {
   return [
     ...HERO_SLIDES,
-    SHOWCASE_INTRO_MEDIA,
     ...SHOWCASE_SCENES,
     ...CAPABILITY_ITEMS,
     GUIDE_FEATURED_MEDIA,
