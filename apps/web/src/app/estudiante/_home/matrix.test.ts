@@ -245,7 +245,8 @@ describe("evidenceView", () => {
       originTitles: ["Estadística II", "Inteligencia Artificial"],
       destinationTitles: ["Statistical Learning"],
       inProposal: true,
-      engineHref: "/estudiante/analisis/a-bo",
+      // «Abrir en el motor» opens the Motor on this very block (M6-09).
+      engineHref: "/estudiante/analisis/a-bo?bloque=b1",
     });
     if (view?.kind !== "bloque") throw new Error("unexpected");
     expect(view.citations.map((c) => [c.n, c.side, c.href])).toEqual([
@@ -266,6 +267,12 @@ describe("evidenceView", () => {
     const at = (cell: EvidencePanel["cell"]) =>
       evidenceView(home({ evidence: evidence({ cell }) }))?.kind;
     expect(at("sin_bloque")).toBe("sin_cubrir");
+    // The Motor opens on the course without a block (M6-09).
+    expect(
+      evidenceView(home({ evidence: evidence({ cell: "sin_bloque" }) })),
+    ).toMatchObject({
+      engineHref: expect.stringMatching(/\?bloque=curso-/),
+    });
     expect(at("analizando")).toBe("analizando");
     expect(at("fallido")).toBe("fallido");
     expect(
