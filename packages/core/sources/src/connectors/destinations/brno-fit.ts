@@ -15,7 +15,7 @@ export const BRNO_FIT_CONNECTOR_ID = "brno-fit-html" as const;
 export const BRNO_FIT_MIN_INTERVAL_SECONDS = 5;
 export const BRNO_FIT_DEFAULT_BASE_URL = "https://www.fit.vut.cz/study";
 export const BRNO_FIT_LEGAL_NOTICE_URL = "https://www.fit.vut.cz/fit/gdpr/.en";
-export const BRNO_FIT_NORMALIZER_VERSION = "brno-fit-html-norm@1.0.0";
+export const BRNO_FIT_NORMALIZER_VERSION = "brno-fit-html-norm@1.1.0";
 
 /**
  * Deterministic extraction and PII removal profile for Brno University of
@@ -29,10 +29,11 @@ export const BRNO_FIT_NORMALIZER_VERSION = "brno-fit-html-norm@1.0.0";
  */
 export const brnoFitExtractionProfile: ConnectorExtractionProfile = {
   profileId: BRNO_FIT_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer", ".breadcrumb", ".breadcrumbs"],
+  headingSelectors: [".b-detail__subtitle"],
   pii: {
     sectionSelectors: [
       "#schedule",
@@ -75,6 +76,11 @@ export const brnoFitExtractionProfile: ConnectorExtractionProfile = {
         labelPattern:
           /^(?:abbreviation|course\s+code|code|short\s+name|abbr\.?)$/i,
       },
+      {
+        selector: ".b-detail__annot-item",
+        valuePattern:
+          /^(?!acad\.?\s*year\b)(?!.*(?:semester|credits?|ects)\b)(?=.*[A-Za-z])([A-Za-z0-9][A-Za-z0-9_-]{1,15})$/i,
+      },
       { selector: "[data-field='code'], .course-abbr, .course-code" },
     ],
     title: [
@@ -87,17 +93,35 @@ export const brnoFitExtractionProfile: ConnectorExtractionProfile = {
         defaultCreditSystem: "ECTS",
       },
       {
+        selector: ".b-detail__annot-item",
+        valuePattern: /\b(\d+(?:[.,]\d+)?\s*credits?)\b/i,
+        defaultCreditSystem: "ECTS",
+      },
+      {
         selector: "[data-field='credits']",
         defaultCreditSystem: "ECTS",
       },
     ],
     period: [
-      { labelPattern: /^(?:semester|time\s+span|period)$/i },
+      { labelPattern: /^(?:semester|period)$/i },
+      {
+        selector: ".b-detail__annot-item",
+        valuePattern: /\b((?:winter|summer|both)\s+semester)\b/i,
+      },
+      {
+        labelPattern: /^time\s+span$/i,
+        valuePattern:
+          /\b(winter(?:\s+semester)?|summer(?:\s+semester)?|both|ws|ss)\b/i,
+      },
       { selector: "[data-field='semester']" },
     ],
     languages: [
       {
         labelPattern: /^(?:language\s+of\s+instruction|teaching\s+language)$/i,
+      },
+      {
+        sectionHeadingPattern:
+          /^(?:language\s+of\s+instruction|teaching\s+language)\b/i,
       },
     ],
     learningOutcomes: [
@@ -119,6 +143,7 @@ export const brnoFitExtractionProfile: ConnectorExtractionProfile = {
         labelPattern:
           /^(?:syllabus(?:\s+of\s+lectures)?|contents?(?:\s+of\s+lectures)?|course\s+contents?|brief\s+description|annotation|summary)$/i,
       },
+      { selector: ".b-detail__abstract" },
     ],
   },
   criticalFields: ["code", "title", "credits", "contents"],
@@ -203,7 +228,19 @@ export function parseBrnoFitListingHtml(
   const guides: BrnoFitDiscoveredGuide[] = [];
   const seenUrls = new Set<string>();
 
+  let codeColumnIdx: number | null = null;
   for (const row of root.querySelectorAll("table tr")) {
+    const headerCells = row.querySelectorAll("th");
+    if (headerCells.length > 0 && codeColumnIdx === null) {
+      const idx = headerCells.findIndex((th) =>
+        /^(?:abbrv\.?|abbr\.?|abbreviation|code)$/i.test(
+          normalizeLine(th.text),
+        ),
+      );
+      if (idx >= 0) codeColumnIdx = idx;
+      continue;
+    }
+
     const link = row
       .querySelectorAll("a[href]")
       .find((anchor) =>
@@ -228,13 +265,23 @@ export function parseBrnoFitListingHtml(
     const title = scrubPiiText(normalizeLine(link.text)).text;
     const semesterPattern = /^(?:winter|summer|both|ws|ss|w|s|w\s*\/\s*s)$/i;
     const completionPattern = /^(?:cr|ex|clcr|cr\+ex|clcr\+ex|z|zk|kz)$/i;
+    const abbrPattern = /^(?=.*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_-]{1,15}$/;
+    const columnCode =
+      codeColumnIdx !== null ? (cells[codeColumnIdx] ?? "") : "";
     const code =
+      (columnCode &&
+      columnCode !== title &&
+      !semesterPattern.test(columnCode) &&
+      !completionPattern.test(columnCode) &&
+      abbrPattern.test(columnCode)
+        ? columnCode
+        : null) ??
       cells.find(
         (c) =>
           c !== title &&
           !semesterPattern.test(c) &&
           !completionPattern.test(c) &&
-          /^[A-Za-z][A-Za-z0-9_-]{1,15}$/.test(c),
+          abbrPattern.test(c),
       ) ??
       cells[0] ??
       "";

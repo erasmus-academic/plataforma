@@ -25,7 +25,7 @@ export const POLIMI_LOGIN_GATEWAY_URL =
   "https://aunicalogin.polimi.it/aunicalogin/getservizio.xml";
 export const POLIMI_LEGAL_NOTICE_URL =
   "https://www.polimi.it/en/the-politecnico/communication/privacy";
-export const POLIMI_NORMALIZER_VERSION = "polimi-scheda-html-norm@1.0.0";
+export const POLIMI_NORMALIZER_VERSION = "polimi-scheda-html-norm@1.1.0";
 /** FU-09: exact credit system published by Politecnico di Milano (`CFU / ECTS`). */
 export const POLIMI_CREDIT_SYSTEM = "CFU" as const;
 /**
@@ -60,7 +60,7 @@ const POLIMI_LANGUAGE_SENTENCE_PATTERN =
  */
 export const polimiExtractionProfile: ConnectorExtractionProfile = {
   profileId: POLIMI_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: [
@@ -69,10 +69,12 @@ export const polimiExtractionProfile: ConnectorExtractionProfile = {
     "footer",
     "#footer",
     ".footer",
+    ".polifooter",
     ".page-footer",
     ".print-date",
     ".breadcrumb",
   ],
+  headingSelectors: ["td.TitleInfoCard"],
   excludeLinePatterns: [...POLIMI_FOOTER_DATE_LINE_PATTERNS],
   pii: {
     sectionSelectors: [
@@ -105,10 +107,12 @@ export const polimiExtractionProfile: ConnectorExtractionProfile = {
   fields: {
     code: [
       { labelPattern: /^(?:id\s+code|course\s+code|code)$/i },
+      { labelPattern: /^course$/i, valuePattern: /^(\d{5,8})\s*[-–—]/ },
       { selector: "[data-field='code'], .course-code" },
     ],
     title: [
       { labelPattern: /^(?:course\s+title|title)$/i },
+      { labelPattern: /^course$/i, valuePattern: /^\d{5,8}\s*[-–—]\s*(.+)$/ },
       { selector: "main h1, article h1, h1" },
     ],
     credits: [
@@ -369,56 +373,92 @@ export function parsePolimiManifestoHtml(
   const guides: PolimiDiscoveredGuide[] = [];
   const seenUrls = new Set<string>();
 
-  for (const row of root.querySelectorAll("table tr")) {
-    const link = row.querySelectorAll("a[href]").find((a) => {
-      const href = a.getAttribute("href") ?? "";
-      return (
-        /SchedaPublic\.do/i.test(href) ||
-        /id_servizio=178/i.test(href) ||
-        /EVN_DETTAGLIO_RIGA_MANIFESTO/i.test(href)
-      );
-    });
-    if (!link) continue;
+  for (const table of root.querySelectorAll("table")) {
+    const rows = table
+      .querySelectorAll("tr")
+      .filter((r) => r.closest("table") === table);
+    const headerRow = rows.find((r) =>
+      r.querySelectorAll("th").some((th) => th.parentNode === r),
+    );
+    const headerTexts = headerRow
+      ? headerRow
+          .querySelectorAll("th, td")
+          .filter((c) => c.parentNode === headerRow)
+          .map((c) => normalizeLine(c.text))
+      : [];
+    const titleColIdx = headerTexts.findIndex((h) =>
+      /^(?:course\s+title|course|insegnamento|denominazione)$/i.test(h),
+    );
 
-    const href = link.getAttribute("href")?.trim();
-    if (!href) continue;
-    let resolved: string;
-    try {
-      resolved = new URL(href, baseUrl).href;
-    } catch {
-      continue;
+    for (const row of rows) {
+      const link = row.querySelectorAll("a[href]").find((a) => {
+        const href = a.getAttribute("href") ?? "";
+        return (
+          /SchedaPublic\.do/i.test(href) ||
+          /id_servizio=178/i.test(href) ||
+          /EVN_DETTAGLIO_RIGA_MANIFESTO/i.test(href)
+        );
+      });
+      if (!link) continue;
+
+      const href = link.getAttribute("href")?.trim();
+      if (!href) continue;
+      let resolved: string;
+      try {
+        resolved = new URL(href, baseUrl).href;
+      } catch {
+        continue;
+      }
+      if (isHostBlocked(resolved, effectiveBlocked)) {
+        skippedBlockedLinks++;
+        continue;
+      }
+      if (seenUrls.has(resolved)) continue;
+      seenUrls.add(resolved);
+
+      const rawCells = row
+        .querySelectorAll("td")
+        .filter((cell) => cell.parentNode === row)
+        .map(
+          (cell) =>
+            scrubPiiText(normalizeLine(cell.text), polimiExtractionProfile.pii)
+              .text,
+        );
+      const cells = rawCells.filter(Boolean);
+      const linkTitle = scrubPiiText(
+        normalizeLine(link.text),
+        polimiExtractionProfile.pii,
+      ).text;
+      const code = cells.find((c) => /^\d{5,8}$/.test(c)) ?? cells[0] ?? "";
+      const credits =
+        cells.find(
+          (c) =>
+            c !== code && /^\d{1,2}(?:[.,]\d+)?(?:\s*(?:cfu|ects))?$/i.test(c),
+        ) ?? null;
+      const period =
+        cells.find((c) =>
+          /\b(?:1st|2nd)\s+sem(?:ester)?\b|\b(?:semester|semestre|annual)\b/i.test(
+            c,
+          ),
+        ) ?? null;
+      const colTitle =
+        titleColIdx >= 0 ? (rawCells[titleColIdx] ?? "").trim() : "";
+      const title =
+        linkTitle ||
+        colTitle ||
+        cells.find(
+          (c) =>
+            c !== code &&
+            c !== credits &&
+            c !== period &&
+            !/^[A-Z]{2,5}(?:-[A-Z0-9]+)?\/\d{2}[A-Z]?$/i.test(c) &&
+            c.length > 3,
+        ) ||
+        "";
+
+      if (!code || !title) continue;
+      guides.push({ code, title, credits, period, guideUrl: resolved });
     }
-    if (isHostBlocked(resolved, effectiveBlocked)) {
-      skippedBlockedLinks++;
-      continue;
-    }
-    if (seenUrls.has(resolved)) continue;
-    seenUrls.add(resolved);
-
-    const cells = row
-      .querySelectorAll("td")
-      .map(
-        (cell) =>
-          scrubPiiText(normalizeLine(cell.text), polimiExtractionProfile.pii)
-            .text,
-      )
-      .filter(Boolean);
-    const title = scrubPiiText(
-      normalizeLine(link.text),
-      polimiExtractionProfile.pii,
-    ).text;
-    const code = cells.find((c) => /^\d{5,8}$/.test(c)) ?? cells[0] ?? "";
-    const credits =
-      cells.find(
-        (c) =>
-          c !== code && /^\d{1,2}(?:[.,]\d+)?(?:\s*(?:cfu|ects))?$/i.test(c),
-      ) ?? null;
-    const period =
-      cells.find((c) => /\b(?:1st|2nd|semester|semestre|annual)\b/i.test(c)) ??
-      null;
-
-    if (!code || !title) continue;
-    guides.push({ code, title, credits, period, guideUrl: resolved });
   }
 
   return { guides, droppedTeacherCells, skippedBlockedLinks };

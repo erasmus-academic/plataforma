@@ -16,7 +16,7 @@ export const BERGEN_MIN_INTERVAL_SECONDS = 10;
 export const BERGEN_DEFAULT_BASE_URL = "https://www.uib.no/en/studies/courses";
 export const BERGEN_LEGAL_NOTICE_URL =
   "https://www.uib.no/en/about-uib/privacy-policy-for-the-university-of-bergen";
-export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.0.0";
+export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.1.0";
 
 /**
  * Deterministic extraction and PII removal profile for University of Bergen
@@ -29,7 +29,7 @@ export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.0.0";
  */
 export const bergenExtractionProfile: ConnectorExtractionProfile = {
   profileId: BERGEN_CONNECTOR_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer", ".breadcrumb"],
@@ -73,6 +73,10 @@ export const bergenExtractionProfile: ConnectorExtractionProfile = {
         defaultCreditSystem: "ECTS",
       },
       {
+        sectionHeadingPattern: /^ects\s+credits?\b/i,
+        defaultCreditSystem: "ECTS",
+      },
+      {
         labelPattern: /^credits?$/i,
         defaultCreditSystem: "ECTS",
       },
@@ -82,10 +86,18 @@ export const bergenExtractionProfile: ConnectorExtractionProfile = {
         labelPattern:
           /^(?:semester\s+of\s+instruction|teaching\s+semesters?|semester)$/i,
       },
+      {
+        sectionHeadingPattern:
+          /^(?:semester\s+of\s+instruction|teaching\s+semesters?)\b/i,
+      },
     ],
     languages: [
       {
         labelPattern: /^(?:teaching\s+language|language\s+of\s+instruction)$/i,
+      },
+      {
+        sectionHeadingPattern:
+          /^(?:teaching\s+language|language\s+of\s+instruction)\b/i,
       },
     ],
     learningOutcomes: [
@@ -179,7 +191,7 @@ export function parseBergenListingHtml(
   const origin = new URL(baseUrl).origin;
   const root = parse(htmlText, { comment: false });
   const guides: BergenDiscoveredGuide[] = [];
-  const seenCodes = new Set<string>();
+  const guideByCode = new Map<string, BergenDiscoveredGuide>();
 
   for (const anchor of root.querySelectorAll("a[href]")) {
     const href = anchor.getAttribute("href")?.trim();
@@ -190,11 +202,17 @@ export function parseBergenListingHtml(
     if (!match?.[1]) continue;
 
     const code = match[1].toUpperCase();
-    if (seenCodes.has(code)) continue;
-    seenCodes.add(code);
-
     const text = scrubPiiText(normalizeLine(anchor.text)).text;
     const title = text.replace(new RegExp(`^${code}\\s*[-–:]?\\s*`, "i"), "");
+
+    const existing = guideByCode.get(code);
+    if (existing) {
+      if (existing.title === code && title) {
+        existing.title = title;
+      }
+      continue;
+    }
+
     let resolved: URL;
     try {
       resolved = new URL(href, `${origin}/`);
@@ -204,11 +222,13 @@ export function parseBergenListingHtml(
     if (options.startSemester?.trim()) {
       resolved.searchParams.set("start_semester", options.startSemester.trim());
     }
-    guides.push({
+    const entry: BergenDiscoveredGuide = {
       code,
       title: title || code,
       guideUrl: resolved.href,
-    });
+    };
+    guideByCode.set(code, entry);
+    guides.push(entry);
   }
 
   const hasNextPage = root

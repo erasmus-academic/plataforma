@@ -220,6 +220,7 @@ function findRuleMatches(
       const safeLines = stripInlinePiiLines(
         hit.text.split("\n"),
         profile.pii?.inlineLabelPatterns,
+        profile.pii?.inlineLinePatterns,
       ).kept;
       const scrubbed = scrubPiiText(safeLines.join("\n"), profile.pii);
       if (!scrubbed.text) continue;
@@ -260,24 +261,32 @@ function findRuleMatches(
   }
 
   if (rule.labelPattern) {
+    const pairCandidates: CandidateMatch[] = [];
     for (const section of cleanDoc.sections) {
       for (const pair of section.pairs) {
         if (matchesRegex(pair.label, rule.labelPattern)) {
           const extracted = applyValuePattern(pair.value, rule.valuePattern);
           if (!extracted) continue;
-          candidates.push({
+          pairCandidates.push({
             text: extracted,
             locator: computeLocator(section, extracted, pair.selector),
           });
         }
       }
-      if (candidates.length > 0) return candidates;
+    }
+    if (pairCandidates.length > 0) return pairCandidates;
 
+    for (const section of cleanDoc.sections) {
       for (const line of section.lines) {
         if (matchesRegex(line, rule.labelPattern)) {
           const colonIdx = line.indexOf(":");
-          const rawVal =
-            colonIdx > 0 ? line.slice(colonIdx + 1).trim() : line.trim();
+          let rawVal: string | null = null;
+          if (colonIdx > 0) {
+            rawVal = line.slice(colonIdx + 1).trim();
+          } else if (rule.valuePattern) {
+            rawVal = line.trim();
+          }
+          if (!rawVal) continue;
           const extracted = applyValuePattern(rawVal, rule.valuePattern);
           if (!extracted) continue;
           candidates.push({
@@ -286,8 +295,8 @@ function findRuleMatches(
           });
         }
       }
-      if (candidates.length > 0) return candidates;
     }
+    if (candidates.length > 0) return candidates;
   }
 
   // Document text rules always take priority over sourceUrlParam fallback.
@@ -383,13 +392,20 @@ export async function extractDocument(
     });
   };
 
+  let hasMultipleCourseCodes = false;
+
   for (const field of ALL_FIELDS) {
+    if (hasMultipleCourseCodes) break;
     const rules = profile.fields[field];
     if (!rules || rules.length === 0) continue;
 
     let matchedRule: FieldExtractionRule | null = null;
     let matches: CandidateMatch[] = [];
     for (const rule of rules) {
+      const isDocumentRule = Boolean(
+        rule.selector || rule.sectionHeadingPattern || rule.labelPattern,
+      );
+      if (matchedRule && !isDocumentRule) continue;
       const found = findRuleMatches(
         rule,
         cleanDoc,
@@ -398,13 +414,34 @@ export async function extractDocument(
         input.sourceUrl ?? null,
       );
       if (found.length > 0) {
-        matchedRule = rule;
-        matches = found;
-        break;
+        if (!matchedRule) {
+          matchedRule = rule;
+          matches = found;
+        } else {
+          matches = [...matches, ...found];
+        }
+        if (field !== "code") break;
       }
     }
 
     if (matches.length === 0 || !matchedRule) continue;
+
+    if (field === "code") {
+      // Fail closed when a single capture contains multiple distinct course
+      // codes (e.g. a multi-course catalogue PDF): never expose mixed fields or
+      // mixed field fragments as if the capture were a single course guide.
+      const validCodeMatches = matches.filter(
+        (m) => !isPlaceholder(m.text, profile.placeholderPatterns),
+      );
+      const distinctCodes = new Set(
+        validCodeMatches.map((m) => normalizeLine(m.text).toUpperCase()),
+      );
+      if (distinctCodes.size > 1) {
+        hasMultipleCourseCodes = true;
+        doubtfulFields.push({ field: "code", reason: "multiple_course_codes" });
+        break;
+      }
+    }
 
     if (field === "credits") {
       const first = matches[0] as CandidateMatch;
@@ -468,7 +505,7 @@ export async function extractDocument(
     pushFragment(field, first.text, first.locator);
   }
 
-  if (profile.includeSectionFragments) {
+  if (profile.includeSectionFragments && !hasMultipleCourseCodes) {
     const existingKeys = new Set(
       fragments.map(
         (f) => `${f.locator.page ?? ""}|${f.locator.section ?? ""}|${f.text}`,
@@ -510,7 +547,10 @@ export async function extractDocument(
   }
 
   for (const issue of doubtfulFields) {
-    if (criticalSet.has(issue.field)) {
+    if (
+      criticalSet.has(issue.field) ||
+      issue.reason === "multiple_course_codes"
+    ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);
     }
   }

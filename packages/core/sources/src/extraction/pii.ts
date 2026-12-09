@@ -179,8 +179,12 @@ export function isBarePiiLabel(line: string, patterns?: RegExp[]): boolean {
   return matchesAny(normalizePiiLabel(line), patterns);
 }
 
-/** Drops configured labels and the next nonempty line when the value wraps. */
-export function stripInlinePiiLines(lines: string[], patterns?: RegExp[]) {
+/** Drops configured labels (and wrapped next-line values) plus single-line inline PII matches. */
+export function stripInlinePiiLines(
+  lines: string[],
+  patterns?: RegExp[],
+  linePatterns?: RegExp[],
+) {
   const kept: string[] = [];
   const removed = new Set<string>();
   let count = 0;
@@ -188,7 +192,11 @@ export function stripInlinePiiLines(lines: string[], patterns?: RegExp[]) {
   for (const rawLine of lines) {
     for (const line of rawLine.split("\n")) {
       if (!line.trim()) continue;
-      if (isInlinePiiLine(line, patterns)) {
+      if (matchesAny(line, linePatterns)) {
+        awaitingValue = false;
+        removed.add(line);
+        count++;
+      } else if (isInlinePiiLine(line, patterns)) {
         awaitingValue = isBarePiiLabel(line, patterns);
         removed.add(line);
         count++;
@@ -246,6 +254,7 @@ export function sanitizeDocumentPii(
     const { kept, removed, count } = stripInlinePiiLines(
       section.lines,
       rules?.inlineLabelPatterns,
+      rules?.inlineLinePatterns,
     );
     breakdown.inlineZones += count;
     const cleanLines: string[] = [];
@@ -261,11 +270,10 @@ export function sanitizeDocumentPii(
     for (const pair of section.pairs) {
       const label = normalizePiiLabel(pair.label);
       const firstValueLine = pair.value.split("\n", 1)[0];
+      const pairLine = `${label}: ${pair.value}`;
       if (
-        isInlinePiiLine(
-          `${label}: ${pair.value}`,
-          rules?.inlineLabelPatterns,
-        ) ||
+        matchesAny(pairLine, rules?.inlineLinePatterns) ||
+        isInlinePiiLine(pairLine, rules?.inlineLabelPatterns) ||
         removed.has(`${label}: ${firstValueLine}`)
       ) {
         continue;
@@ -274,6 +282,7 @@ export function sanitizeDocumentPii(
       const safeValueLines = stripInlinePiiLines(
         pair.value.split("\n"),
         rules?.inlineLabelPatterns,
+        rules?.inlineLinePatterns,
       ).kept;
       const scrubbedVal = scrubPiiText(safeValueLines.join("\n"), rules);
       // Avoid double-counting pattern removals that were already counted in `section.lines`.

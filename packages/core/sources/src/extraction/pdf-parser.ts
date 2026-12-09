@@ -25,12 +25,25 @@ function shouldExcludeLine(line: string, patterns?: RegExp[]): boolean {
   });
 }
 
-function isHeadingLine(line: string, patterns?: RegExp[]): boolean {
-  if (!patterns || patterns.length === 0) return false;
-  return patterns.some((re) => {
+function matchHeadingLine(
+  line: string,
+  patterns?: RegExp[],
+): { heading: string; remainder: string } | null {
+  if (!patterns || patterns.length === 0) return null;
+  for (const re of patterns) {
     re.lastIndex = 0;
-    return re.test(line);
-  });
+    const match = re.exec(line);
+    if (!match) continue;
+    if (match.index === 0 && match[0].length < line.length) {
+      const heading = normalizeLine(match[0]).replace(/:\s*$/, "").trim();
+      const remainder = normalizeLine(line.slice(match[0].length));
+      if (heading) {
+        return { heading, remainder };
+      }
+    }
+    return { heading: line, remainder: "" };
+  }
+  return null;
 }
 
 function extractInlineKeyValue(
@@ -185,9 +198,22 @@ export async function parsePdfDocument(
       };
 
       for (const line of lines) {
-        if (isHeadingLine(line, profile.sectionHeadingPatterns)) {
-          activeHeading = line;
-          startSection(activeHeading);
+        const headingMatch = matchHeadingLine(
+          line,
+          profile.sectionHeadingPatterns,
+        );
+        if (headingMatch) {
+          activeHeading = headingMatch.heading;
+          const sec = startSection(activeHeading);
+          if (headingMatch.remainder) {
+            sec.lines.push(headingMatch.remainder);
+            const kv = extractInlineKeyValue(
+              headingMatch.remainder,
+              pageNumber,
+              sec.heading,
+            );
+            if (kv) sec.pairs.push(kv);
+          }
           continue;
         }
         const sec = currentSection ?? startSection(activeHeading);
