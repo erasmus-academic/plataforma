@@ -210,42 +210,62 @@ function tableRows(table: HTMLElement): HTMLElement[] {
     .filter((row) => row.closest("table") === table);
 }
 
-function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
-  if (!patterns?.length) return 0;
+function stripPiiDlChildren(
+  container: HTMLElement,
+  patterns: RegExp[],
+  isGroupDiv: boolean,
+): number {
   let dropped = 0;
-  for (const list of root.querySelectorAll("dl")) {
-    let privateTerm = false;
-    list.childNodes = list.childNodes.filter((node) => {
-      if (node.nodeType !== NodeType.ELEMENT_NODE) return true;
-      const item = node as HTMLElement;
-      if (item.tagName === "DIV") {
-        // HTML5 permits <div> wrappers around <dt>/<dd> groups inside <dl>.
-        const dt = item.childNodes.find(
-          (child): child is HTMLElement =>
-            child.nodeType === NodeType.ELEMENT_NODE &&
-            (child as HTMLElement).tagName === "DT",
-        );
-        if (dt && isInlinePiiLine(normalizePiiLabel(dt.text), patterns)) {
-          const ddCount = item.childNodes.filter(
-            (child) =>
-              child.nodeType === NodeType.ELEMENT_NODE &&
-              (child as HTMLElement).tagName === "DD" &&
-              normalizeLine((child as HTMLElement).text).length > 0,
-          ).length;
-          dropped += Math.max(1, ddCount);
-          return false;
-        }
-        return true;
+  let privateTerm = false;
+
+  container.childNodes = container.childNodes.filter((node) => {
+    if (node.nodeType === NodeType.TEXT_NODE) {
+      if (isGroupDiv && privateTerm) {
+        if (normalizeLine(node.text)) dropped++;
+        return false;
       }
-      if (item.tagName === "DT") {
-        privateTerm = isInlinePiiLine(normalizePiiLabel(item.text), patterns);
-        return !privateTerm;
-      } else if (item.tagName === "DD" && privateTerm) {
+      return true;
+    }
+    if (node.nodeType !== NodeType.ELEMENT_NODE) return true;
+
+    const item = node as HTMLElement;
+    const tag = item.tagName.toUpperCase();
+    if (tag === "DIV") {
+      privateTerm = false;
+      dropped += stripPiiDlChildren(item, patterns, true);
+      return item.childNodes.some((child) =>
+        child.nodeType === NodeType.ELEMENT_NODE
+          ? true
+          : child.nodeType === NodeType.TEXT_NODE &&
+            normalizeLine(child.text).length > 0,
+      );
+    }
+    if (tag === "DT") {
+      privateTerm = isInlinePiiLine(normalizePiiLabel(item.text), patterns);
+      return !privateTerm;
+    }
+    if (tag === "DD") {
+      if (privateTerm) {
         if (normalizeLine(item.text)) dropped++;
         return false;
       }
       return true;
-    });
+    }
+    if (isGroupDiv && privateTerm) {
+      if (normalizeLine(item.text)) dropped++;
+      return false;
+    }
+    return true;
+  });
+
+  return dropped;
+}
+
+function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
+  if (!patterns?.length) return 0;
+  let dropped = 0;
+  for (const list of root.querySelectorAll("dl")) {
+    dropped += stripPiiDlChildren(list, patterns, false);
   }
   for (const row of root.querySelectorAll("tr")) {
     const cells = rowCells(row);
@@ -714,10 +734,29 @@ export function parseHtmlDocument(
         let sawDd = false;
         const looseLines: string[] = [];
 
+        // Some HTML5 <dl><div> wrappers (e.g. Drupal) place the value as bare text after <dt> without <dd>.
+        const flushLoose = () => {
+          if (isGroupDiv && pendingTerm && !sawDd && looseLines.length > 0) {
+            const val = looseLines.join("\n").trim();
+            if (val) {
+              const sel = buildElementSelector(container);
+              sec.pairs.push({
+                label: pendingTerm,
+                value: val,
+                page: null,
+                section: sec.heading,
+                selector: sel,
+              });
+              sec.lines.push(`${pendingTerm}: ${val}`);
+            }
+          }
+          looseLines.length = 0;
+        };
+
         for (const child of container.childNodes) {
           if (child.nodeType === NodeType.TEXT_NODE) {
             const cleaned = normalizeLine(child.text);
-            if (cleaned && pendingTerm && isGroupDiv) {
+            if (cleaned && pendingTerm && isGroupDiv && !sawDd) {
               looseLines.push(cleaned);
             }
             continue;
@@ -725,16 +764,20 @@ export function parseHtmlDocument(
           if (child.nodeType !== NodeType.ELEMENT_NODE) continue;
           const childEl = child as HTMLElement;
           const childTag = childEl.tagName.toUpperCase();
-          if (childTag === "DIV" && !isGroupDiv) {
+          if (childTag === "DIV") {
+            flushLoose();
             processDlItems(childEl, true);
             pendingTerm = null;
+            sawDd = false;
             continue;
           }
           if (childTag === "DT") {
+            flushLoose();
             pendingTerm = normalizePiiLabel(normalizeLine(childEl.text));
             sawDd = false;
           } else if (childTag === "DD") {
             sawDd = true;
+            looseLines.length = 0;
             const valLines = extractInlineLinesFromElement(
               childEl,
               profile.excludeLinePatterns,
@@ -755,7 +798,7 @@ export function parseHtmlDocument(
                 addLine(sec, line, sel);
               }
             }
-          } else if (isGroupDiv && pendingTerm) {
+          } else if (isGroupDiv && pendingTerm && !sawDd) {
             const extraLines = extractInlineLinesFromElement(
               childEl,
               profile.excludeLinePatterns,
@@ -764,21 +807,7 @@ export function parseHtmlDocument(
           }
         }
 
-        // Some HTML5 <dl><div> wrappers (e.g. Drupal) place the value as bare text after <dt> without <dd>.
-        if (isGroupDiv && pendingTerm && !sawDd && looseLines.length > 0) {
-          const val = looseLines.join("\n").trim();
-          if (val) {
-            const sel = buildElementSelector(container);
-            sec.pairs.push({
-              label: pendingTerm,
-              value: val,
-              page: null,
-              section: sec.heading,
-              selector: sel,
-            });
-            sec.lines.push(`${pendingTerm}: ${val}`);
-          }
-        }
+        flushLoose();
       };
 
       processDlItems(el, false);
