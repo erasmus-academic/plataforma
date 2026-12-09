@@ -56,7 +56,8 @@ const EXPECTED_HEADER_PATTERNS: Readonly<Record<string, RegExp>> = {
 };
 
 const ERASMUS_CODE_PATTERN =
-  /^[A-Z]{1,3}[\s-]+[A-Z][A-Z0-9-]{1,18}\d{1,3}[A-Z]?$/i;
+  /^[A-Z]{1,3}[\s-]+[A-Z][A-Z0-9'’-]{1,18}\s*\d{1,3}[A-Z]?$/i;
+const COMPACT_ERASMUS_CODE_PATTERN = /^[A-Z]{3,21}\d{2,3}[A-Z]?$/i;
 
 const PLACEHOLDER_PATTERN = /^(?:-|—|–|n\/?a\.?|n\.?\s*d\.?)$/i;
 
@@ -181,14 +182,21 @@ function extractFootnoteRefs(text: string): string[] {
     const mapped = SUPERSCRIPT_DIGIT_MAP[m[0]];
     if (mapped) pushRef(mapped);
   }
-  for (const m of text.matchAll(/\b(?:ver\s+)?nota(?:\s+(\d{1,2}))?\b/gi)) {
+  for (const m of text.matchAll(
+    /\b(?:ver|v[eé]ase|consultar)\s+nota\b(?:\s+(\d{1,2})\b)?/gi,
+  )) {
     pushRef(m[1] ?? "nota");
   }
+  const standaloneNote = /^nota(?:\s+(\d{1,2}))?$/i.exec(text);
+  if (standaloneNote) pushRef(standaloneNote[1] ?? "nota");
 
   return refs;
 }
 
-function parseFootnoteText(rawText: string): {
+function parseFootnoteText(
+  rawText: string,
+  allowUnmarked = true,
+): {
   isFootnote: boolean;
   marker: string | null;
   text: string;
@@ -257,7 +265,7 @@ function parseFootnoteText(rawText: string): {
   }
 
   // Long prose or sentences after offer rows are unmarked sheet notes (e.g. A34).
-  if (trimmed.length > 35 || /[.:;!?]/.test(trimmed)) {
+  if (allowUnmarked && (trimmed.length > 35 || /[.:;!?]/.test(trimmed))) {
     return { isFootnote: true, marker: null, text: trimmed };
   }
 
@@ -515,8 +523,18 @@ function parseSingleSheet(
     const colA = cleanedCells.get("A");
     const colB = cleanedCells.get("B");
 
-    // 1. Academic offer row: Erasmus code in A and university name in B.
-    if (colA && colB && ERASMUS_CODE_PATTERN.test(colA.text)) {
+    // A compact code also needs a numeric duration and a slot count to
+    // distinguish it from an arbitrary sheet label ending in digits.
+    if (
+      colA &&
+      colB &&
+      (ERASMUS_CODE_PATTERN.test(colA.text) ||
+        (COMPACT_ERASMUS_CODE_PATTERN.test(colA.text) &&
+          parseMonthsCell(cleanedCells.get("E")?.text ?? null).exact !== null &&
+          (parseSlotsCell(cleanedCells.get("F")?.text ?? null).value !== null ||
+            parseSlotsCell(cleanedCells.get("G")?.text ?? null).value !==
+              null)))
+    ) {
       const colC = cleanedCells.get("C") ?? null;
       const colD = cleanedCells.get("D") ?? null;
       const colE = cleanedCells.get("E") ?? null;
@@ -665,12 +683,13 @@ function parseSingleSheet(
       }
     }
 
-    // 3. Multi-cell footnote row (e.g. marker in A, note text in B or C without an Erasmus code).
-    if (colA && !ERASMUS_CODE_PATTERN.test(colA.text)) {
+    // 3. Split footnotes require a marker so an unrecognized offer row
+    // remains visible as a warning rather than being collected as prose.
+    if (colA) {
       const joinedText = [...cleanedCells.values()]
         .map((c) => c.text)
         .join(" ");
-      const noteCheck = parseFootnoteText(joinedText);
+      const noteCheck = parseFootnoteText(joinedText, false);
       if (noteCheck.isFootnote) {
         footnotes.push({
           marker: noteCheck.marker,
