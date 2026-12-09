@@ -105,12 +105,18 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
         _codAsignatura: "20077",
         _anoAcademico: "2026",
         _docentes: "Prof. Debe Eliminarse",
+        _campoNoPermitido: "valor-privado",
+        _centroDesc20077: "350",
       },
     });
     expect(guideUrl).not.toContain("Debe");
     expect(guideUrl).not.toContain("_docentes");
+    expect(guideUrl).not.toContain("_campoNoPermitido");
+    expect(guideUrl).not.toContain("_centroDesc20077");
 
-    const parsed = parseUamGuideUrl(guideUrl);
+    const parsed = parseUamGuideUrl(
+      `${guideUrl}&_campoExtra=no-permitido&profesor=Dr.%20Oculto`,
+    );
     expect(parsed).toEqual({
       endpointUrl:
         "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs",
@@ -602,6 +608,856 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     });
     expect(JSON.stringify(parsed)).not.toContain("Docente Anidado Ficticio");
   });
+
+  it("preserves allowlisted suffixed hidden inputs inside SIGMA tablesorter-childRow nested tables for two courses with distinct suffixes and values without leaking teachers or non-academic fields (I1-09, FU-02)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi" id="formu_Edi" action="null" method="post">
+        <input type="hidden" name="_anoAcademicoCambiado" id="_anoAcademicoCambiado" value="S" />
+        <input type="hidden" name="_codAsignatura" id="_codAsignatura" value="" />
+        <input type="hidden" name="_anoAcademico" id="_anoAcademico" value="2026" />
+        <input type="hidden" name="_numGrupos" id="_numGrupos" value="" />
+        <input type="hidden" name="_centroDesc" id="_centroDesc" value="350 - Escuela Politécnica Superior" />
+        <input type="hidden" name="_estudioDesc" id="_estudioDesc" value="" />
+        <input type="hidden" name="_codigoPlan" id="_codigoPlan" value="771 - Graduado/a en Ciencia e Ingeniería de Datos" />
+        <input type="hidden" name="_codigoCurso" id="_codigoCurso" value="" />
+        <input type="hidden" name="incomingStudent" id="incomingStudent" value="N" />
+        <input type="hidden" name="entradaPublica" id="entradaPublica" value="true" />
+        <input type="hidden" name="idiomaPais" id="idiomaPais" value="es.ES" />
+        <input type="hidden" name="_docentes" value="Prof. Oculto Compartido" />
+        <input type="hidden" name="_campoPrivado" value="no-debe-salir" />
+      </form>
+      <table id="tablaAsignaturas">
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Centro</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>350</td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">20054</a></td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">ÁLGEBRA LINEAL FICTICIA</a></td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td><a data-target="#accordion3">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6">
+              <div id="accordion3">
+                <table>
+                  <tbody>
+                    <input type="hidden" name="_centroDesc20054" id="_centroDesc20054" value="350" />
+                    <input type="hidden" name="_estudioDesc20054" id="_estudioDesc20054" value="2061" />
+                    <input type="hidden" name="_codigoPlan20054" id="_codigoPlan20054" value="771" />
+                    <input type="hidden" name="_codigoCurso20054" id="_codigoCurso20054" value="1" />
+                    <input type="hidden" name="_numGrupos20054" id="_numGrupos20054" value="711,7110" />
+                    <input type="hidden" name="_docentes20054" id="_docentes20054" value="Prof. Oculto Subtabla Uno" />
+                    <input type="hidden" name="_campoExtra20054" id="_campoExtra20054" value="secreto-uno" />
+                    <input type="text" id="_numGrupos20054" value="9999" />
+                    <tr>
+                      <td>711 - TEORÍA</td>
+                      <td>Primer semestre</td>
+                      <td>Prof. Docente Subtabla Uno</td>
+                      <td>Castellano</td>
+                      <td></td>
+                    </tr>
+                    <tr>
+                      <td>7110 - PRÁCTICAS</td>
+                      <td>Primer semestre</td>
+                      <td>Dra. Docente Subtabla Dos</td>
+                      <td>Castellano</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td>351</td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20074')">20074</a></td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20074')">MÉTODOS ESTADÍSTICOS FICTICIOS</a></td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td><a data-target="#accordion23">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6">
+              <div id="accordion23">
+                <table>
+                  <tbody>
+                    <input type="hidden" name="_centroDesc20074" id="_centroDesc20074" value="351" />
+                    <input type="hidden" name="_estudioDesc20074" id="_estudioDesc20074" value="2062" />
+                    <input type="hidden" name="_codigoPlan20074" id="_codigoPlan20074" value="772" />
+                    <input type="hidden" name="_codigoCurso20074" id="_codigoCurso20074" value="3" />
+                    <input type="hidden" name="_numGrupos20074" id="_numGrupos20074" value="731,7310" />
+                    <input type="hidden" name="_profesor20074" id="_profesor20074" value="Dra. Oculta Subtabla Dos" />
+                    <input type="hidden" name="_notaInterna20074" id="_notaInterna20074" value="secreto-dos" />
+                    <tr>
+                      <td>731 - TEORÍA</td>
+                      <td>Primer semestre</td>
+                      <td>Prof. Docente Subtabla Tres</td>
+                      <td>Castellano</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026-27",
+      planCode: "771",
+    });
+
+    expect(parsed.droppedTeacherCells).toBe(3);
+    expect(parsed.guides).toHaveLength(2);
+
+    const [first, second] = parsed.guides;
+    expect(first).toMatchObject({
+      code: "20054",
+      title: "ÁLGEBRA LINEAL FICTICIA",
+      courseYear: "1",
+      credits: "6.0",
+      period: "Primer semestre",
+      formFields: {
+        _anoAcademico: "2026",
+        _centroDesc: "350",
+        _codAsignatura: "20054",
+        _codigoCurso: "1",
+        _codigoPlan: "771",
+        _estudioDesc: "2061",
+        _numGrupos: "711,7110",
+        entradaPublica: "true",
+        idiomaPais: "es.ES",
+        incomingStudent: "N",
+      },
+      guideUrl:
+        "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs?_anoAcademico=2026&_centroDesc=350&_codAsignatura=20054&_codigoCurso=1&_codigoPlan=771&_estudioDesc=2061&_numGrupos=711%2C7110&entradaPublica=true&idiomaPais=es.ES&incomingStudent=N",
+    });
+
+    expect(second).toMatchObject({
+      code: "20074",
+      title: "MÉTODOS ESTADÍSTICOS FICTICIOS",
+      courseYear: "3",
+      credits: "6.0",
+      period: "Primer semestre",
+      formFields: {
+        _anoAcademico: "2026",
+        _centroDesc: "351",
+        _codAsignatura: "20074",
+        _codigoCurso: "3",
+        _codigoPlan: "772",
+        _estudioDesc: "2062",
+        _numGrupos: "731,7310",
+        entradaPublica: "true",
+        idiomaPais: "es.ES",
+        incomingStudent: "N",
+      },
+      guideUrl:
+        "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs?_anoAcademico=2026&_centroDesc=351&_codAsignatura=20074&_codigoCurso=3&_codigoPlan=772&_estudioDesc=2062&_numGrupos=731%2C7310&entradaPublica=true&idiomaPais=es.ES&incomingStudent=N",
+    });
+
+    for (const guide of parsed.guides) {
+      const roundTrip = parseUamGuideUrl(guide.guideUrl);
+      expect(roundTrip?.formFields.idiomaPais).toBe("es.ES");
+      expect(
+        buildUamGuideUrl({ formFields: roundTrip?.formFields ?? {} }),
+      ).toBe(guide.guideUrl);
+    }
+
+    const serialized = JSON.stringify(parsed);
+    for (const forbidden of [
+      "Docente Subtabla Uno",
+      "Docente Subtabla Dos",
+      "Docente Subtabla Tres",
+      "Oculto Compartido",
+      "Oculto Subtabla Uno",
+      "Oculta Subtabla Dos",
+      "_docentes",
+      "_profesor",
+      "_campoPrivado",
+      "_campoExtra",
+      "_notaInterna",
+      "_anoAcademicoCambiado",
+      "secreto-uno",
+      "secreto-dos",
+      "9999",
+      "350 - Escuela",
+      "771 - Graduado",
+      "_centroDesc20054",
+      "_centroDesc20074",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it("preserves suffixed hidden inputs inside inline nested tables within each course row without crossing values between courses (I1-09, FU-02)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi">
+        <input type="hidden" name="_anoAcademico" value="2026" />
+        <input type="hidden" name="_centroDesc" value="350 - Etiqueta Larga" />
+        <input type="hidden" name="_codigoPlan" value="771 - Plan Largo" />
+        <input type="hidden" name="entradaPublica" value="true" />
+        <input type="hidden" name="idiomaPais" value="es.ES" />
+        <input type="hidden" name="incomingStudent" value="N" />
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>20054</td>
+            <td>ÁLGEBRA LINEAL INLINE</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table>
+                <tbody>
+                  <input type="hidden" id="_centroDesc20054" value="350" />
+                  <input type="hidden" id="_estudioDesc20054" value="2061" />
+                  <input type="hidden" id="_codigoPlan20054" value="771" />
+                  <input type="hidden" id="_codigoCurso20054" value="1" />
+                  <input type="hidden" id="_numGrupos20054" value="711,7110" />
+                  <input type="hidden" id="_tutor20054" value="Prof. Inline Ignorado" />
+                  <tr>
+                    <td>711 - TEORÍA</td>
+                    <td>Primer semestre</td>
+                    <td>Prof. Docente Inline Uno</td>
+                    <td>Castellano</td>
+                  </tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td>20074</td>
+            <td>ESTADÍSTICA INLINE</td>
+            <td>6.0</td>
+            <td>Segundo semestre</td>
+            <td>
+              <table>
+                <tbody>
+                  <input type="hidden" id="_centroDesc20074" value="352" />
+                  <input type="hidden" id="_estudioDesc20074" value="2065" />
+                  <input type="hidden" id="_codigoPlan20074" value="775" />
+                  <input type="hidden" id="_codigoCurso20074" value="3" />
+                  <input type="hidden" id="_numGrupos20074" value="735,7350" />
+                  <tr>
+                    <td>735 - TEORÍA</td>
+                    <td>Segundo semestre</td>
+                    <td>Dra. Docente Inline Dos</td>
+                    <td>Castellano</td>
+                  </tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026",
+      planCode: "771",
+    });
+
+    expect(parsed.droppedTeacherCells).toBe(2);
+    expect(parsed.guides).toHaveLength(2);
+    expect(parsed.guides[0]?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "350",
+      _codAsignatura: "20054",
+      _codigoCurso: "1",
+      _codigoPlan: "771",
+      _estudioDesc: "2061",
+      _numGrupos: "711,7110",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+    expect(parsed.guides[1]?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "352",
+      _codAsignatura: "20074",
+      _codigoCurso: "3",
+      _codigoPlan: "775",
+      _estudioDesc: "2065",
+      _numGrupos: "735,7350",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+    expect(JSON.stringify(parsed)).not.toContain("Docente Inline");
+    expect(JSON.stringify(parsed)).not.toContain("Inline Ignorado");
+  });
+
+  it("fails closed on course identity mismatches, crossed child rows, mixed nested tables, conflicting duplicates and teacher-column inputs (I1-09, FU-02)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi">
+        <input type="hidden" name="_anoAcademico" value="2026" />
+        <input type="hidden" name="entradaPublica" value="true" />
+        <input type="hidden" name="idiomaPais" value="es.ES" />
+        <input type="hidden" name="incomingStudent" value="N" />
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Docentes</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- 1. Identity conflict: cell code 20101 vs lanzarUrl 20199 -->
+          <tr>
+            <td>1</td>
+            <td>20101</td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20199')">CONFLICTO ENLACE</a></td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio A</td>
+            <td></td>
+          </tr>
+          <!-- 2. Identity conflict: cell code 20102 vs row form _codAsignatura 20198 -->
+          <tr>
+            <td>1</td>
+            <td>20102</td>
+            <td>CONFLICTO FORMULARIO
+              <form name="formu_Edi"><input type="hidden" name="_codAsignatura" value="20198" /></form>
+            </td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio B</td>
+            <td></td>
+          </tr>
+          <!-- 3. Crossed childRow: row 20103 paired with 20104's suffixed inputs -->
+          <tr>
+            <td>1</td>
+            <td>20103</td>
+            <td>FILA CRUZADA</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio C</td>
+            <td><a data-target="#accordion103">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6">
+              <div id="accordion103">
+                <table>
+                  <tbody>
+                    <input type="hidden" id="_numGrupos20104" name="_numGrupos20104" value="799" />
+                    <input type="hidden" id="_estudioDesc20104" name="_estudioDesc20104" value="2099" />
+                    <tr><td>799</td><td>S1</td><td>Prof. Cruzado</td><td>ES</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          <!-- 4. Row 20104 has NO childRow of its own: must NOT steal 20104 fields from 20103's childRow -->
+          <tr>
+            <td>2</td>
+            <td>20104</td>
+            <td>MATERIA AISLADA</td>
+            <td>6.0</td>
+            <td>Segundo semestre</td>
+            <td>
+              Prof. En Columna Docentes
+              <input type="hidden" id="_numGrupos20104" name="_numGrupos20104" value="888" />
+            </td>
+            <td></td>
+          </tr>
+          <!-- 5. Mixed multi-course nested table (both 20105 and 20106 in same nested table) -->
+          <tr>
+            <td>2</td>
+            <td>20105</td>
+            <td>SUBTABLA MEZCLADA</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio D</td>
+            <td>
+              <table>
+                <tbody>
+                  <input type="hidden" id="_numGrupos20105" value="715" />
+                  <input type="hidden" id="_numGrupos20106" value="716" />
+                  <tr><td>715</td><td>S1</td><td>Prof. Mezclado</td><td>ES</td></tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+          <!-- 6. Broken data-target accordion linkage (#accordion107 vs #accordion999) -->
+          <tr>
+            <td>3</td>
+            <td>20107</td>
+            <td>ACORDEÓN DESALINEADO</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio E</td>
+            <td><a data-target="#accordion107">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6">
+              <div id="accordion999">
+                <table>
+                  <tbody>
+                    <input type="hidden" id="_numGrupos20107" value="717" />
+                    <tr><td>717</td><td>S1</td><td>Prof. Desalineado</td><td>ES</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          <!-- 7. Conflicting id vs name on suffixed input -->
+          <tr>
+            <td>3</td>
+            <td>20108</td>
+            <td>ID Y NAME CRUZADOS</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio F</td>
+            <td>
+              <table>
+                <tbody>
+                  <input type="hidden" id="_numGrupos20108" name="_numGrupos20109" value="718" />
+                  <tr><td>718</td><td>S1</td><td>Prof. IdName</td><td>ES</td></tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+          <!-- 8. Conflicting duplicate values for same course and field -->
+          <tr>
+            <td>4</td>
+            <td>20110</td>
+            <td>DUPLICADO CONFLICTIVO</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>Prof. Ficticio G</td>
+            <td>
+              <table>
+                <tbody>
+                  <input type="hidden" id="_numGrupos20110" value="710" />
+                  <input type="hidden" id="_numGrupos20110" value="720" />
+                  <tr><td>710</td><td>S1</td><td>Prof. Duplicado</td><td>ES</td></tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+          <!-- 9. Valid control course unaffected by preceding broken rows -->
+          <tr>
+            <td>4</td>
+            <td>20111</td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20111')">MATERIA VÁLIDA CONTROL</a></td>
+            <td>6.0</td>
+            <td>Segundo semestre</td>
+            <td>Prof. Ficticio H</td>
+            <td><a data-target="#accordion111">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6">
+              <div id="accordion111">
+                <table>
+                  <tbody>
+                    <input type="hidden" id="_centroDesc20111" name="_centroDesc20111" value="350" />
+                    <input type="hidden" id="_estudioDesc20111" name="_estudioDesc20111" value="2061" />
+                    <input type="hidden" id="_codigoPlan20111" name="_codigoPlan20111" value="771" />
+                    <input type="hidden" id="_codigoCurso20111" name="_codigoCurso20111" value="4" />
+                    <input type="hidden" id="_numGrupos20111" name="_numGrupos20111" value="741" />
+                    <tr><td>741</td><td>S2</td><td>Prof. Control</td><td>ES</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026",
+      planCode: "771",
+    });
+
+    expect(parsed.guides.map((g) => g.code)).toEqual(["20104", "20111"]);
+
+    // 20104 must NOT receive 799/2099 from 20103's crossed child row nor 888 from the Docentes column.
+    expect(parsed.guides[0]?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _codAsignatura: "20104",
+      _codigoCurso: "2",
+      _codigoPlan: "771",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+
+    // 20111 control row keeps all 10 valid academic fields.
+    expect(parsed.guides[1]?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "350",
+      _codAsignatura: "20111",
+      _codigoCurso: "4",
+      _codigoPlan: "771",
+      _estudioDesc: "2061",
+      _numGrupos: "741",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+
+    const serialized = JSON.stringify(parsed);
+    for (const forbidden of [
+      "Prof.",
+      "799",
+      "888",
+      "2099",
+      "CONFLICTO",
+      "FILA CRUZADA",
+      "SUBTABLA MEZCLADA",
+      "ACORDEÓN DESALINEADO",
+      "ID Y NAME CRUZADOS",
+      "DUPLICADO CONFLICTIVO",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it("discards a course when its suffixed hidden inputs disagree with its own rowFormFields while still overriding global sharedForm labels (I1-09, FU-02)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi" id="formu_Edi">
+        <input type="hidden" name="_anoAcademico" value="2026" />
+        <input type="hidden" name="_centroDesc" value="350 - Escuela Politécnica Superior" />
+        <input type="hidden" name="_codigoPlan" value="771 - Graduado/a en Ciencia e Ingeniería de Datos" />
+        <input type="hidden" name="entradaPublica" value="true" />
+        <input type="hidden" name="idiomaPais" value="es.ES" />
+        <input type="hidden" name="incomingStudent" value="N" />
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- Conflict on _codigoPlan: suffixed 771 vs rowForm 772 -->
+          <tr>
+            <td>1</td>
+            <td>20201</td>
+            <td>CHOQUE PLAN PROPIO
+              <form name="formu_Edi">
+                <input type="hidden" name="_codAsignatura" value="20201" />
+                <input type="hidden" name="_codigoPlan" value="772" />
+              </form>
+            </td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table><tbody>
+                <input type="hidden" id="_codigoPlan20201" value="771" />
+                <input type="hidden" id="_centroDesc20201" value="350" />
+                <input type="hidden" id="_estudioDesc20201" value="2061" />
+                <input type="hidden" id="_codigoCurso20201" value="1" />
+                <input type="hidden" id="_numGrupos20201" value="711" />
+                <tr><td>711</td><td>S1</td><td>Prof. Choque Plan</td><td>ES</td></tr>
+              </tbody></table>
+            </td>
+          </tr>
+          <!-- Conflict on _codigoCurso: suffixed 1 vs rowForm 3 -->
+          <tr>
+            <td>1</td>
+            <td>20202</td>
+            <td>CHOQUE CURSO PROPIO
+              <form name="formu_Edi">
+                <input type="hidden" name="_codAsignatura" value="20202" />
+                <input type="hidden" name="_codigoCurso" value="3" />
+              </form>
+            </td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table><tbody>
+                <input type="hidden" id="_codigoPlan20202" value="771" />
+                <input type="hidden" id="_centroDesc20202" value="350" />
+                <input type="hidden" id="_estudioDesc20202" value="2061" />
+                <input type="hidden" id="_codigoCurso20202" value="1" />
+                <input type="hidden" id="_numGrupos20202" value="712" />
+                <tr><td>712</td><td>S1</td><td>Prof. Choque Curso</td><td>ES</td></tr>
+              </tbody></table>
+            </td>
+          </tr>
+          <!-- Consistent suffixed + rowForm (shared _codigoPlan=771 + disjoint _numGrupos/_codigoCurso) -->
+          <tr>
+            <td>2</td>
+            <td>20203</td>
+            <td>MATERIA CONSISTENTE
+              <form name="formu_Edi">
+                <input type="hidden" name="_codAsignatura" value="20203" />
+                <input type="hidden" name="_codigoPlan" value="771" />
+                <input type="hidden" name="_codigoCurso" value="2" />
+                <input type="hidden" name="_numGrupos" value="721" />
+              </form>
+            </td>
+            <td>6.0</td>
+            <td>Segundo semestre</td>
+            <td>
+              <table><tbody>
+                <input type="hidden" id="_codigoPlan20203" value="771" />
+                <input type="hidden" id="_centroDesc20203" value="350" />
+                <input type="hidden" id="_estudioDesc20203" value="2061" />
+                <tr><td>721</td><td>S2</td><td>Prof. Consistente</td><td>ES</td></tr>
+              </tbody></table>
+            </td>
+          </tr>
+          <!-- Standard live-shaped SIGMA course overriding global sharedForm labels -->
+          <tr>
+            <td>1</td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">20054</a></td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">ÁLGEBRA LINEAL</a></td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td><a data-target="#accordion3">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6"><div id="accordion3"><table><tbody>
+              <input type="hidden" id="_centroDesc20054" name="_centroDesc20054" value="350" />
+              <input type="hidden" id="_estudioDesc20054" name="_estudioDesc20054" value="2061" />
+              <input type="hidden" id="_codigoPlan20054" name="_codigoPlan20054" value="771" />
+              <input type="hidden" id="_codigoCurso20054" name="_codigoCurso20054" value="1" />
+              <input type="hidden" id="_numGrupos20054" name="_numGrupos20054" value="711,7110" />
+              <tr><td>711</td><td>S1</td><td>Prof. Canonico</td><td>ES</td></tr>
+            </tbody></table></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026",
+      planCode: "771",
+    });
+
+    expect(parsed.guides.map((g) => g.code)).toEqual(["20203", "20054"]);
+    expect(parsed.guides[0]?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "350",
+      _codAsignatura: "20203",
+      _codigoCurso: "2",
+      _codigoPlan: "771",
+      _estudioDesc: "2061",
+      _numGrupos: "721",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+    expect(parsed.guides[1]?.guideUrl).toBe(
+      "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs?_anoAcademico=2026&_centroDesc=350&_codAsignatura=20054&_codigoCurso=1&_codigoPlan=771&_estudioDesc=2061&_numGrupos=711%2C7110&entradaPublica=true&idiomaPais=es.ES&incomingStudent=N",
+    );
+    expect(JSON.stringify(parsed)).not.toContain("CHOQUE");
+    expect(JSON.stringify(parsed)).not.toContain("Escuela Politécnica");
+  });
+
+  it("refuses ambiguous conflicting _anoAcademico inherited from sharedForm while preserving self-sufficient rows (I1-09, FU-02)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi" id="formu_Edi">
+        <input type="hidden" name="_anoAcademico" value="2025" />
+        <input type="hidden" name="_anoAcademico" value="2026" />
+        <input type="hidden" name="_anoAcademico" value="2026" />
+        <input type="hidden" name="_centroDesc" value="350 - Escuela Politécnica Superior" />
+        <input type="hidden" name="_codigoPlan" value="771 - Graduado/a en Ciencia e Ingeniería de Datos" />
+        <input type="hidden" name="entradaPublica" value="true" />
+        <input type="hidden" name="idiomaPais" value="es.ES" />
+        <input type="hidden" name="incomingStudent" value="N" />
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- Self-sufficient row: supplies its own unambiguous _anoAcademico=2026 -->
+          <tr>
+            <td>1</td>
+            <td>20301</td>
+            <td>AUTOSUFICIENTE AÑO
+              <form name="formu_Edi">
+                <input type="hidden" name="_codAsignatura" value="20301" />
+                <input type="hidden" name="_anoAcademico" value="2026" />
+              </form>
+            </td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table><tbody>
+                <input type="hidden" id="_centroDesc20301" value="350" />
+                <input type="hidden" id="_estudioDesc20301" value="2061" />
+                <input type="hidden" id="_codigoPlan20301" value="771" />
+                <input type="hidden" id="_codigoCurso20301" value="1" />
+                <input type="hidden" id="_numGrupos20301" value="711,7110" />
+                <tr><td>711</td><td>S1</td><td>Prof. Autosuficiente</td><td>ES</td></tr>
+              </tbody></table>
+            </td>
+          </tr>
+          <!-- Dependent row: lacks its own _anoAcademico so it would inherit ambiguous sharedForm -->
+          <tr>
+            <td>3</td>
+            <td>20302</td>
+            <td>DEPENDIENTE AÑO AMBIGUO</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table><tbody>
+                <input type="hidden" id="_centroDesc20302" value="350" />
+                <input type="hidden" id="_estudioDesc20302" value="2061" />
+                <input type="hidden" id="_codigoPlan20302" value="771" />
+                <input type="hidden" id="_codigoCurso20302" value="3" />
+                <input type="hidden" id="_numGrupos20302" value="731,7310" />
+                <tr><td>731</td><td>S1</td><td>Prof. Dependiente</td><td>ES</td></tr>
+              </tbody></table>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026-27",
+      planCode: "771",
+    });
+
+    expect(parsed.guides.map((g) => g.code)).toEqual(["20301"]);
+    expect(parsed.guides[0]?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "350",
+      _codAsignatura: "20301",
+      _codigoCurso: "1",
+      _codigoPlan: "771",
+      _estudioDesc: "2061",
+      _numGrupos: "711,7110",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+    expect(JSON.stringify(parsed)).not.toContain("20302");
+    expect(JSON.stringify(parsed)).not.toContain("2025");
+  });
+
+  it("preserves courses whose own suffixed fields override an ambiguous sharedForm _centroDesc while discarding rows that rely on it (I1-09, FU-02)", () => {
+    const html = `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+      <form name="formu_Edi" id="formu_Edi">
+        <input type="hidden" name="_anoAcademico" value="2026" />
+        <input type="hidden" name="_centroDesc" value="350 - Escuela Politécnica Superior" />
+        <input type="hidden" name="_centroDesc" value="351 - Centro Conflictivo" />
+        <input type="hidden" name="_codigoPlan" value="771 - Graduado/a en Ciencia e Ingeniería de Datos" />
+        <input type="hidden" name="entradaPublica" value="true" />
+        <input type="hidden" name="idiomaPais" value="es.ES" />
+        <input type="hidden" name="incomingStudent" value="N" />
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Curso</th>
+            <th>Código Asignatura</th>
+            <th>Asignatura</th>
+            <th>Créditos</th>
+            <th>Periodo</th>
+            <th>Grupos de la asignatura e Idioma</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- Self-sufficient for _centroDesc via its own suffixed hidden inputs -->
+          <tr>
+            <td>1</td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">20054</a></td>
+            <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">ÁLGEBRA LINEAL</a></td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td><a data-target="#accordion3">+</a></td>
+          </tr>
+          <tr class="tablesorter-childRow">
+            <td colspan="6"><div id="accordion3"><table><tbody>
+              <input type="hidden" id="_centroDesc20054" name="_centroDesc20054" value="350" />
+              <input type="hidden" id="_estudioDesc20054" name="_estudioDesc20054" value="2061" />
+              <input type="hidden" id="_codigoPlan20054" name="_codigoPlan20054" value="771" />
+              <input type="hidden" id="_codigoCurso20054" name="_codigoCurso20054" value="1" />
+              <input type="hidden" id="_numGrupos20054" name="_numGrupos20054" value="711,7110" />
+              <tr><td>711</td><td>S1</td><td>Prof. Uno</td><td>ES</td></tr>
+            </tbody></table></div></td>
+          </tr>
+          <!-- Missing its own _centroDesc: depends on the ambiguous sharedForm field -->
+          <tr>
+            <td>3</td>
+            <td>20303</td>
+            <td>DEPENDIENTE CENTRO AMBIGUO</td>
+            <td>6.0</td>
+            <td>Primer semestre</td>
+            <td>
+              <table><tbody>
+                <input type="hidden" id="_estudioDesc20303" value="2061" />
+                <input type="hidden" id="_codigoPlan20303" value="771" />
+                <input type="hidden" id="_codigoCurso20303" value="3" />
+                <input type="hidden" id="_numGrupos20303" value="731,7310" />
+                <tr><td>731</td><td>S1</td><td>Prof. Dos</td><td>ES</td></tr>
+              </tbody></table>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>`;
+
+    const parsed = parseUamListingHtml(html, {
+      baseUrl: "https://secretaria-virtual.uam.es/doa/consultaPublica",
+      academicYear: "2026",
+      planCode: "771",
+    });
+
+    expect(parsed.guides.map((g) => g.code)).toEqual(["20054"]);
+    expect(parsed.guides[0]?.guideUrl).toBe(
+      "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]MostrarPubGuiaDocAs?_anoAcademico=2026&_centroDesc=350&_codAsignatura=20054&_codigoCurso=1&_codigoPlan=771&_estudioDesc=2061&_numGrupos=711%2C7110&entradaPublica=true&idiomaPais=es.ES&incomingStudent=N",
+    );
+    expect(JSON.stringify(parsed)).not.toContain("20303");
+    expect(JSON.stringify(parsed)).not.toContain("Centro Conflictivo");
+  });
 });
 
 describe("discoverUamGuides against a local simulated HTTP server (I1-09)", () => {
@@ -754,5 +1610,133 @@ describe("discoverUamGuides against a local simulated HTTP server (I1-09)", () =
 
     expect(result.outcome).toBe("reserved");
     expect(result.guides).toEqual([]);
+  });
+
+  it("discovers live-shaped SIGMA nested-table courses via HTTP with exact per-course suffixed form fields and zero teacher leaks", async () => {
+    routes.clear();
+    requests.length = 0;
+
+    routes.set("/robots.txt", (_req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    routes.set(
+      "/doa/consultaPublica/look[conpub]BuscarPubGuiaDocAs",
+      (_req, res) => {
+        res.writeHead(200, { "content-type": "text/html; charset=ISO-8859-1" });
+        res.end(
+          Buffer.from(
+            `<!DOCTYPE html><html><head><meta charset="ISO-8859-1"></head><body>
+            <form name="formu_Edi" id="formu_Edi">
+              <input type="hidden" name="_anoAcademico" value="2026" />
+              <input type="hidden" name="_centroDesc" value="350 - Escuela Politécnica Superior" />
+              <input type="hidden" name="_codigoPlan" value="771 - Graduado/a en Ciencia e Ingeniería de Datos" />
+              <input type="hidden" name="entradaPublica" value="true" />
+              <input type="hidden" name="idiomaPais" value="es.ES" />
+              <input type="hidden" name="incomingStudent" value="N" />
+            </form>
+            <table id="tablaAsignaturas">
+              <thead>
+                <tr>
+                  <th>Curso</th><th>Centro</th><th>Código Asignatura</th><th>Asignatura</th>
+                  <th>Créditos</th><th>Periodo</th><th>Grupos de la asignatura e Idioma</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>1</td><td>350</td>
+                  <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">20054</a></td>
+                  <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20054')">ÁLGEBRA LINEAL</a></td>
+                  <td>6.0</td><td>Primer semestre</td><td><a data-target="#accordion3">+</a></td>
+                </tr>
+                <tr class="tablesorter-childRow">
+                  <td colspan="6"><div id="accordion3"><table><tbody>
+                    <input type="hidden" id="_centroDesc20054" name="_centroDesc20054" value="350" />
+                    <input type="hidden" id="_estudioDesc20054" name="_estudioDesc20054" value="2061" />
+                    <input type="hidden" id="_codigoPlan20054" name="_codigoPlan20054" value="771" />
+                    <input type="hidden" id="_codigoCurso20054" name="_codigoCurso20054" value="1" />
+                    <input type="hidden" id="_numGrupos20054" name="_numGrupos20054" value="711,7110" />
+                    <tr><td>711 - TEORÍA</td><td>Primer semestre</td><td>Prof. HTTP Uno Ficticio</td><td>Castellano</td><td></td></tr>
+                  </tbody></table></div></td>
+                </tr>
+                <tr>
+                  <td>3</td><td>350</td>
+                  <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20074')">20074</a></td>
+                  <td><a onclick="javascript:lanzarUrl('look[conpub]MostrarPubGuiaDocAs','2026','20074')">MÉTODOS ESTADÍSTICOS AVANZADOS</a></td>
+                  <td>6.0</td><td>Primer semestre</td><td><a data-target="#accordion23">+</a></td>
+                </tr>
+                <tr class="tablesorter-childRow">
+                  <td colspan="6"><div id="accordion23"><table><tbody>
+                    <input type="hidden" id="_centroDesc20074" name="_centroDesc20074" value="350" />
+                    <input type="hidden" id="_estudioDesc20074" name="_estudioDesc20074" value="2061" />
+                    <input type="hidden" id="_codigoPlan20074" name="_codigoPlan20074" value="771" />
+                    <input type="hidden" id="_codigoCurso20074" name="_codigoCurso20074" value="3" />
+                    <input type="hidden" id="_numGrupos20074" name="_numGrupos20074" value="731,7310" />
+                    <tr><td>731 - TEORÍA</td><td>Primer semestre</td><td>Dra. HTTP Dos Ficticia</td><td>Castellano</td><td></td></tr>
+                  </tbody></table></div></td>
+                </tr>
+              </tbody>
+            </table>
+          </body></html>`,
+            "latin1",
+          ),
+        );
+      },
+    );
+
+    const { now, sleep, waited, rateLimiter, robotsCache } = virtualClock();
+    const result = await discoverUamGuides({
+      baseUrl,
+      academicYear: "2026-27",
+      centreCode: "350",
+      planCode: "771",
+      allowPrivateAddresses: true,
+      rateLimiter,
+      robotsCache,
+      now,
+      sleep,
+    });
+
+    expect(result.outcome).toBe("ok");
+    expect(result.droppedTeacherCells).toBe(2);
+    expect(result.guides).toHaveLength(2);
+
+    const g20054 = result.guides.find((g) => g.code === "20054");
+    const g20074 = result.guides.find((g) => g.code === "20074");
+    expect(g20054?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "350",
+      _codAsignatura: "20054",
+      _codigoCurso: "1",
+      _codigoPlan: "771",
+      _estudioDesc: "2061",
+      _numGrupos: "711,7110",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+    expect(g20074?.formFields).toEqual({
+      _anoAcademico: "2026",
+      _centroDesc: "350",
+      _codAsignatura: "20074",
+      _codigoCurso: "3",
+      _codigoPlan: "771",
+      _estudioDesc: "2061",
+      _numGrupos: "731,7310",
+      entradaPublica: "true",
+      idiomaPais: "es.ES",
+      incomingStudent: "N",
+    });
+    expect(parseUamGuideUrl(g20054?.guideUrl ?? "")?.formFields).toEqual(
+      g20054?.formFields,
+    );
+    expect(parseUamGuideUrl(g20074?.guideUrl ?? "")?.formFields).toEqual(
+      g20074?.formFields,
+    );
+    expect(JSON.stringify(result)).not.toContain("HTTP Uno Ficticio");
+    expect(JSON.stringify(result)).not.toContain("HTTP Dos Ficticia");
+    expect(waited.every((ms) => ms >= UAM_MIN_INTERVAL_SECONDS * 1_000)).toBe(
+      true,
+    );
   });
 });
