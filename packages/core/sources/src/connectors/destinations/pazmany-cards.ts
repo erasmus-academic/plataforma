@@ -182,17 +182,18 @@ export function readPazmanyCards(
     lines.slice(0, first).some((line) => line.field !== null)
   )
     return [];
-  const cards: PrivateCourseCard[] = [];
-  const seenCodes = new Set<string>();
+  const cards = new Map<string, PrivateCourseCard | null>();
   for (const [i, start] of starts.entries()) {
     const card = readCard(
       lines.slice(start, starts[i + 1]),
       titles > 0,
       isOriginalLine,
     );
-    if (!card || seenCodes.has(card.code.toUpperCase())) return [];
-    seenCodes.add(card.code.toUpperCase());
-    cards.push(card);
+    if (!card) return [];
+    const key = card.code.toUpperCase();
+    // Both occurrences of a repeated code are ambiguous. A separate card
+    // with an unambiguous boundary and a unique code still has an identity.
+    cards.set(key, cards.has(key) ? null : card);
   }
-  return cards;
+  return [...cards.values()].filter((card) => card !== null);
 }

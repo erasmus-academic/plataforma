@@ -76,6 +76,17 @@ describe("private FU-06 course boundaries", () => {
       text: "COURSE DESCRIPTION: Evidencia beta.",
     });
   });
+
+  it("omits both occurrences of a duplicate without hiding a separately delimited unique card", async () => {
+    const duplicate = first.map((line) =>
+      line.replace("Taller I", "Taller III"),
+    );
+    const output = await extract([first, second, duplicate]);
+    expect(output.privateCourseCards?.map((card) => card.code)).toEqual([
+      "X-SYN-B",
+    ]);
+    expect(output.fragments).toEqual([]);
+  });
   it("drops lecturer names continued onto the next page and never quotes across redactions", async () => {
     const output = await extract([
       [...first.slice(0, -1), "COURSE DESCRIPTION", "LECTURER:"],
