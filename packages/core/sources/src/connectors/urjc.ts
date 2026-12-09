@@ -83,6 +83,7 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
         sectionHeadingPattern: /^gu[ií]a\s+docente$/i,
         valuePattern:
           /^([\s\S]+?)(?=\n(?:(?:doble\s+)?grado|m[aá]ster|curso\s+\d{4}|fecha\s+de\s+publicaci[oó]n|vicerrectorado)\b|$)/i,
+        collapseWhitespace: true,
       },
     ],
     credits: [

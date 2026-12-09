@@ -93,6 +93,117 @@ function computeLocator(
   };
 }
 
+function decodeFormComponent(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw.replaceAll("+", " "));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a single `sourceUrl` query parameter exclusively from the raw query
+ * string so locator offsets never point into the URL path or another key.
+ *
+ * Offset semantics:
+ * - `startOffset`/`endOffset` always span characters inside the matched
+ *   parameter's raw value in `sourceUrl` (never the path, another key, or `0`
+ *   on mismatch).
+ * - When the extracted value appears literally in that raw value, offsets
+ *   point to that exact literal substring inside the raw value.
+ * - When percent-encoding prevents a literal substring match (for example
+ *   `%32%30%33%34`), offsets span the full raw encoded value in `sourceUrl`,
+ *   which decodes via `application/x-www-form-urlencoded` to the extracted
+ *   value.
+ * - Duplicate occurrences with conflicting or invalid values fail closed and
+ *   leave the field unasserted.
+ */
+function findSourceUrlParamMatches(
+  sourceUrl: string,
+  paramName: string,
+  valuePattern: RegExp | undefined,
+  profile: ConnectorExtractionProfile,
+): CandidateMatch[] {
+  try {
+    const parsed = new URL(sourceUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return [];
+    }
+  } catch {
+    return [];
+  }
+
+  const hashIdx = sourceUrl.indexOf("#");
+  const beforeHash = hashIdx >= 0 ? sourceUrl.slice(0, hashIdx) : sourceUrl;
+  const queryIdx = beforeHash.indexOf("?");
+  if (queryIdx < 0) return [];
+
+  const rawQuery = beforeHash.slice(queryIdx + 1);
+  if (!rawQuery) return [];
+
+  type ParamHit = {
+    extracted: string;
+    startOffset: number;
+    endOffset: number;
+  };
+  const hits: ParamHit[] = [];
+
+  let cursor = 0;
+  while (cursor <= rawQuery.length) {
+    const ampIdx = rawQuery.indexOf("&", cursor);
+    const segEnd = ampIdx >= 0 ? ampIdx : rawQuery.length;
+    if (segEnd > cursor) {
+      const segStartInUrl = queryIdx + 1 + cursor;
+      const seg = rawQuery.slice(cursor, segEnd);
+      const eqIdx = seg.indexOf("=");
+      const rawKey = eqIdx >= 0 ? seg.slice(0, eqIdx) : seg;
+      const decodedKey = decodeFormComponent(rawKey);
+      if (decodedKey === paramName) {
+        if (eqIdx < 0) return [];
+        const rawValue = seg.slice(eqIdx + 1);
+        const rawValueStart = segStartInUrl + eqIdx + 1;
+        const rawValueEnd = segStartInUrl + seg.length;
+        const decodedValue = decodeFormComponent(rawValue);
+        if (decodedValue === null) return [];
+        const scrubbed = scrubPiiText(normalizeLine(decodedValue), profile.pii);
+        if (!scrubbed.text) return [];
+        const extracted = applyValuePattern(scrubbed.text, valuePattern);
+        if (!extracted) return [];
+
+        const literalIdx = rawValue.indexOf(extracted);
+        const startOffset =
+          literalIdx >= 0 ? rawValueStart + literalIdx : rawValueStart;
+        const endOffset =
+          literalIdx >= 0 ? startOffset + extracted.length : rawValueEnd;
+
+        hits.push({ extracted, startOffset, endOffset });
+      }
+    }
+    if (ampIdx < 0) break;
+    cursor = ampIdx + 1;
+  }
+
+  if (hits.length === 0) return [];
+
+  const first = hits[0] as ParamHit;
+  if (hits.some((hit) => hit.extracted !== first.extracted)) {
+    return [];
+  }
+
+  return [
+    {
+      text: first.extracted,
+      locator: {
+        page: null,
+        section: "source_url",
+        selector: `query:${paramName}`,
+        startOffset: first.startOffset,
+        endOffset: first.endOffset,
+      },
+    },
+  ];
+}
+
 function findRuleMatches(
   rule: FieldExtractionRule,
   cleanDoc: StructuredDocument,
@@ -101,36 +212,6 @@ function findRuleMatches(
   sourceUrl: string | null,
 ): CandidateMatch[] {
   const candidates: CandidateMatch[] = [];
-
-  if (rule.sourceUrlParam && sourceUrl) {
-    try {
-      const parsed = new URL(sourceUrl);
-      const rawParam = parsed.searchParams.get(rule.sourceUrlParam);
-      if (rawParam) {
-        const scrubbed = scrubPiiText(normalizeLine(rawParam), profile.pii);
-        if (scrubbed.text) {
-          const extracted = applyValuePattern(scrubbed.text, rule.valuePattern);
-          if (extracted) {
-            const idx = sourceUrl.indexOf(extracted);
-            const startOffset = Math.max(idx, 0);
-            candidates.push({
-              text: extracted,
-              locator: {
-                page: null,
-                section: "source_url",
-                selector: `query:${rule.sourceUrlParam}`,
-                startOffset,
-                endOffset: startOffset + extracted.length,
-              },
-            });
-          }
-        }
-      }
-    } catch {
-      // Ignore malformed sourceUrl values.
-    }
-    if (candidates.length > 0) return candidates;
-  }
 
   if (rule.selector && htmlResult) {
     for (const hit of htmlResult.querySelectorAll(rule.selector)) {
@@ -207,6 +288,16 @@ function findRuleMatches(
       }
       if (candidates.length > 0) return candidates;
     }
+  }
+
+  // Document text rules always take priority over sourceUrlParam fallback.
+  if (rule.sourceUrlParam && sourceUrl) {
+    return findSourceUrlParamMatches(
+      sourceUrl,
+      rule.sourceUrlParam,
+      rule.valuePattern,
+      profile,
+    );
   }
 
   return candidates;
@@ -371,7 +462,9 @@ export async function extractDocument(
       doubtfulFields.push({ field, reason: "placeholder" });
       continue;
     }
-    fields[field] = normalizeLine(first.text);
+    fields[field] = matchedRule.collapseWhitespace
+      ? normalizeLine(first.text.replace(/\s+/g, " "))
+      : first.text;
     pushFragment(field, first.text, first.locator);
   }
 

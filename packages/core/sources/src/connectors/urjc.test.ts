@@ -424,6 +424,71 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
     expect(fp1.normalizedTextSha256).toBe(fp2.normalizedTextSha256);
     expect(fp1.normalizerVersion).toBe(URJC_NORMALIZER_VERSION);
   });
+
+  it("normalizes a wrapped two-line URJC cover title into a single-line field while keeping literal page-1 fragment text (FU-01)", async () => {
+    const wrappedTitlePdf = buildSyntheticPdf({
+      pages: [
+        [
+          "GUÍA DOCENTE",
+          "PROGRAMACIÓN DECLARATIVA Y",
+          "CONCURRENTE FICTICIA",
+          "GRADO EN INGENIERÍA DEL SOFTWARE",
+          "CURSO 2026-27",
+          "Fecha de publicación: 30-06-2026",
+        ],
+        [
+          "I.-Identificación de la Asignatura",
+          "Tipo OBLIGATORIA",
+          "Período de impartición 3 curso, 2Q semestre",
+          "Nº de créditos 6",
+          "Idioma en el que se imparte Castellano",
+          "IV.-Contenido",
+          "Tema 1. Concurrencia, actores y programación funcional ficticia.",
+        ],
+      ],
+    });
+
+    const canonicalUrl = buildUrjcGuideUrl({
+      academicYear: "2026-27",
+      planCode: "2034",
+      subjectCode: "2034031",
+    });
+
+    const output = await extractDocument(
+      {
+        bytes: wrappedTitlePdf,
+        contentType: "application/pdf",
+        sourceUrl: canonicalUrl,
+      },
+      urjcExtractionProfile,
+    );
+
+    expect(output.fields.code).toBe("2034031");
+    expect(output.fields.title).toBe(
+      "PROGRAMACIÓN DECLARATIVA Y CONCURRENTE FICTICIA",
+    );
+    expect(output.qualityReport.needsReview).toBe(false);
+
+    const titleFrag = output.fragments.find((f) => f.field === "title");
+    expect(titleFrag).toMatchObject({
+      field: "title",
+      text: "PROGRAMACIÓN DECLARATIVA Y\nCONCURRENTE FICTICIA",
+      locator: {
+        page: 1,
+        section: "GUÍA DOCENTE",
+        startOffset: 0,
+      },
+    });
+    const coverSection = output.document.sections.find(
+      (s) => s.page === 1 && s.heading === "GUÍA DOCENTE",
+    );
+    expect(
+      coverSection?.text.slice(
+        titleFrag?.locator.startOffset ?? 0,
+        titleFrag?.locator.endOffset ?? 0,
+      ),
+    ).toBe(titleFrag?.text);
+  });
 });
 
 describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () => {
