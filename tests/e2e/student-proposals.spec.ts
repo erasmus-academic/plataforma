@@ -289,21 +289,18 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   await page
     .getByLabel("Asignatura de destino")
     .selectOption(scenario.destGuide.editionId);
-  await page.getByLabel("Estado inicial").selectOption("condicional");
   await page.getByRole("button", { name: "Añadir bloque" }).click();
   await expect(
     page.getByRole("heading", { name: "Bloque 1", level: 3 }),
   ).toBeVisible();
-  // Status badge: icon plus visible text, never colour alone.
-  await expect(
-    page
-      .locator("span")
-      .filter({ hasText: /^Condicional$/ })
-      .first(),
-  ).toBeVisible();
-  await expect(page.getByLabel("Estado del bloque 1")).toHaveValue(
-    "condicional",
-  );
+  // A block added by hand is never evaluated by the engine (decision 4):
+  // its status is fixed, with icon and word, and says who added it.
+  const manualBlock = page
+    .getByRole("article")
+    .filter({ has: page.getByRole("heading", { name: "Bloque 1" }) });
+  await expect(manualBlock).toContainText("Sin evaluar");
+  await expect(manualBlock).toContainText("añadido por ti");
+  await expect(page.getByLabel("Estado del bloque 1")).toHaveCount(0);
 
   await page
     .getByLabel("Nueva duda")
@@ -314,6 +311,15 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   ).toBeVisible();
   await expect(page.getByText("Abierta", { exact: true })).toBeVisible();
   await expect(page.getByText("Tienes cambios sin guardar.")).toBeVisible();
+
+  // «Quitar del borrador» can be undone before saving.
+  await page
+    .getByRole("button", { name: "Quitar del borrador el bloque 1" })
+    .click();
+  await expect(manualBlock).toHaveCount(0);
+  await expect(page.getByText(/^Has quitado el bloque de /)).toBeVisible();
+  await page.getByRole("button", { name: "Deshacer" }).click();
+  await expect(manualBlock).toBeVisible();
 
   await page.getByRole("button", { name: "Guardar borrador" }).click();
   await expect(page.getByText("Borrador guardado. Revisión 2.")).toBeVisible();
@@ -339,12 +345,22 @@ test("student creates, edits, saves with conflict handling, versions, exports an
       title: "Título guardado desde otra pestaña",
       academicYear: draft.academicYear,
       period: draft.period,
-      blocks: draft.blocks,
+      // A request cannot promote a block: the API keeps its honest status.
+      blocks: (draft.blocks as { status: string }[]).map((block) => ({
+        ...block,
+        status: "recomendada",
+      })),
       doubts: draft.doubts,
       expectedRevision: 2,
     },
   });
   expect(concurrent.status()).toBe(200);
+  const saved = (await concurrent.json()) as {
+    draft: { blocks: { status: string }[] };
+  };
+  expect(saved.draft.blocks.map((block) => block.status)).toEqual([
+    "sin_evaluar",
+  ]);
 
   await page.getByLabel("Título de la propuesta").fill("Cambio en conflicto");
   const conflictResponse = page.waitForResponse(
