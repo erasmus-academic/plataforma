@@ -4,7 +4,7 @@ export type HomeMessageKey = keyof typeof messages.Home;
 
 /**
  * Architectural/editorial SVG plate variants rendered only as fallback if
- * `src` is `null`. All 17 landing slots below point to curated local `.webp`
+ * `src` is `null`. Landing slots below point to local product captures and
  * photography under `apps/web/public/images/landing/`.
  */
 export type LandingMediaVariant =
@@ -39,12 +39,9 @@ export interface HeroSlideConfig extends LandingMediaSlot {
 }
 
 export interface ShowcaseSceneConfig extends LandingMediaSlot {
-  index: string;
   tagKey: HomeMessageKey;
   titleKey: HomeMessageKey;
   captionKey: HomeMessageKey;
-  /** Desktop 12-column grid placement for the asymmetric editorial layout. */
-  gridClassName: string;
 }
 
 export interface CapabilityItemConfig extends LandingMediaSlot {
@@ -124,66 +121,42 @@ export const HERO_SLIDES = [
   },
 ] as const satisfies readonly HeroSlideConfig[];
 
-export const SHOWCASE_INTRO_MEDIA: LandingMediaSlot = {
-  id: "showcase-intro",
-  src: "/images/landing/showcase-intro.webp",
-  objectPosition: "50% 40%",
-  variant: "editorial-atlas",
-  altKey: "showcaseIntroAlt",
-};
-
 export const SHOWCASE_SCENES = [
   {
     id: "showcase-01",
-    index: "01",
-    src: "/images/landing/showcase-01.webp",
-    objectPosition: "50% 48%",
+    src: "/images/landing/journey-profile.webp",
     variant: "study-grid",
     altKey: "showcaseScene1Alt",
     tagKey: "showcaseScene1Tag",
     titleKey: "showcaseScene1Title",
     captionKey: "showcaseScene1Caption",
-    gridClassName:
-      "md:col-start-1 md:col-span-8 lg:row-start-1 lg:col-start-5 lg:col-span-4",
   },
   {
     id: "showcase-02",
-    index: "02",
-    src: "/images/landing/showcase-02.webp",
-    objectPosition: "50% 42%",
+    src: "/images/landing/journey-destinations.webp",
     variant: "corridor-perspective",
     altKey: "showcaseScene2Alt",
     tagKey: "showcaseScene2Tag",
     titleKey: "showcaseScene2Title",
     captionKey: "showcaseScene2Caption",
-    gridClassName:
-      "md:col-start-5 md:col-span-8 lg:row-start-2 lg:col-start-2 lg:col-span-5",
   },
   {
     id: "showcase-03",
-    index: "03",
-    src: "/images/landing/showcase-03.webp",
-    objectPosition: "50% 42%",
+    src: "/images/landing/journey-proposal.webp",
     variant: "syllabus-columns",
     altKey: "showcaseScene3Alt",
     tagKey: "showcaseScene3Tag",
     titleKey: "showcaseScene3Title",
     captionKey: "showcaseScene3Caption",
-    gridClassName:
-      "md:col-start-1 md:col-span-7 lg:row-start-3 lg:col-start-7 lg:col-span-5",
   },
   {
     id: "showcase-04",
-    index: "04",
-    src: "/images/landing/showcase-04.webp",
-    objectPosition: "50% 45%",
+    src: "/images/landing/journey-chat.webp",
     variant: "faculty-facade",
     altKey: "showcaseScene4Alt",
     tagKey: "showcaseScene4Tag",
     titleKey: "showcaseScene4Title",
     captionKey: "showcaseScene4Caption",
-    gridClassName:
-      "md:col-start-6 md:col-span-7 lg:row-start-4 lg:col-start-3 lg:col-span-6",
   },
 ] as const satisfies readonly ShowcaseSceneConfig[];
 
