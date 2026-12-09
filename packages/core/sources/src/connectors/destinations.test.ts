@@ -1156,6 +1156,11 @@ describe("FU-08 · TU Dresden connector (tu-dresden-pdf)", () => {
       tuDresdenExtractionProfile,
     );
     expect(germanRes.fields.languages).toEqual(["GER"]);
+    expect(germanRes.fields.credits).toEqual({
+      value: "6",
+      system: "CP",
+      raw: "6 credit points",
+    });
     expect(germanRes.qualityReport.needsReview).toBe(false);
 
     // Live 2-column TU Dresden PDF layout (space-delimited labels, hyphenated heading, wrapped language sentence).
