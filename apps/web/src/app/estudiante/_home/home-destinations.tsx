@@ -236,6 +236,21 @@ async function BalanceBody({
           </p>
         </div>
       );
+    case "sin_comparar":
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-[60ch] text-sm text-pretty text-ink-2">
+            {t("sin_comparar", { destination: balance.destination })}
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="min-h-10 rounded-md px-4"
+          >
+            <Link href={balance.engineHref}>{t("sin_compararCta")}</Link>
+          </Button>
+        </div>
+      );
     case "fallido":
     case "sin_analisis":
       return (

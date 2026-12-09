@@ -13,6 +13,8 @@ export type TabMetric =
   | { kind: "parcial" }
   | { kind: "analizando" }
   | { kind: "fallido" }
+  /** Its figures cannot be compared with today's credits (Motor rule). */
+  | { kind: "sin_comparar" }
   | { kind: "sin_analisis" };
 
 export type DestinationTab = {
@@ -72,6 +74,8 @@ export type Balance =
     }
   | { kind: "analizando"; destination: string }
   | { kind: "fallido"; destination: string }
+  /** Not compared with today's credits; the Motor still has the analysis. */
+  | { kind: "sin_comparar"; destination: string; engineHref: string }
   | {
       kind: "sin_analisis";
       destination: string;
@@ -85,6 +89,7 @@ function metricOf(d: HomeDestination, total: Decimal): TabMetric {
     return { kind: "analizando" };
   if (a.status === "failed" || !d.totals) return { kind: "fallido" };
   if (a.isPartial) return { kind: "parcial" };
+  if (!d.totals.comparable) return { kind: "sin_comparar" };
   return {
     kind: "resultado",
     recommended: d.totals.recomendada,
@@ -192,6 +197,12 @@ export function balanceFor(home: StudentHome): Balance | null {
     return { kind: "fallido", destination };
 
   const t = focus.totals;
+  if (!t.comparable)
+    return {
+      kind: "sin_comparar",
+      destination,
+      engineHref: `/estudiante/analisis/${a.id}`,
+    };
   const all: [SegmentKind, Decimal][] = [
     ["recomendada", t.recomendada],
     ["condicional", t.condicional],

@@ -44,6 +44,8 @@ export type Headline =
   | { kind: "sin_analisis"; destination: string; coverage: Coverage }
   | { kind: "analizando"; destination: string }
   | { kind: "fallido"; destination: string }
+  /** The analysis cannot be compared with today's credits (Motor rule). */
+  | { kind: "sin_comparar"; destination: string }
   | {
       kind: "parcial";
       destination: string;
@@ -88,6 +90,8 @@ export function headlineFor(home: StudentHome): Headline {
     return { kind: "analizando", destination };
   if (analysis.status === "failed" || !focus.totals)
     return { kind: "fallido", destination };
+
+  if (!focus.totals.comparable) return { kind: "sin_comparar", destination };
 
   const total = home.origin?.creditsTotal ?? "0";
   if (analysis.isPartial)

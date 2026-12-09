@@ -26,6 +26,7 @@ const totals = {
   sinBloque: "6",
   destino: "27",
   system: "ECTS",
+  comparable: true,
 };
 
 const destination = (
@@ -149,6 +150,22 @@ describe("balanceFor", () => {
       coverage: "parcial",
     });
     expect(balanceFor(home([], "bo"))).toBeNull();
+  });
+});
+
+describe("analyses that cannot be compared with today's credits", () => {
+  it("give no figure in the tab and no balance, only the way to the Motor", () => {
+    const stale = {
+      ...destination("bo", completed({ id: "a-bo" })),
+      totals: { ...totals, comparable: false },
+    };
+    const h = home([stale]);
+    expect(destinationTabs(h)[0]?.metric).toEqual({ kind: "sin_comparar" });
+    expect(balanceFor(h)).toEqual({
+      kind: "sin_comparar",
+      destination: "Destino bo",
+      engineHref: "/estudiante/analisis/a-bo",
+    });
   });
 });
 

@@ -53,6 +53,7 @@ const totals = (over: Partial<NonNullable<HomeDestination["totals"]>>) => ({
   sinBloque: "6",
   destino: "24",
   system: "ECTS",
+  comparable: true,
   ...over,
 });
 
@@ -159,6 +160,23 @@ describe("headlineFor", () => {
       "analizando",
     );
     expect(focusOn({ ...completed("a"), status: "failed" })).toBe("fallido");
+  });
+
+  it("does not compare an analysis with today's credits it cannot prove", () => {
+    expect(
+      headlineFor(
+        home({
+          destinations: [
+            destination(
+              "bo",
+              "Bolonia",
+              completed("a"),
+              totals({ comparable: false }),
+            ),
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "sin_comparar", destination: "Bolonia" });
   });
 
   it("with AI off shows candidates without evaluating them", () => {

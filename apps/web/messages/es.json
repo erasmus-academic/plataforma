@@ -323,7 +323,9 @@
     "conditional": "Otros {credits} ECTS son condicionales y conviene hablarlos con tu coordinación.",
     "uncovered": "Quedan {credits} ECTS por cuadrar: {courses}.",
     "notEvaluated": "{credits} ECTS siguen sin evaluar.",
-    "allCovered": "Todas tus asignaturas tienen una equivalencia recomendada."
+    "allCovered": "Todas tus asignaturas tienen una equivalencia recomendada.",
+    "sin_comparar": "{destination}: vuelve a analizar con tus asignaturas de hoy",
+    "sin_compararSub": "El último análisis no se puede comparar con tus créditos de ahora: tu selección o sus guías han cambiado desde entonces. Sus bloques y citas siguen en el motor."
   },
   "StudentHomeSince": {
     "title": "Desde tu última visita",
@@ -1195,7 +1197,10 @@
     "fallido": "No se pudo completar el análisis de {destination}. Puedes volver a intentarlo.",
     "fallidoCta": "Reintentar análisis",
     "sin_analisis": "{coverage, select, disponible {Todavía no hay análisis. Las guías de este destino están publicadas.} parcial {Todavía no hay análisis. Las guías de este destino están incompletas.} sin_guias {Todavía no hay análisis, y este destino no tiene guías publicadas.} other {Todavía no hay análisis.}}",
-    "sin_analisisCta": "Analizar {destination}"
+    "sin_analisisCta": "Analizar {destination}",
+    "metric_sin_comparar": "Vuelve a analizar",
+    "sin_comparar": "El análisis de {destination} no se puede comparar con tus créditos de hoy: tu selección o sus guías han cambiado desde entonces. Vuelve a analizar para ver la balanza.",
+    "sin_compararCta": "Abrir en el motor"
   },
   "StudentHomeMatrix": {
     "title": "Tu matriz de equivalencias",
@@ -1216,7 +1221,7 @@
   },
   "StudentHomeEvidence": {
     "eyebrow": "Evidencia · {destination}",
-    "status": "{value, select, recomendada {Recomendada} condicional {Condicional} sin_evaluar {Sin evaluar} sin_cubrir {Sin candidata} sin_analisis {Sin analizar} analizando {Analizando…} fallido {No se pudo analizar} other {Sin evaluar}}",
+    "status": "{value, select, recomendada {Recomendada} condicional {Condicional} sin_evaluar {Sin evaluar} sin_cubrir {Sin candidata} sin_analisis {Sin analizar} analizando {Analizando…} fallido {No se pudo analizar} sin_comparar {Vuelve a analizar} other {Sin evaluar}}",
     "cellTitle": "{course} en {destination}",
     "blockIndex": "Bloque {index}",
     "credits": "{origin} {system} origen → {destination} {system} destino",
