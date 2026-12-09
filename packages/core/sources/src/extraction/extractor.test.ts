@@ -556,4 +556,109 @@ describe("quality report flags incomplete or doubtful guides for review (I1-06)"
       "doubtful:contents:placeholder",
     );
   });
+
+  it("never returns a bare label line without a colon as its own field value", async () => {
+    const bareLabelProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-bare-label-html",
+      version: "1.0.0",
+      format: "html",
+      fields: {
+        period: [{ labelPattern: /^Period$/i }],
+        languages: [{ labelPattern: /^Language of instruction$/i }],
+      },
+    };
+    const html = `<html><body>
+      <div>Period</div>
+      <div>Language of instruction</div>
+    </body></html>`;
+    const result = await extractDocument(
+      {
+        bytes: new TextEncoder().encode(html),
+        contentType: "text/html; charset=utf-8",
+      },
+      bareLabelProfile,
+    );
+    expect(result.fields.period).toBeNull();
+    expect(result.fields.languages).toEqual([]);
+  });
+
+  it("supports HTML5 <div>-wrapped <dl> items, headingSelectors PII redaction, inlineLinePatterns and PDF inline prefix headings", async () => {
+    const htmlDivDlProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-div-dl-html",
+      version: "1.0.0",
+      format: "html",
+      headingSelectors: [".custom-heading"],
+      pii: {
+        sectionHeadingPatterns: [/^Lecturers\b/i],
+        inlineLabelPatterns: [/^Course Coordinator$/i],
+      },
+      fields: {
+        code: [{ labelPattern: /^Course code$/i }],
+        period: [{ labelPattern: /^Teaching semesters$/i }],
+        contents: [{ sectionHeadingPattern: /^Syllabus\b/i }],
+      },
+    };
+    const html = `<html><body>
+      <dl>
+        <div><dt>Course code</dt><dd>SYN-200</dd></div>
+        <div><dt>Teaching semesters</dt>Autumn</div>
+        <div><dt>Course Coordinator</dt><dd>Prof. Hidden Div Coordinator</dd></div>
+      </dl>
+      <div class="row">
+        <div class="label"><p class="custom-heading">Lecturers</p></div>
+        <div class="val"><p>Dr. Hidden One</p><p>Dr. Hidden Two</p></div>
+      </div>
+      <div class="row">
+        <div class="label"><p class="custom-heading">Syllabus</p></div>
+        <div class="val"><p>Synthetic distributed consensus and replication.</p></div>
+      </div>
+    </body></html>`;
+    const htmlRes = await extractDocument(
+      {
+        bytes: new TextEncoder().encode(html),
+        contentType: "text/html; charset=utf-8",
+      },
+      htmlDivDlProfile,
+    );
+    expect(htmlRes.fields.code).toBe("SYN-200");
+    expect(htmlRes.fields.period).toBe("Autumn");
+    expect(htmlRes.fields.contents).toContain("distributed consensus");
+    const serializedHtml = JSON.stringify(htmlRes);
+    expect(serializedHtml).not.toContain("Hidden Div Coordinator");
+    expect(serializedHtml).not.toContain("Hidden One");
+    expect(serializedHtml).not.toContain("Hidden Two");
+
+    const pdfInlineProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-inline-pdf",
+      version: "1.0.0",
+      format: "pdf",
+      sectionHeadingPatterns: [/^Content\s+/],
+      pii: {
+        inlineLinePatterns: [/^LECTURER\s+\S/i],
+      },
+      fields: {
+        code: [
+          {
+            labelPattern: /^CODE\s+\S/i,
+            valuePattern: /^CODE\s+(.+)$/i,
+          },
+        ],
+        contents: [{ sectionHeadingPattern: /^Content\b/i }],
+      },
+    };
+    const pdfBytes = buildSyntheticPdf({
+      pages: [
+        [
+          "CODE SYN-PDF-1",
+          "LECTURER Dr. Hidden Space Teacher",
+          "Content Synthetic verification of two-column PDF headings.",
+        ],
+      ],
+    });
+    const pdfRes = await extractDocument({ bytes: pdfBytes }, pdfInlineProfile);
+    expect(pdfRes.fields.code).toBe("SYN-PDF-1");
+    expect(pdfRes.fields.contents).toContain("two-column PDF headings");
+    expect(pdfRes.pii.breakdown.inlineZones).toBe(1);
+    expect(JSON.stringify(pdfRes)).not.toContain("Hidden Space Teacher");
+  });
 });

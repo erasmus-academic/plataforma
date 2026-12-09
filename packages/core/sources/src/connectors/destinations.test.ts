@@ -311,6 +311,115 @@ describe("FU-03 · Brno FIT connector (brno-fit-html)", () => {
     expect(extracted.fields.learningOutcomes).toContain("conceptual");
     expect(extracted.fields.contents).toContain("normalization");
   });
+
+  it("handles live Brno FIT digit-leading abbreviations, .b-detail__annot-item metadata, and multi-line .b-detail__subtitle PII blocks", async () => {
+    const liveListing = parseBrnoFitListingHtml(`
+      <table>
+        <tr><th>Title</th><th>Abbrv</th><th>Sem</th><th>Cred</th><th>Compl</th><th>Dept</th></tr>
+        <tr>
+          <td><a href="/study/course/300426/.en?type=Bc&amp;eng=1">Synthetic Language B2-1</a></td>
+          <td>0A7</td>
+          <td>W</td>
+          <td>2</td>
+          <td>Cr</td>
+          <td>SYN</td>
+        </tr>
+        <tr>
+          <td><a href="/study/course/302504/.en?type=Bc&amp;eng=1">Algorithms (Synthetic)</a></td>
+          <td>IALe</td>
+          <td>S</td>
+          <td>5</td>
+          <td>Cr+Ex</td>
+          <td>SYN</td>
+        </tr>
+      </table>
+    `);
+    expect(liveListing).toEqual([
+      {
+        code: "0A7",
+        title: "Synthetic Language B2-1",
+        semester: "W",
+        credits: "2",
+        guideUrl:
+          "https://www.fit.vut.cz/study/course/300426/.en?type=Bc&eng=1",
+      },
+      {
+        code: "IALe",
+        title: "Algorithms (Synthetic)",
+        semester: "S",
+        credits: "5",
+        guideUrl:
+          "https://www.fit.vut.cz/study/course/302504/.en?type=Bc&eng=1",
+      },
+    ]);
+
+    const liveCardHtml = `<!doctype html><html><body><main>
+      <div class="b-detail">
+        <div class="b-detail__head">
+          <h1 class="b-detail__title">Algorithms (Synthetic)</h1>
+        </div>
+        <div class="b-detail__summary">
+          <p class="b-detail__annot">
+            <span class="b-detail__annot-item font-bold">IALe</span>
+            <span class="b-detail__annot-item font-bold">Acad. year 2026/2027</span>
+            <span class="b-detail__annot-item font-bold">Summer semester</span>
+            <span class="b-detail__annot-item font-bold">5 credits</span>
+          </p>
+          <div class="b-detail__abstract">Synthetic overview of fundamental data structures.</div>
+        </div>
+        <div class="b-detail__body">
+          <div class="grid__cell"><p class="b-detail__subtitle fz-md">Course Guarantor</p></div>
+          <div class="grid__cell"><div class="b-detail__content"><a href="/person/9901/.en">Guarantor Synthetic, Ing., Ph.D.</a></div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle fz-md">Language of instruction</p></div>
+          <div class="grid__cell"><div class="b-detail__content">English</div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle fz-md">Time span</p></div>
+          <div class="grid__cell"><div class="b-detail__content">39 hrs lectures<br/>13 hrs projects</div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle fz-md">Lecturer</p></div>
+          <div class="grid__cell"><div class="b-detail__content"><p>Lecturer Alpha, Ing.</p><p>Lecturer Beta, prof. Ing.</p><p>Lecturer Gamma, Dr.</p></div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle fz-md">Instructor</p></div>
+          <div class="grid__cell"><div class="b-detail__content"><p>Instructor Delta, Mgr.</p></div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle font-secondary">Learning objectives</p></div>
+          <div class="grid__cell"><div class="b-detail__content">Analyze correctness and complexity of graph algorithms.</div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle font-secondary">Syllabus of lectures</p></div>
+          <div class="grid__cell"><div class="b-detail__content">Balanced search trees, dynamic programming and shortest paths.</div></div>
+          <div class="grid__cell"><p class="b-detail__subtitle font-secondary">Schedule</p></div>
+          <div class="grid__cell"><div class="b-detail__content"><table id="schedule"><tr><th>Day</th><th>Info</th></tr><tr><td>Wed</td><td>HiddenScheduleSurname</td></tr></table></div></div>
+        </div>
+      </div>
+    </main></body></html>`;
+
+    const extracted = await extractDocument(
+      { bytes: utf8(liveCardHtml), contentType: "text/html; charset=utf-8" },
+      brnoFitExtractionProfile,
+    );
+    expect(extracted.qualityReport.needsReview).toBe(false);
+    expect(extracted.qualityReport.missingFields).toEqual([]);
+    expect(extracted.fields.code).toBe("IALe");
+    expect(extracted.fields.title).toBe("Algorithms (Synthetic)");
+    expect(extracted.fields.credits).toEqual({
+      value: "5",
+      system: "ECTS",
+      raw: "5 credits",
+    });
+    expect(extracted.fields.period).toBe("Summer semester");
+    expect(extracted.fields.languages).toEqual(["English"]);
+    expect(extracted.fields.learningOutcomes).toContain("graph algorithms");
+    expect(extracted.fields.contents).toContain("dynamic programming");
+
+    const serialized = allExtractedText(extracted);
+    for (const forbidden of [
+      "Guarantor Synthetic",
+      "Lecturer Alpha",
+      "Lecturer Beta",
+      "Lecturer Gamma",
+      "Instructor Delta",
+      "HiddenScheduleSurname",
+      "/person/9901",
+      "Schedule",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
 });
 
 describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
@@ -395,6 +504,52 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
     expect(extracted.fields.learningOutcomes).toContain("exploratory data");
     expect(extracted.fields.contents).toContain("reproducible workflows");
   });
+
+  it("extracts title, hp credits and nested ILO subsections from live COURSE SYLLABUS layout", async () => {
+    const liveSyllabusHtml = `<!doctype html><html><body><main>
+      <h1>COURSE SYLLABUS</h1>
+      <p>Distributed Data Engineering, 15 credits</p>
+      <p>Distribuerad datateknik, 15 högskolepoäng</p>
+      <p>Course Code: SYNJ14</p>
+      <p>Valid From: Sep 01, 2026</p>
+      <h2>Intended Learning Outcomes (ILO)</h2>
+      <p>On completion of the course the student will be able to:</p>
+      <h3>Knowledge and understanding</h3>
+      <p>1. Explain fault-tolerant stream processing architectures.</p>
+      <h3>Skills and abilities</h3>
+      <p>2. Build reproducible analytical data pipelines.</p>
+      <h3>Judgement and approach</h3>
+      <p>3. Evaluate consistency trade-offs in distributed storage.</p>
+      <h2>Content</h2>
+      <p>Event logs, partitioning, stream joins and observability.</p>
+      <h2>Type of instruction</h2>
+      <p>Lectures and labs. Language of instruction is English.</p>
+    </main></body></html>`;
+
+    const extracted = await extractDocument(
+      {
+        bytes: utf8(liveSyllabusHtml),
+        contentType: "text/html; charset=utf-8",
+      },
+      jonkopingExtractionProfile,
+    );
+    expect(extracted.qualityReport.needsReview).toBe(false);
+    expect(extracted.qualityReport.missingFields).toEqual([]);
+    expect(extracted.fields.code).toBe("SYNJ14");
+    expect(extracted.fields.title).toBe("Distributed Data Engineering");
+    expect(extracted.fields.credits).toEqual({
+      value: "15",
+      system: JONKOPING_CREDIT_SYSTEM,
+      raw: "15 credits",
+    });
+    expect(extracted.fields.period).toBe("Sep 01, 2026");
+    expect(extracted.fields.languages).toEqual(["English"]);
+    expect(extracted.fields.learningOutcomes).toContain("stream processing");
+    expect(extracted.fields.learningOutcomes).toContain("analytical data");
+    expect(extracted.fields.learningOutcomes).toContain(
+      "consistency trade-offs",
+    );
+  });
 });
 
 describe("FU-05 · University of Bergen connector (bergen-uib-html)", () => {
@@ -455,6 +610,61 @@ describe("FU-05 · University of Bergen connector (bergen-uib-html)", () => {
     const serialized = allExtractedText(extracted);
     expect(serialized).not.toContain("Hidden Bergen Coordinator");
     expect(serialized).not.toContain("hidden.bergen@uib.test");
+  });
+
+  it("handles Drupal empty overlay links in listings and HTML5 <div>-wrapped <dl class='course-summary'> cards", async () => {
+    const drupalListing = parseBergenListingHtml(`
+      <article>
+        <a href="/en/studies/courses/syn100"></a>
+        <h3><a href="/en/studies/courses/syn100">Synthetic Foundations of AI</a></h3>
+        <span>SYN100</span>
+      </article>
+    `);
+    expect(drupalListing.guides).toEqual([
+      {
+        code: "SYN100",
+        title: "Synthetic Foundations of AI",
+        guideUrl: "https://www.uib.no/en/studies/courses/syn100",
+      },
+    ]);
+
+    const drupalCardHtml = `<html><body><main>
+      <h1 class="course-title">Concurrent Programming (Synthetic)</h1>
+      <dl class="gallery-flex-gutter course-summary">
+        <div><dt>ECTS credits</dt><dd>10</dd></div>
+        <div><dt>Teaching semesters</dt>Autumn</div>
+        <div><dt>Course code</dt><dd>SYN214</dd></div>
+        <div><dt>Teaching language</dt><dd>English</dd></div>
+        <div><dt>Course Coordinator</dt><dd>Prof. Hidden Summary Coordinator</dd></div>
+      </dl>
+      <h2>Objectives and Content</h2>
+      <p>Threads, locks, actors and memory models.</p>
+      <h2>Learning Outcomes</h2>
+      <p>Verify liveness and freedom from race conditions.</p>
+      <h2>ECTS Credits</h2>
+      <p>10 ECTS</p>
+      <h2>Semester of Instruction</h2>
+      <p>Autumn</p>
+    </main></body></html>`;
+
+    const extracted = await extractDocument(
+      { bytes: utf8(drupalCardHtml), contentType: "text/html; charset=utf-8" },
+      bergenExtractionProfile,
+    );
+    expect(extracted.qualityReport.needsReview).toBe(false);
+    expect(extracted.qualityReport.missingFields).toEqual([]);
+    expect(extracted.fields.code).toBe("SYN214");
+    expect(extracted.fields.title).toBe("Concurrent Programming (Synthetic)");
+    expect(extracted.fields.credits).toEqual({
+      value: "10",
+      system: "ECTS",
+      raw: "10",
+    });
+    expect(extracted.fields.period).toBe("Autumn");
+    expect(extracted.fields.languages).toEqual(["English"]);
+    expect(allExtractedText(extracted)).not.toContain(
+      "Hidden Summary Coordinator",
+    );
   });
 });
 
@@ -568,6 +778,43 @@ describe("FU-06 · Pázmány ITK connector (pazmany-itk-pdf)", () => {
       ]),
     );
     expect(allExtractedText(doubtfulRes)).not.toContain("Hidden Seminar Lead");
+
+    // 3. Live space-delimited catalogue lines (no colons) must strip LECTURER without eating next line.
+    const pdfSpaceDelimited = buildSyntheticPdf({
+      author: "Hidden Space Author",
+      pages: [
+        [
+          "SUBJECT NAME Synthetic Backend Engineering",
+          "SEMESTER AUTUMN",
+          "SUBJECT CODE P-SYN-0017",
+          "ECTS CREDIT VALUE 2 CREDITS",
+          "RECOMMENDED LEVEL OF STUDY MSC",
+          "LECTURER DR. HIDDEN SPACE LECTURER",
+          "ASSESSMENT TYPE PRACTICAL MARK",
+          "COURSE DESCRIPTION",
+          "Synthetic enterprise APIs, persistence layers and container builds.",
+        ],
+      ],
+    });
+
+    const spaceRes = await extractDocument(
+      { bytes: pdfSpaceDelimited },
+      pazmanyExtractionProfile,
+    );
+    expect(spaceRes.qualityReport.needsReview).toBe(false);
+    expect(spaceRes.fields.code).toBe("P-SYN-0017");
+    expect(spaceRes.fields.title).toBe("Synthetic Backend Engineering");
+    expect(spaceRes.fields.credits).toEqual({
+      value: "2",
+      system: "ECTS",
+      raw: "2 CREDITS",
+    });
+    expect(spaceRes.fields.period).toBe("AUTUMN");
+    expect(spaceRes.fields.languages).toEqual([]);
+    expect(spaceRes.pii.breakdown.inlineZones).toBe(1);
+    const spaceText = allExtractedText(spaceRes);
+    expect(spaceText).not.toContain("HIDDEN SPACE LECTURER");
+    expect(spaceText).toContain("ASSESSMENT TYPE PRACTICAL MARK");
   });
 });
 
@@ -680,6 +927,53 @@ describe("FU-07 & FU-10 · Shared Polish syllabus connector (AGH & Lodz)", () =>
     expect(lodzLiveRes.fields.contents).toContain("SQL queries");
     expect(allExtractedText(lodzLiveRes)).not.toContain(
       "Hidden Academic Teacher",
+    );
+
+    // Live AGH/Lodz document layout: title in .syllabus-name (no <h1>) and summary cells using .row_header.
+    const livePolishHtml = `<html><body><main>
+      <div class="text-center syllabus-name">Introduction to Computing (Synthetic)</div>
+      <h2>Basic information</h2>
+      <dl>
+        <dt>Course code</dt><dd>SYN.Ii1.07037.26</dd>
+        <dt>Lecture languages</dt><dd>English</dd>
+        <dt>Course coordinator</dt><dd>Dr. Hidden Polish Coordinator</dd>
+        <dt>Lecturer</dt><dd>Prof. Hidden Polish Lecturer</dd>
+      </dl>
+      <table class="table">
+        <tr>
+          <td><div class="row_header">Period</div><div>Semester 1</div></td>
+          <td><div class="row_header">Method of verification</div><div>Exam</div></td>
+          <td><div class="row_header">Number of ECTS credits</div><div>5</div></td>
+        </tr>
+      </table>
+      <h2>Course's learning outcomes</h2>
+      <p>W1: Apply number systems and digital logic fundamentals.</p>
+      <h2>Program content</h2>
+      <p>Boolean algebra, computer architecture and algorithmic problem solving.</p>
+    </main></body></html>`;
+
+    const aghLiveRes = await extractDocument(
+      { bytes: utf8(livePolishHtml), contentType: "text/html; charset=utf-8" },
+      aghExtractionProfile,
+    );
+    expect(aghLiveRes.qualityReport.needsReview).toBe(false);
+    expect(aghLiveRes.qualityReport.missingFields).toEqual([]);
+    expect(aghLiveRes.fields.code).toBe("SYN.Ii1.07037.26");
+    expect(aghLiveRes.fields.title).toBe(
+      "Introduction to Computing (Synthetic)",
+    );
+    expect(aghLiveRes.fields.credits).toEqual({
+      value: "5",
+      system: "ECTS",
+      raw: "5",
+    });
+    expect(aghLiveRes.fields.period).toBe("Semester 1");
+    expect(aghLiveRes.fields.languages).toEqual(["English"]);
+    expect(allExtractedText(aghLiveRes)).not.toContain(
+      "Hidden Polish Coordinator",
+    );
+    expect(allExtractedText(aghLiveRes)).not.toContain(
+      "Hidden Polish Lecturer",
     );
   });
 });
@@ -800,6 +1094,50 @@ describe("FU-08 · TU Dresden connector (tu-dresden-pdf)", () => {
     );
     expect(germanRes.fields.languages).toEqual(["GER"]);
     expect(germanRes.qualityReport.needsReview).toBe(false);
+
+    // Live 2-column TU Dresden PDF layout (space-delimited labels, hyphenated heading, wrapped language sentence).
+    const liveTwoColPdf = buildSyntheticPdf({
+      author: "Hidden Live TUD Author",
+      pages: [
+        [
+          "Only the german version of the module description as part of the study regulations is legally binding.",
+          "Module name Synthetic Distributed Platforms",
+          "Module number INF-25-Ma-SYN-DP",
+          "Responsible Prof. Dr. Hidden Dresden Professor",
+          "lecturer hidden.professor@tu-dresden.test",
+          "Qualification objec- Students are able to design scalable distributed platforms",
+          "tives and evaluate fault tolerance mechanisms.",
+          "Content The module covers consensus protocols, replication and observability.",
+          "Teaching and The module comprises 2 SWS lectures. The language of instruction for the lectures and exercises is",
+          "learning methods English.",
+          "Credit points and 6 credit points can be earned through the module.",
+          "Module frequency The module is offered every winter semester.",
+        ],
+      ],
+    });
+    const liveTudRes = await extractDocument(
+      { bytes: liveTwoColPdf },
+      tuDresdenExtractionProfile,
+    );
+    expect(liveTudRes.qualityReport.needsReview).toBe(false);
+    expect(liveTudRes.qualityReport.missingFields).toEqual([]);
+    expect(liveTudRes.fields.code).toBe("INF-25-Ma-SYN-DP");
+    expect(liveTudRes.fields.title).toBe("Synthetic Distributed Platforms");
+    expect(liveTudRes.fields.credits).toMatchObject({
+      value: "6",
+      system: "CP",
+    });
+    expect(liveTudRes.fields.period).toContain("winter semester");
+    expect(liveTudRes.fields.languages).toEqual(["English"]);
+    expect(liveTudRes.fields.learningOutcomes).toContain("fault tolerance");
+    expect(liveTudRes.fields.contents).toContain("consensus protocols");
+    const liveTudText = allExtractedText(liveTudRes);
+    expect(liveTudText).toContain(
+      "Only the german version of the module description",
+    );
+    expect(liveTudText).not.toContain("Hidden Live TUD Author");
+    expect(liveTudText).not.toContain("Hidden Dresden Professor");
+    expect(liveTudText).not.toContain("hidden.professor@tu-dresden.test");
   });
 });
 
@@ -908,5 +1246,88 @@ describe("FU-09 · Politecnico di Milano connector (polimi-scheda-html)", () => 
     expect(serialized).not.toContain("Hidden Cotitolare");
     expect(serialized).not.toContain("RicercaPerDocentiPublic.do");
     expect(serialized).not.toContain("30/11/2026");
+
+    // Live Polimi Manifesto with empty icon link + live BoxInfoCard / TitleInfoCard / polifooter SchedaPublic layout.
+    const liveManifestoHtml = `<table>
+      <tr>
+        <th>Code</th><th>SSD</th><th>Course Title</th><th>Period</th><th>CFU</th>
+      </tr>
+      <tr>
+        <td>088983</td>
+        <td>MATH-06/A</td>
+        <td><a href="/manifesti/manifesti/controller/ManifestoPublic.do?EVN_DETTAGLIO_RIGA_MANIFESTO=evento&amp;codDescr=088983"></a>SYNTHETIC OPERATIONS RESEARCH</td>
+        <td>1st sem</td>
+        <td>5.0</td>
+      </tr>
+    </table>`;
+    const liveManifesto = parsePolimiManifestoHtml(liveManifestoHtml);
+    expect(liveManifesto.guides).toEqual([
+      {
+        code: "088983",
+        title: "SYNTHETIC OPERATIONS RESEARCH",
+        credits: "5.0",
+        period: "1st sem",
+        guideUrl:
+          "https://onlineservices.polimi.it/manifesti/manifesti/controller/ManifestoPublic.do?EVN_DETTAGLIO_RIGA_MANIFESTO=evento&codDescr=088983",
+      },
+    ]);
+
+    const makeLiveScheda = (footerDate: string) =>
+      utf8(`<!doctype html><html><body>
+        <table class="BoxInfoCard">
+          <tr><td>Course</td><td>088983 - SYNTHETIC OPERATIONS RESEARCH</td></tr>
+          <tr><td>Cfu</td><td>5.00</td><td>Type of Course</td><td>Mono-Disciplinary Course</td></tr>
+          <tr><td>Lecturers: Titolare (Co-titolari)</td><td>Prof. Hidden Live Polimi</td></tr>
+        </table>
+        <table class="BodyInfoCard"><tr><td class="TitleInfoCard">Goals</td></tr></table>
+        <table class="BoxInfoCard"><tr><td>Synthetic optimization models and linear programming.</td></tr></table>
+        <table class="BodyInfoCard"><tr><td class="TitleInfoCard">Expected learning outcomes</td></tr></table>
+        <table class="BoxInfoCard"><tr><td>Formulate mixed-integer linear programs accurately.</td></tr></table>
+        <table class="BodyInfoCard"><tr><td class="TitleInfoCard">Topics</td></tr></table>
+        <table class="BoxInfoCard"><tr><td>Simplex method, duality and network flows.</td></tr></table>
+        <table class="BodyInfoCard"><tr><td class="TitleInfoCard">Information in English to support internationalization</td></tr></table>
+        <table class="BoxInfoCard"><tr><td><div>Course offered in<br/>English</div></td></tr></table>
+        <table class="polifooter"><tr><td>schedaincarico</td><td>${footerDate}</td></tr></table>
+      </body></html>`);
+
+    const liveDay1 = makeLiveScheda("09/12/2026");
+    const liveDay2 = makeLiveScheda("10/12/2026");
+    const liveFp1 = await computeFingerprints(
+      {
+        bytes: liveDay1,
+        contentType: "text/html; charset=utf-8",
+        url: "https://onlineservices.polimi.it/scheda/088983",
+      },
+      polimiHtmlNormalizer,
+    );
+    const liveFp2 = await computeFingerprints(
+      {
+        bytes: liveDay2,
+        contentType: "text/html; charset=utf-8",
+        url: "https://onlineservices.polimi.it/scheda/088983",
+      },
+      polimiHtmlNormalizer,
+    );
+    expect(liveFp1.fileSha256).not.toBe(liveFp2.fileSha256);
+    expect(liveFp1.normalizedTextSha256).toBe(liveFp2.normalizedTextSha256);
+
+    const livePolimiRes = await extractDocument(
+      { bytes: liveDay1, contentType: "text/html; charset=utf-8" },
+      polimiExtractionProfile,
+    );
+    expect(livePolimiRes.qualityReport.needsReview).toBe(false);
+    expect(livePolimiRes.fields.code).toBe("088983");
+    expect(livePolimiRes.fields.title).toBe("SYNTHETIC OPERATIONS RESEARCH");
+    expect(livePolimiRes.fields.credits).toEqual({
+      value: "5.00",
+      system: POLIMI_CREDIT_SYSTEM,
+      raw: "5.00",
+    });
+    expect(livePolimiRes.fields.languages).toEqual(["English"]);
+    expect(livePolimiRes.fields.learningOutcomes).toContain("linear programs");
+    expect(livePolimiRes.fields.contents).toContain("network flows");
+    const livePolimiText = allExtractedText(livePolimiRes);
+    expect(livePolimiText).not.toContain("Hidden Live Polimi");
+    expect(livePolimiText).not.toContain("09/12/2026");
   });
 });
