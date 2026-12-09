@@ -15,14 +15,14 @@ export const AGH_CONNECTOR_ID = "agh-sylabus-html" as const;
 export const AGH_MIN_INTERVAL_SECONDS = 5;
 export const AGH_DEFAULT_BASE_URL = "https://sylabusy.agh.edu.pl";
 export const AGH_LEGAL_NOTICE_URL = "https://sylabusy.agh.edu.pl/en";
-export const AGH_NORMALIZER_VERSION = "agh-sylabus-html-norm@1.0.0";
+export const AGH_NORMALIZER_VERSION = "agh-sylabus-html-norm@1.1.0";
 
 export const LODZ_CONNECTOR_ID = "lodz-sylabus-html" as const;
 /** FU-10: 1 request every 5 seconds. */
 export const LODZ_MIN_INTERVAL_SECONDS = 5;
 export const LODZ_DEFAULT_BASE_URL = "https://sylabus.p.lodz.pl";
 export const LODZ_LEGAL_NOTICE_URL = "https://p.lodz.pl/en/node/595";
-export const LODZ_NORMALIZER_VERSION = "lodz-sylabus-html-norm@1.0.0";
+export const LODZ_NORMALIZER_VERSION = "lodz-sylabus-html-norm@1.1.0";
 
 export type SylabusPlConnectorId =
   | typeof AGH_CONNECTOR_ID
@@ -59,7 +59,7 @@ export function createSylabusPlExtractionProfile(
 
   return {
     profileId: options.profileId,
-    version: "1.0.0",
+    version: "1.1.0",
     format: "html",
     defaultEncoding: "utf-8",
     excludeSelectors: [
@@ -93,7 +93,7 @@ export function createSylabusPlExtractionProfile(
       ],
       title: [
         { labelPattern: /^(?:course\s+(?:name|title)|subject\s+name)$/i },
-        { selector: "main h1, article h1, h1" },
+        { selector: ".syllabus-name, main h1, article h1, h1" },
       ],
       credits: [
         {
