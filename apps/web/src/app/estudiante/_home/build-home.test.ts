@@ -519,8 +519,23 @@ describe("student home: destinations, totals and matrix", () => {
       sinBloque: "6",
       destino: "24",
       system: "ECTS",
+      // Without a proven total the figures are not compared with today's.
+      comparable: false,
     });
     expect(home.destinations[2]?.totals).toBeNull();
+  });
+
+  it("compares an analysis with today's credits only when its total is proven and equal", () => {
+    const comparable = (proven: { credits: string; system: string } | null) =>
+      buildStudentHome(sources({ provenTotals: new Map([["a-bo", proven]]) }))
+        .destinations[0]?.totals?.comparable;
+    expect(comparable({ credits: "30", system: "ECTS" })).toBe(true);
+    // Same figure written differently is still the same total.
+    expect(comparable({ credits: "30.00", system: "ECTS" })).toBe(true);
+    // The selection changed (or a guide did) since the analysis.
+    expect(comparable({ credits: "24", system: "ECTS" })).toBe(false);
+    expect(comparable({ credits: "30", system: "CFU" })).toBe(false);
+    expect(comparable(null)).toBe(false);
   });
 
   it("builds N:M cells with their sibling courses and the special states", () => {
