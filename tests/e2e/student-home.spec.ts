@@ -19,6 +19,17 @@ test.afterAll(async () => {
 });
 
 async function expectNoAxeViolations(page: Page) {
+  // The evidence fades in after each selection; measure contrast once the
+  // animations have finished, not halfway through them.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (a) =>
+          a.playState !== "running" ||
+          a.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+      ),
+  );
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
