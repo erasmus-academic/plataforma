@@ -367,9 +367,20 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   await page.getByRole("button", { name: "Guardar borrador" }).click();
   await expect(page.getByText("Borrador guardado. Revisión 4.")).toBeVisible();
 
-  // Save an immutable version v1.
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  await expect(page.getByText("Versión v1 guardada.")).toBeVisible();
+  // Save an immutable version v1 from the frame (M6-11): the bar then says
+  // the draft is saved as v1 and has nothing new to freeze.
+  await page.getByRole("button", { name: "Guardar como versión" }).click();
+  await expect(
+    page.getByText("Guardada la versión 1. Ya no cambiará."),
+  ).toBeVisible();
+  const bar = page.getByRole("region", {
+    name: `Balance de la propuesta para ${scenario.destinationName}`,
+  });
+  await expect(bar).toContainText("Borrador · guardado como v1");
+  await expect(
+    bar.getByRole("button", { name: "Guardar como versión" }),
+  ).toBeDisabled();
+  await expect(bar).toContainText("Sin cambios desde la v1.");
   const versionRow = page.getByRole("row").filter({
     has: page.getByRole("rowheader", { name: "v1", exact: true }),
   });
@@ -463,13 +474,25 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   await page.getByRole("button", { name: "Sí, eliminar borrador" }).click();
   await expectPath(page, PROPOSALS_PATH);
   await expect(
-    page.getByText("Todavía no tienes borradores de propuesta."),
+    page.getByRole("heading", { level: 1, name: "Aún no tienes propuestas" }),
   ).toBeVisible();
   const keptRow = page.getByRole("row").filter({
     has: page.getByRole("rowheader", { name: "v1", exact: true }),
   });
   await expect(keptRow).toBeVisible();
   await expect(keptRow.getByText(scenario.destinationName)).toBeVisible();
+  // The same versions have their own view, linked from any other draft.
+  await page.goto(`${PROPOSALS_PATH}?borradas=1`);
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Versiones de propuestas que borraste",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("rowheader", { name: "v1", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Universidad de destino")).toHaveCount(0);
 
   const deletedDraft = await page.request.get(draftApi);
   expect(deletedDraft.status()).toBe(403);
