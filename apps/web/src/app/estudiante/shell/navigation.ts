@@ -44,6 +44,7 @@ export function isNavItemActive(pathname: string, href: string): boolean {
 export function isWideStudentPage(pathname: string): boolean {
   const path = normalize(pathname);
   return (
-    path === STUDENT_HOME_PATH || /^\/estudiante\/analisis\/[^/]+$/.test(path)
+    path === STUDENT_HOME_PATH ||
+    /^\/estudiante\/(analisis|propuestas)\/[^/]+$/.test(path)
   );
 }
