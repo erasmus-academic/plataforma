@@ -29,6 +29,26 @@ import {
   evaluatePeriodCompatibility,
 } from "./compatibility.ts";
 
+/**
+ * Student-facing words for the rule types and reasons that doubts mention:
+ * the doubt reaches the student, so it never shows internal codes.
+ */
+const RULE_LABEL: Record<string, string> = {
+  block_credits: "créditos por bloque",
+  minimum_load: "carga mínima",
+  period: "periodo",
+  language: "idioma",
+  course_category: "tipo de asignatura",
+};
+
+const REASON_TEXT: Record<string, string> = {
+  missing_data: "falta un dato en las guías",
+  missing_conversion: "no hay una conversión de créditos declarada",
+  condition_unknown: "no se sabe si se da la condición de la norma",
+  exception_met: "se aplica la excepción que prevé la norma",
+  period_not_defined: "el periodo no está definido",
+};
+
 function toAnalysisRuleVerdict(verdict: RuleVerdict): AnalysisRuleVerdict {
   return {
     ruleId: verdict.ruleId,
@@ -458,7 +478,7 @@ export function buildDisjointAnalysisBlocks(
         blockDoubts.push({
           blockIndex,
           code: `rule_${verdict.type}_not_met`,
-          message: `La norma vigente de ${verdict.type} no se cumple para este bloque según la fuente citada.`,
+          message: `La norma vigente de ${RULE_LABEL[verdict.type] ?? "tu centro"} no se cumple para este bloque según la fuente citada.`,
           sourceUrl: verdict.sourceUrl,
         });
       } else if (verdict.verdict === "no_se_puede_comprobar") {
@@ -467,8 +487,8 @@ export function buildDisjointAnalysisBlocks(
           code: `rule_${verdict.type}_not_verifiable`,
           message:
             verdict.reason === "no_applicable_sourced_rule"
-              ? `No consta una norma vigente con fuente para comprobar ${verdict.type}.`
-              : `No se puede comprobar la norma de ${verdict.type} con los datos actuales (${verdict.reason ?? "datos incompletos"}).`,
+              ? `No consta una norma vigente con fuente para comprobar ${RULE_LABEL[verdict.type] ?? "este punto"}.`
+              : `No se puede comprobar la norma de ${RULE_LABEL[verdict.type] ?? "tu centro"}: ${REASON_TEXT[verdict.reason ?? ""] ?? "faltan datos en las guías"}.`,
           sourceUrl: verdict.sourceUrl,
         });
       }
