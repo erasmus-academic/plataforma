@@ -18,8 +18,10 @@ import type {
   MotorCourse,
   MotorDetail,
   MotorRow,
+  MotorRule,
   MotorSide,
 } from "./blocks";
+import { BlockTimeline } from "./motor-review";
 
 /**
  * Blocks and detail of the Motor (M6-09, block 3; canvas `Motor.dc.html`):
@@ -138,10 +140,19 @@ async function Row({ row }: { row: MotorRow }) {
                   system: row.credits.system,
                 })}
           </span>
-          {bloque && row.inProposal ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text">
-              <ProposalMark />
-              {t("inProposal")}
+          {bloque && (row.review || row.inProposal) ? (
+            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+              {row.review ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-status-needs-review-border bg-status-needs-review-bg px-2 text-xs font-medium text-status-needs-review">
+                  {t("review")}
+                </span>
+              ) : null}
+              {row.inProposal ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text">
+                  <ProposalMark />
+                  {t("inProposal")}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </span>
@@ -237,6 +248,50 @@ async function Guide({ side }: { side: MotorSide }) {
   );
 }
 
+/** Rule verdicts with their reason, quote and source (rules layer). */
+export async function RuleList({ rules }: { rules: MotorRule[] }) {
+  const t = await getTranslations("StudentMotorBlocks");
+  const te = await getTranslations("StudentHomeEvidence");
+  return (
+    <ul className="flex flex-col gap-2">
+      {rules.map((r, i) => (
+        <li
+          // biome-ignore lint/suspicious/noArrayIndexKey: verdicts have no id and keep their order
+          key={`${r.type}:${i}`}
+          className="flex flex-col gap-0.5 leading-[1.45]"
+        >
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span className="font-medium">
+              {te("ruleType", { value: r.type })}
+            </span>
+            <span
+              className={`inline-flex items-center gap-[5px] font-medium ${VERDICT_TEXT[r.verdict]}`}
+            >
+              <VerdictIcon verdict={r.verdict} />
+              {te("ruleVerdict", { value: r.verdict })}
+            </span>
+          </span>
+          {r.reason && KNOWN_REASONS.has(r.reason) ? (
+            <span className="text-ink-2">
+              {te("ruleReason", { value: r.reason })}
+            </span>
+          ) : null}
+          {r.quote ? (
+            <span className="font-serif text-ink-quote italic">
+              {t("quote", { text: r.quote })}
+            </span>
+          ) : null}
+          {r.href ? (
+            <span>
+              <ExternalLink href={r.href}>{te("ruleSourceLink")}</ExternalLink>
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 async function BlockDetail({
   detail,
   destination,
@@ -300,44 +355,7 @@ async function BlockDetail({
             </span>
           </span>
           {detail.rules.length > 0 ? (
-            <ul className="flex flex-col gap-2">
-              {detail.rules.map((r, i) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: verdicts have no id and keep their order
-                  key={`${r.type}:${i}`}
-                  className="flex flex-col gap-0.5 leading-[1.45]"
-                >
-                  <span className="flex flex-wrap items-center gap-x-2">
-                    <span className="font-medium">
-                      {te("ruleType", { value: r.type })}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-[5px] font-medium ${VERDICT_TEXT[r.verdict]}`}
-                    >
-                      <VerdictIcon verdict={r.verdict} />
-                      {te("ruleVerdict", { value: r.verdict })}
-                    </span>
-                  </span>
-                  {r.reason && KNOWN_REASONS.has(r.reason) ? (
-                    <span className="text-ink-2">
-                      {te("ruleReason", { value: r.reason })}
-                    </span>
-                  ) : null}
-                  {r.quote ? (
-                    <span className="font-serif text-ink-quote italic">
-                      {t("quote", { text: r.quote })}
-                    </span>
-                  ) : null}
-                  {r.href ? (
-                    <span>
-                      <ExternalLink href={r.href}>
-                        {te("ruleSourceLink")}
-                      </ExternalLink>
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <RuleList rules={detail.rules} />
           ) : (
             <p className="text-ink-2">{te("noRules")}</p>
           )}
@@ -367,6 +385,8 @@ async function BlockDetail({
           )}
         </div>
       </section>
+
+      <BlockTimeline entries={detail.timeline} destination={destination} />
 
       <div className="flex flex-col gap-1 rounded-[10px] bg-background px-4 py-3.5">
         <h3 className={eyebrow}>{t("verdictTitle")}</h3>

@@ -11,6 +11,7 @@ import type { FragmentSnapshotRecord } from "@ea/sources";
 import { httpUrl } from "../../_home/alerts";
 import { isOpenQuestion } from "../../_home/build-home";
 import { formatAcademicYear } from "../../_home/hero";
+import { blockChanges, blockTimeline, type TimelineEntry } from "./changes";
 
 /**
  * Blocks and detail of the Motor (M6-09, block 3; ficha sections 2 and 3,
@@ -26,6 +27,7 @@ type Edition = Pick<
   EditionSnapshotRecord,
   | "editionId"
   | "courseId"
+  | "institutionId"
   | "code"
   | "title"
   | "academicYear"
@@ -92,6 +94,8 @@ export type MotorRow =
       destination: string[];
       credits: { origin: string; destination: string; system: string };
       inProposal: boolean;
+      /** A guide or rule of this block changed since the analysis. */
+      review: boolean;
       href: string;
       selected: boolean;
     }
@@ -158,6 +162,8 @@ export type MotorDetail =
         | { kind: "activa"; items: { n: number; rationale: string }[] }
         | { kind: "apagada" };
       verdict: MotorVerdict;
+      review: boolean;
+      timeline: TimelineEntry[];
       doubts: { key: string; message: string; href: string | null }[];
       inProposal: boolean;
       draftHref: string | null;
@@ -219,6 +225,8 @@ export function motorBlocks(input: MotorBlocksInput): MotorBlocks | null {
   const fragmentById = new Map(input.fragments.map((f) => [f.id, f]));
   const statusOf = (b: AnalysisBlockRecord): AnalysisBlockStatus =>
     a.isPartial ? "sin_evaluar" : b.status;
+  const reviewed = (b: AnalysisBlockRecord) =>
+    a.status === "needs_review" && blockChanges(b, a.changes ?? []).length > 0;
   const titles = (ids: readonly string[]) =>
     ids.map((id) => editionById.get(id)?.title ?? "");
   const courseIds = (b: AnalysisBlockRecord) =>
@@ -272,6 +280,7 @@ export function motorBlocks(input: MotorBlocksInput): MotorBlocks | null {
           system: b.creditsSystem,
         },
         inProposal: inProposal(b),
+        review: reviewed(b),
         href: href(b.id),
         selected: b.id === selected,
       }),
@@ -440,6 +449,12 @@ export function motorBlocks(input: MotorBlocksInput): MotorBlocks | null {
             })),
           },
       verdict: verdictOf(b, status, a.isPartial),
+      review: reviewed(b),
+      timeline: blockTimeline({
+        analysis: a,
+        block: b,
+        editions: input.editions,
+      }),
       doubts: a.isPartial
         ? []
         : b.doubts.filter(isOpenQuestion).map((d, i) => ({
@@ -461,4 +476,30 @@ export function motorBlocks(input: MotorBlocksInput): MotorBlocks | null {
       cannotAdd,
     };
   }
+}
+
+/** Rules and open doubts about the whole proposal, not one block. */
+export function proposalChecks(analysis: AnalysisDetailRecord): {
+  rules: MotorRule[];
+  doubts: { key: string; message: string; href: string | null }[];
+} {
+  if (analysis.status !== "completed" && analysis.status !== "needs_review")
+    return { rules: [], doubts: [] };
+  return {
+    rules: analysis.ruleVerdicts.map((r) => ({
+      type: r.type,
+      verdict: r.verdict,
+      reason: r.reason ?? null,
+      quote: r.sourceQuote,
+      href: link(r.sourceUrl),
+    })),
+    doubts: analysis.doubts
+      .filter((d) => d.blockId === null)
+      .filter(isOpenQuestion)
+      .map((d, i) => ({
+        key: `${d.code}:${i}`,
+        message: d.message,
+        href: link(d.sourceUrl),
+      })),
+  };
 }

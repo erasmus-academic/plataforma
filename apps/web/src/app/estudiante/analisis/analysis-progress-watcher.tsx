@@ -4,11 +4,6 @@ import type { AnalysisStatus } from "@ea/engine";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 
 const POLL_INTERVAL_MS = 4_000;
@@ -64,22 +59,29 @@ export function AnalysisProgressWatcher({
   }
 
   return (
-    <Alert role="status" aria-live="polite">
-      <AlertTitle>{t("progressTitle")}</AlertTitle>
-      <AlertDescription className="space-y-3">
-        <p>{t("progressBody")}</p>
-        <div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleManualRefresh}
-            disabled={checking}
-          >
-            {checking ? t("progressRefreshing") : t("progressRefresh")}
-          </Button>
-        </div>
-      </AlertDescription>
-    </Alert>
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-surface px-5 py-3.5 text-sm"
+    >
+      <span className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
+        <span className="font-medium text-foreground">
+          {t("progressTitle")}
+        </span>
+        <span className="text-pretty text-muted-foreground">
+          {t("progressBody")}
+        </span>
+      </span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={handleManualRefresh}
+        disabled={checking}
+        className="min-h-9 rounded-[9px]"
+      >
+        {checking ? t("progressRefreshing") : t("progressRefresh")}
+      </Button>
+    </div>
   );
 }

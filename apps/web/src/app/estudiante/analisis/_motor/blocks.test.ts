@@ -110,6 +110,7 @@ const edition = (
 ) => ({
   editionId: `e-${courseId}`,
   courseId,
+  institutionId: ["est", "red", "is", "ia"].includes(courseId) ? "o" : "bo",
   code: courseId.toUpperCase(),
   title,
   academicYear: "2026-27",
@@ -345,6 +346,39 @@ describe("motorBlocks (M6-09, block 3)", () => {
         }),
       )?.detail,
     ).toMatchObject({ add: null, cannotAdd: "a_revisar" });
+  });
+
+  it("marks the blocks a change touches and draws their timeline", () => {
+    const at = new Date("2026-12-09T09:00:00Z");
+    const view = motorBlocks(
+      input({
+        analysis: analysis({
+          status: "needs_review",
+          changes: [
+            {
+              kind: "course_edition_superseded",
+              previousVersionId: "e-reti",
+              newVersionId: "e-reti-2",
+              at,
+            },
+          ],
+        }),
+        selected: "b1",
+      }),
+    );
+    expect(
+      view?.rows.map((r) => (r.kind === "bloque" ? r.review : null)),
+    ).toEqual([false, true, false, null]);
+    expect(view?.detail).toMatchObject({
+      review: true,
+      cannotAdd: "a_revisar",
+      timeline: [
+        { kind: "guia", side: "destino", course: "Reti di Calcolatori" },
+        { kind: "analisis" },
+        { kind: "captura", side: "origen", courses: ["Redes I"] },
+        { kind: "captura", side: "destino", courses: ["Reti di Calcolatori"] },
+      ],
+    });
   });
 
   it("compares with the total only when it is proven and in the same system", () => {
