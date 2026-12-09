@@ -121,6 +121,8 @@ export type FieldExtractionRule = {
   sectionHeadingPattern?: RegExp;
   /** Matches a key-value pair label or `Label: Value` line. */
   labelPattern?: RegExp;
+  /** Query parameter read from `ExtractionInput.sourceUrl` when the document omits an identifier. */
+  sourceUrlParam?: string;
   /** Optional regex applied to the matched text; capturing group 1 is returned if present. */
   valuePattern?: RegExp;
   /** Default credit system when the value omits an explicit unit (credits field only). */
@@ -173,6 +175,8 @@ export type ConnectorExtractionProfile = {
 export type ExtractionInput = {
   bytes: Uint8Array;
   contentType?: string | null;
+  /** Optional canonical capture URL for connectors whose official document omits a query-encoded identifier. */
+  sourceUrl?: string | null;
 };
 
 export type ExtractionOutput = {

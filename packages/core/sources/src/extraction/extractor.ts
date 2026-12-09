@@ -98,8 +98,39 @@ function findRuleMatches(
   cleanDoc: StructuredDocument,
   htmlResult: ParsedHtmlResult | null,
   profile: ConnectorExtractionProfile,
+  sourceUrl: string | null,
 ): CandidateMatch[] {
   const candidates: CandidateMatch[] = [];
+
+  if (rule.sourceUrlParam && sourceUrl) {
+    try {
+      const parsed = new URL(sourceUrl);
+      const rawParam = parsed.searchParams.get(rule.sourceUrlParam);
+      if (rawParam) {
+        const scrubbed = scrubPiiText(normalizeLine(rawParam), profile.pii);
+        if (scrubbed.text) {
+          const extracted = applyValuePattern(scrubbed.text, rule.valuePattern);
+          if (extracted) {
+            const idx = sourceUrl.indexOf(extracted);
+            const startOffset = Math.max(idx, 0);
+            candidates.push({
+              text: extracted,
+              locator: {
+                page: null,
+                section: "source_url",
+                selector: `query:${rule.sourceUrlParam}`,
+                startOffset,
+                endOffset: startOffset + extracted.length,
+              },
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed sourceUrl values.
+    }
+    if (candidates.length > 0) return candidates;
+  }
 
   if (rule.selector && htmlResult) {
     for (const hit of htmlResult.querySelectorAll(rule.selector)) {
@@ -268,7 +299,13 @@ export async function extractDocument(
     let matchedRule: FieldExtractionRule | null = null;
     let matches: CandidateMatch[] = [];
     for (const rule of rules) {
-      const found = findRuleMatches(rule, cleanDoc, htmlResult, profile);
+      const found = findRuleMatches(
+        rule,
+        cleanDoc,
+        htmlResult,
+        profile,
+        input.sourceUrl ?? null,
+      );
       if (found.length > 0) {
         matchedRule = rule;
         matches = found;
@@ -334,7 +371,7 @@ export async function extractDocument(
       doubtfulFields.push({ field, reason: "placeholder" });
       continue;
     }
-    fields[field] = first.text;
+    fields[field] = normalizeLine(first.text);
     pushFragment(field, first.text, first.locator);
   }
 

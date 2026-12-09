@@ -556,4 +556,64 @@ describe("quality report flags incomplete or doubtful guides for review (I1-06)"
       "doubtful:contents:placeholder",
     );
   });
+
+  it("extracts a canonical sourceUrlParam fallback with locator and rejects non-matching values", async () => {
+    const urlFallbackProfile: ConnectorExtractionProfile = {
+      profileId: "fictitious-url-param-html",
+      version: "1.0.0",
+      format: "html",
+      fields: {
+        code: [
+          { labelPattern: /^Code$/i },
+          { sourceUrlParam: "courseId", valuePattern: /^(\d{4,12})$/ },
+        ],
+        title: [{ selector: "h1" }],
+        credits: [{ labelPattern: /^Credits$/i, defaultCreditSystem: "ECTS" }],
+        contents: [{ sectionHeadingPattern: /^Description$/i }],
+      },
+    };
+
+    const html = `<html><body>
+      <h1>Distributed Systems Fictitious</h1>
+      <p>Credits: 6 ECTS</p>
+      <h2>Description</h2>
+      <p>Replication, consensus and fault tolerance.</p>
+    </body></html>`;
+    const bytes = new TextEncoder().encode(html);
+
+    const valid = await extractDocument(
+      {
+        bytes,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl:
+          "https://catalogue.university.test/guide?courseId=2034099&year=2026-27",
+      },
+      urlFallbackProfile,
+    );
+    expect(valid.fields.code).toBe("2034099");
+    expect(valid.qualityReport.needsReview).toBe(false);
+    const codeFrag = valid.fragments.find((f) => f.field === "code");
+    expect(codeFrag).toMatchObject({
+      field: "code",
+      text: "2034099",
+      locator: {
+        page: null,
+        section: "source_url",
+        selector: "query:courseId",
+      },
+    });
+
+    const invalid = await extractDocument(
+      {
+        bytes,
+        contentType: "text/html; charset=utf-8",
+        sourceUrl:
+          "https://catalogue.university.test/guide?courseId=Todas&year=2026-27",
+      },
+      urlFallbackProfile,
+    );
+    expect(invalid.fields.code).toBeNull();
+    expect(invalid.qualityReport.needsReview).toBe(true);
+    expect(invalid.qualityReport.missingFields).toContain("code");
+  });
 });
