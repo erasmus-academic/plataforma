@@ -1,4 +1,5 @@
 import { listCurrentAnalysisEditions } from "@ea/catalog";
+import { listDestinationAnalyses } from "@ea/engine";
 import { listInstitutionsByIds } from "@ea/institutions";
 import {
   getProposalDraft,
@@ -11,6 +12,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../../../lib/access";
 import { HomeNotice } from "../../_home/home-proposal";
+import { latestByDestination } from "../../analisis/_motor/list";
 import { proposalFrame } from "../_frame/frame";
 import { ProposalFrameView } from "../_frame/proposal-frame";
 import { ProposalDraftEditor } from "../proposal-draft-editor";
@@ -42,12 +44,29 @@ export default async function StudentProposalDraftPage({
   }
   const draft = result.draft;
 
-  const [versionsResult, draftsResult, contextResult, t] = await Promise.all([
-    listProposalVersions(actor),
-    listProposalDrafts(actor),
-    getStudentContext(actor),
-    getTranslations("StudentProposals"),
-  ]);
+  const [versionsResult, draftsResult, contextResult, analysesResult, t] =
+    await Promise.all([
+      listProposalVersions(actor),
+      listProposalDrafts(actor),
+      getStudentContext(actor),
+      listDestinationAnalyses(actor),
+      getTranslations("StudentProposals"),
+    ]);
+  // Blocks whose analysis changed since (needs review), and the Motor of
+  // this destination to add blocks from it.
+  const analyses = analysesResult.ok ? analysesResult.analyses : [];
+  const blockAnalysisIds = new Set(
+    draft.blocks.flatMap((b) => (b.analysisId ? [b.analysisId] : [])),
+  );
+  const reviewAnalysisIds = analyses
+    .filter((a) => a.status === "needs_review" && blockAnalysisIds.has(a.id))
+    .map((a) => a.id);
+  const latest = latestByDestination(analyses).get(
+    draft.destinationInstitutionId,
+  );
+  const motorHref = latest
+    ? `/estudiante/analisis/${latest.id}`
+    : "/estudiante/analisis";
   const drafts = draftsResult.ok ? draftsResult.drafts : [draft];
   const allVersions = versionsResult.ok ? versionsResult.versions : [];
   const institutions = await listInstitutionsByIds([
@@ -100,6 +119,8 @@ export default async function StudentProposalDraftPage({
         }}
         originOptions={originEditions.map(itemFromCurrentEdition)}
         destinationOptions={destinationEditions.map(itemFromCurrentEdition)}
+        reviewAnalysisIds={reviewAnalysisIds}
+        motorHref={motorHref}
       />
 
       <ProposalVersionsTable
