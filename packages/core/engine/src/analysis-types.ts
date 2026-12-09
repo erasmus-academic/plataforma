@@ -166,6 +166,13 @@ export type AnalysisBlockRecord = {
   doubts: AnalysisDoubtRecord[];
 };
 
+export type AnalysisChangeRecord = {
+  kind: "course_edition_superseded" | "rule_version_published";
+  previousVersionId: string;
+  newVersionId: string;
+  at: Date;
+};
+
 export type AnalysisDetailRecord = {
   id: string;
   userId: string;
@@ -187,6 +194,12 @@ export type AnalysisDetailRecord = {
    * (`needs_review`), from its memory record; absent or null otherwise.
    */
   reviewMarkedAt?: Date | null;
+  /**
+   * Changes that marked this analysis for review, oldest first: a guide that
+   * superseded an edition it used, or a new version of one of its rules.
+   * Only `getDestinationAnalysis` reads them (one analysis at a time).
+   */
+  changes?: AnalysisChangeRecord[];
   blocks: AnalysisBlockRecord[];
   doubts: AnalysisDoubtRecord[];
 };
