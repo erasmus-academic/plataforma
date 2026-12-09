@@ -1,6 +1,7 @@
 import {
   listCurrentAnalysisEditions,
   listEditionSnapshotsByIds,
+  listPlanCourses,
 } from "@ea/catalog";
 import {
   getDestinationAnalysis,
@@ -151,6 +152,24 @@ export async function getStudentHome(
     ]),
   );
 
+  // A chosen course without a current edition still has its catalogue
+  // title; the home names it when its guide is missing.
+  const originEditions = selectOneCurrentEditionPerCourse(
+    rawOriginEditions,
+    context?.academicYear ?? null,
+  );
+  const withEdition = new Set(originEditions.map((e) => e.courseId));
+  const courseTitles =
+    context?.studyPlanId &&
+    context.originCourseIds.some((id) => !withEdition.has(id))
+      ? new Map(
+          (await listPlanCourses(context.studyPlanId)).map((row) => [
+            row.course.id,
+            row.course.title,
+          ]),
+        )
+      : undefined;
+
   return buildStudentHome({
     now,
     query,
@@ -164,10 +183,8 @@ export async function getStudentHome(
           originCourseIds: context.originCourseIds,
         }
       : null,
-    originEditions: selectOneCurrentEditionPerCourse(
-      rawOriginEditions,
-      context?.academicYear ?? null,
-    ),
+    originEditions,
+    courseTitles,
     interests,
     institutions,
     screening: screening?.destinations ?? [],

@@ -167,6 +167,37 @@ describe("analyses that cannot be compared with today's credits", () => {
       engineHref: "/estudiante/analisis/a-bo",
     });
   });
+
+  it("say which guide is missing when analysing again would not help", () => {
+    const stale = {
+      ...destination("bo", completed({ id: "a-bo" })),
+      totals: { ...totals, comparable: false },
+    };
+    const h = {
+      ...home([stale]),
+      origin: {
+        courses: [
+          {
+            courseId: "ia",
+            editionId: null,
+            code: "IA",
+            title: "Inteligencia Artificial",
+            credits: null,
+            creditsSystem: null,
+          },
+        ],
+        creditsTotal: "0",
+        creditsSystem: null,
+      },
+    };
+    expect(destinationTabs(h)[0]?.metric).toEqual({ kind: "sin_guias" });
+    expect(balanceFor(h)).toEqual({
+      kind: "sin_guias",
+      destination: "Destino bo",
+      courses: ["Inteligencia Artificial"],
+      engineHref: "/estudiante/analisis/a-bo",
+    });
+  });
 });
 
 describe("course segments of the balance (canvas Main)", () => {

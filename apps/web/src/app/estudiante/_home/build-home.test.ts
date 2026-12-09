@@ -538,6 +538,18 @@ describe("student home: destinations, totals and matrix", () => {
     expect(comparable(null)).toBe(false);
   });
 
+  it("titles a chosen course without edition from the public catalogue", () => {
+    const home = buildStudentHome(
+      sources({
+        originEditions: originEditions.filter((e) => e.courseId !== "is"),
+        courseTitles: new Map([["is", "Ingeniería del Software"]]),
+      }),
+    );
+    expect(home.origin?.courses.find((c) => c.courseId === "is")).toMatchObject(
+      { editionId: null, title: "Ingeniería del Software" },
+    );
+  });
+
   it("builds N:M cells with their sibling courses and the special states", () => {
     const row = (courseId: string) =>
       home.matrix.find((r) => r.course.courseId === courseId);
