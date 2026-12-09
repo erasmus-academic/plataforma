@@ -443,43 +443,57 @@ test("student compares studied destinations with viability, unknown metadata kep
     .click();
   await expectPath(page, COMPARISON_PATH);
 
-  // Add the first destination (ready offer + guides) right from the comparison screen.
-  const otherTable = page.getByRole("table", {
-    name: "Otros destinos de tu oferta publicada",
-  });
-  await expect(otherTable).toBeVisible();
-  await otherTable
-    .locator("tr", { hasText: scenario.destReadyName })
-    .getByRole("button", { name: "Añadir a estudio" })
+  // The Explorer (M6-10) lists the whole offer; the bookmark adds the ready
+  // destination to «en estudio» right from its card.
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Explorador de destinos" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", {
+      name: `Añadir ${scenario.destReadyName} a destinos en estudio`,
+    })
     .click();
+  await expect(
+    page.getByRole("button", {
+      name: `Quitar ${scenario.destReadyName} de destinos en estudio`,
+    }),
+  ).toHaveAttribute("aria-pressed", "true");
 
-  const studyTable = page.getByRole("table", { name: "Destinos en estudio" });
-  await expect(studyTable).toBeVisible();
-  await expect(studyTable.getByText(scenario.destReadyName)).toBeVisible();
-  await expect(studyTable.getByText(scenario.destUnknownName)).toBeVisible();
+  // «Solo en estudio» keeps both studied destinations.
+  await page.getByRole("link", { name: "Solo en estudio" }).click();
+  await expect(page).toHaveURL(/filtro=estudio/);
+  const results = page.getByRole("region", { name: /destinos?$/ });
+  await expect(results.getByText(scenario.destReadyName)).toBeVisible();
+  await expect(results.getByText(scenario.destUnknownName)).toBeVisible();
 
   // Fixed recommendation disclaimer and zero forbidden academic endorsement words.
   await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
 
-  // Ready destination row shows viability, sourced deadline, and offer link.
-  const readyRow = studyTable.locator("tr", {
-    hasText: scenario.destReadyName,
-  });
-  await expect(readyRow.getByText("Disponible").first()).toBeVisible();
-  await expect(readyRow.getByText("Plazo de solicitud general")).toBeVisible();
-  await expect(readyRow.getByText("2026-11-01 – 2026-12-20")).toBeVisible();
+  // The ready destination in detail: honest status, sourced deadline.
+  await page
+    .locator("a[data-destination-row]", { hasText: scenario.destReadyName })
+    .click();
+  await expect(page).toHaveURL(/destino=/);
+  const detail = page.getByRole("region", { name: scenario.destReadyName });
+  await expect(detail.getByText("Sin obstáculos conocidos")).toBeVisible();
+  await expect(detail.getByText("Plazo de solicitud general")).toBeVisible();
   await expect(
-    readyRow.getByRole("link", { name: "Ver fuente del plazo" }),
+    detail.getByText("1 de noviembre de 2026 – 20 de diciembre de 2026"),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: /^Ver fuente del plazo/ }),
   ).toHaveAttribute("href", DEADLINE_URL);
 
-  // Unknown-metadata destination stays eligible with explicit "No confirmado", never discarded.
-  const unknownRow = studyTable.locator("tr", {
-    hasText: scenario.destUnknownName,
-  });
-  await expect(unknownRow.getByText("Con datos por confirmar")).toBeVisible();
-  await expect(unknownRow.getByText("No confirmado").first()).toBeVisible();
+  // Unknown metadata stays eligible as «No confirmado», never discarded, and
+  // the student's own note is there.
+  await page
+    .locator("a[data-destination-row]", { hasText: scenario.destUnknownName })
+    .click();
+  const unknown = page.getByRole("region", { name: scenario.destUnknownName });
+  await expect(unknown.getByText("Con datos por confirmar")).toBeVisible();
+  await expect(unknown.getByText("No confirmado").first()).toBeVisible();
   await expect(
-    unknownRow.getByText("Revisar idioma de prácticas antes de decidir."),
+    unknown.getByText("Revisar idioma de prácticas antes de decidir."),
   ).toBeVisible();
 
   const bodyText = (await page.locator("body").textContent()) ?? "";
