@@ -21,7 +21,7 @@ import {
 export const UAM_EPS_OFFER_LEGAL_NOTICE_URL =
   "https://www.uam.es/uam/aviso-legal";
 
-export const UAM_EPS_OFFER_NORMALIZER_VERSION = "uam-eps-offer-xlsx-norm@1.0.0";
+export const UAM_EPS_OFFER_NORMALIZER_VERSION = "uam-eps-offer-xlsx-norm@1.1.0";
 
 /**
  * Deterministic extraction profile for the public UAM EPS offer XLSX (`FU-11`).
