@@ -12,7 +12,11 @@ import {
   buildValueIndicatorsJobPayload,
   mobilityValueIndicatorsReportJob,
 } from "@ea/mobility";
-import { sourcePurgeOriginalsJob, UAM_CONNECTOR_ID } from "@ea/sources";
+import {
+  sourcePurgeOriginalsJob,
+  UAM_CONNECTOR_ID,
+  UAM_EPS_OFFER_CONNECTOR_ID,
+} from "@ea/sources";
 import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
 import { parseWorkerArgs } from "./options.ts";
@@ -129,10 +133,14 @@ async function run(): Promise<void> {
           const failureEvent =
             target.connector === UAM_CONNECTOR_ID
               ? "sources.uam_batch.sync_failed"
-              : "sources.urjc_batch.sync_failed";
+              : target.connector === UAM_EPS_OFFER_CONNECTOR_ID
+                ? "sources.uam_offer.sync_failed"
+                : "sources.urjc_batch.sync_failed";
           log("error", failureEvent, {
             connector: target.connector,
-            planCode: target.planCode,
+            ...(target.connector === UAM_EPS_OFFER_CONNECTOR_ID
+              ? { sheetName: target.sheetName }
+              : { planCode: target.planCode }),
             academicYear: target.academicYear,
             error: error instanceof Error ? error.name : "unknown",
           });
@@ -150,10 +158,14 @@ async function run(): Promise<void> {
         const failureEvent =
           item.target.connector === UAM_CONNECTOR_ID
             ? "sources.uam_batch.verify_failed"
-            : "sources.urjc_batch.verify_failed";
+            : item.target.connector === UAM_EPS_OFFER_CONNECTOR_ID
+              ? "sources.uam_offer.verify_failed"
+              : "sources.urjc_batch.verify_failed";
         log("error", failureEvent, {
           connector: item.target.connector,
-          planCode: item.target.planCode,
+          ...(item.target.connector === UAM_EPS_OFFER_CONNECTOR_ID
+            ? { sheetName: item.target.sheetName }
+            : { planCode: item.target.planCode }),
           academicYear: item.target.academicYear,
           error: error instanceof Error ? error.name : "unknown",
         });
