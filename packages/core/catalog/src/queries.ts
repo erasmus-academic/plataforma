@@ -400,3 +400,287 @@ export async function listCurrentAnalysisEditions(
     };
   });
 }
+
+export type OriginCatalogCourse = {
+  courseId: string;
+  editionId: string;
+  code: string;
+  title: string;
+  yearOfStudy: number | null;
+  character: string | null;
+  academicYear: string;
+  creditsValue: string;
+  creditsSystem: string;
+  periodRaw: string | null;
+  periodNormalized: Period;
+  languages: string[];
+  sourceUrl: string | null;
+  capturedAt: Date | null;
+};
+
+export type CourseSummaryRecord = {
+  courseId: string;
+  code: string;
+  title: string;
+  creditsValue: string | null;
+  creditsSystem: string | null;
+};
+
+function pickOneCurrentEditionByCourse<
+  T extends { courseId: string; academicYear: string },
+>(rows: readonly T[], preferredAcademicYear?: string | null): Map<string, T> {
+  const chosen = new Map<string, T>();
+  for (const row of rows) {
+    const current = chosen.get(row.courseId);
+    if (!current) {
+      chosen.set(row.courseId, row);
+      continue;
+    }
+    if (
+      preferredAcademicYear &&
+      row.academicYear === preferredAcademicYear &&
+      current.academicYear !== preferredAcademicYear
+    ) {
+      chosen.set(row.courseId, row);
+    }
+  }
+  return chosen;
+}
+
+/**
+ * Lists origin courses accredited to one or more study plans of the student's
+ * degree (`catalog.plan_course`) that also have a current published edition
+ * (`isCurrentEdition`), enriched with public guide provenance. Never falls back
+ * to institution-wide courses when no plan-course association exists (M6-13).
+ */
+export async function listOriginCatalogCoursesForStudyPlans(
+  filter: {
+    institutionId: string;
+    studyPlanIds: readonly string[];
+    academicYear?: string | null;
+  },
+  executor: Db | DbTransaction = getDb(),
+): Promise<OriginCatalogCourse[]> {
+  const uniquePlanIds = [...new Set(filter.studyPlanIds)];
+  if (uniquePlanIds.length === 0) return [];
+
+  const planRows = await executor
+    .select({
+      courseId: course.id,
+      code: course.code,
+      title: course.title,
+      yearOfStudy: planCourse.yearOfStudy,
+      character: planCourse.character,
+    })
+    .from(planCourse)
+    .innerJoin(course, eq(planCourse.courseId, course.id))
+    .where(
+      and(
+        eq(course.institutionId, filter.institutionId),
+        inArray(planCourse.studyPlanId, uniquePlanIds),
+      ),
+    );
+  if (planRows.length === 0) return [];
+
+  // Deduplicate courses across multiple plans of the same degree without
+  // guessing ambiguous yearOfStudy or character values.
+  const planMeta = new Map<
+    string,
+    {
+      code: string;
+      title: string;
+      years: Set<number>;
+      characters: Set<string>;
+    }
+  >();
+  for (const row of planRows) {
+    let entry = planMeta.get(row.courseId);
+    if (!entry) {
+      entry = {
+        code: row.code,
+        title: row.title,
+        years: new Set(),
+        characters: new Set(),
+      };
+      planMeta.set(row.courseId, entry);
+    }
+    if (row.yearOfStudy !== null) entry.years.add(row.yearOfStudy);
+    if (row.character !== null && row.character.trim().length > 0) {
+      entry.characters.add(row.character.trim());
+    }
+  }
+
+  const courseIds = [...planMeta.keys()];
+  const editionRows = await executor
+    .select({
+      editionId: courseEdition.id,
+      courseId: courseEdition.courseId,
+      academicYear: courseEdition.academicYear,
+      creditsValue: courseEdition.creditsValue,
+      creditsSystem: courseEdition.creditsSystem,
+      periodRaw: courseEdition.periodRaw,
+      periodNormalized: courseEdition.periodNormalized,
+      languages: courseEdition.languages,
+      extractionId: courseEdition.extractionId,
+    })
+    .from(courseEdition)
+    .where(
+      and(
+        inArray(courseEdition.courseId, courseIds),
+        isCurrentEdition(executor),
+      ),
+    )
+    .orderBy(
+      asc(courseEdition.courseId),
+      desc(courseEdition.academicYear),
+      desc(courseEdition.id),
+    );
+  if (editionRows.length === 0) return [];
+
+  const selectedByCourse = pickOneCurrentEditionByCourse(
+    editionRows,
+    filter.academicYear,
+  );
+  const origins = await listPublicGuideOrigins(
+    [...new Set([...selectedByCourse.values()].map((e) => e.extractionId))],
+    executor,
+  );
+
+  const items: OriginCatalogCourse[] = [];
+  for (const [courseId, edition] of selectedByCourse) {
+    const meta = planMeta.get(courseId);
+    if (!meta) continue;
+    const origin = origins.get(edition.extractionId);
+    const yearOfStudy =
+      meta.years.size === 1 ? ([...meta.years][0] ?? null) : null;
+    const character =
+      meta.characters.size === 1 ? ([...meta.characters][0] ?? null) : null;
+    items.push({
+      courseId,
+      editionId: edition.editionId,
+      code: meta.code,
+      title: origin?.title ?? meta.title,
+      yearOfStudy,
+      character,
+      academicYear: edition.academicYear,
+      creditsValue: edition.creditsValue,
+      creditsSystem: edition.creditsSystem,
+      periodRaw: edition.periodRaw,
+      periodNormalized: edition.periodNormalized,
+      languages: [...edition.languages],
+      sourceUrl: origin?.sourceUrl ?? null,
+      capturedAt: origin?.capturedAt ?? null,
+    });
+  }
+
+  items.sort((left, right) => {
+    const leftYear = left.yearOfStudy ?? Number.MAX_SAFE_INTEGER;
+    const rightYear = right.yearOfStudy ?? Number.MAX_SAFE_INTEGER;
+    return (
+      leftYear - rightYear ||
+      left.code.localeCompare(right.code, "es") ||
+      left.courseId.localeCompare(right.courseId)
+    );
+  });
+
+  return items;
+}
+
+/**
+ * Verifies that every unique course ID in `courseIds` belongs to `institutionId`,
+ * is associated with at least one study plan in `studyPlanIds` (`plan_course`),
+ * and has a current published edition (`isCurrentEdition`).
+ */
+export async function verifyCoursesAccreditedForStudyPlans(
+  institutionId: string,
+  studyPlanIds: readonly string[],
+  courseIds: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+): Promise<boolean> {
+  const uniqueCourseIds = [...new Set(courseIds)];
+  if (uniqueCourseIds.length === 0) return true;
+  const uniquePlanIds = [...new Set(studyPlanIds)];
+  if (uniquePlanIds.length === 0) return false;
+
+  const rows = await executor
+    .selectDistinct({ courseId: course.id })
+    .from(course)
+    .innerJoin(planCourse, eq(planCourse.courseId, course.id))
+    .innerJoin(courseEdition, eq(courseEdition.courseId, course.id))
+    .where(
+      and(
+        eq(course.institutionId, institutionId),
+        inArray(planCourse.studyPlanId, uniquePlanIds),
+        inArray(course.id, uniqueCourseIds),
+        isCurrentEdition(executor),
+      ),
+    );
+  return rows.length === uniqueCourseIds.length;
+}
+
+/**
+ * Returns real identity (code, title) and optional current published credits
+ * for specific course IDs of an institution. Used to preserve and display
+ * previously selected courses that are no longer in the degree/plan's current
+ * published catalog without inventing missing fields.
+ */
+export async function listCourseSummariesByIds(
+  institutionId: string,
+  courseIds: readonly string[],
+  academicYear?: string | null,
+  executor: Db | DbTransaction = getDb(),
+): Promise<CourseSummaryRecord[]> {
+  const uniqueIds = [...new Set(courseIds)];
+  if (uniqueIds.length === 0) return [];
+
+  const courseRows = await executor
+    .select({
+      courseId: course.id,
+      code: course.code,
+      title: course.title,
+    })
+    .from(course)
+    .where(
+      and(
+        eq(course.institutionId, institutionId),
+        inArray(course.id, uniqueIds),
+      ),
+    )
+    .orderBy(asc(course.code), asc(course.id));
+  if (courseRows.length === 0) return [];
+
+  const editionRows = await executor
+    .select({
+      courseId: courseEdition.courseId,
+      academicYear: courseEdition.academicYear,
+      creditsValue: courseEdition.creditsValue,
+      creditsSystem: courseEdition.creditsSystem,
+    })
+    .from(courseEdition)
+    .where(
+      and(
+        inArray(
+          courseEdition.courseId,
+          courseRows.map((row) => row.courseId),
+        ),
+        isCurrentEdition(executor),
+      ),
+    )
+    .orderBy(
+      asc(courseEdition.courseId),
+      desc(courseEdition.academicYear),
+      desc(courseEdition.id),
+    );
+  const editions = pickOneCurrentEditionByCourse(editionRows, academicYear);
+
+  return courseRows.map((row) => {
+    const edition = editions.get(row.courseId);
+    return {
+      courseId: row.courseId,
+      code: row.code,
+      title: row.title,
+      creditsValue: edition?.creditsValue ?? null,
+      creditsSystem: edition?.creditsSystem ?? null,
+    };
+  });
+}
