@@ -3,6 +3,7 @@ import {
   deleteStudentContext,
   getStudentContext,
   saveStudentContext,
+  saveStudentOriginCourses,
 } from "@ea/mobility";
 
 const PRIVATE_HEADERS = {
@@ -23,7 +24,8 @@ function statusForError(
     | "forbidden"
     | "mfa_required"
     | "invalid"
-    | "reference",
+    | "reference"
+    | "conflict",
 ): number {
   switch (error) {
     case "unauthenticated":
@@ -34,6 +36,8 @@ function statusForError(
     case "invalid":
     case "reference":
       return 400;
+    case "conflict":
+      return 409;
   }
 }
 
@@ -74,6 +78,28 @@ export async function PUT(
   }
   return Response.json(
     { context: result.context, created: result.created },
+    { status: 200, headers: PRIVATE_HEADERS },
+  );
+}
+
+export async function PATCH(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  const actor = await getActor(request.headers);
+  const { contextId } = await context.params;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("invalid", 400);
+  }
+  const result = await saveStudentOriginCourses(actor, body, { contextId });
+  if (!result.ok) {
+    return jsonError(result.error, statusForError(result.error));
+  }
+  return Response.json(
+    { context: result.context },
     { status: 200, headers: PRIVATE_HEADERS },
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { requireAccess } from "../../lib/access";
 import { getStudentHome } from "./_home/get-student-home";
 import { HomeAlerts } from "./_home/home-alerts";
@@ -9,6 +10,7 @@ import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
 import { HomeInteractions } from "./_home/home-interactions";
 import { HomeMatrix } from "./_home/home-matrix";
+import { HomeOnboarding } from "./_home/home-onboarding";
 import { HomeNotice, HomeProposal } from "./_home/home-proposal";
 import { HomeSkeleton } from "./_home/home-skeleton";
 import { HomeStart } from "./_home/home-start";
@@ -36,6 +38,8 @@ function single(value: string | string[] | undefined): string | null {
 type Query = Promise<{
   destino?: string | string[];
   asignatura?: string | string[];
+  perfil?: string | string[];
+  asignaturas?: string | string[];
 }>;
 
 type SignedInActor = Awaited<ReturnType<typeof requireAccess>>;
@@ -49,22 +53,51 @@ async function HomeContent({
 }) {
   const query = await searchParams;
   const now = new Date();
-  const home = await getStudentHome(
-    actor,
-    {
-      destinationId: single(query.destino),
-      courseId: single(query.asignatura),
-    },
-    now,
-  );
+  const [home, tOnboarding] = await Promise.all([
+    getStudentHome(
+      actor,
+      {
+        destinationId: single(query.destino),
+        courseId: single(query.asignatura),
+      },
+      now,
+    ),
+    getTranslations("StudentHomeOnboarding"),
+  ]);
+  const onboarding =
+    home.state === "sin_contexto" ||
+    home.state === "sin_asignaturas" ||
+    home.state === "sin_destinos";
+  const coursesParam = single(query.asignaturas);
+  const coursesSaved = coursesParam === "guardadas";
+  const coursesCleared = coursesParam === "vaciadas";
   return (
     <HomeInteractions>
-      <HomeHero home={home} now={now} />
-      <HomeAlerts home={home} />
-      <HomeStart home={home} />
-      <HomeDestinations home={home} now={now} />
-      <HomeMatrix home={home} now={now} />
-      <HomeProposal home={home} />
+      {onboarding ? (
+        <HomeOnboarding
+          home={home}
+          profileSaved={single(query.perfil) === "guardado"}
+          coursesSaved={coursesSaved}
+          coursesCleared={coursesCleared}
+        />
+      ) : (
+        <>
+          {coursesSaved ? (
+            <Alert role="status">
+              <AlertTitle>{tOnboarding("coursesSavedHeading")}</AlertTitle>
+              <AlertDescription>
+                {tOnboarding("coursesSavedBody")}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <HomeHero home={home} now={now} />
+          <HomeAlerts home={home} />
+          <HomeStart home={home} />
+          <HomeDestinations home={home} now={now} />
+          <HomeMatrix home={home} now={now} />
+          <HomeProposal home={home} />
+        </>
+      )}
       <HomeNotice />
       <HomeAnalysisWatcher watched={watchedAnalyses(home)} />
       <HomeCommands home={home} />

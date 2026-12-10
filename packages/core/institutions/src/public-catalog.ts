@@ -1,4 +1,4 @@
-import { getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { and, asc, eq, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { degree, institution, studyPlan } from "./schema.ts";
@@ -78,4 +78,38 @@ export async function getPublicDegree(institutionId: string, degreeId: string) {
     )
     .orderBy(asc(studyPlan.code), asc(studyPlan.id));
   return { ...record, plans };
+}
+
+/**
+ * Returns the IDs of current (non-superseded) study plans belonging to
+ * `(institutionId, degreeId)`. Returns `[]` if the degree does not exist
+ * under that institution or has no curated study plans yet.
+ */
+export async function listCurrentStudyPlanIdsForDegree(
+  institutionId: string,
+  degreeId: string,
+  executor: Db | DbTransaction = getDb(),
+): Promise<string[]> {
+  if (![institutionId, degreeId].every((id) => entryId.safeParse(id).success)) {
+    return [];
+  }
+  const successor = alias(studyPlan, "successor");
+  const rows = await executor
+    .select({ id: studyPlan.id })
+    .from(studyPlan)
+    .innerJoin(degree, eq(studyPlan.degreeId, degree.id))
+    .where(
+      and(
+        eq(degree.id, degreeId),
+        eq(degree.institutionId, institutionId),
+        notExists(
+          executor
+            .select({ id: successor.id })
+            .from(successor)
+            .where(eq(successor.previousId, studyPlan.id)),
+        ),
+      ),
+    )
+    .orderBy(asc(studyPlan.code), asc(studyPlan.id));
+  return rows.map((row) => row.id);
 }

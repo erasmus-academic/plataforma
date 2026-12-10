@@ -1,6 +1,8 @@
+import { listCurrentAnalysisEditions } from "@ea/catalog";
 import {
   listDestinationAnalyses,
   screenDestinationsForStudent,
+  selectOneCurrentEditionPerCourse,
 } from "@ea/engine";
 import { getPublicDegree, listInstitutionsByIds } from "@ea/institutions";
 import { getStudentContext, listDestinationInterests } from "@ea/mobility";
@@ -10,7 +12,12 @@ import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../../lib/access";
 import { HomeNotice } from "../_home/home-proposal";
 import { provenTotalsFor } from "../analisis/_motor/proven-totals";
-import { explorerView, parseExplorerQuery } from "./_explorer/explorer";
+import {
+  explorerContextSummary,
+  explorerView,
+  parseExplorerQuery,
+} from "./_explorer/explorer";
+import { ExplorerCommands } from "./_explorer/explorer-commands";
 import { ExplorerViewSection } from "./_explorer/explorer-view";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -85,13 +92,31 @@ export default async function StudentExplorerPage({
     .map((i) => i.destinationInstitutionId)
     .filter((id) => !screened.has(id));
 
-  const [extraInstitutions, totals, degree] = await Promise.all([
-    missing.length ? listInstitutionsByIds(missing) : Promise.resolve([]),
-    provenTotalsFor(actor, analyses, context),
-    getPublicDegree(context.institutionId, context.degreeId),
-  ]);
+  const [extraInstitutions, totals, degree, rawOriginEditions] =
+    await Promise.all([
+      missing.length ? listInstitutionsByIds(missing) : Promise.resolve([]),
+      provenTotalsFor(actor, analyses, context),
+      getPublicDegree(context.institutionId, context.degreeId),
+      context.originCourseIds.length > 0
+        ? listCurrentAnalysisEditions({
+            institutionId: context.institutionId,
+            courseIds: context.originCourseIds,
+          })
+        : Promise.resolve([]),
+    ]);
+  const originEditions = selectOneCurrentEditionPerCourse(
+    rawOriginEditions,
+    context.academicYear,
+  );
+  const summary = explorerContextSummary({
+    degree: degree?.name ?? null,
+    period: context.period,
+    originCourseIds: context.originCourseIds,
+    originEditions,
+  });
 
-  const view = explorerView({
+  const query = parseExplorerQuery(params);
+  const input = {
     screening,
     interests: interests.map((i) => ({
       id: i.id,
@@ -103,17 +128,20 @@ export default async function StudentExplorerPage({
     extraInstitutions,
     analyses,
     totals,
-    query: parseExplorerQuery(params),
+    query,
     path: PATH,
+  };
+  const view = explorerView(input);
+  // The palette finds any destination of the offer, whatever the filters.
+  const all = explorerView({
+    ...input,
+    query: { ...query, q: "", filters: [], selected: null },
   });
 
   return (
     <div className="flex flex-col gap-7">
-      <ExplorerViewSection
-        view={view}
-        path={PATH}
-        degree={degree?.name ?? null}
-      />
+      <ExplorerViewSection view={view} path={PATH} summary={summary} />
+      <ExplorerCommands all={all} path={PATH} />
       <HomeNotice />
     </div>
   );

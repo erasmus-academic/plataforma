@@ -17,6 +17,12 @@ import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
 import { parseWorkerArgs } from "./options.ts";
 import { createShutdownHandler } from "./shutdown.ts";
+import {
+  parseSourceSyncTargets,
+  type SyncedSourceTarget,
+  syncConfiguredSourceTargets,
+  verifyConfiguredSourceTargets,
+} from "./uam-pilot-batch.ts";
 
 const WATCH_INTERVAL_MS = 5_000;
 
@@ -101,7 +107,35 @@ async function run(): Promise<void> {
     log("info", "mobility.value_indicators_report queued", {
       jobId: indicators.enqueued ? indicators.jobId : null,
     });
+
+    let syncedSourceTargets: SyncedSourceTarget[] = [];
+    const rawSyncTargets = process.env.SOURCE_SYNC_TARGETS;
+    if (rawSyncTargets && rawSyncTargets.trim().length > 0) {
+      try {
+        const targets = parseSourceSyncTargets(rawSyncTargets);
+        syncedSourceTargets = await syncConfiguredSourceTargets(targets, {
+          log,
+        });
+      } catch (error) {
+        reporter?.capture(error);
+        log("error", "sources.uam_batch.sync_failed", {
+          error: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }
+
     await drainOnce();
+
+    if (syncedSourceTargets.length > 0) {
+      try {
+        await verifyConfiguredSourceTargets(syncedSourceTargets, { log });
+      } catch (error) {
+        reporter?.capture(error);
+        log("error", "sources.uam_batch.verify_failed", {
+          error: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }
     return;
   }
   while (!stopping.signal.aborted) {

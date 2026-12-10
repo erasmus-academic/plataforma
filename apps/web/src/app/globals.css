@@ -854,3 +854,169 @@ html:has(.home-sheet[open]) {
     transition: none;
   }
 }
+
+/*
+ * Student profile onboarding (M6-12, #220): gentle stage entrance that respects
+ * prefers-reduced-motion, plus native confirmation modal styled with MA-03 tokens.
+ */
+@keyframes profile-stage-appear {
+  from {
+    opacity: 0.65;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile-stage-enter {
+    animation: profile-stage-appear 180ms ease-out;
+  }
+}
+
+.profile-confirm-dialog {
+  max-width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  padding: 24px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.profile-confirm-dialog::backdrop {
+  background: rgb(22 22 24 / 0.55);
+}
+
+/*
+ * Student origin course selector (M6-13, #221): bounded-height catalog panel
+ * with independent vertical scrolling, high-visibility search box, MA-03 tokens
+ * in both light and dark modes, and sticky mobile summary bar.
+ */
+.courses-panel {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: clamp(440px, calc(100dvh - 300px), 540px);
+  overflow: hidden;
+}
+
+.courses-panel--empty {
+  display: block;
+  height: auto;
+  overflow: visible;
+}
+
+.courses-summary {
+  max-height: clamp(440px, calc(100dvh - 300px), 540px);
+}
+
+.courses-searchbox {
+  border: 1.5px solid var(--accent-text);
+  background: var(--surface);
+}
+
+.courses-searchbox:focus-within {
+  box-shadow: 0 0 0 4px var(--burgundy-soft);
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.courses-searchbox input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.courses-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--border-control) var(--background);
+}
+
+.courses-scroller:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+
+.courses-row {
+  border-left: 3px solid transparent;
+  transition: background-color 120ms ease;
+}
+
+.courses-row:hover {
+  background: var(--stone);
+}
+
+.courses-row:has(input:checked) {
+  border-left-color: var(--accent-text);
+  background: var(--burgundy-soft);
+}
+
+.courses-row:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+.courses-row:has(input:checked) .courses-credits-pill {
+  background: var(--surface);
+}
+
+.courses-seg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 37px;
+  min-height: 30px;
+  padding: 3px 8px;
+  cursor: pointer;
+  border-radius: 5px;
+  color: var(--ink-muted);
+}
+
+.courses-seg:has(:checked) {
+  background: var(--burgundy);
+  color: var(--on-burgundy);
+}
+
+.courses-seg:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.courses-mark {
+  background: var(--status-conditional-bg);
+  color: var(--foreground);
+  border-radius: 2px;
+  padding-inline: 1px;
+}
+
+.courses-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: 85dvh;
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--border-control);
+  border-radius: 14px;
+  padding: 24px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.courses-dialog::backdrop {
+  background: rgb(22 22 24 / 0.55);
+}
+
+@media (max-width: 767px) {
+  .courses-panel:not(.courses-panel--empty) {
+    height: clamp(325px, calc(100dvh - 300px), 440px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .courses-row {
+    transition: none;
+  }
+}

@@ -182,11 +182,17 @@ export function nextStepView(home: StudentHome): NextStepView {
 
   switch (step.rule) {
     case "completar_contexto":
-    case "elegir_asignaturas":
       return {
         rule: step.rule,
         values: {},
         primary: { kind: "internal", href: "/estudiante/contexto" },
+        primaryLabel: step.rule,
+      };
+    case "elegir_asignaturas":
+      return {
+        rule: step.rule,
+        values: {},
+        primary: { kind: "internal", href: "/estudiante/asignaturas" },
         primaryLabel: step.rule,
       };
     case "anadir_destinos":

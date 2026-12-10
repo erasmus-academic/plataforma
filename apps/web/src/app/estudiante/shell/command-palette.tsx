@@ -18,7 +18,11 @@ import {
 import { cn } from "../../../lib/utils";
 import { requestEvidenceReveal } from "../_home/reveal";
 import { type Command, type CommandGroup, searchCommands } from "./commands";
-import { STUDENT_CONTEXT_PATH, STUDENT_NAV } from "./navigation";
+import {
+  STUDENT_CONTEXT_PATH,
+  STUDENT_COURSES_PATH,
+  STUDENT_NAV,
+} from "./navigation";
 
 /**
  * Command palette of the student area (M6-07, #168): ⌘K or Ctrl+K, or the
@@ -150,6 +154,14 @@ function CommandDialog({
         group: "secciones",
         label: t("context"),
         href: STUDENT_CONTEXT_PATH,
+        keywords: t("contextKeywords").split(" "),
+      },
+      {
+        id: "nav:courses",
+        group: "secciones",
+        label: t("coursesSection"),
+        href: STUDENT_COURSES_PATH,
+        keywords: t("coursesSectionKeywords").split(" "),
       },
       {
         id: "nav:security",

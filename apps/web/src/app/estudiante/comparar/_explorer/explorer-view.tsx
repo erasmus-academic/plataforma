@@ -2,17 +2,26 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { publicSourceLink } from "../../../equipo/source-link";
 import { formatCredits } from "../../_home/hero";
+import { HomeInteractions } from "../../_home/home-interactions";
+import { EvidenceRegion } from "../../_home/matrix-keyboard";
 import { STATUS_TEXT, StatusIcon } from "../../_home/status-icon";
+import {
+  BlockList,
+  DETAIL_HEADING_ID,
+  DetailFocus,
+} from "../../analisis/_motor/block-list-keys";
 import { ReanalyzeButton } from "../../analisis/_motor/reanalyze-button";
 import { DestinationInterestToggle } from "../destination-interest-toggle";
 import {
   EXPLORER_FILTERS,
   EXPLORER_SORTS,
+  type ExplorerContextSummary,
   type ExplorerRow,
   type ExplorerStatus,
   type ExplorerView,
   explorerHref,
 } from "./explorer";
+import { ExplorerSearchForm } from "./explorer-search";
 
 /**
  * The Explorer (M6-10, blocks 1–2; canvas Explorador): search, filters and
@@ -105,7 +114,7 @@ async function Card({ row }: { row: ExplorerRow }) {
   ].filter(Boolean);
   return (
     <li
-      className={`flex items-start gap-1 rounded-[14px] border bg-surface py-3 pr-4 pl-1.5 ${row.selected ? "border-burgundy shadow-[inset_3px_0_0_var(--color-burgundy)]" : ""}`}
+      className={`scroll-my-2 flex items-start gap-1 rounded-[12px] border py-3 pr-4 pl-1.5 ${row.selected ? "border-burgundy bg-background shadow-[inset_3px_0_0_var(--color-burgundy)]" : "bg-surface"}`}
     >
       <DestinationInterestToggle
         destinationInstitutionId={row.id}
@@ -118,6 +127,9 @@ async function Card({ row }: { row: ExplorerRow }) {
         href={row.href}
         scroll={false}
         data-destination-row=""
+        data-block-row=""
+        data-select=""
+        data-sheet=""
         aria-current={row.selected ? "true" : undefined}
         className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-md py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
@@ -166,17 +178,15 @@ async function Detail({ row }: { row: ExplorerRow }) {
   const te = await getTranslations("StudentHomeEvidence");
   const a = row.analysis;
   return (
-    <section
-      aria-labelledby="destino-detalle"
-      className="flex flex-col gap-4 rounded-[14px] border bg-surface p-5"
-    >
+    <>
       <div className="flex flex-col gap-1">
         <span className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
           {t("selected")}
         </span>
         <h2
-          id="destino-detalle"
-          className="font-serif text-[22px] leading-[1.2] font-semibold text-foreground"
+          id={DETAIL_HEADING_ID}
+          tabIndex={-1}
+          className="scroll-mt-6 font-serif text-[22px] leading-[1.2] font-semibold text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {row.name}
         </h2>
@@ -250,6 +260,7 @@ async function Detail({ row }: { row: ExplorerRow }) {
                 {t("candidates", { total: row.candidates.total })}
                 {row.candidates.total > 0
                   ? ` (${t("candidatesSplit", {
+                      total: row.candidates.total,
                       confirmed: row.candidates.confirmed,
                       unconfirmed: row.candidates.unconfirmed,
                     })})`
@@ -325,7 +336,10 @@ async function Detail({ row }: { row: ExplorerRow }) {
                     {t("offer", {
                       programme: o.programme,
                       call: o.call,
-                      year: o.academicYear,
+                      // «2026-27» → « (2026/27)», unless the call already says it.
+                      year: o.call.includes(o.academicYear.replace("-", "/"))
+                        ? ""
+                        : ` (${o.academicYear.replace("-", "/")})`,
                       places: o.places,
                     })}
                   </span>
@@ -420,18 +434,18 @@ async function Detail({ row }: { row: ExplorerRow }) {
           interestId={row.interestId}
         />
       </div>
-    </section>
+    </>
   );
 }
 
 export async function ExplorerViewSection({
   view,
   path,
-  degree,
+  summary,
 }: {
   view: ExplorerView;
   path: string;
-  degree: string | null;
+  summary: ExplorerContextSummary;
 }) {
   const t = await getTranslations("StudentExplorer");
   const q = view.query;
@@ -442,15 +456,22 @@ export async function ExplorerViewSection({
         : [...q.filters, f],
       selected: null,
     });
+  const clearSearchHref = explorerHref(path, q, { q: "", selected: null });
+  const showAllFromStudyHref = explorerHref(path, q, {
+    filters: q.filters.filter((f) => f !== "estudio"),
+    selected: null,
+  });
+
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-2.5">
+      <header className="flex flex-col gap-3">
         <p className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
           {t("route", {
+            hasYear: view.academicYear ? "yes" : "no",
             year: view.academicYear?.replace("-", "/") ?? "",
             count: view.offered,
-            degree: degree ?? "",
-            hasDegree: degree ? "yes" : "no",
+            degree: summary.degree ?? "",
+            hasDegree: summary.degree ? "yes" : "no",
           })}
         </p>
         <h1 className="font-serif text-[clamp(30px,3.2vw,42px)] leading-[1.12] font-semibold text-balance text-foreground">
@@ -459,70 +480,109 @@ export async function ExplorerViewSection({
         <p className="max-w-[62ch] text-[15px] text-pretty text-ink-2">
           {t("lede")}
         </p>
+        <section
+          aria-label={t("contextSummaryLabel")}
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-[10px] border bg-surface px-3.5 py-2.5 text-[13.5px] text-ink-2"
+        >
+          {summary.degree ? (
+            <>
+              <span className="font-medium text-foreground">
+                {summary.degree}
+              </span>
+              <span aria-hidden="true" className="text-muted-foreground">
+                ·
+              </span>
+            </>
+          ) : null}
+          <span>{t("period", { value: summary.period })}</span>
+          <span aria-hidden="true" className="text-muted-foreground">
+            ·
+          </span>
+          <span>
+            {summary.courseCount === 0
+              ? t("selectionEmpty")
+              : summary.credits
+                ? t("selectionWithCredits", {
+                    count: summary.courseCount,
+                    credits: formatCredits(summary.credits.total),
+                    system: summary.credits.system,
+                  })
+                : t("selectionCountOnly", { count: summary.courseCount })}
+          </span>
+          {summary.missingGuides > 0 ? (
+            <>
+              <span aria-hidden="true" className="text-muted-foreground">
+                ·
+              </span>
+              <span className="text-status-conditional">
+                {t("selectionMissingGuides", { count: summary.missingGuides })}
+              </span>
+            </>
+          ) : null}
+          <Link
+            href="/estudiante/asignaturas"
+            className={`${linkClass} ml-auto py-0.5`}
+          >
+            {summary.courseCount === 0
+              ? t("chooseSelectionLink")
+              : t("editSelectionLink")}
+          </Link>
+        </section>
       </header>
 
-      <div className="flex flex-col gap-3">
-        <form
-          method="get"
-          action={path}
-          aria-label={t("searchLabel")}
-          className="flex max-w-xl gap-2"
-        >
-          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] border bg-surface px-3 focus-within:outline-2 focus-within:outline-ring">
-            <span className="sr-only">{t("searchLabel")}</span>
-            <input
-              type="search"
-              name="q"
-              defaultValue={q.q}
-              placeholder={t("searchPlaceholder")}
-              className="min-h-10 min-w-0 flex-1 bg-transparent text-sm outline-none"
-            />
-          </label>
-          {q.filters.length ? (
-            <input type="hidden" name="filtro" value={q.filters.join(",")} />
-          ) : null}
-          {q.sort !== "recomendados" ? (
-            <input type="hidden" name="orden" value={q.sort} />
-          ) : null}
-          <button
-            type="submit"
-            className="min-h-10 rounded-[10px] border bg-surface px-4 text-sm font-medium hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {t("searchSubmit")}
-          </button>
-        </form>
-        <nav aria-label={t("filtersLabel")}>
-          <ul className="flex gap-2 overflow-x-auto pb-1">
-            {EXPLORER_FILTERS.map((f) => {
-              const on = q.filters.includes(f);
-              return (
-                <li key={f} className="shrink-0">
-                  <Link
-                    href={toggle(f)}
-                    scroll={false}
-                    className={`${chip} ${on ? "border-burgundy bg-burgundy text-on-burgundy" : "bg-surface text-ink-2 hover:text-foreground"}`}
-                  >
-                    {on ? (
-                      <span className="sr-only">{t("filterOn")} </span>
-                    ) : null}
-                    {t("filter", { value: f })}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      </div>
-
-      <div className="flex flex-wrap items-start gap-7">
+      <HomeInteractions className="flex flex-wrap items-start gap-7">
         <section
           aria-labelledby="resultados"
-          className="flex min-w-0 flex-[999_1_520px] flex-col gap-3"
+          className="flex min-w-0 flex-[999_1_520px] flex-col overflow-hidden rounded-[14px] border bg-surface"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex flex-col gap-3 border-b bg-surface p-4 sm:p-5">
+            <ExplorerSearchForm
+              path={path}
+              q={q.q}
+              filters={q.filters}
+              sort={q.sort}
+              clearHref={clearSearchHref}
+              label={t("searchLabel")}
+              placeholder={t("searchPlaceholder")}
+              submitLabel={t("searchSubmit")}
+              clearLabel={t("searchClear")}
+              shortcutHint={t("searchShortcut")}
+            />
+            <nav aria-label={t("filtersLabel")}>
+              <ul className="flex gap-2 overflow-x-auto pb-0.5">
+                {EXPLORER_FILTERS.map((f) => {
+                  const on = q.filters.includes(f);
+                  const baseLabel = t("filter", { value: f });
+                  const label =
+                    f === "estudio" && view.studyCount > 0
+                      ? t("filterStudyCount", {
+                          label: baseLabel,
+                          count: view.studyCount,
+                        })
+                      : baseLabel;
+                  return (
+                    <li key={f} className="shrink-0">
+                      <Link
+                        href={toggle(f)}
+                        scroll={false}
+                        className={`${chip} ${on ? "border-burgundy bg-burgundy text-on-burgundy" : "bg-background text-ink-2 hover:text-foreground"}`}
+                      >
+                        {on ? (
+                          <span className="sr-only">{t("filterOn")} </span>
+                        ) : null}
+                        {label}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-stone px-4 py-2.5 sm:px-5">
             <h2
               id="resultados"
-              className="font-serif text-[20px] font-semibold text-foreground"
+              className="font-serif text-[18px] font-semibold text-foreground"
             >
               {t("count", { count: view.rows.length })}
             </h2>
@@ -537,34 +597,89 @@ export async function ExplorerViewSection({
                   href={explorerHref(path, q, { sort: s, selected: null })}
                   scroll={false}
                   aria-current={q.sort === s ? "true" : undefined}
-                  className="rounded-md px-2 py-1 text-ink-2 hover:text-foreground aria-[current=true]:bg-stone aria-[current=true]:font-medium aria-[current=true]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="rounded-md px-2 py-1 text-ink-2 hover:text-foreground aria-[current=true]:bg-surface aria-[current=true]:font-medium aria-[current=true]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   {t("sort", { value: s })}
                 </Link>
               ))}
             </nav>
           </div>
+
           {view.rows.length ? (
-            <ul className="flex flex-col gap-2.5">
-              {view.rows.map((row) => (
-                <Card key={row.id} row={row} />
-              ))}
-            </ul>
+            <div
+              data-explorer-list=""
+              className="max-h-[min(58dvh,27rem)] overflow-y-auto p-3 sm:p-3.5 lg:max-h-[clamp(24rem,calc(100dvh-21rem),42rem)] lg:overscroll-contain lg:[scrollbar-gutter:stable]"
+            >
+              <BlockList
+                label={t("listLabel")}
+                className="flex flex-col gap-2.5"
+              >
+                {view.rows.map((row) => (
+                  <Card key={row.id} row={row} />
+                ))}
+              </BlockList>
+            </div>
+          ) : view.emptyKind === "sin_oferta" ? (
+            <div className="flex flex-col items-start gap-2.5 p-5 text-sm text-ink-2 sm:p-6">
+              <p className="font-serif text-[18px] font-semibold text-foreground">
+                {t("emptyNoOfferTitle")}
+              </p>
+              <p className="max-w-[58ch] text-pretty">
+                {t("emptyNoOfferBody")}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-4">
+                <Link href="/estudiante" className={linkClass}>
+                  {t("emptyNoOfferHomeLink")}
+                </Link>
+                <Link href="/estudiante/asignaturas" className={linkClass}>
+                  {t("emptyNoOfferCoursesLink")}
+                </Link>
+              </div>
+            </div>
+          ) : view.emptyKind === "sin_estudio" ? (
+            <div className="flex flex-col items-start gap-2.5 p-5 text-sm text-ink-2 sm:p-6">
+              <p className="font-serif text-[18px] font-semibold text-foreground">
+                {t("emptyNoStudyTitle")}
+              </p>
+              <p className="max-w-[58ch] text-pretty">
+                {t("emptyNoStudyBody")}
+              </p>
+              <Link
+                href={showAllFromStudyHref}
+                scroll={false}
+                className={linkClass}
+              >
+                {t("emptyNoStudyShowAll")}
+              </Link>
+            </div>
           ) : (
-            <div className="flex flex-col items-start gap-2 rounded-[14px] border border-dashed px-5 py-6 text-sm text-ink-2">
-              <p>{t("empty")}</p>
-              <Link href={path} className={linkClass}>
+            <div className="flex flex-col items-start gap-2.5 p-5 text-sm text-ink-2 sm:p-6">
+              <p className="font-serif text-[18px] font-semibold text-foreground">
+                {t("empty")}
+              </p>
+              <p className="max-w-[58ch] text-pretty">
+                {t("emptyNoMatchesBody")}
+              </p>
+              <Link href={path} scroll={false} className={linkClass}>
                 {t("clearFilters")}
               </Link>
             </div>
           )}
         </section>
         {view.detail ? (
-          <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 lg:sticky lg:top-6">
+          <EvidenceRegion
+            selection={view.detail.id}
+            headingId={DETAIL_HEADING_ID}
+            landmark="section"
+            escapeTo="[data-block-row][aria-current='true']"
+            className="home-evidence box-border min-w-0 flex-[1_1_320px] rounded-[14px] border bg-surface p-5 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto"
+            innerClassName="flex flex-col gap-4"
+          >
+            <DetailFocus selection={view.detail.id} />
             <Detail row={view.detail} />
-          </aside>
+          </EvidenceRegion>
         ) : null}
-      </div>
+      </HomeInteractions>
     </div>
   );
 }

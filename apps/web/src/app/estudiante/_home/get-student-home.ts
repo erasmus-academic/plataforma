@@ -1,7 +1,8 @@
 import {
+  listCourseSummariesByIds,
   listCurrentAnalysisEditions,
   listEditionSnapshotsByIds,
-  listPlanCourses,
+  listOriginCatalogCoursesForStudyPlans,
 } from "@ea/catalog";
 import {
   getDestinationAnalysis,
@@ -122,6 +123,20 @@ export async function getStudentHome(
   ]);
   const screening = unwrap("screening", screeningResult).screening;
 
+  // Check accredited catalog availability strictly for the student's degree/plan
+  // (never by institution alone, M6-13).
+  const originCatalogCourses =
+    context && context.originCourseIds.length === 0
+      ? await listOriginCatalogCoursesForStudyPlans({
+          institutionId: context.institutionId,
+          studyPlanIds:
+            context.studyPlanId !== null
+              ? [context.studyPlanId]
+              : (degree?.plans.map((p) => p.id) ?? []),
+          academicYear: context.academicYear,
+        })
+      : null;
+
   // The origin total each latest analysis can prove (Motor rule, M6-09):
   // the home compares an analysis with today's credits only when they match.
   const readable = [...latestByDestination(analyses).values()].filter(
@@ -159,14 +174,19 @@ export async function getStudentHome(
     context?.academicYear ?? null,
   );
   const withEdition = new Set(originEditions.map((e) => e.courseId));
+  const missingCourseIds = context
+    ? context.originCourseIds.filter((id) => !withEdition.has(id))
+    : [];
   const courseTitles =
-    context?.studyPlanId &&
-    context.originCourseIds.some((id) => !withEdition.has(id))
+    context && missingCourseIds.length > 0
       ? new Map(
-          (await listPlanCourses(context.studyPlanId)).map((row) => [
-            row.course.id,
-            row.course.title,
-          ]),
+          (
+            await listCourseSummariesByIds(
+              context.institutionId,
+              missingCourseIds,
+              context.academicYear,
+            )
+          ).map((row) => [row.courseId, row.title]),
         )
       : undefined;
 
@@ -184,6 +204,10 @@ export async function getStudentHome(
         }
       : null,
     originEditions,
+    originCatalogAvailable:
+      originCatalogCourses !== null
+        ? originCatalogCourses.length > 0
+        : undefined,
     courseTitles,
     interests,
     institutions,

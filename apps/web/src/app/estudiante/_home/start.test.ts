@@ -72,7 +72,7 @@ describe("startSteps", () => {
       },
     });
     expect(startSteps(h)?.[1]).toMatchObject({
-      href: "/estudiante/contexto#asignaturas",
+      href: "/estudiante/asignaturas",
       courses: 0,
       credits: null,
     });

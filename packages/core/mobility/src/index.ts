@@ -104,6 +104,7 @@ export {
   type StudentContextRecord,
   type StudentContextTarget,
   saveStudentContext,
+  saveStudentOriginCourses,
 } from "./student-context.ts";
 export {
   containsForbiddenAcademicStatusTerm,
@@ -117,6 +118,7 @@ export {
   type ParsedProposalDraftSaveInput,
   type ParsedProposalDraftUpdateInput,
   type ParsedStudentContextInput,
+  type ParsedStudentOriginCoursesInput,
   type ProposalDraftSaveInput,
   type ProposalDraftUpdateInput,
   type ProposalVersionCreateBodyInput,
@@ -131,7 +133,9 @@ export {
   proposalVersionCreateBodyInput,
   proposalVersionSaveInput,
   type StudentContextInput,
+  type StudentOriginCoursesInput,
   studentContextInput,
+  studentOriginCoursesInput,
   versionIdSchema,
 } from "./validation.ts";
 export { aggregateValueIndicators } from "./value-indicators-aggregator.ts";

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import {
+  associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
   publishCourseEdition,
@@ -31,6 +32,7 @@ import {
   newEmail,
   signUpAndVerify,
   test,
+  waitForAnimations,
 } from "./helpers.ts";
 
 const COMPARISON_PATH = "/estudiante/comparar";
@@ -54,6 +56,8 @@ const profile: ConnectorExtractionProfile = {
 };
 
 async function checkAxe(page: Page) {
+  // The detail and the phone sheet fade in; axe must see the final colours.
+  await waitForAnimations(page);
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -93,6 +97,7 @@ async function seedPublishedDestinationGuide(
     institutionId: string;
     code: string;
     title: string;
+    credits?: string;
     periodRaw: string | null;
     periodNormalized: "S1" | "S2" | "anual" | "desconocido";
     language: string | null;
@@ -127,7 +132,7 @@ async function seedPublishedDestinationGuide(
   const html = [
     `<h1>${input.title}</h1>`,
     `<p>Code: ${input.code}</p>`,
-    "<p>Credits: 6 ECTS</p>",
+    `<p>Credits: ${input.credits ?? "6 ECTS"}</p>`,
     input.periodRaw ? `<p>Period: ${input.periodRaw}</p>` : "",
     input.language ? `<p>Language: ${input.language}</p>` : "",
     `<p id="contents">Contenidos sintéticos de ${input.title}.</p>`,
@@ -169,6 +174,7 @@ async function seedPublishedDestinationGuide(
     notes: "Revisión ficticia I3-05.",
   });
   await publishCourseEdition(draft.id, ACTOR_TEAM);
+  return course.id;
 }
 
 async function seedComparisonScenario() {
@@ -443,11 +449,21 @@ test("student compares studied destinations with viability, unknown metadata kep
     .click();
   await expectPath(page, COMPARISON_PATH);
 
-  // The Explorer (M6-10) lists the whole offer; the bookmark adds the ready
-  // destination to «en estudio» right from its card.
+  // The Explorer (M6-10, #223) lists the whole offer and remembers the real
+  // degree, period and empty selection with a link to /estudiante/asignaturas.
   await expect(
     page.getByRole("heading", { level: 1, name: "Explorador de destinos" }),
   ).toBeVisible();
+  const reminder = page.getByRole("region", {
+    name: "Tu contexto y selección de origen",
+  });
+  await expect(reminder.getByText("Primer semestre")).toBeVisible();
+  await expect(reminder.getByText("Sin asignaturas elegidas")).toBeVisible();
+  await expect(
+    reminder.getByRole("link", { name: "Elegir asignaturas" }),
+  ).toHaveAttribute("href", "/estudiante/asignaturas");
+
+  // The bookmark adds the ready destination to «en estudio» right from its card.
   await page
     .getByRole("button", {
       name: `Añadir ${scenario.destReadyName} a destinos en estudio`,
@@ -514,10 +530,56 @@ test("student compares studied destinations with viability, unknown metadata kep
     unknown.getByText("Revisar idioma de prácticas antes de decidir."),
   ).toBeVisible();
 
+  // Keyboard (M6-10, block 3): arrows move between cards, Enter opens one
+  // and takes the focus to its detail.
+  const cards = page
+    .getByRole("list", { name: "Destinos de la oferta" })
+    .locator("a[data-destination-row]");
+  await expect(cards).toHaveCount(2);
+  await cards.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(cards.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(cards.first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cards.first()).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#detalle")).toBeFocused();
+
+  // The palette finds any destination of the offer and opens its detail.
+  await page
+    .getByRole("button", { name: /Busca asignatura, destino o sección/ })
+    .click();
+  const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+  await palette
+    .getByRole("combobox", { name: "Buscar asignatura, destino o sección" })
+    .fill(scenario.destUnknownName);
+  await expect(
+    palette.getByRole("option", { name: new RegExp(scenario.destUnknownName) }),
+  ).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(palette).toBeHidden();
+  await expect(
+    page.getByRole("region", { name: scenario.destUnknownName }),
+  ).toBeVisible();
+
   const bodyText = (await page.locator("body").textContent()) ?? "";
   expect(containsForbiddenAcademicTerm(bodyText)).toBe(false);
 
   await checkAxe(page);
+
+  // On a phone the detail opens in the shared bottom sheet; Escape closes it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${COMPARISON_PATH}?filtro=estudio`);
+  await page
+    .locator("a[data-destination-row]", { hasText: scenario.destReadyName })
+    .click();
+  const sheet = page.getByRole("dialog", { name: scenario.destReadyName });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Sin obstáculos conocidos")).toBeVisible();
+  await checkAxe(page);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Negative actor: another student cannot read Student A's studied destination (403).
   const otherContext = await browser.newContext();
@@ -533,4 +595,425 @@ test("student compares studied destinations with viability, unknown metadata kep
   } finally {
     await otherContext.close();
   }
+});
+
+async function seedFirstVisitExplorerScenario() {
+  const tag = randomUUID().slice(0, 8);
+  const originInstitutionId = await save("institution", {
+    code: `EXP-ORIG-${tag}`,
+    name: `Universidad Origen Exp ${tag}`,
+    country: "España",
+    website: REGISTRY_URL,
+  });
+  const degreeName = `Grado Explorador E2E ${tag}`;
+  const degreeId = await save("degree", {
+    institutionId: originInstitutionId,
+    name: degreeName,
+    level: "Grado",
+  });
+  const studyPlanId = await save("studyPlan", {
+    degreeId,
+    code: `PLAN-EXP-${tag}`,
+    validFrom: "2026-09-01",
+  });
+  const emptyDegreeName = `Grado Sin Oferta E2E ${tag}`;
+  const emptyDegreeId = await save("degree", {
+    institutionId: originInstitutionId,
+    name: emptyDegreeName,
+    level: "Grado",
+  });
+  const emptyStudyPlanId = await save("studyPlan", {
+    degreeId: emptyDegreeId,
+    code: `PLAN-EMPTY-${tag}`,
+    validFrom: "2026-09-01",
+  });
+
+  const programmeId = await requireSavedId(
+    saveProgramme(
+      null,
+      {
+        code: `EXP-PROG-${tag}`,
+        name: "Movilidad Europea Explorador",
+        sourceUrl: REGISTRY_URL,
+        sourceQuote: "Programa ficticio para pruebas #223.",
+      },
+      ACTOR_TEAM,
+    ),
+  );
+  const callId = await requireSavedId(
+    saveCall(
+      null,
+      {
+        programmeId,
+        institutionId: originInstitutionId,
+        academicYear: "2026-27",
+        title: `Convocatoria Explorador 2026/27 (${tag})`,
+        applicationOpensAt: "2026-11-01",
+        applicationClosesAt: "2026-12-20",
+        deadlines: [],
+        sourceUrl: DEADLINE_URL,
+        sourceQuote: "Convocatoria ficticia #223.",
+      },
+      ACTOR_TEAM,
+    ),
+  );
+
+  const destinations: { id: string; name: string }[] = [];
+  for (let index = 1; index <= 8; index++) {
+    const num = String(index).padStart(2, "0");
+    const name = `Universidad Destino ${num} ${tag}`;
+    const destId = await save("institution", {
+      code: `EXP-D${num}-${tag}`,
+      name,
+      country: index % 2 === 0 ? "DE" : "NO",
+      website: REGISTRY_URL,
+    });
+    const agreementId = await requireSavedId(
+      saveAgreement(
+        null,
+        {
+          programmeId,
+          originInstitutionId,
+          destinationInstitutionId: destId,
+          code: `AGR-EXP-${num}-${tag}`,
+          validFrom: "2026-01-01",
+          validUntil: "2028-12-31",
+          sourceUrl: REGISTRY_URL,
+          sourceQuote: `Convenio ficticio ${num}.`,
+        },
+        ACTOR_TEAM,
+      ),
+    );
+    await requireSavedId(
+      saveOffer(
+        null,
+        {
+          callId,
+          agreementId,
+          degreeId,
+          places: index,
+          months: "5",
+          level: "Grado",
+          languages: ["Inglés"],
+          sourceUrl: `${REGISTRY_URL}/oferta-${num}`,
+          sourceQuote: `${index} plazas en destino ${num}.`,
+        },
+        ACTOR_TEAM,
+      ),
+    );
+    destinations.push({ id: destId, name });
+  }
+
+  let originCourse1Id: string;
+  let originCourse2Id: string;
+  let staleOriginCourseId: string;
+
+  const sql = new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL });
+  try {
+    originCourse1Id = await seedPublishedDestinationGuide(sql, {
+      institutionId: originInstitutionId,
+      code: `ORIG-1-${tag}`,
+      title: "Fundamentos de Programación",
+      credits: "6 ECTS",
+      periodRaw: "S1",
+      periodNormalized: "S1",
+      language: "Español",
+    });
+    originCourse2Id = await seedPublishedDestinationGuide(sql, {
+      institutionId: originInstitutionId,
+      code: `ORIG-2-${tag}`,
+      title: "Bases de Datos",
+      credits: "4.5 ECTS",
+      periodRaw: "S1",
+      periodNormalized: "S1",
+      language: "Español",
+    });
+    const stale = await resolveCourse(
+      {
+        institutionId: originInstitutionId,
+        code: `ORIG-STALE-${tag}`,
+        title: "Asignatura Antigua Sin Guía",
+      },
+      ACTOR_TEAM,
+    );
+    staleOriginCourseId = stale.id;
+
+    for (const courseId of [
+      originCourse1Id,
+      originCourse2Id,
+      staleOriginCourseId,
+    ]) {
+      await associatePlanCourse({ studyPlanId, courseId }, ACTOR_TEAM);
+    }
+    await associatePlanCourse(
+      { studyPlanId: emptyStudyPlanId, courseId: originCourse1Id },
+      ACTOR_TEAM,
+    );
+
+    const firstDest = destinations[0];
+    if (firstDest) {
+      await seedPublishedDestinationGuide(sql, {
+        institutionId: firstDest.id,
+        code: `DEST-1-${tag}`,
+        title: "Distributed Databases",
+        credits: "6 ECTS",
+        periodRaw: "S1",
+        periodNormalized: "S1",
+        language: "Inglés",
+      });
+    }
+  } finally {
+    await sql.end();
+    await closeDb();
+  }
+
+  return {
+    tag,
+    originInstitutionId,
+    degreeId,
+    degreeName,
+    studyPlanId,
+    emptyDegreeId,
+    emptyDegreeName,
+    emptyStudyPlanId,
+    originCourse1Id,
+    originCourse2Id,
+    staleOriginCourseId,
+    destinations,
+  };
+}
+
+test("first-visit Explorer shows provable ECTS, handles stale selection, empty offer, shortcut search, internal scroll, and direct analysis without saving (#223)", async ({
+  page,
+}) => {
+  const scenario = await seedFirstVisitExplorerScenario();
+  await signUpAndVerify(page, newEmail());
+
+  // 1. Empty offer for degree preserves profile & selection and explains clearly.
+  const emptyOfferCtx = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.emptyDegreeId,
+      studyPlanId: scenario.emptyStudyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [scenario.originCourse1Id],
+    },
+  });
+  expect(emptyOfferCtx.status()).toBe(201);
+
+  await page.goto(COMPARISON_PATH);
+  const emptyReminder = page.getByRole("region", {
+    name: "Tu contexto y selección de origen",
+  });
+  await expect(emptyReminder.getByText(scenario.emptyDegreeName)).toBeVisible();
+  await expect(
+    emptyReminder.getByText("1 asignatura de origen (6 ECTS)"),
+  ).toBeVisible();
+  await expect(
+    emptyReminder.getByRole("link", { name: "Editar selección" }),
+  ).toHaveAttribute("href", "/estudiante/asignaturas");
+  await expect(
+    page.getByText("Aún no hay oferta publicada para tu titulación"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Volver a Inicio" }),
+  ).toHaveAttribute("href", "/estudiante");
+  await expect(
+    page.getByRole("link", { name: "Ver tus asignaturas" }),
+  ).toHaveAttribute("href", "/estudiante/asignaturas");
+  await checkAxe(page);
+
+  // 2. Stale/old selection (one chosen course lacks a published guide):
+  // never shows an unproven ECTS total.
+  const staleCtx = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.degreeId,
+      studyPlanId: scenario.studyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [scenario.originCourse1Id, scenario.staleOriginCourseId],
+    },
+  });
+  expect(staleCtx.status()).toBe(200);
+
+  await page.goto(COMPARISON_PATH);
+  const staleReminder = page.getByRole("region", {
+    name: "Tu contexto y selección de origen",
+  });
+  await expect(
+    staleReminder.getByText("2 asignaturas de origen"),
+  ).toBeVisible();
+  await expect(staleReminder.getByText("1 sin guía publicada")).toBeVisible();
+  await expect(staleReminder).not.toContainText("ECTS");
+
+  // 3. Full UI journey from saved profile -> Inicio -> /estudiante/asignaturas
+  // -> choose 2 courses (6 + 4.5 = 10,5 ECTS) & save -> Inicio -> Explorador
+  // -> «Editar selección» -> edit to 1 course (6 ECTS) & save -> Explorador.
+  const profileOnlyCtx = await page.request.put("/api/estudiante/contexto", {
+    data: {
+      institutionId: scenario.originInstitutionId,
+      degreeId: scenario.degreeId,
+      studyPlanId: scenario.studyPlanId,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Español", "Inglés"],
+      originCourseIds: [],
+    },
+  });
+  expect(profileOnlyCtx.status()).toBe(200);
+
+  await page.goto("/estudiante");
+  await expect(
+    page.getByRole("heading", { name: "Elige tus asignaturas", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Elegir asignaturas" }).click();
+  await expectPath(page, "/estudiante/asignaturas");
+
+  await page.getByLabel(`ORIG-1-${scenario.tag}`, { exact: false }).check();
+  await page.getByLabel(`ORIG-2-${scenario.tag}`, { exact: false }).check();
+  await page.getByRole("button", { name: "Guardar selección" }).click();
+  await expect(page).toHaveURL(/\/estudiante\?asignaturas=guardadas$/);
+  await expect(
+    page.getByRole("heading", { name: "Explora tus destinos", level: 1 }),
+  ).toBeVisible();
+
+  const exploreLink = page
+    .getByRole("link", { name: "Explorar destinos" })
+    .first();
+  await expect(exploreLink).toHaveAttribute("href", COMPARISON_PATH);
+  await exploreLink.click();
+  await expectPath(page, COMPARISON_PATH);
+
+  const validReminder = page.getByRole("region", {
+    name: "Tu contexto y selección de origen",
+  });
+  await expect(validReminder.getByText(scenario.degreeName)).toBeVisible();
+  await expect(
+    validReminder.getByText("2 asignaturas de origen (10,5 ECTS)"),
+  ).toBeVisible();
+  const editSelectionLink = validReminder.getByRole("link", {
+    name: "Editar selección",
+  });
+  await expect(editSelectionLink).toHaveAttribute(
+    "href",
+    "/estudiante/asignaturas",
+  );
+
+  // Jump from Explorer back to /estudiante/asignaturas, edit selection, save, and return.
+  await editSelectionLink.click();
+  await expectPath(page, "/estudiante/asignaturas");
+  await expect(
+    page.getByLabel(`ORIG-1-${scenario.tag}`, { exact: false }),
+  ).toBeChecked();
+  await expect(
+    page.getByLabel(`ORIG-2-${scenario.tag}`, { exact: false }),
+  ).toBeChecked();
+  await page.getByLabel(`ORIG-2-${scenario.tag}`, { exact: false }).uncheck();
+  await page.getByRole("button", { name: "Guardar selección" }).click();
+  await expect(page).toHaveURL(/\/estudiante\?asignaturas=guardadas$/);
+  await page.getByRole("link", { name: "Explorar destinos" }).first().click();
+  await expectPath(page, COMPARISON_PATH);
+  await expect(
+    page
+      .getByRole("region", { name: "Tu contexto y selección de origen" })
+      .getByText("1 asignatura de origen (6 ECTS)"),
+  ).toBeVisible();
+
+  // Empty «Solo en estudio» state is distinct from no-offer and no-matches.
+  await page.getByRole("link", { name: "Solo en estudio" }).click();
+  await expect(page).toHaveURL(/filtro=estudio/);
+  await expect(
+    page.getByText("Aún no has guardado destinos en estudio"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ver todos los destinos" }).click();
+  await expect(page).toHaveURL(new RegExp(`${COMPARISON_PATH}$`));
+
+  // 4. Prominent no-JS GET search form + `/` shortcut + clear link.
+  const searchForm = page.locator(
+    `form[method="get"][action="${COMPARISON_PATH}"]`,
+  );
+  await expect(searchForm).toBeVisible();
+  const searchInput = page.getByRole("searchbox", { name: "Buscar destino" });
+  await page.locator("h1").click();
+  await page.keyboard.press("/");
+  await expect(searchInput).toBeFocused();
+  await searchInput.fill("inexistente-xyz");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/q=inexistente-xyz/);
+  await expect(
+    page.getByText("Ningún destino cumple todos los filtros."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Limpiar búsqueda" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Quitar filtros y búsqueda" }).click();
+  await expect(page).toHaveURL(new RegExp(`${COMPARISON_PATH}$`));
+  await expect(searchInput).toHaveValue("");
+
+  // 5. Responsive internal scroll on desktop (1440x900) and mobile (390x844),
+  // keeping search visible above, with axe WCAG 2.2 AA in light and dark.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const listContainer = page.locator("[data-explorer-list]");
+  await expect(listContainer).toBeVisible();
+  const desktopScroll = await listContainer.evaluate((el) => {
+    el.scrollTop = 200;
+    return {
+      overflows: el.scrollHeight > el.clientHeight,
+      scrollTop: el.scrollTop,
+    };
+  });
+  expect(desktopScroll.overflows).toBe(true);
+  expect(desktopScroll.scrollTop).toBeGreaterThan(0);
+  await expect(searchInput).toBeVisible();
+  await checkAxe(page);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.reload();
+  await expect(listContainer).toBeVisible();
+  await checkAxe(page);
+  await page.emulateMedia({ colorScheme: "light" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const mobileScroll = await listContainer.evaluate((el) => {
+    el.scrollTop = 180;
+    return {
+      overflows: el.scrollHeight > el.clientHeight,
+      scrollTop: el.scrollTop,
+    };
+  });
+  expect(mobileScroll.overflows).toBe(true);
+  expect(mobileScroll.scrollTop).toBeGreaterThan(0);
+  await checkAxe(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+
+  // 6. Direct «Analizar» action works WITHOUT saving the destination first.
+  const firstDest = scenario.destinations[0];
+  expect(firstDest).toBeDefined();
+  if (!firstDest) return;
+  const bookmark = page.getByRole("button", {
+    name: `Añadir ${firstDest.name} a destinos en estudio`,
+  });
+  await expect(bookmark).toHaveAttribute("aria-pressed", "false");
+  await page
+    .locator("a[data-destination-row]", { hasText: firstDest.name })
+    .click();
+  const detail = page.getByRole("region", { name: firstDest.name });
+  await detail
+    .getByRole("button", { name: `Analizar ${firstDest.name}` })
+    .click();
+  await expect(page).toHaveURL(/\/estudiante\/analisis\/[0-9a-f-]+$/);
+
+  // Confirm the destination was still not implicitly added to «en estudio».
+  const interestsRes = await page.request.get("/api/estudiante/destinos");
+  expect(interestsRes.status()).toBe(200);
+  const interestsPayload = (await interestsRes.json()) as {
+    interests: unknown[];
+  };
+  expect(interestsPayload.interests).toHaveLength(0);
 });

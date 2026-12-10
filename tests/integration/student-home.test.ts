@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
+  associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
   publishCourseEdition,
@@ -262,6 +263,12 @@ describe("student home loader in PostgreSQL (M6-03)", () => {
       "6",
       "Arquitectura TCP/IP y enrutamiento.",
     );
+    for (const c of [est, ia, red]) {
+      await associatePlanCourse(
+        { studyPlanId: plan, courseId: c.courseId },
+        team,
+      );
+    }
     const learning = await publishedCourse(
       destA,
       `SL-${suffix}`,
@@ -509,5 +516,95 @@ describe("student home loader in PostgreSQL (M6-03)", () => {
     await expect(getStudentHome(teamOnly, {}, NOW)).rejects.toBeInstanceOf(
       StudentHomeLoadError,
     );
+
+    // --- post-profile course availability check (M6-12)
+    const emptyOrigin = await id(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `HEMPTY-${suffix}`,
+          name: `Universidad Sin Ediciones ${suffix}`,
+          country: "ES",
+          website: "https://empty-origin.example.test",
+          ...source,
+        },
+        team,
+      ),
+    );
+    const emptyDegree = await id(
+      saveEntry(
+        "degree",
+        null,
+        {
+          institutionId: emptyOrigin,
+          name: `Grado Sin Ediciones ${suffix}`,
+          level: "Grado",
+          ...source,
+        },
+        team,
+      ),
+    );
+
+    const studentWithCatalog = student(`synthetic-home-cat-${suffix}`);
+    await saveStudentContext(studentWithCatalog, {
+      institutionId: origin,
+      degreeId: degree,
+      period: "S1",
+      languages: ["Inglés"],
+      originCourseIds: [],
+    });
+    const homeWithCatalog = await getStudentHome(studentWithCatalog, {}, NOW);
+    expect(homeWithCatalog.state).toBe("sin_asignaturas");
+    expect(homeWithCatalog.originCatalogAvailable).toBe(true);
+
+    const studentWithoutCatalog = student(`synthetic-home-nocat-${suffix}`);
+    await saveStudentContext(studentWithoutCatalog, {
+      institutionId: emptyOrigin,
+      degreeId: emptyDegree,
+      period: "S1",
+      languages: [],
+      originCourseIds: [],
+    });
+    const homeWithoutCatalog = await getStudentHome(
+      studentWithoutCatalog,
+      {},
+      NOW,
+    );
+    expect(homeWithoutCatalog.state).toBe("sin_asignaturas");
+    expect(homeWithoutCatalog.originCatalogAvailable).toBe(false);
+
+    // Another degree at the SAME institution without plan-course associations
+    // must NOT inherit courses from a different degree (M6-13).
+    const otherDegreeSameOrigin = await id(
+      saveEntry(
+        "degree",
+        null,
+        {
+          institutionId: origin,
+          name: `Otro Grado Sin Plan ${suffix}`,
+          level: "Grado",
+          ...source,
+        },
+        team,
+      ),
+    );
+    const studentSameUniOtherDegree = student(
+      `synthetic-home-otherdeg-${suffix}`,
+    );
+    await saveStudentContext(studentSameUniOtherDegree, {
+      institutionId: origin,
+      degreeId: otherDegreeSameOrigin,
+      period: "S1",
+      languages: [],
+      originCourseIds: [],
+    });
+    const homeOtherDegree = await getStudentHome(
+      studentSameUniOtherDegree,
+      {},
+      NOW,
+    );
+    expect(homeOtherDegree.state).toBe("sin_asignaturas");
+    expect(homeOtherDegree.originCatalogAvailable).toBe(false);
   });
 });

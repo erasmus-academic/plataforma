@@ -2,6 +2,7 @@ import type { DestinationScreeningItem } from "@ea/engine";
 import { describe, expect, it } from "vitest";
 import {
   type ExplorerInput,
+  explorerContextSummary,
   explorerHref,
   explorerView,
   parseExplorerQuery,
@@ -300,5 +301,146 @@ describe("explorerView (M6-10)", () => {
     expect(explorerHref("/estudiante/comparar", parseExplorerQuery({}))).toBe(
       "/estudiante/comparar",
     );
+  });
+
+  it("distinguishes empty offer, empty study list, and unmatched search/filters (#223)", () => {
+    const noOffer = explorerView(
+      input({
+        screening: [],
+        interests: [],
+        extraInstitutions: [],
+        analyses: [],
+        totals: new Map(),
+      }),
+    );
+    expect(noOffer.offered).toBe(0);
+    expect(noOffer.totalCount).toBe(0);
+    expect(noOffer.studyCount).toBe(0);
+    expect(noOffer.emptyKind).toBe("sin_oferta");
+
+    const noStudy = explorerView(
+      input({
+        interests: [],
+        extraInstitutions: [],
+        query: parseExplorerQuery({ filtro: "estudio" }),
+      }),
+    );
+    expect(noStudy.studyCount).toBe(0);
+    expect(noStudy.emptyKind).toBe("sin_estudio");
+
+    const noMatch = explorerView(
+      input({
+        query: parseExplorerQuery({ q: "inexistente" }),
+      }),
+    );
+    expect(noMatch.studyCount).toBe(2);
+    expect(noMatch.emptyKind).toBe("sin_coincidencias");
+
+    const withRows = explorerView(input());
+    expect(withRows.totalCount).toBe(4);
+    expect(withRows.studyCount).toBe(2);
+    expect(withRows.emptyKind).toBeNull();
+  });
+
+  it("keeps full screening and direct analysis data even when a destination is not saved (#223)", () => {
+    const view = explorerView(
+      input({
+        interests: [],
+        extraInstitutions: [],
+        analyses: [],
+        totals: new Map(),
+      }),
+    );
+    const bo = view.rows.find((r) => r.id === "bo");
+    expect(bo).toMatchObject({
+      inStudy: false,
+      interestId: null,
+      status: "disponible",
+      analysis: { kind: "sin_analisis" },
+      places: 2,
+    });
+  });
+});
+
+describe("explorerContextSummary (#223, D20)", () => {
+  it("computes exact credits when every selected course has verified credits in one system", () => {
+    expect(
+      explorerContextSummary({
+        degree: "Grado en Ingeniería del Software",
+        period: "S1",
+        originCourseIds: ["c1", "c2", "c1"],
+        originEditions: [
+          { courseId: "c1", creditsValue: "6", creditsSystem: "ECTS" },
+          { courseId: "c2", creditsValue: "4.5", creditsSystem: "ECTS" },
+        ],
+      }),
+    ).toEqual({
+      degree: "Grado en Ingeniería del Software",
+      period: "S1",
+      courseCount: 2,
+      credits: { total: "10.5", system: "ECTS" },
+      missingGuides: 0,
+    });
+  });
+
+  it("returns empty summary without credits when selection is empty", () => {
+    expect(
+      explorerContextSummary({
+        degree: "Grado en Ciencia e Ingeniería de Datos",
+        period: "S2",
+        originCourseIds: [],
+        originEditions: [],
+      }),
+    ).toEqual({
+      degree: "Grado en Ciencia e Ingeniería de Datos",
+      period: "S2",
+      courseCount: 0,
+      credits: null,
+      missingGuides: 0,
+    });
+  });
+
+  it("omits credits and reports missingGuides when an old selection lacks a published guide", () => {
+    expect(
+      explorerContextSummary({
+        degree: "Grado en Ciencia e Ingeniería de Datos",
+        period: "anual",
+        originCourseIds: ["c1", "stale-c2"],
+        originEditions: [
+          { courseId: "c1", creditsValue: "6", creditsSystem: "ECTS" },
+        ],
+      }),
+    ).toEqual({
+      degree: "Grado en Ciencia e Ingeniería de Datos",
+      period: "anual",
+      courseCount: 2,
+      credits: null,
+      missingGuides: 1,
+    });
+  });
+
+  it("omits credits when selected courses mix credit systems or lack a credit system", () => {
+    expect(
+      explorerContextSummary({
+        degree: null,
+        period: "desconocido",
+        originCourseIds: ["c1", "c2"],
+        originEditions: [
+          { courseId: "c1", creditsValue: "6", creditsSystem: "ECTS" },
+          { courseId: "c2", creditsValue: "4", creditsSystem: "CFU" },
+        ],
+      }).credits,
+    ).toBeNull();
+
+    expect(
+      explorerContextSummary({
+        degree: null,
+        period: "S1",
+        originCourseIds: ["c1"],
+        originEditions: [
+          { courseId: "c1", creditsValue: "6", creditsSystem: " " },
+        ],
+      }).credits,
+    ).toBeNull();
   });
 });

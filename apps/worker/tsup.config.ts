@@ -1,12 +1,16 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/main.ts"],
+  entry: {
+    main: "src/main.ts",
+    "uam-pilot-batch": "src/commands/uam-pilot-batch.ts",
+  },
   format: ["esm"],
   platform: "node",
   target: "node24",
   outDir: "dist",
   clean: true,
+  splitting: false,
   // Workspace packages ship TypeScript sources, so they must be bundled.
   noExternal: [/^@ea\//],
   // Bundled CommonJS dependencies (pg) call require() for Node built-ins,
