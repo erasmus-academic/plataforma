@@ -227,6 +227,102 @@ az containerapp job start \
 
 *(Conservar siempre las variables y `secretRef` existentes del job al sobrescribir la plantilla, sin imprimir secretos ni abrir el cortafuegos. Desde una sesión autorizada con `ea_app` también se puede usar `pnpm sources:urjc-batch preflight|enqueue|run|verify` con los mismos argumentos.)*
 
+## Primer conjunto de destino University of Bergen (`N BERGEN01`, I1-11 · FU-05)
+
+El enlace con la oferta piloto aprobada de la UAM EPS (`FU-11`, hoja `GCID` 2027/28, fila `26`) corresponde a `N BERGEN01` · `University of Bergen` · `Department of Informatics` (`2` plazas de grado, `10` meses). Las guías públicas de `www.uib.no/en/studies/courses` disponibles a 10/12/2026 corresponden al curso `2026-27` (`2026H` otoño 2026 y `2027V` primavera 2027); `2027H` (inicio 2027/28) devuelve en `www.uib.no` el aviso oficial *«No course description available»*. No se extrapola ninguna guía `2026-27` como `2027-28`, ni se presupone reconocimiento ni elegibilidad de asignaturas de máster para grado.
+
+### Ficha de alta institucional en `/equipo/instituciones` (con 2FA)
+
+Antes de encolar fuentes en `pruebas`, una persona del equipo con 2FA da de alta la institución y su centro usando estas fuentes públicas verificadas:
+
+| Entidad | Campos para `/equipo/instituciones` | Fuente oficial y cita literal |
+| --- | --- | --- |
+| Institución | `code`: `uib` · `name`: `University of Bergen` · `country`: `Noruega` · `website`: `https://www.uib.no/en` · `erasmusCode`: `N BERGEN01` | `https://www.uib.no/en` · *«The University of Bergen (UiB) is an internationally recognised research university.»* (código Erasmus `N BERGEN01` acreditado en `FU-11`, `GCID!A26:C26`) |
+| Centro | `name`: `Department of Informatics` (asociado al UUID de University of Bergen) | `https://www.uib.no/en/faculty-of-science-and-technology/the-department-of-informatics` · *«The Department of Informatics at UiB is an academic hub for computer science and information technology in Norway.»* |
+
+### Registro y encolado idempotente en `pruebas` (sin tocar `SOURCE_SYNC_TARGETS`)
+
+Una vez creada la institución y copiado su UUID desde `/catalogo`, el operador con sesión autorizada de `ea_app` (`DATABASE_URL` con `sslmode=verify-full`) registra y encola las 10 asignaturas piloto del `Department of Informatics` con el conector existente `bergen-uib-html` (`minIntervalSeconds = 10`, `ETag`/`Last-Modified`, robots/TDM y limpieza PII, `@1.2.0`):
+
+```bash
+read -r -p 'UUID de University of Bergen en este entorno: ' INSTITUTION_ID
+export INSTITUTION_ID
+pnpm --filter @ea/worker exec node --import tsx --input-type=module <<'JS'
+import assert, { AssertionError } from "node:assert/strict";
+import { closeDb } from "@ea/db";
+import { listInstitutionsByIds } from "@ea/institutions";
+import { closeJobs, enqueue } from "@ea/jobs";
+import {
+  BERGEN_CONNECTOR_ID,
+  BERGEN_LEGAL_NOTICE_URL,
+  BERGEN_MIN_INTERVAL_SECONDS,
+  buildBergenCourseUrl,
+  listSourceSummaries,
+  parseBergenCourseUrl,
+  registerSource,
+  sourceFetchJob,
+} from "@ea/sources";
+
+const PILOT_SET = [
+  ["INF214", "2026H"], ["INF234", "2026H"], ["INF226", "2026H"],
+  ["INF252", "2026H"], ["INF236", "2027V"], ["INF264", "2026H"],
+  ["INF265", "2027V"], ["INF161", "2026H"], ["INF113", "2026H"],
+  ["INF115", "2027V"],
+];
+
+try {
+  const { DATABASE_URL, INSTITUTION_ID } = process.env;
+  assert(DATABASE_URL && new URL(DATABASE_URL).username === "ea_app", "Se necesita la conexión de ea_app.");
+  assert(INSTITUTION_ID, "Falta el UUID de University of Bergen.");
+  const [issuer] = await listInstitutionsByIds([INSTITUTION_ID]);
+  assert(
+    issuer && issuer.erasmusCode === "N BERGEN01" && new URL(issuer.website).hostname.endsWith("uib.no"),
+    "Comprueba el UUID, el código Erasmus N BERGEN01 y la web oficial uib.no en /equipo/instituciones.",
+  );
+
+  const existing = await listSourceSummaries();
+  for (const [courseCode, startSemester] of PILOT_SET) {
+    const url = buildBergenCourseUrl({ courseCode, startSemester });
+    const parsed = parseBergenCourseUrl(url);
+    assert(parsed?.canonicalUrl === url, `URL canónica inválida para ${courseCode}`);
+
+    let source;
+    let previous;
+    try {
+      source = await registerSource({
+        institutionId: INSTITUTION_ID,
+        url,
+        kind: "html",
+        connector: BERGEN_CONNECTOR_ID,
+        minIntervalSeconds: BERGEN_MIN_INTERVAL_SECONDS,
+        legalNoticeUrl: BERGEN_LEGAL_NOTICE_URL,
+      });
+    } catch (error) {
+      if (error.cause?.code !== "23505") throw error;
+      previous = existing.find((row) => row.source.url === url);
+      source = previous?.source;
+    }
+    assert(source?.institutionId === INSTITUTION_ID && source.connector === BERGEN_CONNECTOR_ID);
+    assert(source.minIntervalSeconds >= BERGEN_MIN_INTERVAL_SECONDS);
+    if (previous?.lastAttempt?.attemptedAt || previous?.captureCount) {
+      console.log({ courseCode, startSemester, sourceId: source.id, outcome: "already_attempted" });
+    } else {
+      const queued = await enqueue(sourceFetchJob, { sourceId: source.id });
+      console.log({ courseCode, startSemester, sourceId: source.id, ...queued });
+    }
+  }
+} catch (error) {
+  console.error(error instanceof AssertionError ? error.message : error.name);
+  process.exitCode = 1;
+} finally {
+  await closeJobs();
+  await closeDb();
+}
+JS
+```
+
+Después se ejecuta el ciclo normal del worker (`az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas` o la ejecución programada a las `03:00 UTC`). El worker descarga las 10 guías a 1 petición cada 10 s (~2 min), almacena los originales en el contenedor privado `files/captures/`, encadena `sources.extract`, revalida con HTTP `304 Not Modified` en ejecuciones posteriores y deja cada captura en `/equipo/revision` (con `INF113` e `INF115` en `in_review` por idioma condicional `doubtful:languages:conditional_language`) para revisión y decisión humana con 2FA.
+
 ## Retención de originales de fuentes (I1-16)
 
 - Para descargar originales desde `/equipo/revision`, configura en la web el mismo almacenamiento privado que en el worker. En local, usa una ruta absoluta común en `FILES_LOCAL_DIR`. En Azure, la web necesita el adaptador `azure` y acceso al contenedor privado. Si la web carece de almacenamiento configurado, el detalle sigue mostrando la URL pública y los fragmentos limpios.

@@ -4,7 +4,9 @@ export {
   BERGEN_LEGAL_NOTICE_URL,
   BERGEN_MIN_INTERVAL_SECONDS,
   BERGEN_NORMALIZER_VERSION,
+  BERGEN_START_SEMESTER_PATTERN,
   type BergenDiscoveredGuide,
+  type BergenSemesterInfo,
   bergenConnector,
   bergenExtractionProfile,
   buildBergenCourseUrl,
@@ -12,7 +14,10 @@ export {
   type DiscoverBergenGuidesInput,
   type DiscoverBergenGuidesResult,
   discoverBergenGuides,
+  type ParsedBergenCourseUrl,
+  parseBergenCourseUrl,
   parseBergenListingHtml,
+  parseBergenSemesterCode,
 } from "./bergen.ts";
 export {
   BRNO_FIT_CONNECTOR_ID,

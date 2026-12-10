@@ -16,7 +16,9 @@ export const BERGEN_MIN_INTERVAL_SECONDS = 10;
 export const BERGEN_DEFAULT_BASE_URL = "https://www.uib.no/en/studies/courses";
 export const BERGEN_LEGAL_NOTICE_URL =
   "https://www.uib.no/en/about-uib/privacy-policy-for-the-university-of-bergen";
-export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.1.0";
+export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.2.0";
+/** UiB semester code format: `YYYYH` (Høst / Autumn) or `YYYYV` (Vår / Spring). */
+export const BERGEN_START_SEMESTER_PATTERN = /^(\d{4})([HV])$/;
 
 /**
  * Deterministic extraction and PII removal profile for University of Bergen
@@ -29,7 +31,7 @@ export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.1.0";
  */
 export const bergenExtractionProfile: ConnectorExtractionProfile = {
   profileId: BERGEN_CONNECTOR_ID,
-  version: "1.1.0",
+  version: "1.2.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer", ".breadcrumb"],
@@ -56,7 +58,9 @@ export const bergenExtractionProfile: ConnectorExtractionProfile = {
       /^course\s+administrator$/i,
       /^contact\s+information$/i,
     ],
-    personalUrlPatterns: [/https?:\/\/www\.uib\.no\/en\/persons\/[^\s"'<>)]*/i],
+    personalUrlPatterns: [
+      /https?:\/\/www\.uib\.no\/(?:(?:en|nb|nn)\/)?(?:persons|personer|personar)\/[^\s"'<>)]*/i,
+    ],
   },
   fields: {
     code: [
@@ -167,6 +171,46 @@ export function buildBergenListingUrl(input: {
   return `${base}?${params.toString()}`;
 }
 
+export type BergenSemesterInfo = {
+  /** Normalized UiB semester token (`YYYYH` or `YYYYV`). */
+  code: string;
+  year: number;
+  term: "autumn" | "spring";
+  /** Explicit academic year (`YYYY-YY`) covered by this semester; never extrapolated. */
+  academicYear: string;
+};
+
+export type ParsedBergenCourseUrl = {
+  courseCode: string;
+  startSemester: string | null;
+  semesterInfo: BergenSemesterInfo | null;
+  canonicalUrl: string;
+};
+
+/**
+ * Parses a UiB `start_semester` code (`2026H` = Autumn 2026 -> `2026-27`,
+ * `2027V` = Spring 2027 -> `2026-27`, `2027H` = Autumn 2027 -> `2027-28`).
+ * Returns `null` for malformed codes.
+ */
+export function parseBergenSemesterCode(
+  raw: string,
+): BergenSemesterInfo | null {
+  const normalized = raw.trim().toUpperCase();
+  const match = BERGEN_START_SEMESTER_PATTERN.exec(normalized);
+  if (!match?.[1] || !match[2]) return null;
+  const year = Number.parseInt(match[1], 10);
+  if (year < 2000 || year > 2100) return null;
+  const term = match[2] === "H" ? "autumn" : "spring";
+  const academicStart = term === "autumn" ? year : year - 1;
+  const academicEndSuffix = String((academicStart + 1) % 100).padStart(2, "0");
+  return {
+    code: `${year}${match[2]}`,
+    year,
+    term,
+    academicYear: `${academicStart}-${academicEndSuffix}`,
+  };
+}
+
 /** Builds a UiB course URL, optionally pinned to a semester (`start_semester`). */
 export function buildBergenCourseUrl(input: {
   baseUrl?: string;
@@ -177,9 +221,72 @@ export function buildBergenCourseUrl(input: {
   const slug = encodeURIComponent(input.courseCode.trim().toLowerCase());
   const url = new URL(`${base}/${slug}`);
   if (input.startSemester?.trim()) {
-    url.searchParams.set("start_semester", input.startSemester.trim());
+    const parsedSemester = parseBergenSemesterCode(input.startSemester);
+    if (!parsedSemester) {
+      throw new RangeError(
+        `Invalid UiB start_semester "${input.startSemester}" (expected YYYYH or YYYYV)`,
+      );
+    }
+    url.searchParams.set("start_semester", parsedSemester.code);
   }
   return url.href;
+}
+
+/**
+ * Validates and parses a canonical UiB course URL, rejecting foreign origins,
+ * non-course paths, unexpected query parameters, or invalid `start_semester` values.
+ */
+export function parseBergenCourseUrl(
+  rawUrl: string,
+  options: { baseUrl?: string } = {},
+): ParsedBergenCourseUrl | null {
+  const expectedBase = (options.baseUrl ?? BERGEN_DEFAULT_BASE_URL).replace(
+    /\/+$/,
+    "",
+  );
+  let baseParsed: URL;
+  let parsed: URL;
+  try {
+    baseParsed = new URL(expectedBase);
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== baseParsed.origin) return null;
+  if (parsed.hash) return null;
+
+  const basePath = baseParsed.pathname.replace(/\/+$/, "");
+  const prefix = `${basePath}/`;
+  if (!parsed.pathname.toLowerCase().startsWith(prefix.toLowerCase())) {
+    return null;
+  }
+  const slug = parsed.pathname.slice(prefix.length);
+  if (!/^[a-z0-9_-]+$/i.test(slug)) return null;
+
+  for (const key of parsed.searchParams.keys()) {
+    if (key !== "start_semester") return null;
+  }
+  const semValues = parsed.searchParams.getAll("start_semester");
+  if (semValues.length > 1) return null;
+
+  let semesterInfo: BergenSemesterInfo | null = null;
+  if (semValues.length === 1) {
+    semesterInfo = parseBergenSemesterCode(semValues[0] ?? "");
+    if (!semesterInfo) return null;
+  }
+
+  const courseCode = slug.toUpperCase();
+  const canonicalUrl = buildBergenCourseUrl({
+    baseUrl: expectedBase,
+    courseCode,
+    ...(semesterInfo ? { startSemester: semesterInfo.code } : {}),
+  });
+  return {
+    courseCode,
+    startSemester: semesterInfo?.code ?? null,
+    semesterInfo,
+    canonicalUrl,
+  };
 }
 
 /** Parses one UiB paginated course listing HTML page. */
@@ -220,7 +327,13 @@ export function parseBergenListingHtml(
       continue;
     }
     if (options.startSemester?.trim()) {
-      resolved.searchParams.set("start_semester", options.startSemester.trim());
+      const parsedSemester = parseBergenSemesterCode(options.startSemester);
+      if (!parsedSemester) {
+        throw new RangeError(
+          `Invalid UiB start_semester "${options.startSemester}" (expected YYYYH or YYYYV)`,
+        );
+      }
+      resolved.searchParams.set("start_semester", parsedSemester.code);
     }
     const entry: BergenDiscoveredGuide = {
       code,
