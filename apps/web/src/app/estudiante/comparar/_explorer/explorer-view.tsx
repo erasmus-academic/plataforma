@@ -2,7 +2,14 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { publicSourceLink } from "../../../equipo/source-link";
 import { formatCredits } from "../../_home/hero";
+import { HomeInteractions } from "../../_home/home-interactions";
+import { EvidenceRegion } from "../../_home/matrix-keyboard";
 import { STATUS_TEXT, StatusIcon } from "../../_home/status-icon";
+import {
+  BlockList,
+  DETAIL_HEADING_ID,
+  DetailFocus,
+} from "../../analisis/_motor/block-list-keys";
 import { ReanalyzeButton } from "../../analisis/_motor/reanalyze-button";
 import { DestinationInterestToggle } from "../destination-interest-toggle";
 import {
@@ -118,6 +125,9 @@ async function Card({ row }: { row: ExplorerRow }) {
         href={row.href}
         scroll={false}
         data-destination-row=""
+        data-block-row=""
+        data-select=""
+        data-sheet=""
         aria-current={row.selected ? "true" : undefined}
         className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-md py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
@@ -166,17 +176,15 @@ async function Detail({ row }: { row: ExplorerRow }) {
   const te = await getTranslations("StudentHomeEvidence");
   const a = row.analysis;
   return (
-    <section
-      aria-labelledby="destino-detalle"
-      className="flex flex-col gap-4 rounded-[14px] border bg-surface p-5"
-    >
+    <>
       <div className="flex flex-col gap-1">
         <span className="font-mono text-xs tracking-[0.08em] text-gold-text uppercase">
           {t("selected")}
         </span>
         <h2
-          id="destino-detalle"
-          className="font-serif text-[22px] leading-[1.2] font-semibold text-foreground"
+          id={DETAIL_HEADING_ID}
+          tabIndex={-1}
+          className="scroll-mt-6 font-serif text-[22px] leading-[1.2] font-semibold text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {row.name}
         </h2>
@@ -250,6 +258,7 @@ async function Detail({ row }: { row: ExplorerRow }) {
                 {t("candidates", { total: row.candidates.total })}
                 {row.candidates.total > 0
                   ? ` (${t("candidatesSplit", {
+                      total: row.candidates.total,
                       confirmed: row.candidates.confirmed,
                       unconfirmed: row.candidates.unconfirmed,
                     })})`
@@ -325,7 +334,10 @@ async function Detail({ row }: { row: ExplorerRow }) {
                     {t("offer", {
                       programme: o.programme,
                       call: o.call,
-                      year: o.academicYear,
+                      // «2026-27» → « (2026/27)», unless the call already says it.
+                      year: o.call.includes(o.academicYear.replace("-", "/"))
+                        ? ""
+                        : ` (${o.academicYear.replace("-", "/")})`,
                       places: o.places,
                     })}
                   </span>
@@ -420,7 +432,7 @@ async function Detail({ row }: { row: ExplorerRow }) {
           interestId={row.interestId}
         />
       </div>
-    </section>
+    </>
   );
 }
 
@@ -514,7 +526,7 @@ export async function ExplorerViewSection({
         </nav>
       </div>
 
-      <div className="flex flex-wrap items-start gap-7">
+      <HomeInteractions className="flex flex-wrap items-start gap-7">
         <section
           aria-labelledby="resultados"
           className="flex min-w-0 flex-[999_1_520px] flex-col gap-3"
@@ -545,11 +557,11 @@ export async function ExplorerViewSection({
             </nav>
           </div>
           {view.rows.length ? (
-            <ul className="flex flex-col gap-2.5">
+            <BlockList label={t("listLabel")} className="flex flex-col gap-2.5">
               {view.rows.map((row) => (
                 <Card key={row.id} row={row} />
               ))}
-            </ul>
+            </BlockList>
           ) : (
             <div className="flex flex-col items-start gap-2 rounded-[14px] border border-dashed px-5 py-6 text-sm text-ink-2">
               <p>{t("empty")}</p>
@@ -560,11 +572,19 @@ export async function ExplorerViewSection({
           )}
         </section>
         {view.detail ? (
-          <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 lg:sticky lg:top-6">
+          <EvidenceRegion
+            selection={view.detail.id}
+            headingId={DETAIL_HEADING_ID}
+            landmark="section"
+            escapeTo="[data-block-row][aria-current='true']"
+            className="home-evidence box-border min-w-0 flex-[1_1_320px] rounded-[14px] border bg-surface p-5 lg:sticky lg:top-6"
+            innerClassName="flex flex-col gap-4"
+          >
+            <DetailFocus selection={view.detail.id} />
             <Detail row={view.detail} />
-          </aside>
+          </EvidenceRegion>
         ) : null}
-      </div>
+      </HomeInteractions>
     </div>
   );
 }

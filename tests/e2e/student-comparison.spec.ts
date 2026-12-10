@@ -31,6 +31,7 @@ import {
   newEmail,
   signUpAndVerify,
   test,
+  waitForAnimations,
 } from "./helpers.ts";
 
 const COMPARISON_PATH = "/estudiante/comparar";
@@ -54,6 +55,8 @@ const profile: ConnectorExtractionProfile = {
 };
 
 async function checkAxe(page: Page) {
+  // The detail and the phone sheet fade in; axe must see the final colours.
+  await waitForAnimations(page);
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -514,10 +517,56 @@ test("student compares studied destinations with viability, unknown metadata kep
     unknown.getByText("Revisar idioma de prácticas antes de decidir."),
   ).toBeVisible();
 
+  // Keyboard (M6-10, block 3): arrows move between cards, Enter opens one
+  // and takes the focus to its detail.
+  const cards = page
+    .getByRole("list", { name: "Destinos de la oferta" })
+    .locator("a[data-destination-row]");
+  await expect(cards).toHaveCount(2);
+  await cards.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(cards.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(cards.first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cards.first()).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#detalle")).toBeFocused();
+
+  // The palette finds any destination of the offer and opens its detail.
+  await page
+    .getByRole("button", { name: /Busca asignatura, destino o sección/ })
+    .click();
+  const palette = page.getByRole("dialog", { name: "Buscar en tu área" });
+  await palette
+    .getByRole("combobox", { name: "Buscar asignatura, destino o sección" })
+    .fill(scenario.destUnknownName);
+  await expect(
+    palette.getByRole("option", { name: new RegExp(scenario.destUnknownName) }),
+  ).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(palette).toBeHidden();
+  await expect(
+    page.getByRole("region", { name: scenario.destUnknownName }),
+  ).toBeVisible();
+
   const bodyText = (await page.locator("body").textContent()) ?? "";
   expect(containsForbiddenAcademicTerm(bodyText)).toBe(false);
 
   await checkAxe(page);
+
+  // On a phone the detail opens in the shared bottom sheet; Escape closes it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${COMPARISON_PATH}?filtro=estudio`);
+  await page
+    .locator("a[data-destination-row]", { hasText: scenario.destReadyName })
+    .click();
+  const sheet = page.getByRole("dialog", { name: scenario.destReadyName });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Sin obstáculos conocidos")).toBeVisible();
+  await checkAxe(page);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Negative actor: another student cannot read Student A's studied destination (403).
   const otherContext = await browser.newContext();
