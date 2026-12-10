@@ -25,13 +25,13 @@ export type ContextPlanCohortOption = {
   academicYear: string;
 };
 
-export type ContextCourseOption = {
+export type ContextSelectedCourseSummary = {
   courseId: string;
-  institutionId: string;
-  code: string;
-  title: string;
-  creditsValue: string;
-  creditsSystem: string;
+  code: string | null;
+  title: string | null;
+  creditsValue: string | null;
+  creditsSystem: string | null;
+  available: boolean;
 };
 
 export type InitialStudentContext = {
@@ -44,6 +44,7 @@ export type InitialStudentContext = {
   period: MobilityPeriod;
   languages: string[];
   originCourseIds: string[];
+  updatedAt: string;
 };
 
 export type ProfileStep = 0 | 1 | 2 | 3 | 4;

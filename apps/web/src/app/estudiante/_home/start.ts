@@ -35,7 +35,7 @@ export type StartStep =
 
 export const START_HREF = {
   contexto: "/estudiante/contexto",
-  asignaturas: "/estudiante/contexto#asignaturas",
+  asignaturas: "/estudiante/asignaturas",
   destinos: "/estudiante/comparar",
 } as const;
 

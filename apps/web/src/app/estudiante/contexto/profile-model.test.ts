@@ -32,6 +32,7 @@ const EXISTING: InitialStudentContext = {
   period: "S2",
   languages: ["Inglés", "Polaco"],
   originCourseIds: ["course-1", "course-2"],
+  updatedAt: "2026-12-10T10:00:00.000Z",
 };
 
 describe("profile-model (M6-12)", () => {

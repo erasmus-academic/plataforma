@@ -22,17 +22,22 @@ export {
 } from "./embeddings.ts";
 export {
   type AnalysisCourseEdition,
+  type CourseSummaryRecord,
   type EditionFilter,
   type EditionRecord,
   type EditionSnapshotRecord,
+  listCourseSummariesByIds,
   listCurrentAnalysisEditions,
   listCurrentEditions,
   listCurrentEditionsForInstitutions,
   listEditionHistory,
   listEditionSnapshotsByIds,
+  listOriginCatalogCoursesForStudyPlans,
   listPlanCourses,
   listPublicEditions,
+  type OriginCatalogCourse,
   type ScreeningCourseEdition,
+  verifyCoursesAccreditedForStudyPlans,
   verifyCoursesBelongToInstitution,
 } from "./queries.ts";
 export {

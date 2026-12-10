@@ -1,3 +1,4 @@
+import { sumExactCredits } from "@ea/engine";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import {
@@ -6,7 +7,7 @@ import {
   AlertTitle,
 } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
-import { formatAcademicYear } from "./hero";
+import { formatAcademicYear, formatCredits } from "./hero";
 import type { StudentHome } from "./types";
 
 function ArrowIcon() {
@@ -47,30 +48,44 @@ function CheckIcon() {
 }
 
 /**
- * First-visit and post-profile onboarding on `/estudiante` (M6-12, #220).
+ * First-visit, post-profile and post-courses onboarding on `/estudiante`
+ * (M6-12 #220 and M6-13 #221).
  *
  * - `sin_contexto`: «Construye tu perfil» with a single primary action
  *   («Completar mi perfil») that opens `/estudiante/contexto`, paired with the
  *   three-step route («Perfil», «Asignaturas», «Destinos»).
- * - `sin_asignaturas`: profile completed, with «Elegir asignaturas» as the next
- *   action when published editions exist for the student's university, or an
- *   honest availability explanation when none are published yet.
+ * - `sin_asignaturas`: profile completed, with «Elegir asignaturas» opening
+ *   `/estudiante/asignaturas` when accredited published editions exist for the
+ *   student's degree/plan, or an honest availability explanation otherwise.
+ * - `sin_destinos`: profile and origin courses saved, showing the verifiable
+ *   selection summary, «Explorar destinos» (`/estudiante/comparar`) as primary
+ *   action and «Editar selección» (`/estudiante/asignaturas`).
  */
 export async function HomeOnboarding({
   home,
   profileSaved,
+  coursesSaved = false,
+  coursesCleared = false,
 }: {
   home: StudentHome;
   profileSaved: boolean;
+  coursesSaved?: boolean;
+  coursesCleared?: boolean;
 }) {
-  if (home.state !== "sin_contexto" && home.state !== "sin_asignaturas") {
+  if (
+    home.state !== "sin_contexto" &&
+    home.state !== "sin_asignaturas" &&
+    home.state !== "sin_destinos"
+  ) {
     return null;
   }
 
   const t = await getTranslations("StudentHomeOnboarding");
-  const isProfileCompleted = home.state === "sin_asignaturas";
+  const isProfileStep = home.state === "sin_contexto";
+  const isCoursesStep = home.state === "sin_asignaturas";
+  const isDestinationsStep = home.state === "sin_destinos";
   const catalogAvailable = home.originCatalogAvailable !== false;
-  const activeStepIndex = isProfileCompleted ? 1 : 0;
+  const activeStepIndex = isProfileStep ? 0 : isCoursesStep ? 1 : 2;
 
   const profileSummary = home.context
     ? [
@@ -84,6 +99,39 @@ export async function HomeOnboarding({
         .filter((part): part is string => Boolean(part))
         .join(" · ")
     : "";
+
+  const originCourses = home.origin?.courses ?? [];
+  const originCreditsText = (() => {
+    if (!isDestinationsStep || originCourses.length === 0) return null;
+    const bySystem = new Map<string, string[]>();
+    let missingCount = 0;
+    for (const course of originCourses) {
+      if (course.credits !== null && course.creditsSystem !== null) {
+        const list = bySystem.get(course.creditsSystem) ?? [];
+        list.push(course.credits);
+        bySystem.set(course.creditsSystem, list);
+      } else {
+        missingCount += 1;
+      }
+    }
+    const parts = [...bySystem.entries()]
+      .sort(([left], [right]) => {
+        if (left === right) return 0;
+        if (left === "ECTS") return -1;
+        if (right === "ECTS") return 1;
+        return left.localeCompare(right, "es");
+      })
+      .map(([system, values]) =>
+        t("destinationsCreditsAmount", {
+          value: formatCredits(sumExactCredits(values)),
+          system,
+        }),
+      );
+    if (missingCount > 0) {
+      parts.push(t("destinationsMissingCredits", { count: missingCount }));
+    }
+    return parts.length > 0 ? parts.join(" · ") : null;
+  })();
 
   const routeSteps = [
     {
@@ -108,10 +156,24 @@ export async function HomeOnboarding({
 
   return (
     <div className="flex flex-col gap-5">
-      {isProfileCompleted && profileSaved ? (
+      {!isProfileStep && profileSaved ? (
         <Alert role="status">
           <AlertTitle>{t("profileSavedHeading")}</AlertTitle>
           <AlertDescription>{t("profileSavedBody")}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {isDestinationsStep && coursesSaved ? (
+        <Alert role="status">
+          <AlertTitle>{t("coursesSavedHeading")}</AlertTitle>
+          <AlertDescription>{t("coursesSavedBody")}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {isCoursesStep && coursesCleared ? (
+        <Alert role="status">
+          <AlertTitle>{t("coursesClearedHeading")}</AlertTitle>
+          <AlertDescription>{t("coursesClearedBody")}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -121,10 +183,14 @@ export async function HomeOnboarding({
       >
         <div className="flex flex-col justify-center self-center p-6 sm:p-10 lg:p-14">
           <p className="font-mono text-xs font-semibold tracking-[0.12em] text-accent-text uppercase">
-            {isProfileCompleted ? t("coursesKicker") : t("firstKicker")}
+            {isProfileStep
+              ? t("firstKicker")
+              : isCoursesStep
+                ? t("coursesKicker")
+                : t("destinationsKicker")}
           </p>
 
-          {!isProfileCompleted ? (
+          {isProfileStep ? (
             <>
               <h1
                 id="titular"
@@ -147,6 +213,51 @@ export async function HomeOnboarding({
                 </Button>
               </div>
             </>
+          ) : isDestinationsStep ? (
+            <>
+              <h1
+                id="titular"
+                className="mt-3 font-serif text-[clamp(34px,4.2vw,54px)] leading-[1.12] font-medium tracking-[-0.03em] text-balance text-foreground"
+              >
+                {t("destinationsTitle")}
+              </h1>
+              <p className="mt-4 max-w-[50ch] text-base leading-relaxed text-pretty text-muted-foreground">
+                {originCreditsText
+                  ? t("destinationsBodyWithCredits", {
+                      count: originCourses.length,
+                      credits: originCreditsText,
+                    })
+                  : t("destinationsBodyCountOnly", {
+                      count: originCourses.length,
+                    })}
+              </p>
+              {profileSummary ? (
+                <p className="mt-3 text-sm text-ink-2">{profileSummary}</p>
+              ) : null}
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <Button
+                  asChild
+                  className="min-h-11 rounded-[8px] px-5 text-[15px] font-semibold"
+                >
+                  <Link href="/estudiante/comparar">
+                    <span>{t("destinationsCta")}</span>
+                    <ArrowIcon />
+                  </Link>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="min-h-11 rounded-[8px] px-4 text-[15px]"
+                >
+                  <Link href="/estudiante/asignaturas">
+                    {t("editSelectionCta")}
+                  </Link>
+                </Button>
+                <Link href="/estudiante/contexto" className={linkClass}>
+                  {t("profileLink")}
+                </Link>
+              </div>
+            </>
           ) : catalogAvailable ? (
             <>
               <h1
@@ -166,7 +277,7 @@ export async function HomeOnboarding({
                   asChild
                   className="min-h-11 rounded-[8px] px-5 text-[15px] font-semibold"
                 >
-                  <Link href="/estudiante/contexto#asignaturas">
+                  <Link href="/estudiante/asignaturas">
                     <span>{t("coursesCta")}</span>
                     <ArrowIcon />
                   </Link>
@@ -203,10 +314,7 @@ export async function HomeOnboarding({
                 >
                   <Link href="/estudiante/contexto">{t("profileLink")}</Link>
                 </Button>
-                <Link
-                  href="/estudiante/contexto#asignaturas"
-                  className={linkClass}
-                >
+                <Link href="/estudiante/asignaturas" className={linkClass}>
                   {t("unavailableCoursesLink")}
                 </Link>
               </div>

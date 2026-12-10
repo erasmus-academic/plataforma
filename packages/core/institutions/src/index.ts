@@ -30,6 +30,7 @@ export {
 export {
   getPublicDegree,
   getPublicInstitution,
+  listCurrentStudyPlanIdsForDegree,
   listPublicInstitutions,
   listStudyPlanLabels,
 } from "./public-catalog.ts";

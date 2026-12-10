@@ -268,7 +268,7 @@ describe("nextStepView", () => {
       nextStepView(home({ nextStep: { rule: "elegir_asignaturas" } })).primary,
     ).toEqual({
       kind: "internal",
-      href: "/estudiante/contexto#asignaturas",
+      href: "/estudiante/asignaturas",
     });
   });
 

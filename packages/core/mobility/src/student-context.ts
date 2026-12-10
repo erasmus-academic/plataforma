@@ -1,11 +1,21 @@
 import { recordAuditEvent } from "@ea/audit";
-import { verifyCoursesBelongToInstitution } from "@ea/catalog";
+import {
+  verifyCoursesAccreditedForStudyPlans,
+  verifyCoursesBelongToInstitution,
+} from "@ea/catalog";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
-import { resolveAcademicSelection } from "@ea/institutions";
+import {
+  listCurrentStudyPlanIdsForDegree,
+  resolveAcademicSelection,
+} from "@ea/institutions";
 import { and, eq } from "drizzle-orm";
 import { type MobilityPeriod, studentContext } from "./schema.ts";
-import { contextIdSchema, studentContextInput } from "./validation.ts";
+import {
+  contextIdSchema,
+  studentContextInput,
+  studentOriginCoursesInput,
+} from "./validation.ts";
 
 export type { MobilityPeriod };
 export type StudentContextRecord = typeof studentContext.$inferSelect;
@@ -28,7 +38,10 @@ export type GetStudentContextResult =
 
 export type SaveStudentContextResult =
   | { ok: true; context: StudentContextRecord; created: boolean }
-  | { ok: false; error: ContextAuthError | "invalid" | "reference" };
+  | {
+      ok: false;
+      error: ContextAuthError | "invalid" | "reference" | "conflict";
+    };
 
 export type DeleteStudentContextResult =
   | { ok: true; deleted: boolean; id: string | null }
@@ -294,9 +307,21 @@ export async function saveStudentContext(
     const [current] = await tx
       .select()
       .from(studentContext)
-      .where(eq(studentContext.userId, actor.userId));
+      .where(eq(studentContext.userId, actor.userId))
+      .for("update");
+
+    if (parsed.data.expectedUpdatedAt !== undefined) {
+      const expectedTime = new Date(parsed.data.expectedUpdatedAt).getTime();
+      if (!current || current.updatedAt.getTime() !== expectedTime) {
+        return { ok: false, error: "conflict" };
+      }
+    }
 
     if (current) {
+      const nextUpdatedAt =
+        now.getTime() <= current.updatedAt.getTime()
+          ? new Date(current.updatedAt.getTime() + 1)
+          : now;
       const [updated] = await tx
         .update(studentContext)
         .set({
@@ -308,7 +333,7 @@ export async function saveStudentContext(
           period: parsed.data.period,
           languages: parsed.data.languages,
           originCourseIds: parsed.data.originCourseIds,
-          updatedAt: now,
+          updatedAt: nextUpdatedAt,
         })
         .where(eq(studentContext.id, current.id))
         .returning();
@@ -354,6 +379,173 @@ export async function saveStudentContext(
       tx,
     );
     return { ok: true, context: created, created: true };
+  });
+}
+
+/**
+ * Updates ONLY `originCourseIds` on the authenticated student's existing
+ * academic context (M6-13, #221).
+ *
+ * Invariants enforced atomically in a single transaction:
+ * 1. Owner-only authorization via `authorize(actor, "student.context.manage", dbRowResource)`.
+ * 2. Optimistic concurrency via `expectedUpdatedAt` against a `FOR UPDATE` row lock
+ *    so concurrent profile or course edits in another screen never overwrite silently.
+ * 3. Newly added courses must be accredited for the student's saved study plan
+ *    (or current study plans of their saved degree when `studyPlanId` is null)
+ *    with a current published edition; previously selected IDs already stored on
+ *    the context remain allowed so unavailable legacy selections are preserved
+ *    unless explicitly removed.
+ * 4. Never modifies any profile field (`institutionId`, `degreeId`, `studyPlanId`,
+ *    `planCohortId`, `academicYear`, `period`, `languages`).
+ */
+export async function saveStudentOriginCourses(
+  actor: Actor,
+  input: unknown,
+  target: { contextId?: string } = {},
+  now: Date = new Date(),
+): Promise<SaveStudentContextResult> {
+  if (actor.kind !== "user") {
+    return { ok: false, error: "unauthenticated" };
+  }
+  if (
+    target.contextId !== undefined &&
+    !contextIdSchema.safeParse(target.contextId).success
+  ) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const db = getDb();
+
+  // 1. Check explicit target row from DB before validating input.
+  if (target.contextId !== undefined) {
+    const [targetRow] = await db
+      .select()
+      .from(studentContext)
+      .where(eq(studentContext.id, target.contextId));
+    if (targetRow) {
+      const targetDecision = authorize(
+        actor,
+        "student.context.manage",
+        resourceFromRow(targetRow),
+        now,
+      );
+      if (!targetDecision.allowed) {
+        return { ok: false, error: targetDecision.reason };
+      }
+    } else if (!canManageBlankOwnContext(actor, now)) {
+      return { ok: false, error: "forbidden" };
+    }
+  }
+
+  // 2. Check actor's own existing row before validating input.
+  const [existingOwn] = await db
+    .select()
+    .from(studentContext)
+    .where(eq(studentContext.userId, actor.userId));
+  if (existingOwn) {
+    const ownDecision = authorize(
+      actor,
+      "student.context.manage",
+      resourceFromRow(existingOwn),
+      now,
+    );
+    if (!ownDecision.allowed) {
+      return { ok: false, error: ownDecision.reason };
+    }
+    if (target.contextId !== undefined && target.contextId !== existingOwn.id) {
+      return { ok: false, error: "forbidden" };
+    }
+  } else if (!canManageBlankOwnContext(actor, now)) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  // 3. Strict schema validation (rejects profile fields, files, grades, ownerUserId).
+  const parsed = studentOriginCoursesInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const expectedTime = new Date(parsed.data.expectedUpdatedAt).getTime();
+
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(studentContext)
+      .where(eq(studentContext.userId, actor.userId))
+      .for("update");
+
+    if (!current) {
+      return canManageBlankOwnContext(actor, now)
+        ? { ok: false, error: "conflict" }
+        : { ok: false, error: "forbidden" };
+    }
+    if (target.contextId !== undefined && target.contextId !== current.id) {
+      return { ok: false, error: "forbidden" };
+    }
+
+    const writeDecision = authorize(
+      actor,
+      "student.context.manage",
+      resourceFromRow(current),
+      now,
+    );
+    if (!writeDecision.allowed) {
+      return { ok: false, error: writeDecision.reason };
+    }
+
+    if (current.updatedAt.getTime() !== expectedTime) {
+      return { ok: false, error: "conflict" };
+    }
+
+    const existingIds = new Set(current.originCourseIds);
+    const addedCourseIds = parsed.data.originCourseIds.filter(
+      (id) => !existingIds.has(id),
+    );
+    if (addedCourseIds.length > 0) {
+      const accreditedPlanIds =
+        current.studyPlanId !== null
+          ? [current.studyPlanId]
+          : await listCurrentStudyPlanIdsForDegree(
+              current.institutionId,
+              current.degreeId,
+              tx,
+            );
+      const valid = await verifyCoursesAccreditedForStudyPlans(
+        current.institutionId,
+        accreditedPlanIds,
+        addedCourseIds,
+        tx,
+      );
+      if (!valid) {
+        return { ok: false, error: "reference" };
+      }
+    }
+
+    const nextUpdatedAt =
+      now.getTime() <= current.updatedAt.getTime()
+        ? new Date(current.updatedAt.getTime() + 1)
+        : now;
+
+    const [updated] = await tx
+      .update(studentContext)
+      .set({
+        originCourseIds: parsed.data.originCourseIds,
+        updatedAt: nextUpdatedAt,
+      })
+      .where(eq(studentContext.id, current.id))
+      .returning();
+    if (!updated) throw new Error("student_context update returned no row");
+
+    await recordAuditEvent(
+      {
+        actorUserId: actor.userId,
+        action: "mobility.context_updated",
+        subjectType: "student_context",
+        subjectId: updated.id,
+      },
+      tx,
+    );
+    return { ok: true, context: updated, created: false };
   });
 }
 

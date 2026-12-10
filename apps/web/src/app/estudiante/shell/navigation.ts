@@ -13,6 +13,7 @@ export type StudentNavItem = {
 
 export const STUDENT_HOME_PATH = "/estudiante";
 export const STUDENT_CONTEXT_PATH = "/estudiante/contexto";
+export const STUDENT_COURSES_PATH = "/estudiante/asignaturas";
 
 export const STUDENT_NAV: readonly StudentNavItem[] = [
   { key: "home", href: STUDENT_HOME_PATH, group: "prepare" },
@@ -46,6 +47,7 @@ export function isWideStudentPage(pathname: string): boolean {
   return (
     path === STUDENT_HOME_PATH ||
     path === STUDENT_CONTEXT_PATH ||
+    path === STUDENT_COURSES_PATH ||
     path === "/estudiante/comparar" ||
     /^\/estudiante\/(analisis|propuestas)\/[^/]+$/.test(path)
   );

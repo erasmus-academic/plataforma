@@ -58,11 +58,34 @@ export const studentContextInput = z
       .max(60)
       .default([])
       .transform((items) => [...new Set(items)]),
+    expectedUpdatedAt: z.iso.datetime({ offset: true }).optional(),
   })
   .strict();
 
 export type StudentContextInput = z.input<typeof studentContextInput>;
 export type ParsedStudentContextInput = z.output<typeof studentContextInput>;
+
+/**
+ * Strict input schema for updating only a student's origin course selection
+ * (M6-13, #221). Requires `expectedUpdatedAt` for optimistic concurrency so
+ * concurrent edits to the profile or another tab are never silently overwritten.
+ */
+export const studentOriginCoursesInput = z
+  .object({
+    originCourseIds: z
+      .array(uuid)
+      .max(60)
+      .transform((items) => [...new Set(items)]),
+    expectedUpdatedAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+export type StudentOriginCoursesInput = z.input<
+  typeof studentOriginCoursesInput
+>;
+export type ParsedStudentOriginCoursesInput = z.output<
+  typeof studentOriginCoursesInput
+>;
 
 export const interestIdSchema = uuid;
 
