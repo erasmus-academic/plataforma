@@ -137,6 +137,63 @@ Anota el SHA realmente desplegado en pruebas. La corrección de la muestra SIGMA
 3. En `/equipo/fuentes`, comprueba el resultado del último intento. Un trabajo puede terminar con `done` aunque la guía devuelva 404. Una descarga nueva y utilizable encola `sources.extract` para su `captureId`. Verifica en `/equipo/revision` que hay extracción, que las citas corresponden a los campos y que se han eliminado los datos personales.
 4. El equipo con 2FA contrasta los campos con el original, comprueba el curso, el periodo y la asociación a la versión vigente del plan, y toma la decisión de publicación o rechazo en `/equipo/revision`. Para la edición publicada, abre la titulación en `/catalogo` como visitante y verifica la fecha de captura y el enlace oficial.
 
+## Lote completo de guías UAM EPS 350 · plan 771 (I1-09, FU-02)
+
+El comando `pnpm sources:uam-batch` (también compilado en la imagen del worker como `node dist/uam-pilot-batch.js`) descubre, registra canónicamente, captura, extrae y verifica por código individual todas las guías de un centro, plan y curso académico de UAM SIGMA en español (`es.ES`), aplicando las condiciones de `FU-02`:
+
+- Solo acepta entradas académicas acotadas (`--academic-year`, `--centre`, `--plan`, `--expected-count`, `--institution-id` opcional), nunca URLs ni hosts externos arbitrarios.
+- Exige el rol de aplicación `ea_app` (y `sslmode=verify-full` fuera de `localhost`), nunca modifica catálogo ni planes y nunca aprueba, publica ni rechaza automáticamente.
+- Respeta `robots.txt`, reservas TDM y el ritmo global de una petición cada `5 s` hacia `secretaria-virtual.uam.es` entre el listado y todas las guías (también entre ejecuciones consecutivas).
+- Es idempotente y reanudable: si se interrumpe tras descargar una guía sin extraerla, encola únicamente `sources.extract` (0 peticiones HTTP a la UAM); si una guía ya está capturada y extraída con la versión vigente o ya fue revisada, no la vuelve a descargar.
+
+### Reconciliación declarativa en `ea-pruebas-worker` (`SOURCE_SYNC_TARGETS`)
+
+El parámetro opcional `sourceSyncTargetsJson` de `infra/worker.bicep` (configurado en `infra/worker.parameters.json`, fuera de la lógica de negocio y sin secretos) declara los lotes académicos públicos que `ea-pruebas-worker` reconcilia en cada ejecución normal (`node dist/main.js`, diaria a las `03:00 UTC` o lanzada con `az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas`):
+
+- En `pruebas` está configurado para UAM EPS `350`, plan `771`, curso `2026-27`, `expectedCount: 40`, `maxNewFetchesPerRun: 40`, `retryFailed: true`, `retryUnavailable: false`.
+- Antes de drenar la cola, descubre las guías en español (`es.ES`), registra las ausentes y encola solo las pendientes (o solo `sources.extract` si una captura quedó sin extracción). Comparte el `HostRateLimiter` (`5 s` globales en `secretaria-virtual.uam.es`) y la caché de `robots.txt` con `sources.fetch`, y usa el Blob privado ya configurado (`FILES_DRIVER=azure`).
+- Al terminar `drain()`, verifica cada código contra `listReviewQueue()` (la misma consulta de `/equipo/revision`) y registra en Log Analytics (`ea-pruebas-logs`) el resumen `sources.uam_batch.verified` y una línea `sources.uam_batch.guide` por código sin docentes, sin HTML original y sin secretos.
+- Si una guía falla por error transitorio (`5xx`/red), la siguiente ejecución del worker reintenta solo esa guía sin redescargar las ya capturadas y extraídas. Si alguna devuelve `404` o queda bloqueada por `robots.txt`/TDM, no se reintenta en bucle.
+
+### Ejecución manual puntual en `ea-pruebas-worker` (sin abrir el cortafuegos)
+
+La imagen desplegada `ghcr.io/erasmust/plataforma-worker:<sha>` incluye `dist/uam-pilot-batch.js` y ya recibe por secreto `DATABASE_URL` (`ea_app`), `FILES_DRIVER=azure` y `AZURE_STORAGE_CONNECTION_STRING` (contenedor privado `files`). Una persona autorizada sobre el grupo de recursos `ea-pruebas` puede lanzar una ejecución del lote reutilizando exactamente esa identidad y la duración configurada (`replicaTimeout: 1800 s`, frente a ~4–6 min para 40 guías a 5 s):
+
+```bash
+# 1. Leer la imagen desplegada actual y lanzar el lote completo (descubrimiento + captura + extracción + verificación)
+IMAGE=$(az containerapp job show --name ea-pruebas-worker --resource-group ea-pruebas --query properties.template.containers[0].image --output tsv)
+az containerapp job start \
+  --name ea-pruebas-worker \
+  --resource-group ea-pruebas \
+  --image "$IMAGE" \
+  --command node \
+  --args dist/uam-pilot-batch.js run --academic-year 2026-27 --centre 350 --plan 771 --expected-count 40 --format markdown
+```
+
+*(Nota: al usar sobrescritura de plantilla en Azure Container Apps Jobs, conservar las variables y `secretRef` existentes del job — `NODE_ENV`, `DATABASE_URL`, `FILES_DRIVER`, `FILES_CONTAINER`, `AZURE_STORAGE_CONNECTION_STRING` — o pasar `--yaml` derivado de la definición actual del job sin imprimir ningún secreto.)*
+
+### Ejecución en dos pasos desde sesión autorizada con `ea_app`
+
+1. **Comprobación previa (solo lectura):**
+   ```bash
+   pnpm sources:uam-batch preflight --academic-year 2026-27 --centre 350 --plan 771 --expected-count 40
+   ```
+2. **Descubrimiento, registro canónico y encolado idempotente (guarda manifiesto sin secretos ni docentes):**
+   ```bash
+   MANIFEST="/tmp/uam-771-$(date -u +%Y%m%dT%H%M%SZ).json"
+   pnpm sources:uam-batch enqueue --academic-year 2026-27 --centre 350 --plan 771 --expected-count 40 --manifest "$MANIFEST"
+   ```
+   - Para recuperar fallos transitorios (`failed`/`retryable_error`) sin redescargar lo ya capturado: añadir `--retry-failed` (y `--retry-unavailable` solo si además se desea reintentar un `404`/`410`). Nunca reintenta fuentes `reserved` o `robots_disallowed`.
+   - Para comprobar cambios explícitamente en todas las guías sin duplicar capturas si el texto normalizado AR-13 no cambió: añadir `--refresh`.
+3. **Drenado en el worker desplegado (`pruebas`):** ejecutar `az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas` (o esperar la ejecución programada).
+4. **Verificación real contra `/equipo/revision` (`listReviewQueue`):**
+   ```bash
+   pnpm sources:uam-batch verify --academic-year 2026-27 --centre 350 --plan 771 --expected-count 40 --manifest "$MANIFEST" --offline --format markdown
+   ```
+   - El manifiesto diferencia por código individual cinco estados: `ready_for_review` (lista), `in_review` (en revisión por calidad o nota), `reviewed` (publicada o rechazada), `extraction_invalid` (extracción faltante, desactualizada, código mezclado o fuga PII) y `absent` (no registrada, pendiente, fallida, 404 o bloqueada por política).
+   - Código de salida `0`: todas las guías esperadas están en `/equipo/revision` sin duplicados ni fugas PII y sin decisión humana previa. Código `2`: quedan códigos pendientes, ausentes o inválidos (detallados en `blockingReasons`).
+5. **Revisión humana:** con cuenta de equipo y 2FA, abrir `/equipo/revision` (o cada enlace `/equipo/revision?captura=<captureId>#selected-capture` del manifiesto), contrastar campos, citas y ausencia de PII frente al original y decidir publicación o rechazo cuando proceda.
+
 ## Retención de originales de fuentes (I1-16)
 
 - Para descargar originales desde `/equipo/revision`, configura en la web el mismo almacenamiento privado que en el worker. En local, usa una ruta absoluta común en `FILES_LOCAL_DIR`. En Azure, la web necesita el adaptador `azure` y acceso al contenedor privado. Si la web carece de almacenamiento configurado, el detalle sigue mostrando la URL pública y los fragmentos limpios.

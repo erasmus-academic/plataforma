@@ -39,6 +39,9 @@ param cronExpression string = '0 3 * * *'
 @description('Longest a single run may take, in seconds.')
 param replicaTimeoutSeconds int = 1800
 
+@description('Optional JSON array of bounded public academic source sync targets (outside business logic, never secrets).')
+param sourceSyncTargetsJson string = ''
+
 // Same derivation as platform.bicep.
 var suffix = take(uniqueString(resourceGroup().id), 6)
 var logsName = '${prefix}-logs'
@@ -47,6 +50,7 @@ var storageAccountName = '${replace(prefix, '-', '')}st${suffix}'
 var pgServerName = '${prefix}-pg-${suffix}'
 var jobName = '${prefix}-worker'
 var sentryEnabled = !empty(trim(sentryDsn))
+var sourceSyncEnabled = !empty(trim(sourceSyncTargetsJson))
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   name: storageAccountName
@@ -131,6 +135,7 @@ resource worker 'Microsoft.App/jobs@2026-07-01' = {
             { name: 'FILES_CONTAINER', value: 'files' }
             { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'files-connection-string' }
             ...(sentryEnabled ? [{ name: 'SENTRY_DSN', secretRef: 'sentry-dsn' }] : [])
+            ...(sourceSyncEnabled ? [{ name: 'SOURCE_SYNC_TARGETS', value: sourceSyncTargetsJson }] : [])
           ]
         }
       ]
