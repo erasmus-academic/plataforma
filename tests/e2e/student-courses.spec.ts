@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import {
   associatePlanCourse,
@@ -107,12 +107,6 @@ async function seedPublishedCourse(
     },
     ACTOR_TEAM,
   );
-  const captureId = randomUUID();
-  await sql.query(
-    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
-     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
-    [captureId, source.id, source.url, `captures/${randomUUID()}`],
-  );
   const creditsText = input.credits ?? "6 ECTS";
   const periodValue = input.period ?? "S1";
   const periodHtml =
@@ -121,6 +115,13 @@ async function seedPublishedCourse(
     `<h1>${input.title}</h1><p>Code: ${input.code}</p><p>Credits: ${creditsText}</p>
      <p>Period: ${periodHtml}</p><p>Language: ${input.language ?? "Español"}</p>
      <p id="contents">Contenidos sintéticos.</p><p id="outcomes">Resultados sintéticos.</p>`,
+  );
+  const captureId = randomUUID();
+  const fileKey = `captures/${createHash("sha256").update(bytes).digest("hex")}`;
+  await sql.query(
+    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
+     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
+    [captureId, source.id, source.url, fileKey],
   );
   const extracted = await extractCapture({
     captureId,

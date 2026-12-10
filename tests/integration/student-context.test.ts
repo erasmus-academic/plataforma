@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   associatePlanCourse,
   createCourseDraft,
@@ -532,16 +532,17 @@ describe("student academic context and UserResource authorization through real r
         { institutionId, code, title },
         teamActor,
       );
-      const captureId = randomUUID();
-      await sql().query(
-        `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
-         VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
-        [captureId, registered.id, registered.url, `captures/${randomUUID()}`],
-      );
       const bytes = Buffer.from(
         `<h1>${title}</h1><p>Code: ${code}</p><p>Credits: 6 ECTS</p>
          <p>Period: S1</p><p>Language: Español</p>
          <p id="contents">Contenidos sintéticos.</p><p id="outcomes">Resultados sintéticos.</p>`,
+      );
+      const captureId = randomUUID();
+      const fileKey = `captures/${createHash("sha256").update(bytes).digest("hex")}`;
+      await sql().query(
+        `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
+         VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
+        [captureId, registered.id, registered.url, fileKey],
       );
       const extracted = await extractCapture({
         captureId,
@@ -721,14 +722,13 @@ describe("student academic context and UserResource authorization through real r
       "UPDATE identity.membership SET revoked_at = now() WHERE user_id = $1 AND role = 'student'",
       [teamUser.userId],
     );
+    const headersOwner = await signInHeaders(owner.email);
+    const headersOther = await signInHeaders(otherStudent.email);
+    const headersTeam = await signInHeaders(teamUser.email);
     await sql().query(
       'UPDATE identity."user" SET two_factor_enabled = true WHERE id = $1',
       [teamUser.userId],
     );
-
-    const headersOwner = await signInHeaders(owner.email);
-    const headersOther = await signInHeaders(otherStudent.email);
-    const headersTeam = await signInHeaders(teamUser.email);
 
     // Create owner's profile with studyPlanId = plan1A and one legacy unavailable course.
     const createdRes = await putOwnRoute(
