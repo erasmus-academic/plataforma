@@ -184,6 +184,8 @@ Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (B
 
 #### Brno (FIT) y Jönköping University (School of Engineering)
 
+**Contraste de Jönköping del 10/12/2026.** La [ficha de Databases](https://syllabus.ju.se/Syllabus/CourseOccasion/ed7b2dd6-8cb4-11f0-86ba-675da05741d8?lang=en) incluye «Databases, 7.5 credits» en la cabecera y una etiqueta «Title» en la bibliografía. El perfil `jonkoping-syllabus-html@1.2.0` toma el título académico de la cabecera o de «Course title». «Valid From» acredita la vigencia del programa de la asignatura. El periodo de impartición requiere evidencia de la edición en `ju.se`.
+
 | Aspecto | Brno · Faculty of Information Technology (FIT) | Jönköping University · School of Engineering (JTH) |
 | --- | --- | --- |
 | Servidor | `www.fit.vut.cz/study/courses/` y `/study/course/<id>/.en` | `syllabus.ju.se/Syllabus/CourseOccasion/<uuid>` (programas) y `ju.se/en/education/` (listado y páginas de edición) |
@@ -217,6 +219,8 @@ Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (B
 | **Recomendación** | **Se puede conectar** (pendiente de aprobación), con estas condiciones:<br>- 1 petición cada 10 s (aplicando por prudencia el `Crawl-delay: 10` declarado para Scrapy);<br>- usar peticiones condicionales (`ETag` / `Last-Modified`);<br>- descartar `Course Coordinator` y `Contact information`;<br>- no republicar | **Se puede conectar** (pendiente de aprobación), con estas condiciones:<br>- 1 petición cada 5 s (son solo 2 peticiones por actualización) con `ETag` / `Last-Modified`;<br>- descartar el metadato `Author`, las páginas 11–12 y la línea `LECTURER` de cada ficha;<br>- pasar a «en revisión» las fichas con créditos en rango (`1-4`) o descripción `NA.`;<br>- no asumir docencia en inglés sin constancia en las asignaturas con título en húngaro o nivel `BSC / MSC`;<br>- no republicar |
 
 #### AGH Kraków y Technische Universität Dresden
+
+**Contraste de TU Dresden del 10/12/2026.** La [lista Erasmus de grado del semestre de invierno 2026/27](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/internationales/2026-2027-WiSe-Erasmusmodule-Bachelor.pdf) coloca los títulos bilingües antes de «Module Code» y «Responsible Lecturer» antes de «ECTS». El lector toma el título de las columnas anteriores al código y descarta el campo de profesorado. La lista acredita ese semestre y las fichas individuales acreditan la frecuencia del módulo. La oferta 2027/28 queda por comprobar.
 
 **Contraste de AGH del 10/12/2026.** El [plan de Computer Science](https://sylabusy.agh.edu.pl/en/1/2/22/1/4/63/147) se titula «Computer Science: 2026/2027» y sitúa los semestres 3 y 4 de esa cohorte en las tablas «Winter semester, 2027/2028» y «Summer semester, 2027/2028». La [guía de Fundamentals of Databases](https://sylabusy.agh.edu.pl/en/document/357906dc-9b01-47c3-a14b-3e982231c2ca.html) declara «Didactic cycle» → «2026/2027» y «Period» → «Semester 3». El plan acredita una previsión curricular para esa cohorte. La disponibilidad para movilidad 2027/28 y una oferta suficiente en inglés siguen sin comprobarse. El perfil AGH `1.2.0` descarta «Scientific research and publications» antes de normalizar y extraer, ya que el bloque vuelve a incluir nombres del profesorado como autores.
 
