@@ -22,7 +22,7 @@ export default function StudentError({
     error instanceof Error &&
     "digest" in error &&
     typeof error.digest === "string"
-      ? error.digest
+      ? error.digest.trim() || null
       : null;
   return (
     <div
