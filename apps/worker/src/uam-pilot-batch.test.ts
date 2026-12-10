@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import {
   buildUamGuideUrl,
   UAM_CONNECTOR_ID,
+  UAM_EPS_OFFER_CONNECTOR_ID,
   UAM_LEGAL_NOTICE_URL,
   UAM_MIN_INTERVAL_SECONDS,
   type UamDiscoveredGuide,
@@ -457,6 +458,16 @@ describe("uam-pilot-batch guards and planners", () => {
         maxNewFetchesPerRun: 15,
         retryFailed: true,
         retryUnavailable: false,
+      },
+      {
+        connector: UAM_EPS_OFFER_CONNECTOR_ID,
+        academicYear: "2027-28",
+        sheetName: "GCID",
+        institutionId: undefined,
+        expectedRowCount: 16,
+        retryFailed: true,
+        retryUnavailable: false,
+        revalidateConditional: true,
       },
     ]);
 

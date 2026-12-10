@@ -1,4 +1,9 @@
-import { UAM_CONNECTOR_ID, URJC_CONNECTOR_ID } from "@ea/sources";
+import type { FileStore } from "@ea/files";
+import {
+  UAM_CONNECTOR_ID,
+  UAM_EPS_OFFER_CONNECTOR_ID,
+  URJC_CONNECTOR_ID,
+} from "@ea/sources";
 import type { Logger } from "./log.ts";
 import {
   type BatchEnqueueCounts,
@@ -13,6 +18,14 @@ import {
   type ValidatedDatabaseEnv,
   validateBatchDatabaseUrl,
 } from "./pilot-batch-core.ts";
+import {
+  parseUamOfferSyncTarget,
+  type SyncedUamOfferSourceTarget,
+  syncUamEpsOfferTarget,
+  type UamOfferSourceSyncTarget,
+  type UamOfferVerificationManifest,
+  verifyUamEpsOfferTarget,
+} from "./uam-offer-sync.ts";
 import {
   type BatchVerificationManifest,
   buildUamVerificationManifest,
@@ -51,7 +64,10 @@ export type UrjcSourceSyncTarget = {
   retryUnavailable: boolean;
 };
 
-export type SourceSyncTarget = UamSourceSyncTarget | UrjcSourceSyncTarget;
+export type SourceSyncTarget =
+  | UamSourceSyncTarget
+  | UrjcSourceSyncTarget
+  | UamOfferSourceSyncTarget;
 
 const UAM_SYNC_ALLOWED_KEYS = new Set([
   "connector",
@@ -271,8 +287,13 @@ export function parseSourceSyncTargets(
       continue;
     }
 
+    if (connector === UAM_EPS_OFFER_CONNECTOR_ID) {
+      targets.push(parseUamOfferSyncTarget(obj));
+      continue;
+    }
+
     failPilotBatch(
-      `Unsupported connector in SOURCE_SYNC_TARGETS (expected ${UAM_CONNECTOR_ID} or ${URJC_CONNECTOR_ID})`,
+      `Unsupported connector in SOURCE_SYNC_TARGETS (expected ${UAM_CONNECTOR_ID}, ${URJC_CONNECTOR_ID}, or ${UAM_EPS_OFFER_CONNECTOR_ID})`,
     );
   }
   return targets;
@@ -300,11 +321,15 @@ export type SyncedUrjcSourceTarget = {
   counts: BatchEnqueueCounts;
 };
 
-export type SyncedSourceTarget = SyncedUamSourceTarget | SyncedUrjcSourceTarget;
+export type SyncedSourceTarget =
+  | SyncedUamSourceTarget
+  | SyncedUrjcSourceTarget
+  | SyncedUamOfferSourceTarget;
 
 export type VerifiedSourceTargetManifest =
   | BatchVerificationManifest
-  | UrjcBatchVerificationManifest;
+  | UrjcBatchVerificationManifest
+  | UamOfferVerificationManifest;
 
 function emitGuideVerificationLogs(
   log: Logger | undefined,
@@ -354,6 +379,7 @@ export async function syncConfiguredSourceTargets(
     allowLocalTest?: boolean;
     uamBaseUrl?: string;
     urjcBaseUrl?: string;
+    uamOfferLandingUrl?: string;
   } = {},
 ): Promise<SyncedSourceTarget[]> {
   if (targets.length === 0) return [];
@@ -430,6 +456,22 @@ export async function syncConfiguredSourceTargets(
         guides: enqueueResults,
         counts,
       });
+      continue;
+    }
+
+    if (target.connector === UAM_EPS_OFFER_CONNECTOR_ID) {
+      const offerSynced = await syncUamEpsOfferTarget(target, {
+        now,
+        sleep,
+        fetchFn: deps.fetchFn,
+        rateLimiter: deps.rateLimiter,
+        robotsCache: deps.robotsCache,
+        log: deps.log,
+        allowLocalTest,
+        allowPrivateAddresses,
+        landingUrl: deps.uamOfferLandingUrl,
+      });
+      synced.push(offerSynced);
       continue;
     }
 
@@ -514,6 +556,7 @@ export async function verifyConfiguredSourceTargets(
     allowLocalTest?: boolean;
     uamBaseUrl?: string;
     urjcBaseUrl?: string;
+    files?: FileStore;
   } = {},
 ): Promise<VerifiedSourceTargetManifest[]> {
   const now = deps.now ?? (() => Date.now());
@@ -574,6 +617,17 @@ export async function verifyConfiguredSourceTargets(
         uamItem.target.planCode,
         manifest.guides,
       );
+      manifests.push(manifest);
+      continue;
+    }
+
+    if (item.target.connector === UAM_EPS_OFFER_CONNECTOR_ID) {
+      const offerItem = item as SyncedUamOfferSourceTarget;
+      const manifest = await verifyUamEpsOfferTarget(offerItem, {
+        now,
+        log: deps.log,
+        files: deps.files,
+      });
       manifests.push(manifest);
       continue;
     }
