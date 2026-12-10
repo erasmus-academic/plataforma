@@ -30,13 +30,15 @@ import { parseUamPilotBatchArgs } from "../../apps/worker/src/commands/uam-pilot
 import { createHandlers } from "../../apps/worker/src/handlers.ts";
 import type { LogFields } from "../../apps/worker/src/log.ts";
 import {
+  parseSourceSyncTargets,
+  syncConfiguredSourceTargets,
+  verifyConfiguredSourceTargets,
+} from "../../apps/worker/src/source-sync.ts";
+import {
   type BatchEnqueueManifest,
   type BatchRunResult,
   type BatchVerificationManifest,
   executeUamPilotBatch,
-  parseSourceSyncTargets,
-  syncConfiguredSourceTargets,
-  verifyConfiguredSourceTargets,
 } from "../../apps/worker/src/uam-pilot-batch.ts";
 import { closeSql, sql } from "./helpers.ts";
 
