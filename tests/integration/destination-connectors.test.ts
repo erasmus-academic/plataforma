@@ -28,6 +28,7 @@ import {
   listCapturesForSource,
   listFetchAttemptsForSource,
   listFragmentsForExtraction,
+  listReviewQueue,
   PAZMANY_CONNECTOR_ID,
   POLIMI_CONNECTOR_ID,
   POLIMI_CREDIT_SYSTEM,
@@ -314,6 +315,172 @@ describe("Destination connectors FU-03..FU-10 and worker fetch/extract pipeline 
     expect(second.storedNewCapture).toBe(false);
     expect(clock.waited.some((ms) => ms >= 10_000)).toBe(true);
     expect(seenRequests.some((r) => r.ifNoneMatch === etag)).toBe(true);
+  });
+
+  it("FU-05 Bergen: runs pinned-semester captures through worker handlers, routes conditional language and unavailable 2027H stubs to in_review, and strips PII", async () => {
+    routes.clear();
+    seenRequests.length = 0;
+
+    routes.set("/robots.txt", (_req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("User-agent: *\nAllow: /\n");
+    });
+
+    routes.set("/en/studies/courses/syn214", (req, res) => {
+      const reqUrl = new URL(req.url ?? "/", serverUrl);
+      const sem = reqUrl.searchParams.get("start_semester");
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (sem === "2027H") {
+        res.end(`<html><body><main>
+          <h1>Concurrent Programming (Synthetic)</h1>
+          <div role="status">No course description available for this semester.</div>
+          <dl class="course-summary">
+            <div><dt>Course code</dt><dd>SYN214</dd></div>
+            <div><dt>ECTS credits</dt><dd>10</dd></div>
+            <div><dt>Teaching semesters</dt><dd>Autumn</dd></div>
+            <div><dt>Teaching language</dt><dd>English</dd></div>
+          </dl>
+        </main></body></html>`);
+        return;
+      }
+      res.end(`<html><body><main>
+        <h1>Concurrent Programming (Synthetic)</h1>
+        <dl class="course-summary">
+          <div><dt>Course code</dt><dd>SYN214</dd></div>
+          <div><dt>ECTS credits</dt><dd>10</dd></div>
+          <div><dt>Teaching semesters</dt><dd>Autumn</dd></div>
+          <div><dt>Teaching language</dt><dd>English</dd></div>
+        </dl>
+        <h2>Objectives and Content</h2>
+        <p>Processes, threads, locks, actors and memory models.</p>
+        <h2>Learning Outcomes</h2>
+        <p>Analyze safety and liveness in concurrent software.</p>
+        <h2>Course Coordinator</h2>
+        <p>Prof. Hidden Bergen Synthetic</p>
+        <h2>Course Administrator</h2>
+        <p>https://www.uib.no/nb/personer/hidden.bergen</p>
+      </main></body></html>`);
+    });
+
+    routes.set("/en/studies/courses/syn113", (_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<html><body><main>
+        <h1>Operating Systems (Synthetic)</h1>
+        <dl class="course-summary">
+          <div><dt>Course code</dt><dd>SYN113</dd></div>
+          <div><dt>ECTS credits</dt><dd>10</dd></div>
+          <div><dt>Teaching semesters</dt><dd>Autumn</dd></div>
+          <div><dt>Teaching language</dt><dd>Norwegian,except autumn semester 2026 English will be teaching language</dd></div>
+        </dl>
+        <h2>Objectives and Content</h2>
+        <p>Processes, scheduling, virtual memory and file systems.</p>
+        <h2>Learning Outcomes</h2>
+        <p>Explain kernel abstractions and isolation guarantees.</p>
+      </main></body></html>`);
+    });
+
+    const files = getCaptureFileStore({
+      FILES_DRIVER: "local",
+      FILES_LOCAL_DIR: filesDir,
+    });
+    const clock = virtualClock();
+    const institutionId = randomUUID();
+
+    const okSrc = await registerSource({
+      institutionId,
+      kind: "html",
+      connector: BERGEN_CONNECTOR_ID,
+      url: `${serverUrl}/en/studies/courses/syn214?start_semester=2026H`,
+      minIntervalSeconds: 10,
+      allowPrivateAddresses: true,
+    });
+    const condLangSrc = await registerSource({
+      institutionId,
+      kind: "html",
+      connector: BERGEN_CONNECTOR_ID,
+      url: `${serverUrl}/en/studies/courses/syn113?start_semester=2026H`,
+      minIntervalSeconds: 10,
+      allowPrivateAddresses: true,
+    });
+    const futureStubSrc = await registerSource({
+      institutionId,
+      kind: "html",
+      connector: BERGEN_CONNECTOR_ID,
+      url: `${serverUrl}/en/studies/courses/syn214?start_semester=2027H`,
+      minIntervalSeconds: 10,
+      allowPrivateAddresses: true,
+    });
+
+    await enqueue(sourceFetchJob, { sourceId: okSrc.id });
+    await enqueue(sourceFetchJob, { sourceId: condLangSrc.id });
+    await enqueue(sourceFetchJob, { sourceId: futureStubSrc.id });
+
+    const handlers = createHandlers({
+      sourceFetch: {
+        files,
+        allowPrivateAddresses: true,
+        rateLimiter: clock.rateLimiter,
+        robotsCache: clock.robotsCache,
+        now: clock.now,
+        sleep: clock.sleep,
+      },
+      sourceExtract: { files },
+    });
+    const drained = await drain(handlers);
+    expect(drained.failed).toBe(0);
+    expect(drained.completed).toBeGreaterThanOrEqual(6);
+
+    const [okCap] = await listCapturesForSource(okSrc.id);
+    const [condCap] = await listCapturesForSource(condLangSrc.id);
+    const [stubCap] = await listCapturesForSource(futureStubSrc.id);
+    if (!okCap || !condCap || !stubCap) {
+      throw new Error("Expected all three synthetic Bergen captures to exist");
+    }
+
+    const okExt = await getLatestExtractionForCapture(okCap.id);
+    if (!okExt) throw new Error("Expected extraction for okCap");
+    const okFrags = await listFragmentsForExtraction(okExt.id);
+    expect(okExt.extractedFields.code).toBe("SYN214");
+    expect(okExt.extractedFields.credits).toEqual({
+      value: "10",
+      system: "ECTS",
+      raw: "10",
+    });
+    expect(okExt.extractedFields.languages).toEqual(["English"]);
+    expect(okExt.qualityReport.needsReview).toBe(false);
+    expect(okFrags.map((f) => f.text).join("\n")).not.toContain(
+      "Hidden Bergen Synthetic",
+    );
+    expect(okFrags.map((f) => f.text).join("\n")).not.toContain(
+      "hidden.bergen",
+    );
+
+    const condExt = await getLatestExtractionForCapture(condCap.id);
+    if (!condExt) throw new Error("Expected extraction for condCap");
+    const condFrags = await listFragmentsForExtraction(condExt.id);
+    const condReview = await getLatestCaptureReview(condCap.id);
+    expect(condExt.extractedFields.languages).toEqual([]);
+    expect(condExt.qualityReport.needsReview).toBe(true);
+    expect(condExt.qualityReport.reasons).toContain(
+      "doubtful:languages:conditional_language",
+    );
+    expect(condFrags.find((f) => f.field === "languages")?.text).toBe(
+      "Norwegian,except autumn semester 2026 English will be teaching language",
+    );
+    expect(condReview?.decision).toBe("in_review");
+
+    const stubExt = await getLatestExtractionForCapture(stubCap.id);
+    if (!stubExt) throw new Error("Expected extraction for stubCap");
+    const stubReview = await getLatestCaptureReview(stubCap.id);
+    expect(stubExt.qualityReport.needsReview).toBe(true);
+    expect(stubExt.qualityReport.missingFields).toContain("contents");
+    expect(stubReview?.decision).toBe("in_review");
+
+    const queue = await listReviewQueue();
+    const queueIds = new Set(queue.map((q) => q.id));
+    expect(queueIds.has(okCap.id)).toBe(true);
+    expect(queueIds.has(condCap.id)).toBe(true);
+    expect(queueIds.has(stubCap.id)).toBe(true);
   });
 
   it("FU-04 Jonkoping (soft-404 robots + hp) and FU-06 Pazmany (1-4 & NA. -> in_review) run cleanly through worker handlers", async () => {
