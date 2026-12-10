@@ -12,7 +12,7 @@ import {
   buildValueIndicatorsJobPayload,
   mobilityValueIndicatorsReportJob,
 } from "@ea/mobility";
-import { sourcePurgeOriginalsJob } from "@ea/sources";
+import { sourcePurgeOriginalsJob, UAM_CONNECTOR_ID } from "@ea/sources";
 import { handlers } from "./handlers.ts";
 import { log } from "./log.ts";
 import { parseWorkerArgs } from "./options.ts";
@@ -22,7 +22,7 @@ import {
   type SyncedSourceTarget,
   syncConfiguredSourceTargets,
   verifyConfiguredSourceTargets,
-} from "./uam-pilot-batch.ts";
+} from "./source-sync.ts";
 
 const WATCH_INTERVAL_MS = 5_000;
 
@@ -108,30 +108,53 @@ async function run(): Promise<void> {
       jobId: indicators.enqueued ? indicators.jobId : null,
     });
 
-    let syncedSourceTargets: SyncedSourceTarget[] = [];
+    const syncedSourceTargets: SyncedSourceTarget[] = [];
     const rawSyncTargets = process.env.SOURCE_SYNC_TARGETS;
     if (rawSyncTargets && rawSyncTargets.trim().length > 0) {
+      let targets: ReturnType<typeof parseSourceSyncTargets> = [];
       try {
-        const targets = parseSourceSyncTargets(rawSyncTargets);
-        syncedSourceTargets = await syncConfiguredSourceTargets(targets, {
-          log,
-        });
+        targets = parseSourceSyncTargets(rawSyncTargets);
       } catch (error) {
         reporter?.capture(error);
-        log("error", "sources.uam_batch.sync_failed", {
+        log("error", "sources.sync_targets.parse_failed", {
           error: error instanceof Error ? error.name : "unknown",
         });
+      }
+      for (const target of targets) {
+        try {
+          const synced = await syncConfiguredSourceTargets([target], { log });
+          syncedSourceTargets.push(...synced);
+        } catch (error) {
+          reporter?.capture(error);
+          const failureEvent =
+            target.connector === UAM_CONNECTOR_ID
+              ? "sources.uam_batch.sync_failed"
+              : "sources.urjc_batch.sync_failed";
+          log("error", failureEvent, {
+            connector: target.connector,
+            planCode: target.planCode,
+            academicYear: target.academicYear,
+            error: error instanceof Error ? error.name : "unknown",
+          });
+        }
       }
     }
 
     await drainOnce();
 
-    if (syncedSourceTargets.length > 0) {
+    for (const item of syncedSourceTargets) {
       try {
-        await verifyConfiguredSourceTargets(syncedSourceTargets, { log });
+        await verifyConfiguredSourceTargets([item], { log });
       } catch (error) {
         reporter?.capture(error);
-        log("error", "sources.uam_batch.verify_failed", {
+        const failureEvent =
+          item.target.connector === UAM_CONNECTOR_ID
+            ? "sources.uam_batch.verify_failed"
+            : "sources.urjc_batch.verify_failed";
+        log("error", failureEvent, {
+          connector: item.target.connector,
+          planCode: item.target.planCode,
+          academicYear: item.target.academicYear,
           error: error instanceof Error ? error.name : "unknown",
         });
       }

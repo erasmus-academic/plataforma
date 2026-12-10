@@ -4,6 +4,7 @@ export default defineConfig({
   entry: {
     main: "src/main.ts",
     "uam-pilot-batch": "src/commands/uam-pilot-batch.ts",
+    "urjc-pilot-batch": "src/commands/urjc-pilot-batch.ts",
   },
   format: ["esm"],
   platform: "node",

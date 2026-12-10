@@ -6,15 +6,16 @@ import {
   UAM_LEGAL_NOTICE_URL,
   UAM_MIN_INTERVAL_SECONDS,
   type UamDiscoveredGuide,
+  URJC_CONNECTOR_ID,
 } from "@ea/sources";
 import { describe, expect, it } from "vitest";
+import { parseSourceSyncTargets } from "./source-sync.ts";
 import {
   checkUamSourcePolicy,
   computeHostCooldownRemainingMs,
   detectGuidePiiLeaks,
   EXPECTED_UAM_EXTRACTOR_VERSION,
   type GuideInspection,
-  parseSourceSyncTargets,
   planGuideAction,
   UamBatchError,
   validateBatchDatabaseUrl,
@@ -444,6 +445,16 @@ describe("uam-pilot-batch guards and planners", () => {
         institutionId: undefined,
         expectedCount: 40,
         maxNewFetchesPerRun: 40,
+        retryFailed: true,
+        retryUnavailable: false,
+      },
+      {
+        connector: URJC_CONNECTOR_ID,
+        academicYear: "2026-27",
+        planCode: "2034",
+        institutionId: undefined,
+        expectedCount: 40,
+        maxNewFetchesPerRun: 15,
         retryFailed: true,
         retryUnavailable: false,
       },

@@ -16,6 +16,7 @@
     "jobs:status": "tsx --env-file-if-exists=../../.env src/commands/status.ts",
     "jobs:value-indicators": "tsx --env-file-if-exists=../../.env src/commands/value-indicators.ts",
     "sources:uam-batch": "tsx --env-file-if-exists=../../.env src/commands/uam-pilot-batch.ts",
+    "sources:urjc-batch": "tsx --env-file-if-exists=../../.env src/commands/urjc-pilot-batch.ts",
     "eval:engine": "tsx src/commands/eval-engine.ts",
     "seed:demo": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.admin src/commands/seed-demo.ts"
   },
