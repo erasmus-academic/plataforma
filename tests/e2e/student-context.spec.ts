@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import {
+  associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
   publishCourseEdition,
@@ -214,6 +215,10 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
         code: `CTX-${suffix}`,
         title: `Sistemas Distribuidos ${suffix}`,
       });
+      await associatePlanCourse(
+        { studyPlanId, courseId: course.id, yearOfStudy: 3 },
+        ACTOR_TEAM,
+      );
 
       await page.setViewportSize({ width: 1440, height: 900 });
       const email = newEmail("ctx-student");
@@ -414,35 +419,40 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       ).toBeVisible();
       await checkAxe(page);
 
-      // Click «Elegir asignaturas» -> lands on /estudiante/contexto#asignaturas.
+      // Click «Elegir asignaturas» -> opens dedicated /estudiante/asignaturas (M6-13).
       const chooseCoursesLink = page.getByRole("link", {
         name: "Elegir asignaturas",
       });
       await expect(chooseCoursesLink).toHaveAttribute(
         "href",
-        "/estudiante/contexto#asignaturas",
+        "/estudiante/asignaturas",
       );
       await chooseCoursesLink.click();
-      await expect(page).toHaveURL(/\/estudiante\/contexto#asignaturas$/);
+      await expectPath(page, "/estudiante/asignaturas");
       await expect(
-        page.getByRole("heading", { name: "Mi perfil", level: 1 }),
+        page.getByRole("heading", {
+          name: "¿Qué asignaturas te gustaría cursar fuera?",
+          level: 1,
+        }),
       ).toBeVisible();
 
-      // Select origin course and save courses.
+      // Select origin course and save selection -> returns to Inicio ready to explore destinations.
       await page.getByLabel(`CTX-${suffix}`, { exact: false }).check();
-      await page.getByRole("button", { name: "Guardar asignaturas" }).click();
+      await page.getByRole("button", { name: "Guardar selección" }).click();
+      await expect(page).toHaveURL(/\/estudiante\?asignaturas=guardadas$/);
       await expect(
         page.locator('main [role="status"][data-slot="alert"]'),
       ).toContainText("Hemos guardado tu selección de asignaturas.");
+      await expect(
+        page.getByRole("heading", { name: "Explora tus destinos", level: 1 }),
+      ).toBeVisible();
 
-      // Reload: opens «Mi perfil» directly with course still checked.
-      await page.reload();
+      // Open «Mi perfil»: shows saved course summary.
+      await page.goto(CONTEXT_PATH);
       await expect(
         page.getByRole("heading", { name: "Mi perfil", level: 1 }),
       ).toBeVisible();
-      await expect(
-        page.getByLabel(`CTX-${suffix}`, { exact: false }),
-      ).toBeChecked();
+      await expect(page.locator("#asignaturas")).toContainText(`CTX-${suffix}`);
 
       // Editing an unrelated profile field (Periodo) MUST preserve selected courses, plan, cohort and future year.
       await page.getByRole("button", { name: "Editar Periodo" }).click();
@@ -452,9 +462,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       await expect(
         page.locator('main [role="status"][data-slot="alert"]'),
       ).toContainText("Hemos guardado tu perfil.");
-      await expect(
-        page.getByLabel(`CTX-${suffix}`, { exact: false }),
-      ).toBeChecked();
+      await expect(page.locator("#asignaturas")).toContainText(`CTX-${suffix}`);
 
       const ownResponse = await page.request.get("/api/estudiante/contexto");
       expect(ownResponse.status()).toBe(200);
@@ -543,9 +551,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       await expect(page.locator("main")).toContainText(
         `Universidad Alfa ${suffix}`,
       );
-      await expect(
-        page.getByLabel(`CTX-${suffix}`, { exact: false }),
-      ).toBeChecked();
+      await expect(page.locator("#asignaturas")).toContainText(`CTX-${suffix}`);
 
       await page.getByRole("button", { name: "Borrar mi perfil" }).click();
       await page.getByRole("button", { name: "Confirmar borrado" }).click();
@@ -636,7 +642,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
     );
     await expect(
       page.getByRole("link", { name: "Ver sección de asignaturas" }),
-    ).toHaveAttribute("href", "/estudiante/contexto#asignaturas");
+    ).toHaveAttribute("href", "/estudiante/asignaturas");
     await checkAxe(page);
 
     await closeDb();

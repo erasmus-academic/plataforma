@@ -35,7 +35,7 @@ export async function HomeCommands({ home }: { home: StudentHome }) {
         id: "action:choose-courses",
         group: "acciones",
         label: t("chooseCourses"),
-        href: "/estudiante/contexto#asignaturas",
+        href: "/estudiante/asignaturas",
       });
     }
     return <RegisterCommands commands={commands} />;
@@ -49,6 +49,12 @@ export async function HomeCommands({ home }: { home: StudentHome }) {
             group: "acciones",
             label: t("exploreDestinations"),
             href: "/estudiante/comparar",
+          },
+          {
+            id: "action:edit-courses",
+            group: "acciones",
+            label: t("editCourses"),
+            href: "/estudiante/asignaturas",
           },
         ]}
       />

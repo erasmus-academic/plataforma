@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
+  associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
   publishCourseEdition,
@@ -410,6 +411,12 @@ export async function seedDemo(
     is: await publish(origin, g.is),
     ia: await publish(origin, g.ia),
   };
+  for (const item of Object.values(o)) {
+    await associatePlanCourse(
+      { studyPlanId: plan, courseId: item.courseId },
+      TEAM,
+    );
+  }
 
   // --- guides: destinations
   const boGuides = {

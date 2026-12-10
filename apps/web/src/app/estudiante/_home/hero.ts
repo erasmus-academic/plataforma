@@ -192,7 +192,7 @@ export function nextStepView(home: StudentHome): NextStepView {
       return {
         rule: step.rule,
         values: {},
-        primary: { kind: "internal", href: "/estudiante/contexto#asignaturas" },
+        primary: { kind: "internal", href: "/estudiante/asignaturas" },
         primaryLabel: step.rule,
       };
     case "anadir_destinos":

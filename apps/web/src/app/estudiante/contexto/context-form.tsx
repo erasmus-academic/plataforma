@@ -31,10 +31,10 @@ import {
   applyStudyPlanChange,
   applyUniversityChange,
   buildContextPayload,
-  type ContextCourseOption,
   type ContextDegreeOption,
   type ContextInstitutionOption,
   type ContextPlanCohortOption,
+  type ContextSelectedCourseSummary,
   type ContextStudyPlanOption,
   createEmptyDraft,
   draftFromContext,
@@ -56,10 +56,10 @@ import {
 } from "./profile-model";
 
 export type {
-  ContextCourseOption,
   ContextDegreeOption,
   ContextInstitutionOption,
   ContextPlanCohortOption,
+  ContextSelectedCourseSummary,
   ContextStudyPlanOption,
   InitialStudentContext,
 } from "./profile-model";
@@ -165,6 +165,10 @@ function parseContextResponse(raw: unknown): InitialStudentContext | null {
     originCourseIds: Array.isArray(ctx.originCourseIds)
       ? ctx.originCourseIds.filter((x): x is string => typeof x === "string")
       : [],
+    updatedAt:
+      typeof ctx.updatedAt === "string"
+        ? ctx.updatedAt
+        : new Date().toISOString(),
   };
 }
 
@@ -174,7 +178,7 @@ export function StudentContextForm({
   degrees,
   studyPlans,
   planCohorts,
-  courses,
+  selectedCourses,
   baseYear,
 }: {
   initialContext: InitialStudentContext | null;
@@ -182,11 +186,12 @@ export function StudentContextForm({
   degrees: readonly ContextDegreeOption[];
   studyPlans: readonly ContextStudyPlanOption[];
   planCohorts: readonly ContextPlanCohortOption[];
-  courses: readonly ContextCourseOption[];
+  selectedCourses: readonly ContextSelectedCourseSummary[];
   baseYear: number;
 }) {
   const router = useRouter();
   const t = useTranslations("StudentContext");
+  const tCourses = useTranslations("StudentCourses");
 
   const yearPresets = useMemo(
     () => suggestedAcademicYears(baseYear),
@@ -210,25 +215,25 @@ export function StudentContextForm({
   const [institutionQuery, setInstitutionQuery] = useState("");
   const [stepError, setStepError] = useState<StepValidationError | null>(null);
   const [saveErrors, setSaveErrors] = useState<FormErrors | null>(null);
+  const [saveConflict, setSaveConflict] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingChange, setPendingChange] = useState<PendingChange | null>(
     null,
   );
 
-  // Courses selection section (#asignaturas), kept functional on saved profile.
-  const [courseSelection, setCourseSelection] = useState<string[]>(
-    initialContext?.originCourseIds ?? [],
-  );
-  const [courseFilter, setCourseFilter] = useState("");
-  const [savingCourses, setSavingCourses] = useState(false);
-  const [coursesErrors, setCoursesErrors] = useState<FormErrors | null>(null);
-  const [coursesStatus, setCoursesStatus] = useState<string | null>(null);
-
   // Self-deletion state.
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteErrors, setDeleteErrors] = useState<FormErrors | null>(null);
+
+  // Legacy `#asignaturas` bookmark forwarding: when a student with a saved
+  // profile visits `/estudiante/contexto#asignaturas`, open the dedicated selector.
+  useEffect(() => {
+    if (saved && window.location.hash === "#asignaturas") {
+      router.replace("/estudiante/asignaturas");
+    }
+  }, [saved, router]);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
@@ -308,22 +313,23 @@ export function StudentContextForm({
     [planCohorts, draft.degreeId, draft.studyPlanId],
   );
 
-  const coursesForSavedInstitution = useMemo(() => {
+  const savedSelectedCourses = useMemo(() => {
     if (!saved) return [];
-    return courses.filter(
-      (entry) => entry.institutionId === saved.institutionId,
+    const byId = new Map(
+      selectedCourses.map((entry) => [entry.courseId, entry]),
     );
-  }, [courses, saved]);
-
-  const filteredCourses = useMemo(() => {
-    const query = courseFilter.trim().toLowerCase();
-    if (!query) return coursesForSavedInstitution;
-    return coursesForSavedInstitution.filter(
-      (course) =>
-        course.code.toLowerCase().includes(query) ||
-        course.title.toLowerCase().includes(query),
+    return saved.originCourseIds.map(
+      (courseId) =>
+        byId.get(courseId) ?? {
+          courseId,
+          code: null,
+          title: null,
+          creditsValue: null,
+          creditsSystem: null,
+          available: false,
+        },
     );
-  }, [coursesForSavedInstitution, courseFilter]);
+  }, [saved, selectedCourses]);
 
   function handleSelectInstitution(nextInstitutionId: string) {
     setStepError(null);
@@ -450,7 +456,7 @@ export function StudentContextForm({
   }
 
   async function handleSaveProfile() {
-    if (submitting || deleting || savingCourses) return;
+    if (submitting || deleting) return;
     const payload = buildContextPayload(draft);
     if (!payload) {
       setSaveErrors({ summary: t("errorInvalid") });
@@ -460,13 +466,18 @@ export function StudentContextForm({
     const wasSavedBefore = saved !== null;
     setSubmitting(true);
     setSaveErrors(null);
+    setSaveConflict(false);
     setStatusMessage(null);
+
+    const requestBody = saved
+      ? { ...payload, expectedUpdatedAt: saved.updatedAt }
+      : payload;
 
     try {
       const response = await fetch("/api/estudiante/contexto", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(requestBody),
       });
       const data = (await response.json().catch(() => null)) as {
         context?: unknown;
@@ -475,16 +486,21 @@ export function StudentContextForm({
       const savedContext = parseContextResponse(data?.context);
 
       if (!response.ok || !savedContext) {
-        switch (data?.error) {
-          case "reference":
-            setSaveErrors({ summary: t("errorReference") });
-            break;
-          case "invalid":
-            setSaveErrors({ summary: t("errorInvalid") });
-            break;
-          default:
-            setSaveErrors({ summary: t("errorGeneric") });
-            break;
+        if (response.status === 409 || data?.error === "conflict") {
+          setSaveConflict(true);
+          setSaveErrors({ summary: t("errorConflict") });
+        } else {
+          switch (data?.error) {
+            case "reference":
+              setSaveErrors({ summary: t("errorReference") });
+              break;
+            case "invalid":
+              setSaveErrors({ summary: t("errorInvalid") });
+              break;
+            default:
+              setSaveErrors({ summary: t("errorGeneric") });
+              break;
+          }
         }
         setSubmitting(false);
         return;
@@ -492,9 +508,6 @@ export function StudentContextForm({
 
       setSaved(savedContext);
       setDraft(draftFromContext(savedContext, yearPresets));
-      setCourseSelection(savedContext.originCourseIds);
-      setCoursesStatus(null);
-      setCoursesErrors(null);
       setConfirmDelete(false);
       setSubmitting(false);
 
@@ -513,74 +526,8 @@ export function StudentContextForm({
     }
   }
 
-  function toggleCourse(courseId: string) {
-    setCoursesStatus(null);
-    setCoursesErrors(null);
-    setCourseSelection((current) =>
-      current.includes(courseId)
-        ? current.filter((entry) => entry !== courseId)
-        : [...current, courseId],
-    );
-  }
-
-  async function handleSaveCourses(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!saved || savingCourses || submitting || deleting) return;
-    setSavingCourses(true);
-    setCoursesErrors(null);
-    setCoursesStatus(null);
-
-    try {
-      const response = await fetch("/api/estudiante/contexto", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          institutionId: saved.institutionId,
-          degreeId: saved.degreeId,
-          studyPlanId: saved.studyPlanId,
-          planCohortId: saved.planCohortId,
-          academicYear: saved.academicYear,
-          period: saved.period,
-          languages: saved.languages,
-          originCourseIds: courseSelection,
-        }),
-      });
-      const data = (await response.json().catch(() => null)) as {
-        context?: unknown;
-        error?: string;
-      } | null;
-      const savedContext = parseContextResponse(data?.context);
-
-      if (!response.ok || !savedContext) {
-        switch (data?.error) {
-          case "reference":
-            setCoursesErrors({ summary: t("errorReference") });
-            break;
-          case "invalid":
-            setCoursesErrors({ summary: t("errorInvalid") });
-            break;
-          default:
-            setCoursesErrors({ summary: t("errorCoursesGeneric") });
-            break;
-        }
-        setSavingCourses(false);
-        return;
-      }
-
-      setSaved(savedContext);
-      setDraft(draftFromContext(savedContext, yearPresets));
-      setCourseSelection(savedContext.originCourseIds);
-      setCoursesStatus(t("coursesSaveSuccess"));
-      setSavingCourses(false);
-      router.refresh();
-    } catch {
-      setCoursesErrors({ summary: t("errorCoursesGeneric") });
-      setSavingCourses(false);
-    }
-  }
-
   async function handleDelete() {
-    if (deleting || submitting || savingCourses) return;
+    if (deleting || submitting) return;
     setDeleting(true);
     setDeleteErrors(null);
     setStatusMessage(null);
@@ -597,10 +544,6 @@ export function StudentContextForm({
 
       setSaved(null);
       setDraft(createEmptyDraft());
-      setCourseSelection([]);
-      setCourseFilter("");
-      setCoursesStatus(null);
-      setCoursesErrors(null);
       setFromReview(false);
       setConfirmDelete(false);
       setStatusMessage(t("deleteSuccess"));
@@ -613,7 +556,7 @@ export function StudentContextForm({
     }
   }
 
-  const busy = submitting || deleting || savingCourses;
+  const busy = submitting || deleting;
   const currentStepKey = PROFILE_STEP_KEYS[step];
   const selectedInstitution = institutionById.get(draft.institutionId);
   const selectedDegree = degreeById.get(draft.degreeId);
@@ -1268,6 +1211,18 @@ export function StudentContextForm({
                 id="student-profile-errors"
                 errors={saveErrors}
               />
+              {saveConflict ? (
+                <div className="mt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => window.location.reload()}
+                    className="min-h-10 rounded-[8px]"
+                  >
+                    {t("reloadButton")}
+                  </Button>
+                </div>
+              ) : null}
 
               <ul className="mt-4 divide-y divide-border border-y border-border">
                 {summaryRows.map((row) => (
@@ -1359,122 +1314,80 @@ export function StudentContextForm({
           aria-labelledby="courses-section-heading"
           className="scroll-mt-6 space-y-4 rounded-[14px] border border-border-strong bg-surface p-6 sm:p-8"
         >
-          <div className="space-y-1">
-            <h2
-              id="courses-section-heading"
-              className="font-serif text-2xl font-medium text-foreground"
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <h2
+                id="courses-section-heading"
+                className="font-serif text-2xl font-medium text-foreground"
+              >
+                {t("coursesSectionTitle")}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {savedSelectedCourses.length === 0
+                  ? t("coursesSummaryEmpty")
+                  : t("coursesSummaryCount", {
+                      count: savedSelectedCourses.length,
+                    })}
+              </p>
+            </div>
+            <Button
+              asChild
+              variant={savedSelectedCourses.length > 0 ? "outline" : "default"}
+              className="min-h-11 rounded-[8px] px-4 font-semibold"
             >
-              {t("coursesSectionTitle")}
-            </h2>
-            <p className="text-sm text-muted-foreground">{t("coursesHelp")}</p>
+              <Link href="/estudiante/asignaturas">
+                {savedSelectedCourses.length > 0
+                  ? t("coursesSummaryEditCta")
+                  : t("coursesSummaryChooseCta")}
+              </Link>
+            </Button>
           </div>
 
-          <FormErrorSummary
-            id="student-courses-errors"
-            errors={coursesErrors}
-          />
-
-          {coursesStatus ? (
-            <Alert role="status">
-              <AlertTitle>{t("statusHeading")}</AlertTitle>
-              <AlertDescription className="space-y-2">
-                <p>{coursesStatus}</p>
-                <div className="flex flex-wrap gap-4 pt-1">
-                  <Link href="/estudiante" className={LINK_CLASS}>
-                    {t("backToStudent")}
-                  </Link>
-                  <Link href="/estudiante/comparar" className={LINK_CLASS}>
-                    {t("nextCompareLink")}
-                  </Link>
-                  <Link href="/estudiante/analisis" className={LINK_CLASS}>
-                    {t("nextAnalysisLink")}
-                  </Link>
-                </div>
-              </AlertDescription>
-            </Alert>
+          {savedSelectedCourses.length > 0 ? (
+            <ul className="divide-y divide-border rounded-[10px] border border-border bg-background">
+              {savedSelectedCourses.map((course) => (
+                <li
+                  key={course.courseId}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
+                >
+                  <div className="min-w-0">
+                    <span className="font-medium text-foreground">
+                      {course.title ?? tCourses("unavailableFallbackTitle")}
+                    </span>
+                    {course.code ? (
+                      <span className="ml-2 font-mono text-xs text-muted-foreground">
+                        {course.code}
+                      </span>
+                    ) : null}
+                    {!course.available ? (
+                      <span className="ml-2 inline-block rounded bg-status-conditional-bg px-1.5 py-0.5 text-xs font-medium text-status-conditional">
+                        {tCourses("unavailableBadge")}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="font-mono text-xs text-muted-foreground [font-variant-numeric:tabular-nums]">
+                    {course.creditsValue && course.creditsSystem
+                      ? tCourses("creditsAmount", {
+                          value: course.creditsValue.replace(".", ","),
+                          system: course.creditsSystem,
+                        })
+                      : t("coursesSummaryNoCredits")}
+                  </span>
+                </li>
+              ))}
+            </ul>
           ) : null}
 
-          <form onSubmit={handleSaveCourses} className="space-y-4">
-            <fieldset className="space-y-3 rounded-[10px] border border-border p-4">
-              <legend className="px-1 text-sm font-semibold text-foreground">
-                {t("coursesHeading", { count: courseSelection.length })}
-              </legend>
-
-              {coursesForSavedInstitution.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {t("coursesEmpty")}
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="context-course-filter">
-                      {t("courseFilterLabel")}
-                    </Label>
-                    <Input
-                      id="context-course-filter"
-                      value={courseFilter}
-                      onChange={(event) => setCourseFilter(event.target.value)}
-                      placeholder={t("courseFilterPlaceholder")}
-                      disabled={busy}
-                    />
-                  </div>
-
-                  {filteredCourses.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      {t("courseFilterEmpty")}
-                    </p>
-                  ) : (
-                    <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                      {filteredCourses.map((course) => {
-                        const checked = courseSelection.includes(
-                          course.courseId,
-                        );
-                        const inputId = `origin-course-${course.courseId}`;
-                        return (
-                          <li key={course.courseId}>
-                            <label
-                              htmlFor={inputId}
-                              className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-surface p-2.5 text-sm hover:bg-stone"
-                            >
-                              <input
-                                id={inputId}
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleCourse(course.courseId)}
-                                disabled={busy}
-                                className="mt-0.5 size-4 shrink-0 accent-[var(--accent-text)]"
-                              />
-                              <span>
-                                {t("courseItemLabel", {
-                                  code: course.code,
-                                  title: course.title,
-                                  credits: course.creditsValue,
-                                  system: course.creditsSystem,
-                                })}
-                              </span>
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </fieldset>
-
-            {coursesForSavedInstitution.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-4">
-                <Button type="submit" disabled={busy}>
-                  {savingCourses
-                    ? t("savingCoursesButton")
-                    : t("saveCoursesButton")}
-                </Button>
-                <Link href="/estudiante/comparar" className={LINK_CLASS}>
-                  {t("nextCompareLink")}
-                </Link>
-              </div>
-            ) : null}
-          </form>
+          {savedSelectedCourses.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <Link href="/estudiante/comparar" className={LINK_CLASS}>
+                {t("nextCompareLink")}
+              </Link>
+              <Link href="/estudiante/analisis" className={LINK_CLASS}>
+                {t("nextAnalysisLink")}
+              </Link>
+            </div>
+          ) : null}
         </section>
       ) : null}
 

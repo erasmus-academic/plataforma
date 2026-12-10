@@ -10,6 +10,7 @@ import {
   proposalVersionCreateBodyInput,
   proposalVersionSaveInput,
   studentContextInput,
+  studentOriginCoursesInput,
   versionIdSchema,
 } from "./validation.ts";
 
@@ -78,6 +79,72 @@ describe("studentContextInput validation (I2-08)", () => {
     expect(
       studentContextInput.safeParse({ ...base, academicYear: "2026-28" })
         .success,
+    ).toBe(false);
+  });
+
+  it("accepts optional expectedUpdatedAt ISO datetime and rejects malformed timestamps", () => {
+    const base = {
+      institutionId: instId,
+      degreeId,
+      period: "S1" as const,
+      languages: [],
+      originCourseIds: [],
+    };
+    expect(
+      studentContextInput.parse({
+        ...base,
+        expectedUpdatedAt: "2026-12-10T14:30:00.123Z",
+      }).expectedUpdatedAt,
+    ).toBe("2026-12-10T14:30:00.123Z");
+    expect(
+      studentContextInput.safeParse({
+        ...base,
+        expectedUpdatedAt: "not-a-date",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("studentOriginCoursesInput validation (M6-13)", () => {
+  it("deduplicates originCourseIds and requires expectedUpdatedAt", () => {
+    expect(
+      studentOriginCoursesInput.parse({
+        originCourseIds: [courseA, courseB, courseA],
+        expectedUpdatedAt: "2026-12-10T14:30:00.000Z",
+      }),
+    ).toEqual({
+      originCourseIds: [courseA, courseB],
+      expectedUpdatedAt: "2026-12-10T14:30:00.000Z",
+    });
+
+    expect(
+      studentOriginCoursesInput.safeParse({
+        originCourseIds: [courseA],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects profile fields, unknown properties, and invalid UUIDs", () => {
+    const base = {
+      originCourseIds: [courseA],
+      expectedUpdatedAt: "2026-12-10T14:30:00.000Z",
+    };
+    for (const extra of [
+      { institutionId: instId },
+      { degreeId },
+      { period: "S1" },
+      { ownerUserId: "victim-user" },
+      { transcript: "notas.pdf" },
+    ]) {
+      expect(
+        studentOriginCoursesInput.safeParse({ ...base, ...extra }).success,
+      ).toBe(false);
+    }
+    expect(
+      studentOriginCoursesInput.safeParse({
+        ...base,
+        originCourseIds: ["not-a-uuid"],
+      }).success,
     ).toBe(false);
   });
 });
