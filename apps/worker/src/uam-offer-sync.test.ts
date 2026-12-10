@@ -538,8 +538,14 @@ describe("buildOfferCurationRows and dossier rendering", () => {
 
     const md = renderUamOfferCurationDossierMarkdown(manifest);
     expect(md).toContain("N BERGEN01");
-    expect(md).toContain("2026-12-01");
-    expect(md).toContain("2026-12-17");
+    expect(md).toContain("2027-28");
+    expect(md).toContain("no consta en las filas de este XLSX");
+    expect(md).toContain(manifest.scope.landingUrl);
+    expect(md).toContain("mantener las fechas vacías hasta comprobarlas");
+    expect(md).not.toContain("2026-12-01");
+    expect(md).not.toContain("2026-12-17");
+    expect(md).not.toContain("2025/26");
+    expect(md).not.toContain("60 ECTS");
     expect(md).toContain("NL EINDHOV17 (GCID!I29: *)");
     expect(md).toContain("CZ BRNO01 (GCID!C33)");
     expect(md).toContain(
