@@ -1,5 +1,33 @@
-import { sumExactCredits } from "@ea/engine";
 import { formatCredits } from "../_home/hero";
+
+const DECIMAL_SCALE = 18;
+const SCALE_FACTOR = 10n ** BigInt(DECIMAL_SCALE);
+const EXACT_DECIMAL_RE = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,18})?$/;
+
+/**
+ * Browser-safe exact BigInt decimal sum (10^-18 scaled units, zero floats),
+ * matching `@ea/engine`'s `sumExactCredits` without importing server modules
+ * into the client bundle.
+ */
+export function sumExactDecimalCredits(amounts: readonly string[]): string {
+  let total = 0n;
+  for (const raw of amounts) {
+    const value = raw.trim();
+    if (!EXACT_DECIMAL_RE.test(value)) {
+      throw new Error(`Invalid exact decimal credit value: "${raw}"`);
+    }
+    const [whole, fraction = ""] = value.split(".");
+    total += BigInt(`${whole}${fraction.padEnd(DECIMAL_SCALE, "0")}`);
+  }
+  const whole = total / SCALE_FACTOR;
+  const remainder = total % SCALE_FACTOR;
+  if (remainder === 0n) return whole.toString();
+  const fraction = remainder
+    .toString()
+    .padStart(DECIMAL_SCALE, "0")
+    .replace(/0+$/, "");
+  return `${whole.toString()}.${fraction}`;
+}
 
 export type AccreditedPeriod = "S1" | "S2" | "anual";
 
@@ -250,7 +278,7 @@ export function summarizeSelectedCredits(
     })
     .map(([system, values]) => ({
       system,
-      total: sumExactCredits(values),
+      total: sumExactDecimalCredits(values),
     }));
 
   const exact =
