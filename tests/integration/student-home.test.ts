@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
+  associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
   publishCourseEdition,
@@ -262,6 +263,12 @@ describe("student home loader in PostgreSQL (M6-03)", () => {
       "6",
       "Arquitectura TCP/IP y enrutamiento.",
     );
+    for (const c of [est, ia, red]) {
+      await associatePlanCourse(
+        { studyPlanId: plan, courseId: c.courseId },
+        team,
+      );
+    }
     const learning = await publishedCourse(
       destA,
       `SL-${suffix}`,
@@ -566,5 +573,38 @@ describe("student home loader in PostgreSQL (M6-03)", () => {
     );
     expect(homeWithoutCatalog.state).toBe("sin_asignaturas");
     expect(homeWithoutCatalog.originCatalogAvailable).toBe(false);
+
+    // Another degree at the SAME institution without plan-course associations
+    // must NOT inherit courses from a different degree (M6-13).
+    const otherDegreeSameOrigin = await id(
+      saveEntry(
+        "degree",
+        null,
+        {
+          institutionId: origin,
+          name: `Otro Grado Sin Plan ${suffix}`,
+          level: "Grado",
+          ...source,
+        },
+        team,
+      ),
+    );
+    const studentSameUniOtherDegree = student(
+      `synthetic-home-otherdeg-${suffix}`,
+    );
+    await saveStudentContext(studentSameUniOtherDegree, {
+      institutionId: origin,
+      degreeId: otherDegreeSameOrigin,
+      period: "S1",
+      languages: [],
+      originCourseIds: [],
+    });
+    const homeOtherDegree = await getStudentHome(
+      studentSameUniOtherDegree,
+      {},
+      NOW,
+    );
+    expect(homeOtherDegree.state).toBe("sin_asignaturas");
+    expect(homeOtherDegree.originCatalogAvailable).toBe(false);
   });
 });
