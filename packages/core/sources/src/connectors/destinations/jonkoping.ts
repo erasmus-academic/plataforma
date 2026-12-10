@@ -36,7 +36,7 @@ export const JONKOPING_CREDIT_SYSTEM = "hp" as const;
  */
 export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
   profileId: JONKOPING_CONNECTOR_ID,
-  version: "1.1.0",
+  version: "1.2.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer"],
@@ -67,7 +67,7 @@ export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
       { selector: "[data-field='course-code'], .course-code" },
     ],
     title: [
-      { labelPattern: /^(?:course\s+)?title$/i },
+      { labelPattern: /^course\s+title$/i },
       {
         sectionHeadingPattern: /^course\s+syllabus\b/i,
         valuePattern:

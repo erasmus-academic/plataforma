@@ -26,6 +26,7 @@ import {
   JONKOPING_CREDIT_SYSTEM,
   jonkopingExtractionProfile,
   LODZ_CONNECTOR_ID,
+  lodzConnector,
   lodzExtractionProfile,
   PAZMANY_PII_DIRECTORY_PAGES,
   POLIMI_BLOCKED_HOSTS,
@@ -511,7 +512,7 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
   it("extracts title, hp credits and nested ILO subsections from live COURSE SYLLABUS layout", async () => {
     const liveSyllabusHtml = `<!doctype html><html><body><main>
       <h1>COURSE SYLLABUS</h1>
-      <p>Distributed Data Engineering, 15 credits</p>
+      <p class="huvudBenamning">Distributed Data Engineering, 15 credits</p>
       <p>Distribuerad datateknik, 15 högskolepoäng</p>
       <p>Course Code: SYNJ14</p>
       <p>Valid From: Sep 01, 2026</p>
@@ -527,6 +528,8 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
       <p>Event logs, partitioning, stream joins and observability.</p>
       <h2>Type of instruction</h2>
       <p>Lectures and labs. Language of instruction is English.</p>
+      <h2>Course literature</h2>
+      <table><tr><th>Title</th><td>Synthetic Bibliography Title</td></tr></table>
     </main></body></html>`;
 
     const extracted = await extractDocument(
@@ -1206,9 +1209,128 @@ describe("FU-07 & FU-10 · Shared Polish syllabus connector (AGH & Lodz)", () =>
       "Verify dataset constraints.",
     );
   });
+
+  it("extracts Lodz detailed table contents and excludes staff publications from AR-13", async () => {
+    const guide = (researcher: string) => ({
+      bytes: utf8(`<html><body><main>
+        <div class="syllabus-name">Synthetic databases</div>
+        <h2>Basic information</h2>
+        <dl>
+          <dt>Course code</dt><dd></dd>
+          <dt>Language of instruction</dt><dd>English</dd>
+          <dt>Course coordinator</dt><dd>${researcher}</dd>
+        </dl>
+        <table><tr>
+          <td><div class="row_header">Period</div><div>Semester 3</div></td>
+          <td><div class="row_header">Total ECTS points</div><div>4</div></td>
+        </tr></table>
+        <h2>Learning outcomes</h2>
+        <p>Design a normalized schema.</p>
+        <h2>Complementary information</h2>
+        <div class="table-responsive">
+          <span class="cc-table-header">Contents - detailed selection</span>
+          <table><tr><th>no.</th><th>Contents - detailed selection</th><th>Outcomes</th></tr>
+            <tr><td>1.</td><td>Compare SQL joins.</td><td>U1</td></tr></table>
+        </div>
+        <div class="table-responsive">
+          <span class="cc-table-header">Teaching methods and techniques, passing conditions</span>
+          <table><tr><td>Laboratory</td><td>Assessment only.</td></tr></table>
+        </div>
+        <h2>Research and publications</h2>
+        <ol><li>A synthetic paper by ${researcher}.</li></ol>
+      </main></body></html>`),
+      contentType: "text/html; charset=utf-8",
+      url: "https://sylabus.p.lodz.pl/en/document/synthetic.html",
+    });
+
+    const first = guide("Hidden Synthetic One");
+    const edited = guide("Hidden Synthetic Two");
+    const extraction = await extractDocument(first, lodzExtractionProfile);
+    expect(extraction.fields).toMatchObject({
+      code: null,
+      title: "Synthetic databases",
+      credits: { value: "4", system: "ECTS" },
+      period: "Semester 3",
+      languages: ["English"],
+    });
+    expect(extraction.fields.learningOutcomes).toContain(
+      "Design a normalized schema.",
+    );
+    expect(extraction.fields.contents).toContain("Compare SQL joins.");
+    expect(extraction.fields.contents).not.toContain("Assessment only.");
+    expect(extraction.fragments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "contents",
+          text: expect.stringContaining("Compare SQL joins."),
+          locator: expect.objectContaining({
+            section: "Contents - detailed selection",
+          }),
+        }),
+      ]),
+    );
+    expect(extraction.qualityReport.missingFields).toEqual(["code"]);
+    expect(extraction.qualityReport.needsReview).toBe(true);
+    expect(allExtractedText(extraction)).not.toContain("Hidden Synthetic");
+
+    const normalized = await lodzConnector.normalizer.normalize(first);
+    expect(normalized).toContain("Compare SQL joins.");
+    expect(normalized).not.toContain("Hidden Synthetic");
+    const original = await computeFingerprints(first, lodzConnector.normalizer);
+    const changed = await computeFingerprints(edited, lodzConnector.normalizer);
+    expect(changed.fileSha256).not.toBe(original.fileSha256);
+    expect(changed.normalizedTextSha256).toBe(original.normalizedTextSha256);
+  });
 });
 
 describe("FU-08 · TU Dresden connector (tu-dresden-pdf)", () => {
+  it("uses the title columns and discards staff before ECTS in the current Erasmus list", async () => {
+    const listPdf = buildSyntheticPdf({
+      author: "Hidden Synthetic PDF Author",
+      pages: [
+        [
+          "Module name (English) Modulname (Deutsch) Module Code Responsible Lecturer ECTS Level Language",
+          "Systems Workshop Systemwerkstatt INF-25-Ba-SW Prof. Hidden Staff One 6 Bachelor, Master GER / ENG SELMA1",
+        ],
+        [
+          "INF-25-Ba-DB Hidden Staff Two 5 Bachelor ENG SELMA2",
+          "Networks Netzwerke INF-25-Ba-NET Hidden Staff Three 4 Bachelor SELMA3",
+        ],
+      ],
+    });
+
+    const result = await parseTuDresdenErasmusListPdf(listPdf);
+    expect(result.droppedMetadataCount).toBe(1);
+    expect(
+      result.modules.map(({ code, title, credits, languages }) => ({
+        code,
+        title,
+        credits,
+        languages,
+      })),
+    ).toEqual([
+      {
+        code: "INF-25-Ba-SW",
+        title: "Systems Workshop Systemwerkstatt",
+        credits: "6",
+        languages: ["GER", "ENG"],
+      },
+      {
+        code: "INF-25-Ba-DB",
+        title: "INF-25-Ba-DB",
+        credits: "5",
+        languages: ["ENG"],
+      },
+      {
+        code: "INF-25-Ba-NET",
+        title: "Networks Netzwerke",
+        credits: "4",
+        languages: [],
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toContain("Hidden");
+  });
+
   it("parses Erasmus list PDFs preserving GER/ENG without lecturers, and extracts module PDFs with legal note intact", async () => {
     const incomingLinks = parseTuDresdenIncomingHtml(
       `<a href="/ing/informatik/ressourcen/dateien/studium/internationales/2026-2027-WiSe-Erasmusmodule-Bachelor.pdf">Bachelor's level</a>

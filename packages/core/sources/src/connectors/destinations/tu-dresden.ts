@@ -184,6 +184,10 @@ export type DiscoverTuDresdenGuidesResult =
 const TUD_MODULE_CODE_PATTERN = /\b(INF-\d{2}-[A-Za-z]+-[A-Za-z0-9-]+)\b/;
 const TUD_LANG_CODE_PATTERN = /\b(GER\s*\/\s*ENG|ENG\s*\/\s*GER|GER|ENG)\b/i;
 const TUD_LEVEL_PATTERN = /\b(Bachelor\s*,\s*Master|Bachelor|Master)\b/i;
+const TUD_BILINGUAL_LIST_HEADER =
+  /\bModule\s+Code\s+Responsible\s+Lecturer\s+ECTS\b/i;
+const TUD_CODE_FIRST_LIST_HEADER =
+  /\bModule\s+Code\s+(?:Module\s+)?Title\s+ECTS\b/i;
 
 /** Builds the public module PDF URL for a TU Dresden module code. */
 export function buildTuDresdenModulePdfUrl(input: {
@@ -262,6 +266,14 @@ export async function parseTuDresdenErasmusListPdf(
 
   const modules: TuDresdenErasmusModuleEntry[] = [];
   const seenCodes = new Set<string>();
+  const titleBeforeCode = document.pages.some((page) =>
+    page.lines.some((line) => TUD_BILINGUAL_LIST_HEADER.test(line)),
+  );
+  const titleAfterCode =
+    !titleBeforeCode &&
+    document.pages.some((page) =>
+      page.lines.some((line) => TUD_CODE_FIRST_LIST_HEADER.test(line)),
+    );
 
   for (const page of document.pages) {
     for (const rawLine of page.lines) {
@@ -270,8 +282,6 @@ export async function parseTuDresdenErasmusListPdf(
       const code = codeMatch[1];
       if (seenCodes.has(code)) continue;
 
-      // Strip the Responsible Lecturer column (everything after the language code
-      // or trailing "Prof. / Dr." column) before extracting title/credits/level.
       const afterCode = rawLine.slice(codeMatch.index + code.length).trim();
       const langMatch = TUD_LANG_CODE_PATTERN.exec(afterCode);
       const languages = langMatch?.[1] ? parseLanguageTokens(langMatch[1]) : [];
@@ -290,9 +300,13 @@ export async function parseTuDresdenErasmusListPdf(
         beforeLevel,
       );
       const credits = creditsMatch?.[1]?.replace(",", ".") ?? null;
-      const titleRaw = creditsMatch
-        ? beforeLevel.slice(0, creditsMatch.index).trim()
-        : beforeLevel;
+      // In the bilingual list, everything between the code and ECTS is staff.
+      // Only read the title from a column order established by the header.
+      const titleRaw = titleBeforeCode
+        ? rawLine.slice(0, codeMatch.index).trim()
+        : titleAfterCode && creditsMatch && levelMatch
+          ? beforeLevel.slice(0, creditsMatch.index).trim()
+          : "";
 
       // Also strip any pipe-delimited trailing column just in case a fixture uses `|`.
       const titleClean = scrubPiiText(

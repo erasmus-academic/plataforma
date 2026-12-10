@@ -23,7 +23,8 @@ export const LODZ_CONNECTOR_ID = "lodz-sylabus-html" as const;
 export const LODZ_MIN_INTERVAL_SECONDS = 5;
 export const LODZ_DEFAULT_BASE_URL = "https://sylabus.p.lodz.pl";
 export const LODZ_LEGAL_NOTICE_URL = "https://p.lodz.pl/en/node/595";
-export const LODZ_NORMALIZER_VERSION = "lodz-sylabus-html-norm@1.1.0";
+const LODZ_PROFILE_VERSION = "1.2.0";
+export const LODZ_NORMALIZER_VERSION = `lodz-sylabus-html-norm@${LODZ_PROFILE_VERSION}`;
 
 export type SylabusPlConnectorId =
   | typeof AGH_CONNECTOR_ID
@@ -32,6 +33,7 @@ export type SylabusPlConnectorId =
 export type SylabusPlProfileOptions = {
   profileId: SylabusPlConnectorId;
   version?: string;
+  headingSelectors?: string[];
   extraPiiLabels?: RegExp[];
   extraPiiSectionHeadingPatterns?: RegExp[];
 };
@@ -65,6 +67,7 @@ export function createSylabusPlExtractionProfile(
     version: options.version ?? "1.1.0",
     format: "html",
     defaultEncoding: "utf-8",
+    headingSelectors: options.headingSelectors,
     excludeSelectors: [
       "nav",
       "header",
@@ -174,6 +177,10 @@ export const aghExtractionProfile: ConnectorExtractionProfile =
 export const lodzExtractionProfile: ConnectorExtractionProfile =
   createSylabusPlExtractionProfile({
     profileId: LODZ_CONNECTOR_ID,
+    version: LODZ_PROFILE_VERSION,
+    headingSelectors: [".table-responsive > span.cc-table-header"],
+    // Staff names also appear as authors outside the teaching staff fields.
+    extraPiiSectionHeadingPatterns: [/^research and publications$/i],
   });
 
 export const aghConnector: SourceConnector<typeof AGH_CONNECTOR_ID> =
