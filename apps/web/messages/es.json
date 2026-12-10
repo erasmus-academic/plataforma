@@ -1381,5 +1381,12 @@
   "StudentHomeWatcher": {
     "done": "{destination} ya está analizado.",
     "failed": "No se pudo completar el análisis de {destination}."
+  },
+  "StudentError": {
+    "title": "No se ha podido cargar esta página",
+    "body": "Suele ser un fallo momentáneo de nuestro servidor. Vuelve a intentarlo en unos segundos; si se repite, vuelve al inicio.",
+    "retry": "Reintentar",
+    "home": "Volver al inicio",
+    "code": "Código del error: {digest}"
   }
 }
