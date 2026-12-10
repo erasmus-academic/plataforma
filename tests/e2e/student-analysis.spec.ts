@@ -27,6 +27,7 @@ import pg from "pg";
 import {
   attachRandomAuthIp,
   expectPath,
+  expectRecommendationNotice,
   newEmail,
   signUpAndVerify,
   test,
@@ -340,7 +341,10 @@ test("student launches an analysis, sees progress, reads verified evidence and d
     .click();
   await expectPath(page, ANALYSIS_PATH);
 
-  await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Tus análisis", level: 1 }),
+  ).toBeVisible();
+  await expectRecommendationNotice(page, ANALYSIS_DISCLAIMER);
   await checkAxe(page);
 
   await page
@@ -360,7 +364,7 @@ test("student launches an analysis, sees progress, reads verified evidence and d
     }),
   ).toBeVisible();
   await expect(page.getByText("Analizando destino…")).toBeVisible();
-  await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+  await expectRecommendationNotice(page, ANALYSIS_DISCLAIMER);
 
   // Execute the queued analysis deterministically with FakeAiAdapter.
   const adapter = new FakeAiAdapter({
@@ -442,7 +446,7 @@ test("student launches an analysis, sees progress, reads verified evidence and d
   await expect(pipeline.getByRole("listitem").nth(1)).not.toContainText(
     /\d+ candidatas/,
   );
-  await expect(page.getByText(ANALYSIS_DISCLAIMER)).toBeVisible();
+  await expectRecommendationNotice(page, ANALYSIS_DISCLAIMER);
   // Blocks and detail (block 3): the only block opens by default, with the
   // destination quote on its side, its layers, verdict and open doubt.
   const rows = page

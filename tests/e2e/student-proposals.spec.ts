@@ -24,6 +24,7 @@ import pg from "pg";
 import {
   attachRandomAuthIp,
   expectPath,
+  expectRecommendationNotice,
   newEmail,
   signUpAndVerify,
   test,
@@ -260,9 +261,15 @@ test("student creates, edits, saves with conflict handling, versions, exports an
     .getByRole("link", { name: "Mis propuestas" })
     .click();
   await expectPath(page, PROPOSALS_PATH);
-  await expect(page.getByText(PROPOSAL_RECOMMENDATION_NOTICE)).toBeVisible();
   await expect(
-    page.getByText(PROPOSAL_UNOFFICIAL_MARK, { exact: true }).first(),
+    page.getByRole("heading", { name: "Aún no tienes propuestas", level: 1 }),
+  ).toBeVisible();
+  await expectRecommendationNotice(page, PROPOSAL_RECOMMENDATION_NOTICE);
+  await expect(
+    page
+      .getByRole("main")
+      .getByText(PROPOSAL_UNOFFICIAL_MARK, { exact: true })
+      .filter({ visible: true }),
   ).toBeVisible();
   await checkAxe(page);
 
@@ -278,8 +285,8 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   const draftId = page.url().split("/").at(-1) ?? "";
   const draftApi = `/api/estudiante/propuestas/borradores/${draftId}`;
 
-  await expect(page.getByText(PROPOSAL_RECOMMENDATION_NOTICE)).toBeVisible();
   await expect(page.getByTestId("draft-revision")).toHaveText("Revisión 1");
+  await expectRecommendationNotice(page, PROPOSAL_RECOMMENDATION_NOTICE);
 
   // «Datos de la propuesta» is folded (block 4): open it to edit the title.
   await expect(page.getByLabel("Título de la propuesta")).toBeHidden();
@@ -419,6 +426,11 @@ test("student creates, edits, saves with conflict handling, versions, exports an
   await expect(versionsPanel).toContainText(
     "Sin cambios en los bloques respecto a la v1.",
   );
+
+  await page.reload();
+  await expect(versionRow).toHaveCount(1);
+  await expect(versionRow).toBeVisible();
+  await expectRecommendationNotice(page, PROPOSAL_RECOMMENDATION_NOTICE);
 
   // Export the «NO OFICIAL» PDF.
   const exportResponse = page.waitForResponse(
