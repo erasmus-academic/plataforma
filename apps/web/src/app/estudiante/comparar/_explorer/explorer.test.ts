@@ -12,6 +12,8 @@ const offer = (
 ) =>
   ({
     offerId: "of",
+    programmeName: "Erasmus+ Estudios",
+    sourceUrl: "https://convocatoria.example/oferta",
     callId: "call",
     callTitle: "Convocatoria Erasmus+ 2026/27",
     academicYear: "2026-27",
@@ -109,12 +111,14 @@ function input(over: Partial<ExplorerInput> = {}): ExplorerInput {
         id: "i-dr",
         destinationInstitutionId: "dr",
         offerId: null,
+        priority: 1,
         notes: "Revisar idioma.",
       },
       {
         id: "i-pz",
         destinationInstitutionId: "pz",
         offerId: null,
+        priority: null,
         notes: null,
       },
     ],
@@ -214,6 +218,54 @@ describe("explorerView (M6-10)", () => {
       explorerView(input({ query: parseExplorerQuery({ destino: "nope" }) }))
         .detail?.id,
     ).toBe("bo");
+  });
+
+  it("keeps the rule behind each verdict, the candidates and the offer", () => {
+    const rule = (ruleId: string) => ({
+      ruleId,
+      type: "period" as never,
+      verdict: "cumple" as const,
+      sourceUrl: `https://centro.example/${ruleId}`,
+      sourceQuote: "El periodo de la movilidad será el del curso.",
+    });
+    const view = explorerView(
+      input({
+        screening: [
+          item("dr", "TU Dresden", "Alemania", {
+            notice: "Hay asignaturas por confirmar.",
+            period: {
+              status: "compatible",
+              citations: [rule("r1"), rule("r1")],
+            },
+            language: { status: "compatible", citations: [rule("r2")] },
+            candidateCount: 4,
+            confirmedCandidateCount: 3,
+            unconfirmedCount: 1,
+            excludedByRuleCount: 2,
+          }),
+        ],
+        query: parseExplorerQuery({ destino: "dr" }),
+      }),
+    );
+    expect(view.detail).toMatchObject({
+      priority: 1,
+      notice: "Hay asignaturas por confirmar.",
+      candidates: { total: 4, confirmed: 3, unconfirmed: 1, excluded: 2 },
+      offers: [
+        {
+          programme: "Erasmus+ Estudios",
+          places: 2,
+          sourceUrl: "https://convocatoria.example/oferta",
+        },
+      ],
+    });
+    expect(view.detail?.rules.map((r) => [r.dimension, r.sourceUrl])).toEqual([
+      ["periodo", "https://centro.example/r1"],
+      ["idioma", "https://centro.example/r2"],
+    ]);
+    // A studied destination without offer claims nothing.
+    const pz = explorerView(input()).rows.find((r) => r.id === "pz");
+    expect(pz).toMatchObject({ rules: [], candidates: null, offers: [] });
   });
 
   it("names countries and months for people", () => {

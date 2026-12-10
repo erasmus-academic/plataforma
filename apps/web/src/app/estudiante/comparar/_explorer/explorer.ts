@@ -52,6 +52,24 @@ export type ExplorerDeadline = {
   sourceUrl: string | null;
 };
 
+/** A rule of the student's centre that backs a period or language verdict. */
+export type ExplorerRule = {
+  key: string;
+  dimension: "periodo" | "idioma";
+  verdict: "cumple" | "no_cumple" | "no_se_puede_comprobar";
+  sourceUrl: string;
+  sourceQuote: string;
+};
+
+export type ExplorerOffer = {
+  offerId: string;
+  programme: string;
+  call: string;
+  academicYear: string;
+  places: number;
+  sourceUrl: string;
+};
+
 export type ExplorerRow = {
   id: string;
   name: string;
@@ -62,6 +80,9 @@ export type ExplorerRow = {
   interestId: string | null;
   offerId: string | null;
   notes: string | null;
+  priority: number | null;
+  /** Why the screening gave this status, as the engine words it. */
+  notice: string | null;
   places: number;
   months: string | null;
   languages: string[];
@@ -70,6 +91,16 @@ export type ExplorerRow = {
   period: string | null;
   languageFit: string | null;
   coverage: { status: string; withContents: number; total: number } | null;
+  /** Rules behind the period and language verdicts, with their source. */
+  rules: ExplorerRule[];
+  /** Courses of the destination that the screening keeps or excludes. */
+  candidates: {
+    total: number;
+    confirmed: number;
+    unconfirmed: number;
+    excluded: number;
+  } | null;
+  offers: ExplorerOffer[];
   analysis: ExplorerAnalysis;
   deadlines: ExplorerDeadline[];
   href: string;
@@ -89,6 +120,7 @@ export type ExplorerInput = {
     id: string;
     destinationInstitutionId: string;
     offerId: string | null;
+    priority: number | null;
     notes: string | null;
   }[];
   /** Studied destinations that are not in the screening (no offer). */
@@ -196,6 +228,30 @@ export function explorerHref(
   return search ? `${path}?${search}` : path;
 }
 
+function rulesOf(item: DestinationScreeningItem): ExplorerRule[] {
+  const out: ExplorerRule[] = [];
+  const seen = new Set<string>();
+  const dims = [
+    ["periodo", item.period.citations],
+    ["idioma", item.language.citations],
+  ] as const;
+  for (const [dimension, citations] of dims) {
+    for (const c of citations) {
+      const key = `${dimension}:${c.ruleId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key,
+        dimension,
+        verdict: c.verdict,
+        sourceUrl: c.sourceUrl,
+        sourceQuote: c.sourceQuote,
+      });
+    }
+  }
+  return out;
+}
+
 function deadlinesOf(item: DestinationScreeningItem): ExplorerDeadline[] {
   const seen = new Set<string>();
   const out: ExplorerDeadline[] = [];
@@ -270,7 +326,13 @@ export function explorerView(input: ExplorerInput): ExplorerView {
     id: string,
   ): Pick<
     ExplorerRow,
-    "inStudy" | "interestId" | "offerId" | "notes" | "analysis" | "href"
+    | "inStudy"
+    | "interestId"
+    | "offerId"
+    | "notes"
+    | "priority"
+    | "analysis"
+    | "href"
   > => {
     const interest = interestBy.get(id);
     return {
@@ -278,6 +340,7 @@ export function explorerView(input: ExplorerInput): ExplorerView {
       interestId: interest?.id ?? null,
       offerId: interest?.offerId ?? null,
       notes: interest?.notes?.trim() ? interest.notes : null,
+      priority: interest?.priority ?? null,
       analysis: analysisOf(id),
       href: "",
     };
@@ -295,6 +358,7 @@ export function explorerView(input: ExplorerInput): ExplorerView {
       code: item.destinationInstitutionCode,
       country: countryName(item.destinationInstitutionCountry),
       status: item.screeningStatus,
+      notice: item.notice || null,
       offerId: b.offerId ?? item.offers[0]?.offerId ?? null,
       places: item.totalPlaces,
       months: formatMonths(item.offers.find((o) => o.months)?.months ?? null),
@@ -312,6 +376,21 @@ export function explorerView(input: ExplorerInput): ExplorerView {
         withContents: item.coverage.editionsWithContents,
         total: item.coverage.totalCurrentEditions,
       },
+      rules: rulesOf(item),
+      candidates: {
+        total: item.candidateCount,
+        confirmed: item.confirmedCandidateCount,
+        unconfirmed: item.unconfirmedCount,
+        excluded: item.excludedByRuleCount,
+      },
+      offers: item.offers.map((o) => ({
+        offerId: o.offerId,
+        programme: o.programmeName,
+        call: o.callTitle,
+        academicYear: o.academicYear,
+        places: o.places,
+        sourceUrl: o.sourceUrl,
+      })),
       deadlines: deadlinesOf(item),
       selected: false,
     };
@@ -326,6 +405,7 @@ export function explorerView(input: ExplorerInput): ExplorerView {
       code: i.code,
       country: countryName(i.country),
       status: "sin_oferta",
+      notice: null,
       places: 0,
       months: null,
       languages: [],
@@ -334,6 +414,9 @@ export function explorerView(input: ExplorerInput): ExplorerView {
       period: null,
       languageFit: null,
       coverage: null,
+      rules: [],
+      candidates: null,
+      offers: [],
       deadlines: [],
       selected: false,
     }));

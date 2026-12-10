@@ -97,6 +97,7 @@ export default async function StudentExplorerPage({
       id: i.id,
       destinationInstitutionId: i.destinationInstitutionId,
       offerId: i.offerId,
+      priority: i.priority,
       notes: i.notes,
     })),
     extraInstitutions,
