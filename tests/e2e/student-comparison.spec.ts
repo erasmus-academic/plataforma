@@ -31,6 +31,7 @@ import {
   newEmail,
   signUpAndVerify,
   test,
+  waitForAnimations,
 } from "./helpers.ts";
 
 const COMPARISON_PATH = "/estudiante/comparar";
@@ -54,6 +55,8 @@ const profile: ConnectorExtractionProfile = {
 };
 
 async function checkAxe(page: Page) {
+  // The detail and the phone sheet fade in; axe must see the final colours.
+  await waitForAnimations(page);
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
