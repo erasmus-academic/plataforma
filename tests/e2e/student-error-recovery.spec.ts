@@ -1,0 +1,97 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect } from "@playwright/test";
+import pg from "pg";
+import { newEmail, signUpAndVerify, test } from "./helpers.ts";
+
+async function withAdminClient<T>(
+  fn: (client: pg.Client) => Promise<T>,
+): Promise<T> {
+  const connectionString = process.env.DATABASE_ADMIN_URL;
+  if (!connectionString) throw new Error("DATABASE_ADMIN_URL is required");
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+test.describe("student error boundary and DB pool recovery", () => {
+  test("shows the Spanish error page inside the student shell when the DB drops and recovers on Reintentar", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signUpAndVerify(page, newEmail());
+
+    const nav = page.getByRole("navigation", { name: "Principal" });
+    await expect(nav).toBeVisible();
+
+    let blocked = false;
+    try {
+      // Simulate a temporary PostgreSQL drop on the isolated test database:
+      // terminate ea_app's idle pool connections and block new logins briefly.
+      await withAdminClient(async (admin) => {
+        await admin.query("ALTER ROLE ea_app CONNECTION LIMIT 0");
+        blocked = true;
+        await admin.query(`
+          SELECT pg_terminate_backend(pid)
+          FROM pg_stat_activity
+          WHERE usename = 'ea_app' AND datname = current_database()
+        `);
+      });
+
+      // Client navigation keeps StudentLayout mounted while the target page fails.
+      await nav.getByRole("link", { name: "Explorador de destinos" }).click();
+
+      const alert = page.getByRole("main").getByRole("alert");
+      await expect(
+        alert.getByRole("heading", {
+          name: "No se ha podido cargar esta página",
+        }),
+      ).toBeVisible();
+      await expect(
+        alert.getByRole("button", { name: "Reintentar" }),
+      ).toBeVisible();
+      await expect(
+        alert.getByRole("link", { name: "Volver al inicio" }),
+      ).toHaveAttribute("href", "/estudiante");
+      await expect(alert).toContainText(/Código del error:\s*\S+/);
+
+      // The student shell stays mounted and no raw DB error leaks to the browser.
+      await expect(nav).toBeVisible();
+      const bodyText = (await page.locator("body").textContent()) ?? "";
+      expect(bodyText).not.toContain("This page couldn't load");
+      expect(bodyText).not.toContain("too many connections");
+      expect(bodyText).not.toContain("ea_app");
+
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(violations).toEqual([]);
+
+      // Restore PostgreSQL connectivity before retrying.
+      await withAdminClient(async (admin) => {
+        await admin.query("ALTER ROLE ea_app CONNECTION LIMIT -1");
+      });
+      blocked = false;
+
+      await alert.getByRole("button", { name: "Reintentar" }).click();
+
+      await expect(
+        page.getByRole("heading", { name: "Explorador de destinos" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", {
+          name: "No se ha podido cargar esta página",
+        }),
+      ).toHaveCount(0);
+    } finally {
+      if (blocked) {
+        await withAdminClient(async (admin) => {
+          await admin.query("ALTER ROLE ea_app CONNECTION LIMIT -1");
+        });
+      }
+    }
+  });
+});

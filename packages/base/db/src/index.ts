@@ -3,6 +3,7 @@ export const moduleInfo = { name: "db", layer: "base" } as const;
 
 export {
   closeDb,
+  createPool,
   type Db,
   type DbTransaction,
   getAdminDb,
