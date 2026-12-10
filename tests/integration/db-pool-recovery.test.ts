@@ -1,0 +1,127 @@
+import { closeDb, createPool, getDb } from "@ea/db";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { closeSql, sql } from "./helpers.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await closeDb();
+  await closeSql();
+});
+
+describe("database pool error recovery", () => {
+  it("survives an idle PostgreSQL backend termination, logs without personal data, and reconnects", async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!databaseUrl) throw new Error("DATABASE_URL is required");
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const pool = createPool(databaseUrl);
+
+    try {
+      const first = await pool.query<{ pid: number }>(
+        "SELECT pg_backend_pid() AS pid",
+      );
+      const idlePid = first.rows[0]?.pid;
+      expect(typeof idlePid).toBe("number");
+
+      const poolError = new Promise<void>((resolve) => {
+        pool.once("error", () => resolve());
+      });
+
+      const terminated = await sql().query<{ ok: boolean }>(
+        "SELECT pg_terminate_backend($1) AS ok",
+        [idlePid],
+      );
+      expect(terminated.rows[0]?.ok).toBe(true);
+
+      await poolError;
+
+      expect(log).toHaveBeenCalledWith("database pool error", {
+        code: "57P01",
+        type: "Error",
+      });
+      const serialized = JSON.stringify(log.mock.calls);
+      expect(serialized).not.toContain("terminating connection");
+      expect(serialized).not.toContain("administrator command");
+      expect(serialized).not.toContain("ea_app");
+
+      // The next query opens a fresh connection on a new PostgreSQL backend.
+      const second = await pool.query<{ pid: number; ok: number }>(
+        "SELECT pg_backend_pid() AS pid, 1 AS ok",
+      );
+      expect(second.rows[0]?.ok).toBe(1);
+      expect(second.rows[0]?.pid).not.toBe(idlePid);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("rejects an interrupted in-flight query cleanly and serves the next query on a fresh backend", async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!databaseUrl) throw new Error("DATABASE_URL is required");
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const pool = createPool(databaseUrl);
+
+    try {
+      const client = await pool.connect();
+      const {
+        rows: [row],
+      } = await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const activePid = row?.pid;
+      expect(typeof activePid).toBe("number");
+
+      const inFlight = client.query("SELECT pg_sleep(5)");
+      const rejection = expect(inFlight).rejects.toMatchObject({
+        code: "57P01",
+      });
+
+      await sql().query("SELECT pg_terminate_backend($1)", [activePid]);
+      await rejection;
+
+      // Pass an error when releasing a broken client so pg discards it.
+      client.release(true);
+
+      const recovered = await pool.query<{ pid: number; ok: number }>(
+        "SELECT pg_backend_pid() AS pid, 1 AS ok",
+      );
+      expect(recovered.rows[0]?.ok).toBe(1);
+      expect(recovered.rows[0]?.pid).not.toBe(activePid);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("recovers the shared getDb() singleton after its idle backend is terminated", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const db = getDb();
+
+    const first = await db.$client.query<{ pid: number }>(
+      "SELECT pg_backend_pid() AS pid",
+    );
+    const idlePid = first.rows[0]?.pid;
+    expect(typeof idlePid).toBe("number");
+
+    const terminated = await sql().query<{ ok: boolean }>(
+      "SELECT pg_terminate_backend($1) AS ok",
+      [idlePid],
+    );
+    expect(terminated.rows[0]?.ok).toBe(true);
+
+    // Wait briefly so the idle socket receives PostgreSQL's 57P01 notice.
+    await vi.waitFor(() => {
+      expect(log).toHaveBeenCalledWith("database pool error", {
+        code: "57P01",
+        type: "Error",
+      });
+    });
+
+    const second = await db.$client.query<{ pid: number; ok: number }>(
+      "SELECT pg_backend_pid() AS pid, 1 AS ok",
+    );
+    expect(second.rows[0]?.ok).toBe(1);
+    expect(second.rows[0]?.pid).not.toBe(idlePid);
+  });
+});
