@@ -2,13 +2,18 @@ import { containsForbiddenAcademicStatusTerm } from "@ea/mobility";
 import { describe, expect, it } from "vitest";
 import es from "../../../../messages/es.json";
 
-describe("StudentContext i18n copy (I2-08)", () => {
+describe("StudentContext and onboarding i18n copy (I2-08, M6-12)", () => {
   it("contains zero forbidden academic endorsement terms", () => {
-    for (const [key, value] of Object.entries(es.StudentContext)) {
-      expect(
-        containsForbiddenAcademicStatusTerm(value),
-        `StudentContext.${key} must not contain forbidden academic terms`,
-      ).toBe(false);
+    for (const [namespace, entries] of Object.entries({
+      StudentContext: es.StudentContext,
+      StudentHomeOnboarding: es.StudentHomeOnboarding,
+    })) {
+      for (const [key, value] of Object.entries(entries)) {
+        expect(
+          containsForbiddenAcademicStatusTerm(value),
+          `${namespace}.${key} must not contain forbidden academic terms`,
+        ).toBe(false);
+      }
     }
   });
 

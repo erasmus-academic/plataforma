@@ -9,25 +9,31 @@ import {
   AlertDescription,
   AlertTitle,
 } from "../../../components/ui/alert";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
+import { Button } from "../../../components/ui/button";
 import { requireAccess } from "../../../lib/access";
-import {
-  type ContextCourseOption,
-  type ContextDegreeOption,
-  type ContextInstitutionOption,
-  type ContextPlanCohortOption,
-  type ContextStudyPlanOption,
-  StudentContextForm,
-} from "./context-form";
+import { StudentContextForm } from "./context-form";
+import type {
+  ContextCourseOption,
+  ContextDegreeOption,
+  ContextInstitutionOption,
+  ContextPlanCohortOption,
+  ContextStudyPlanOption,
+} from "./profile-model";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("StudentContext");
   return { title: t("metaTitle") };
+}
+
+function currentMadridYear(now: Date): number {
+  const formatted = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+  }).format(now);
+  const parsed = Number(formatted);
+  return Number.isFinite(parsed) && parsed >= 2000
+    ? parsed
+    : now.getUTCFullYear();
 }
 
 export default async function StudentContextPage() {
@@ -55,6 +61,7 @@ export default async function StudentContextPage() {
   const institutions: ContextInstitutionOption[] = institutionRows
     .map((row) => ({
       id: row.id,
+      code: String(row.code ?? ""),
       name: String(row.name ?? ""),
     }))
     .filter((row) => row.name.length > 0)
@@ -114,58 +121,76 @@ export default async function StudentContextPage() {
   }
 
   const existing = contextResult.ok ? contextResult.context : null;
+  const baseYear = currentMadridYear(new Date());
+
+  if (institutions.length === 0) {
+    return (
+      <div className="space-y-6">
+        <nav
+          aria-label={t("breadcrumbLabel")}
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          <Link
+            href="/estudiante"
+            className="rounded-sm font-semibold text-accent-text underline underline-offset-4 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {t("breadcrumbHome")}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span>{t("breadcrumbOnboarding")}</span>
+        </nav>
+
+        <section
+          aria-labelledby="empty-catalog-heading"
+          className="space-y-4 rounded-[14px] border border-border-strong bg-surface p-6 sm:p-10"
+        >
+          <h1
+            id="empty-catalog-heading"
+            className="font-serif text-[clamp(28px,3.4vw,42px)] leading-[1.13] font-medium tracking-[-0.025em] text-foreground"
+          >
+            {t("noInstitutionsTitle")}
+          </h1>
+          <p className="max-w-[56ch] text-base text-muted-foreground">
+            {t("noInstitutions")}
+          </p>
+          <div className="pt-2">
+            <Button asChild variant="outline">
+              <Link href="/estudiante">{t("backToStudent")}</Link>
+            </Button>
+          </div>
+        </section>
+
+        <Alert role="note">
+          <AlertTitle>{t("privacyTitle")}</AlertTitle>
+          <AlertDescription>{t("privacyBody")}</AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <Link href="/estudiante" className="text-sm underline">
-        {t("backToStudent")}
-      </Link>
-
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("description")}</p>
-      </div>
-
-      <Alert role="note">
-        <AlertTitle>{t("privacyTitle")}</AlertTitle>
-        <AlertDescription>{t("privacyBody")}</AlertDescription>
-      </Alert>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("formHeading")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {institutions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {t("noInstitutions")}
-            </p>
-          ) : (
-            <StudentContextForm
-              initialContext={
-                existing
-                  ? {
-                      id: existing.id,
-                      institutionId: existing.institutionId,
-                      degreeId: existing.degreeId,
-                      studyPlanId: existing.studyPlanId,
-                      planCohortId: existing.planCohortId,
-                      academicYear: existing.academicYear,
-                      period: existing.period,
-                      languages: existing.languages,
-                      originCourseIds: existing.originCourseIds,
-                    }
-                  : null
-              }
-              institutions={institutions}
-              degrees={degrees}
-              studyPlans={studyPlans}
-              planCohorts={planCohorts}
-              courses={courses}
-            />
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <StudentContextForm
+      initialContext={
+        existing
+          ? {
+              id: existing.id,
+              institutionId: existing.institutionId,
+              degreeId: existing.degreeId,
+              studyPlanId: existing.studyPlanId,
+              planCohortId: existing.planCohortId,
+              academicYear: existing.academicYear,
+              period: existing.period,
+              languages: existing.languages,
+              originCourseIds: existing.originCourseIds,
+            }
+          : null
+      }
+      institutions={institutions}
+      degrees={degrees}
+      studyPlans={studyPlans}
+      planCohorts={planCohorts}
+      courses={courses}
+      baseYear={baseYear}
+    />
   );
 }

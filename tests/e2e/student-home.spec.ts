@@ -41,8 +41,8 @@ async function expectNoAxeViolations(page: Page) {
   ).toEqual([]);
 }
 
-test.describe("student home, first visit (M6-04, blocks 0 and 1)", () => {
-  test("a new account is told to start with its context, in light and dark", async ({
+test.describe("student home, first visit (M6-04, M6-12)", () => {
+  test("a new account sees «Construye tu perfil» with a single primary action, in light and dark", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -50,48 +50,53 @@ test.describe("student home, first visit (M6-04, blocks 0 and 1)", () => {
 
     await expect(
       page.getByRole("heading", {
-        name: "Prepara tu movilidad en tres pasos.",
+        name: "Construye tu perfil",
         level: 1,
       }),
     ).toBeVisible();
-    const step = page.getByRole("complementary", {
-      name: "Completa tu contexto académico",
-    });
-    await expect(step.getByText("Próximo paso")).toBeVisible();
+    await expect(
+      page.getByText(
+        "Cuéntanos qué estudias y cuándo quieres irte para poder elegir tus asignaturas.",
+      ),
+    ).toBeVisible();
     await expect(page.getByText("Desde tu última visita")).toHaveCount(0);
-    const start = page.getByRole("region", { name: "Tres pasos para empezar" });
-    const steps = start.getByRole("listitem");
+
+    const cta = page.getByRole("link", { name: "Completar mi perfil" });
+    await expect(cta).toHaveCount(1);
+    await expect(cta).toHaveAttribute("href", "/estudiante/contexto");
+
+    const route = page.getByRole("complementary", { name: "Tu recorrido" });
+    const steps = route.getByRole("listitem");
     await expect(steps).toHaveCount(3);
     await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
-    await expect(
-      steps.nth(0).getByRole("link", { name: "Completar contexto" }),
-    ).toHaveAttribute("href", "/estudiante/contexto");
-    await expect(steps.nth(1)).toContainText("Pendiente");
-    await expect(steps.nth(2)).toContainText("Pendiente");
+    await expect(steps.nth(0)).toContainText("Perfil");
+    await expect(steps.nth(1)).toContainText("Asignaturas");
+    await expect(steps.nth(2)).toContainText("Destinos");
     await expectNoAxeViolations(page);
 
     // Reload in dark mode so axe never samples colours mid-transition.
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
-    await expect(step).toBeVisible();
+    await expect(cta).toBeVisible();
     await expectNoAxeViolations(page);
 
-    await step.getByRole("link", { name: "Completar contexto" }).click();
+    await cta.click();
     await expectPath(page, "/estudiante/contexto");
   });
 
-  test("on a phone the next step follows the headline", async ({ page }) => {
+  test("on a phone the route follows the headline", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signUpAndVerify(page, newEmail());
 
-    const headline = page.getByRole("heading", { level: 1 });
-    const step = page.getByRole("complementary", {
-      name: "Completa tu contexto académico",
+    const headline = page.getByRole("heading", {
+      name: "Construye tu perfil",
+      level: 1,
     });
+    const route = page.getByRole("complementary", { name: "Tu recorrido" });
     await expect(headline).toBeVisible();
     const headlineBox = await headline.boundingBox();
-    const stepBox = await step.boundingBox();
-    expect(stepBox?.y ?? 0).toBeGreaterThan(headlineBox?.y ?? 0);
+    const routeBox = await route.boundingBox();
+    expect(routeBox?.y ?? 0).toBeGreaterThan(headlineBox?.y ?? 0);
     await expectNoAxeViolations(page);
   });
 });

@@ -274,9 +274,11 @@ describe("student home: state and next step", () => {
           languages: [],
           originCourseIds: [],
         },
+        originCatalogAvailable: false,
       }),
     );
     expect(noCourses.state).toBe("sin_asignaturas");
+    expect(noCourses.originCatalogAvailable).toBe(false);
     expect(noCourses.nextStep).toEqual({ rule: "elegir_asignaturas" });
     const noDestinations = buildStudentHome(sources({ interests: [] }));
     expect(noDestinations.state).toBe("sin_destinos");

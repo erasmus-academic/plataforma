@@ -854,3 +854,38 @@ html:has(.home-sheet[open]) {
     transition: none;
   }
 }
+
+/*
+ * Student profile onboarding (M6-12, #220): gentle stage entrance that respects
+ * prefers-reduced-motion, plus native confirmation modal styled with MA-03 tokens.
+ */
+@keyframes profile-stage-appear {
+  from {
+    opacity: 0.65;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile-stage-enter {
+    animation: profile-stage-appear 180ms ease-out;
+  }
+}
+
+.profile-confirm-dialog {
+  max-width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  padding: 24px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.profile-confirm-dialog::backdrop {
+  background: rgb(22 22 24 / 0.55);
+}

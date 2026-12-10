@@ -39,6 +39,7 @@ describe("student navigation", () => {
 
   it("uses the full width on the redesigned pages only", () => {
     expect(isWideStudentPage("/estudiante")).toBe(true);
+    expect(isWideStudentPage("/estudiante/contexto")).toBe(true);
     expect(isWideStudentPage("/estudiante/analisis/abc")).toBe(true);
     expect(isWideStudentPage("/estudiante/analisis/abc/")).toBe(true);
     expect(isWideStudentPage("/estudiante/analisis")).toBe(false);

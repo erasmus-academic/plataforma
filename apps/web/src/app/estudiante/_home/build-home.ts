@@ -33,6 +33,8 @@ export type HomeSources = {
   } | null;
   /** One current edition per origin course (same choice as the analysis). */
   originEditions: readonly EditionInput[];
+  /** Whether the origin institution has published editions available to pick. */
+  originCatalogAvailable?: boolean;
   /** Titles from the public catalogue, for chosen courses without edition. */
   courseTitles?: ReadonlyMap<string, string>;
   interests: readonly {
@@ -652,6 +654,9 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
           creditsSystem: originSystem,
         }
       : null,
+    originCatalogAvailable:
+      sources.originCatalogAvailable ??
+      (context ? originCourses.length > 0 || true : undefined),
     nextStep,
     alerts: alerts.slice(0, MAX_ALERTS),
     destinations,

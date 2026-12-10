@@ -1,5 +1,6 @@
 import {
   listCurrentAnalysisEditions,
+  listCurrentEditionsForInstitutions,
   listEditionSnapshotsByIds,
   listPlanCourses,
 } from "@ea/catalog";
@@ -91,6 +92,7 @@ export async function getStudentHome(
 
   const [
     rawOriginEditions,
+    originCatalogEditions,
     screeningResult,
     institutions,
     editions,
@@ -103,6 +105,9 @@ export async function getStudentHome(
           courseIds: context.originCourseIds,
         })
       : Promise.resolve([]),
+    context && context.originCourseIds.length === 0
+      ? listCurrentEditionsForInstitutions([context.institutionId])
+      : Promise.resolve(null),
     context && destinationIds.length > 0
       ? screenDestinationsForStudent(actor, { asOf: madridDate(now) }, now)
       : Promise.resolve({ ok: true as const, screening: null }),
@@ -184,6 +189,10 @@ export async function getStudentHome(
         }
       : null,
     originEditions,
+    originCatalogAvailable:
+      originCatalogEditions !== null
+        ? originCatalogEditions.length > 0
+        : undefined,
     courseTitles,
     interests,
     institutions,
