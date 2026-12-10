@@ -1611,8 +1611,10 @@ export function renderUamOfferCurationDossierMarkdown(
       "` = `" +
       (manifest.workbook?.sheetAcademicYearRaw ?? "sin comprobar") +
       "`).",
-    "- **Plazo de solicitud ordinaria UAM 2027/28 (`applicationOpensAt` / `applicationClosesAt`):** `2026-12-01` a `2026-12-17` (ambos inclusive), distinto del curso de movilidad `2027-28` y del periodo de actividades de las bases (`2027-06-01` a `2028-09-30`).",
-    "- **Requisitos de curso previo al solicitar:** matrícula oficial UAM en `2026/27` y 60 ECTS superados en `2025/26` (no confundir con el curso de estancia `2027-28`).",
+    "- **Plazo de solicitud (`applicationOpensAt` / `applicationClosesAt`):** no consta en las filas de este XLSX. Curar por separado desde la convocatoria oficial enlazada en la portada EPS (" +
+      manifest.scope.landingUrl +
+      "), con vigencia y cita literal; mantener las fechas vacías hasta comprobarlas.",
+    "- **Requisitos de cursos anteriores y periodo de actividades:** no se deducen del curso de movilidad ni de los meses de la oferta. Curar por separado desde la convocatoria y las bases oficiales, con cita literal para cada campo.",
     "- **Meses frente a semestre:** la columna E (`Meses`) no acredita por sí sola si una estancia es de primer semestre, segundo semestre o curso completo; solo la columna J (`Solo año completo`) o una observación literal en K acreditan restricción temporal.",
     "",
     `## 3. Filas de oferta ${manifest.scope.sheetName} (${manifest.curation.totalRows})`,
