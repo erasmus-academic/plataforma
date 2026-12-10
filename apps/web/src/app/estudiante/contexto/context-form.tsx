@@ -1269,19 +1269,19 @@ export function StudentContextForm({
                 errors={saveErrors}
               />
 
-              <dl className="mt-4 divide-y divide-border border-y border-border">
+              <ul className="mt-4 divide-y divide-border border-y border-border">
                 {summaryRows.map((row) => (
-                  <div
+                  <li
                     key={row.step}
                     className="flex items-center justify-between gap-4 py-3.5"
                   >
                     <div className="min-w-0">
-                      <dt className="text-xs font-medium text-muted-foreground">
+                      <p className="text-xs font-medium text-muted-foreground">
                         {row.label}
-                      </dt>
-                      <dd className="mt-0.5 text-base font-medium break-words text-foreground">
+                      </p>
+                      <p className="mt-0.5 text-base font-medium break-words text-foreground">
                         {row.value}
-                      </dd>
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -1292,9 +1292,9 @@ export function StudentContextForm({
                     >
                       {t("summaryEditButton")}
                     </button>
-                  </div>
+                  </li>
                 ))}
-              </dl>
+              </ul>
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                 {screen === "profile" ? (

@@ -238,7 +238,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
         }),
       ).toBeVisible();
       await page.getByRole("button", { name: "Continuar" }).click();
-      await expect(page.getByRole("alert")).toContainText(
+      await expect(page.locator("main").getByRole("alert")).toContainText(
         "Elige una opción para continuar.",
       );
 
@@ -308,7 +308,9 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       await page.getByRole("radio", { name: "Otro curso" }).check();
       await page.getByLabel("¿Qué curso académico?").fill("2029-31");
       await page.getByRole("button", { name: "Continuar" }).click();
-      await expect(page.getByRole("alert")).toContainText("AAAA-AA");
+      await expect(page.locator("main").getByRole("alert")).toContainText(
+        "AAAA-AA",
+      );
       await page.getByLabel("¿Qué curso académico?").fill("2029-30");
       await page.getByRole("button", { name: "Continuar" }).click();
 
@@ -337,7 +339,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       await page.getByRole("checkbox", { name: "Inglés", exact: true }).check();
       await page.getByRole("checkbox", { name: "Otro", exact: true }).check();
       await page.getByRole("button", { name: "Ver resumen" }).click();
-      await expect(page.getByRole("alert")).toContainText(
+      await expect(page.locator("main").getByRole("alert")).toContainText(
         "Escribe el idioma o desmarca «Otro».",
       );
       await page.getByLabel("¿Qué otro idioma?").fill("Polaco");
@@ -397,14 +399,14 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       });
 
       await page.getByRole("button", { name: "Guardar perfil" }).click();
-      await expect(page.getByRole("alert")).toContainText(
+      await expect(page.locator("main").getByRole("alert")).toContainText(
         "No hemos podido guardar tu perfil. Tus respuestas siguen aquí: inténtalo de nuevo.",
       );
       await expect(page.locator("main")).toContainText("Inglés, Polaco");
 
       await page.getByRole("button", { name: "Guardar perfil" }).click();
       await expect(page).toHaveURL(/\/estudiante\?perfil=guardado$/);
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("main").getByRole("status")).toContainText(
         "Hemos guardado tu perfil.",
       );
       await expect(
@@ -429,7 +431,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       // Select origin course and save courses.
       await page.getByLabel(`CTX-${suffix}`, { exact: false }).check();
       await page.getByRole("button", { name: "Guardar asignaturas" }).click();
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("main").getByRole("status")).toContainText(
         "Hemos guardado tu selección de asignaturas.",
       );
 
@@ -447,7 +449,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       await page.getByRole("radio", { name: /Curso completo/ }).check();
       await page.getByRole("button", { name: "Ver resumen" }).click();
       await page.getByRole("button", { name: "Guardar perfil" }).click();
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("main").getByRole("status")).toContainText(
         "Hemos guardado tu perfil.",
       );
       await expect(
@@ -547,7 +549,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
 
       await page.getByRole("button", { name: "Borrar mi perfil" }).click();
       await page.getByRole("button", { name: "Confirmar borrado" }).click();
-      await expect(page.getByRole("status")).toContainText(
+      await expect(page.locator("main").getByRole("status")).toContainText(
         "Hemos borrado tu perfil.",
       );
       await expect(page).toHaveTitle(/Mi perfil/);
