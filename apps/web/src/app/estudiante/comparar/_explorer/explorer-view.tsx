@@ -182,6 +182,9 @@ async function Detail({ row }: { row: ExplorerRow }) {
         </h2>
         <span className="text-[13px] text-muted-foreground">{row.country}</span>
         <Status status={row.status} />
+        {row.notice ? (
+          <p className="text-[12.5px] text-pretty text-ink-2">{row.notice}</p>
+        ) : null}
       </div>
       <dl className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
         <dt className="text-muted-foreground">{t("placesLabel")}</dt>
@@ -239,7 +242,110 @@ async function Detail({ row }: { row: ExplorerRow }) {
               })
             : t("analysis", { kind: a.kind })}
         </dd>
+        {row.candidates ? (
+          <>
+            <dt className="text-muted-foreground">{t("candidatesLabel")}</dt>
+            <dd className="flex flex-col gap-0.5">
+              <span>
+                {t("candidates", { total: row.candidates.total })}
+                {row.candidates.total > 0
+                  ? ` (${t("candidatesSplit", {
+                      confirmed: row.candidates.confirmed,
+                      unconfirmed: row.candidates.unconfirmed,
+                    })})`
+                  : null}
+              </span>
+              {row.candidates.excluded > 0 ? (
+                <span className="text-muted-foreground">
+                  {t("excluded", { count: row.candidates.excluded })}
+                </span>
+              ) : null}
+            </dd>
+          </>
+        ) : null}
+        {row.priority !== null ? (
+          <>
+            <dt className="text-muted-foreground">{t("priorityLabel")}</dt>
+            <dd>{row.priority}</dd>
+          </>
+        ) : null}
       </dl>
+
+      {row.rules.length ? (
+        <div className="flex flex-col gap-1.5">
+          <h3 className="font-mono text-xs font-normal tracking-[0.08em] text-gold-text uppercase">
+            {t("rulesTitle")}
+          </h3>
+          <ul className="flex flex-col gap-2.5 text-[13px]">
+            {row.rules.map((r) => {
+              const href = publicSourceLink(r.sourceUrl);
+              return (
+                <li key={r.key} className="flex flex-col gap-0.5">
+                  <span className="font-medium text-foreground">
+                    {t("rule", { dimension: r.dimension, verdict: r.verdict })}
+                  </span>
+                  {r.sourceQuote ? (
+                    <q className="text-pretty text-ink-2 [quotes:'«'_'»']">
+                      {r.sourceQuote}
+                    </q>
+                  ) : null}
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${linkClass} self-start text-xs`}
+                    >
+                      {t("ruleLink")}
+                      <span className="sr-only">
+                        {" "}
+                        {t("ruleFor", { dimension: r.dimension })}{" "}
+                        {te("externalHint")}
+                      </span>
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {row.offers.length ? (
+        <div className="flex flex-col gap-1.5">
+          <h3 className="font-mono text-xs font-normal tracking-[0.08em] text-gold-text uppercase">
+            {t("offersTitle")}
+          </h3>
+          <ul className="flex flex-col gap-2 text-[13px]">
+            {row.offers.map((o) => {
+              const href = publicSourceLink(o.sourceUrl);
+              return (
+                <li key={o.offerId} className="flex flex-col gap-0.5">
+                  <span className="text-foreground">
+                    {t("offer", {
+                      programme: o.programme,
+                      call: o.call,
+                      year: o.academicYear,
+                      places: o.places,
+                    })}
+                  </span>
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${linkClass} self-start text-xs`}
+                    >
+                      {t("offerLink")}
+                      <span className="sr-only"> {te("externalHint")}</span>
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
 
       {row.deadlines.length ? (
         <div className="flex flex-col gap-1.5">
