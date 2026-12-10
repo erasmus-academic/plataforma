@@ -1209,6 +1209,53 @@ describe("FU-07 & FU-10 · Shared Polish syllabus connector (AGH & Lodz)", () =>
 });
 
 describe("FU-08 · TU Dresden connector (tu-dresden-pdf)", () => {
+  it("uses the title columns and discards staff before ECTS in the current Erasmus list", async () => {
+    const listPdf = buildSyntheticPdf({
+      author: "Hidden Synthetic PDF Author",
+      pages: [
+        [
+          "Module name (English) Modulname (Deutsch) Module Code Responsible Lecturer ECTS Level Language",
+          "Systems Workshop Systemwerkstatt INF-25-Ba-SW Prof. Hidden Staff One 6 Bachelor, Master GER / ENG SELMA1",
+        ],
+        [
+          "INF-25-Ba-DB Hidden Staff Two 5 Bachelor ENG SELMA2",
+          "Networks Netzwerke INF-25-Ba-NET Hidden Staff Three 4 Bachelor SELMA3",
+        ],
+      ],
+    });
+
+    const result = await parseTuDresdenErasmusListPdf(listPdf);
+    expect(result.droppedMetadataCount).toBe(1);
+    expect(
+      result.modules.map(({ code, title, credits, languages }) => ({
+        code,
+        title,
+        credits,
+        languages,
+      })),
+    ).toEqual([
+      {
+        code: "INF-25-Ba-SW",
+        title: "Systems Workshop Systemwerkstatt",
+        credits: "6",
+        languages: ["GER", "ENG"],
+      },
+      {
+        code: "INF-25-Ba-DB",
+        title: "INF-25-Ba-DB",
+        credits: "5",
+        languages: ["ENG"],
+      },
+      {
+        code: "INF-25-Ba-NET",
+        title: "Networks Netzwerke",
+        credits: "4",
+        languages: [],
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toContain("Hidden");
+  });
+
   it("parses Erasmus list PDFs preserving GER/ENG without lecturers, and extracts module PDFs with legal note intact", async () => {
     const incomingLinks = parseTuDresdenIncomingHtml(
       `<a href="/ing/informatik/ressourcen/dateien/studium/internationales/2026-2027-WiSe-Erasmusmodule-Bachelor.pdf">Bachelor's level</a>
