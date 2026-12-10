@@ -509,5 +509,62 @@ describe("student home loader in PostgreSQL (M6-03)", () => {
     await expect(getStudentHome(teamOnly, {}, NOW)).rejects.toBeInstanceOf(
       StudentHomeLoadError,
     );
+
+    // --- post-profile course availability check (M6-12)
+    const emptyOrigin = await id(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `HEMPTY-${suffix}`,
+          name: `Universidad Sin Ediciones ${suffix}`,
+          country: "ES",
+          website: "https://empty-origin.example.test",
+          ...source,
+        },
+        team,
+      ),
+    );
+    const emptyDegree = await id(
+      saveEntry(
+        "degree",
+        null,
+        {
+          institutionId: emptyOrigin,
+          name: `Grado Sin Ediciones ${suffix}`,
+          level: "Grado",
+          ...source,
+        },
+        team,
+      ),
+    );
+
+    const studentWithCatalog = student(`synthetic-home-cat-${suffix}`);
+    await saveStudentContext(studentWithCatalog, {
+      institutionId: origin,
+      degreeId: degree,
+      period: "S1",
+      languages: ["Inglés"],
+      originCourseIds: [],
+    });
+    const homeWithCatalog = await getStudentHome(studentWithCatalog, {}, NOW);
+    expect(homeWithCatalog.state).toBe("sin_asignaturas");
+    expect(homeWithCatalog.originCatalogAvailable).toBe(true);
+
+    const studentWithoutCatalog = student(`synthetic-home-nocat-${suffix}`);
+    await saveStudentContext(studentWithoutCatalog, {
+      institutionId: emptyOrigin,
+      degreeId: emptyDegree,
+      period: "S1",
+      languages: [],
+      originCourseIds: [],
+    });
+    const homeWithoutCatalog = await getStudentHome(
+      studentWithoutCatalog,
+      {},
+      NOW,
+    );
+    expect(homeWithoutCatalog.state).toBe("sin_asignaturas");
+    expect(homeWithoutCatalog.originCatalogAvailable).toBe(false);
   });
 });

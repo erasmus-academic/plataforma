@@ -257,6 +257,21 @@ describe("headlineFor", () => {
 });
 
 describe("nextStepView", () => {
+  it("links onboarding steps to the profile and the courses fragment", () => {
+    expect(
+      nextStepView(home({ nextStep: { rule: "completar_contexto" } })).primary,
+    ).toEqual({
+      kind: "internal",
+      href: "/estudiante/contexto",
+    });
+    expect(
+      nextStepView(home({ nextStep: { rule: "elegir_asignaturas" } })).primary,
+    ).toEqual({
+      kind: "internal",
+      href: "/estudiante/contexto#asignaturas",
+    });
+  });
+
   it("links each rule to the place where it is solved", () => {
     expect(nextStepView(home()).primary).toEqual({
       kind: "internal",

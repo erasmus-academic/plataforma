@@ -28,7 +28,7 @@ test("sign-up, email link and sign-out", async ({ page }) => {
   await signUpAndVerify(page, email);
   await expect(
     page.getByRole("heading", {
-      name: "Prepara tu movilidad en tres pasos.",
+      name: "Construye tu perfil",
       level: 1,
     }),
   ).toBeVisible();

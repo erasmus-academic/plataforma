@@ -43,8 +43,8 @@ test.describe("student frame (M6-02)", () => {
       await expect(page.getByRole("link", { name })).toHaveCount(0);
     }
 
-    // Without a saved context the sidebar asks for it and invents nothing.
-    await expect(page.getByRole("link", { name: /Tu contexto/ })).toContainText(
+    // Without a saved profile the sidebar asks for it and invents nothing.
+    await expect(page.getByRole("link", { name: /Tu perfil/ })).toContainText(
       "Complétalo para empezar",
     );
 
@@ -132,9 +132,16 @@ test.describe("student frame (M6-02)", () => {
     ).toBeVisible();
     await expectNoAxeViolations(page);
 
-    // Accents do not matter; arrows move and Escape gives the focus back.
+    // Accents do not matter; both «contexto academico» and «perfil» find it.
     await input.fill("contexto academico");
     await expect(palette.getByRole("option")).toHaveCount(1);
+    await expect(
+      palette.getByRole("option", { name: "Mi perfil" }),
+    ).toBeVisible();
+    await input.fill("perfil");
+    await expect(
+      palette.getByRole("option", { name: "Mi perfil" }),
+    ).toBeVisible();
     await input.fill("zzz");
     await expect(palette.getByText("Nada coincide con «zzz».")).toBeVisible();
     await page.keyboard.press("Escape");

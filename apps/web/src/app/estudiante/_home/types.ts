@@ -195,6 +195,12 @@ export type StudentHome = {
     creditsTotal: Decimal;
     creditsSystem: string | null;
   } | null;
+  /**
+   * Whether the student's origin institution has at least one published edition
+   * in the catalogue to select from. Checked on the post-profile step so Inicio
+   * explains availability honestly when no guides are published yet.
+   */
+  originCatalogAvailable?: boolean;
   nextStep: NextStep;
   alerts: HomeAlert[];
   destinations: HomeDestination[];
