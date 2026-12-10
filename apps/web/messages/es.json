@@ -441,7 +441,7 @@
     "results": "Resultados",
     "groupActions": "Acciones",
     "groupBlocks": "Bloques",
-    "groupDestinations": "Destinos en estudio",
+    "groupDestinations": "Destinos",
     "groupCourses": "Tus asignaturas",
     "groupCells": "Asignatura en un destino",
     "groupSections": "Secciones",
@@ -466,7 +466,9 @@
     "proposalNew": "Nueva propuesta",
     "proposalFor": "Propuesta para {destination}",
     "proposalVersionsHint": "{count, plural, =0 {Sin versiones} one {# versión} other {# versiones}}",
-    "proposalBlockHint": "En tu propuesta para {destination}"
+    "proposalBlockHint": "En tu propuesta para {destination}",
+    "explorerStudyFilter": "Ver solo los destinos en estudio",
+    "explorerDestinationHint": "{places} · {status}{inStudy, select, yes { · En estudio} other {}}"
   },
   "Team": {
     "metaTitle": "Back-office del equipo",
@@ -861,21 +863,22 @@
     "priorityLabel": "Tu prioridad",
     "candidatesLabel": "Asignaturas",
     "candidates": "{total, plural, =0 {Sin candidatas con la información disponible} one {# candidata} other {# candidatas}}",
-    "candidatesSplit": "{confirmed, plural, one {# confirmada} other {# confirmadas}} y {unconfirmed} por confirmar",
+    "candidatesSplit": "{unconfirmed, plural, =0 {{total, plural, one {confirmada} other {todas confirmadas}}} other {{confirmed, plural, one {# confirmada} other {# confirmadas}} y {unconfirmed} por confirmar}}",
     "excluded": "{count, plural, one {# excluida por norma} other {# excluidas por norma}}",
     "rulesTitle": "Normas de tu centro",
     "rule": "{dimension, select, periodo {Periodo} other {Idioma}}: {verdict, select, cumple {cumple} no_cumple {no cumple} other {no se puede comprobar}}",
     "ruleLink": "Ver norma",
     "ruleFor": "{dimension, select, periodo {de periodo} other {de idioma}}",
     "offersTitle": "Oferta con fuente",
-    "offer": "{programme} · {call} ({year}) · {places, plural, one {# plaza} other {# plazas}}",
+    "offer": "{programme} · {call}{year} · {places, plural, one {# plaza} other {# plazas}}",
     "offerLink": "Ver fuente de la oferta",
     "deadlinesTitle": "Plazos con fuente",
     "notesTitle": "Tus notas",
     "openMotor": "Abrir en el motor",
     "noContextTitle": "Configura primero tu contexto académico",
     "noContextBody": "Antes de explorar destinos necesitas indicar tu universidad de origen, titulación, periodo e idiomas.",
-    "configureContextLink": "Configurar mi contexto académico"
+    "configureContextLink": "Configurar mi contexto académico",
+    "listLabel": "Destinos de la oferta"
   },
   "StudentAnalysis": {
     "metaTitle": "Análisis de destinos",

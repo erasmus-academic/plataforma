@@ -11,6 +11,7 @@ import { requireAccess } from "../../../lib/access";
 import { HomeNotice } from "../_home/home-proposal";
 import { provenTotalsFor } from "../analisis/_motor/proven-totals";
 import { explorerView, parseExplorerQuery } from "./_explorer/explorer";
+import { ExplorerCommands } from "./_explorer/explorer-commands";
 import { ExplorerViewSection } from "./_explorer/explorer-view";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -91,7 +92,8 @@ export default async function StudentExplorerPage({
     getPublicDegree(context.institutionId, context.degreeId),
   ]);
 
-  const view = explorerView({
+  const query = parseExplorerQuery(params);
+  const input = {
     screening,
     interests: interests.map((i) => ({
       id: i.id,
@@ -103,8 +105,14 @@ export default async function StudentExplorerPage({
     extraInstitutions,
     analyses,
     totals,
-    query: parseExplorerQuery(params),
+    query,
     path: PATH,
+  };
+  const view = explorerView(input);
+  // The palette finds any destination of the offer, whatever the filters.
+  const all = explorerView({
+    ...input,
+    query: { ...query, q: "", filters: [], selected: null },
   });
 
   return (
@@ -114,6 +122,7 @@ export default async function StudentExplorerPage({
         path={PATH}
         degree={degree?.name ?? null}
       />
+      <ExplorerCommands all={all} path={PATH} />
       <HomeNotice />
     </div>
   );
