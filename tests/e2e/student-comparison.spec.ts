@@ -768,6 +768,7 @@ async function seedFirstVisitExplorerScenario() {
   }
 
   return {
+    tag,
     originInstitutionId,
     degreeId,
     degreeName,
@@ -849,9 +850,10 @@ test("first-visit Explorer shows provable ECTS, handles stale selection, empty o
   await expect(staleReminder.getByText("1 sin guía publicada")).toBeVisible();
   await expect(staleReminder).not.toContainText("ECTS");
 
-  // 3. Valid selection with provable exact credits (6 + 4.5 = 10,5 ECTS):
-  // enters from Inicio's next step («Explorar destinos»).
-  const validCtx = await page.request.put("/api/estudiante/contexto", {
+  // 3. Full UI journey from saved profile -> Inicio -> /estudiante/asignaturas
+  // -> choose 2 courses (6 + 4.5 = 10,5 ECTS) & save -> Inicio -> Explorador
+  // -> «Editar selección» -> edit to 1 course (6 ECTS) & save -> Explorador.
+  const profileOnlyCtx = await page.request.put("/api/estudiante/contexto", {
     data: {
       institutionId: scenario.originInstitutionId,
       degreeId: scenario.degreeId,
@@ -859,12 +861,26 @@ test("first-visit Explorer shows provable ECTS, handles stale selection, empty o
       academicYear: "2026-27",
       period: "S1",
       languages: ["Español", "Inglés"],
-      originCourseIds: [scenario.originCourse1Id, scenario.originCourse2Id],
+      originCourseIds: [],
     },
   });
-  expect(validCtx.status()).toBe(200);
+  expect(profileOnlyCtx.status()).toBe(200);
 
   await page.goto("/estudiante");
+  await expect(
+    page.getByRole("heading", { name: "Elige tus asignaturas", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Elegir asignaturas" }).click();
+  await expectPath(page, "/estudiante/asignaturas");
+
+  await page.getByLabel(`ORIG-1-${scenario.tag}`, { exact: false }).check();
+  await page.getByLabel(`ORIG-2-${scenario.tag}`, { exact: false }).check();
+  await page.getByRole("button", { name: "Guardar selección" }).click();
+  await expect(page).toHaveURL(/\/estudiante\?asignaturas=guardadas$/);
+  await expect(
+    page.getByRole("heading", { name: "Explora tus destinos", level: 1 }),
+  ).toBeVisible();
+
   const exploreLink = page
     .getByRole("link", { name: "Explorar destinos" })
     .first();
@@ -879,9 +895,33 @@ test("first-visit Explorer shows provable ECTS, handles stale selection, empty o
   await expect(
     validReminder.getByText("2 asignaturas de origen (10,5 ECTS)"),
   ).toBeVisible();
+  const editSelectionLink = validReminder.getByRole("link", {
+    name: "Editar selección",
+  });
+  await expect(editSelectionLink).toHaveAttribute(
+    "href",
+    "/estudiante/asignaturas",
+  );
+
+  // Jump from Explorer back to /estudiante/asignaturas, edit selection, save, and return.
+  await editSelectionLink.click();
+  await expectPath(page, "/estudiante/asignaturas");
   await expect(
-    validReminder.getByRole("link", { name: "Editar selección" }),
-  ).toHaveAttribute("href", "/estudiante/asignaturas");
+    page.getByLabel(`ORIG-1-${scenario.tag}`, { exact: false }),
+  ).toBeChecked();
+  await expect(
+    page.getByLabel(`ORIG-2-${scenario.tag}`, { exact: false }),
+  ).toBeChecked();
+  await page.getByLabel(`ORIG-2-${scenario.tag}`, { exact: false }).uncheck();
+  await page.getByRole("button", { name: "Guardar selección" }).click();
+  await expect(page).toHaveURL(/\/estudiante\?asignaturas=guardadas$/);
+  await page.getByRole("link", { name: "Explorar destinos" }).first().click();
+  await expectPath(page, COMPARISON_PATH);
+  await expect(
+    page
+      .getByRole("region", { name: "Tu contexto y selección de origen" })
+      .getByText("1 asignatura de origen (6 ECTS)"),
+  ).toBeVisible();
 
   // Empty «Solo en estudio» state is distinct from no-offer and no-matches.
   await page.getByRole("link", { name: "Solo en estudio" }).click();
