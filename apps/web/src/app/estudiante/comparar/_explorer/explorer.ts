@@ -3,6 +3,7 @@ import {
   type DestinationScreeningItem,
   sumExactCredits,
 } from "@ea/engine";
+import type { MobilityPeriod } from "@ea/mobility";
 
 /**
  * View model of the Explorer (M6-10, blocks 1–2; ficha approved, D24): the
@@ -145,14 +146,111 @@ export type ExplorerInput = {
   path: string;
 };
 
+export type ExplorerEmptyKind =
+  | "sin_oferta"
+  | "sin_estudio"
+  | "sin_coincidencias";
+
+export type ExplorerContextSummary = {
+  degree: string | null;
+  period: MobilityPeriod;
+  courseCount: number;
+  /** Exact total only when every selected course has verified credits in one system (D20). */
+  credits: { total: string; system: string } | null;
+  /** Selected courses that currently have no published guide. */
+  missingGuides: number;
+};
+
 export type ExplorerView = {
   rows: ExplorerRow[];
   /** All destinations of the offer, before filters. */
   offered: number;
+  /** All destinations available before search and filters (offer + extra studied). */
+  totalCount: number;
+  /** Destinations marked as «en estudio», before search and filters. */
+  studyCount: number;
+  /** Why `rows` is empty, or null when at least one destination matches. */
+  emptyKind: ExplorerEmptyKind | null;
   academicYear: string | null;
   detail: ExplorerRow | null;
   query: ExplorerQuery;
 };
+
+/**
+ * Real reminder of the student's context and origin selection for the Explorer
+ * header (#223, D20): shows exact credits only when every selected course has
+ * verified credits in a single credit system. Never estimates or mixes systems.
+ */
+export function explorerContextSummary(input: {
+  degree: string | null;
+  period: MobilityPeriod;
+  originCourseIds: readonly string[];
+  originEditions: readonly {
+    courseId: string;
+    creditsValue: string;
+    creditsSystem: string;
+  }[];
+}): ExplorerContextSummary {
+  const uniqueCourseIds = [...new Set(input.originCourseIds)];
+  const courseCount = uniqueCourseIds.length;
+  if (courseCount === 0) {
+    return {
+      degree: input.degree,
+      period: input.period,
+      courseCount: 0,
+      credits: null,
+      missingGuides: 0,
+    };
+  }
+
+  const editionByCourse = new Map(
+    input.originEditions.map((edition) => [edition.courseId, edition]),
+  );
+  const matched = uniqueCourseIds
+    .map((id) => editionByCourse.get(id))
+    .filter(
+      (
+        edition,
+      ): edition is {
+        courseId: string;
+        creditsValue: string;
+        creditsSystem: string;
+      } => edition !== undefined,
+    );
+  const missingGuides = courseCount - matched.length;
+
+  let credits: { total: string; system: string } | null = null;
+  if (
+    missingGuides === 0 &&
+    matched.every(
+      (e) =>
+        e.creditsValue.trim().length > 0 && e.creditsSystem.trim().length > 0,
+    )
+  ) {
+    const systems = new Set(matched.map((e) => e.creditsSystem.trim()));
+    if (systems.size === 1) {
+      const system = [...systems][0];
+      if (system) {
+        try {
+          credits = {
+            total: sumExactCredits(matched.map((e) => e.creditsValue)),
+            system,
+          };
+        } catch {
+          credits = null;
+        }
+      }
+    }
+  }
+
+  return {
+    degree: input.degree,
+    period: input.period,
+    courseCount,
+    credits,
+    missingGuides,
+  };
+}
 
 const regions = new Intl.DisplayNames(["es"], { type: "region" });
 
@@ -461,9 +559,22 @@ export function explorerView(input: ExplorerInput): ExplorerView {
     selected: r.id === selectedId,
   }));
 
+  const studyCount = all.filter((r) => r.inStudy).length;
+  const emptyKind: ExplorerEmptyKind | null =
+    withLinks.length > 0
+      ? null
+      : all.length === 0
+        ? "sin_oferta"
+        : query.filters.includes("estudio") && studyCount === 0 && !needle
+          ? "sin_estudio"
+          : "sin_coincidencias";
+
   return {
     rows: withLinks,
     offered: screened.length,
+    totalCount: all.length,
+    studyCount,
+    emptyKind,
     academicYear:
       input.screening.flatMap((s) => s.offers).find((o) => o.academicYear)
         ?.academicYear ?? null,
