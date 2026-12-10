@@ -312,6 +312,17 @@ function findRuleMatches(
   return candidates;
 }
 
+const CONDITIONAL_LANGUAGE_PATTERN =
+  /(?:\b(?:19|20)\d{2}\b|:|\b(?:except|unless|depends|upon\s+request|if\s+needed|semester|spring|autumn|fall|winter|summer|only\s+in|will\s+be)\b)/i;
+
+function isConditionalOrUnstructuredLanguage(
+  raw: string,
+  parsedParts: readonly string[],
+): boolean {
+  if (CONDITIONAL_LANGUAGE_PATTERN.test(raw)) return true;
+  return parsedParts.some((part) => part.split(/\s+/).length > 3);
+}
+
 function parseLanguagesList(raw: string): string[] {
   const parts = raw
     .split(/(?:,|;|\/|\||\band\b|\by\b)/i)
@@ -480,6 +491,16 @@ export async function extractDocument(
         continue;
       }
       const langs = parseLanguagesList(combined);
+      if (isConditionalOrUnstructuredLanguage(combined, langs)) {
+        doubtfulFields.push({
+          field: "languages",
+          reason: "conditional_language",
+        });
+        for (const match of matches) {
+          pushFragment("languages", match.text, match.locator);
+        }
+        continue;
+      }
       if (langs.length > 0) {
         fields.languages = langs;
         for (const match of matches) {
@@ -560,7 +581,8 @@ export async function extractDocument(
   for (const issue of doubtfulFields) {
     if (
       criticalSet.has(issue.field) ||
-      issue.reason === "multiple_course_codes"
+      issue.reason === "multiple_course_codes" ||
+      issue.reason === "conditional_language"
     ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);
     }

@@ -29,7 +29,9 @@ import {
   PAZMANY_PII_DIRECTORY_PAGES,
   POLIMI_BLOCKED_HOSTS,
   POLIMI_CREDIT_SYSTEM,
+  parseBergenCourseUrl,
   parseBergenListingHtml,
+  parseBergenSemesterCode,
   parseBrnoFitListingHtml,
   parseJonkopingEditionHtml,
   parseJonkopingSitemapXml,
@@ -674,6 +676,122 @@ describe("FU-05 · University of Bergen connector (bergen-uib-html)", () => {
     expect(bergenSerialized).not.toContain("Hidden Bergen Uno");
     expect(bergenSerialized).not.toContain("Hidden Bergen Dos");
     expect(bergenSerialized).not.toContain("Hidden Bergen Tres");
+  });
+
+  it("flags conditional semester-specific language prose for human review while preserving the verbatim citation", async () => {
+    const conditionalLangCases = [
+      "Norwegian,except autumn semester 2026 English will be teaching language",
+      "Norwegian. Spring 2026: English",
+    ];
+
+    for (const rawLang of conditionalLangCases) {
+      const html = `<html><body><main>
+        <h1>Synthetic Conditional Language Course</h1>
+        <dl class="course-summary">
+          <div><dt>Course code</dt><dd>SYN113</dd></div>
+          <div><dt>ECTS credits</dt><dd>10</dd></div>
+          <div><dt>Teaching semesters</dt><dd>Autumn</dd></div>
+          <div><dt>Teaching language</dt><dd>${rawLang}</dd></div>
+        </dl>
+        <h2>Objectives and Content</h2>
+        <p>Operating systems concepts, virtual memory and scheduling.</p>
+        <h2>Learning Outcomes</h2>
+        <p>Explain process isolation and memory management.</p>
+        <h2>Course Administrator</h2>
+        <p>See https://www.uib.no/nb/personer/fiktiv.person for details.</p>
+      </main></body></html>`;
+
+      const extracted = await extractDocument(
+        { bytes: utf8(html), contentType: "text/html; charset=utf-8" },
+        bergenExtractionProfile,
+      );
+      expect(extracted.fields.languages).toEqual([]);
+      expect(extracted.qualityReport.needsReview).toBe(true);
+      expect(extracted.qualityReport.doubtfulFields).toContainEqual({
+        field: "languages",
+        reason: "conditional_language",
+      });
+      expect(extracted.qualityReport.reasons).toContain(
+        "doubtful:languages:conditional_language",
+      );
+      const langFragments = extracted.fragments.filter(
+        (f) => f.field === "languages",
+      );
+      expect(langFragments).toHaveLength(1);
+      expect(langFragments[0]?.text).toBe(rawLang);
+      expect(allExtractedText(extracted)).not.toContain("fiktiv.person");
+    }
+  });
+
+  it("validates canonical Bergen course URLs and explicit semester validity without extrapolating years", async () => {
+    expect(parseBergenSemesterCode("2026H")).toEqual({
+      code: "2026H",
+      year: 2026,
+      term: "autumn",
+      academicYear: "2026-27",
+    });
+    expect(parseBergenSemesterCode("2027v")).toEqual({
+      code: "2027V",
+      year: 2027,
+      term: "spring",
+      academicYear: "2026-27",
+    });
+    expect(parseBergenSemesterCode("2027H")).toEqual({
+      code: "2027H",
+      year: 2027,
+      term: "autumn",
+      academicYear: "2027-28",
+    });
+    expect(parseBergenSemesterCode("2027X")).toBeNull();
+    expect(() =>
+      buildBergenCourseUrl({ courseCode: "SYN214", startSemester: "2027X" }),
+    ).toThrow(RangeError);
+
+    expect(
+      parseBergenCourseUrl(
+        "https://www.uib.no/en/studies/courses/syn214?start_semester=2026H",
+      ),
+    ).toEqual({
+      courseCode: "SYN214",
+      startSemester: "2026H",
+      semesterInfo: {
+        code: "2026H",
+        year: 2026,
+        term: "autumn",
+        academicYear: "2026-27",
+      },
+      canonicalUrl:
+        "https://www.uib.no/en/studies/courses/syn214?start_semester=2026H",
+    });
+    expect(
+      parseBergenCourseUrl("https://evil.example/en/studies/courses/syn214"),
+    ).toBeNull();
+    expect(
+      parseBergenCourseUrl(
+        "https://www.uib.no/en/studies/courses/syn214?start_semester=2026H&extra=1",
+      ),
+    ).toBeNull();
+
+    // Unavailable future semester stub ("No course description available") fails closed to needsReview.
+    const unavailableStub = `<html><body><main>
+      <h1>Synthetic Future Course</h1>
+      <div role="status">No course description available for this semester.</div>
+      <dl class="course-summary">
+        <div><dt>Course code</dt><dd>SYN214</dd></div>
+        <div><dt>ECTS credits</dt><dd>10</dd></div>
+        <div><dt>Teaching semesters</dt><dd>Autumn</dd></div>
+        <div><dt>Teaching language</dt><dd>English</dd></div>
+      </dl>
+    </main></body></html>`;
+    const stubExtracted = await extractDocument(
+      {
+        bytes: utf8(unavailableStub),
+        contentType: "text/html; charset=utf-8",
+      },
+      bergenExtractionProfile,
+    );
+    expect(stubExtracted.qualityReport.needsReview).toBe(true);
+    expect(stubExtracted.qualityReport.missingFields).toContain("contents");
   });
 });
 
