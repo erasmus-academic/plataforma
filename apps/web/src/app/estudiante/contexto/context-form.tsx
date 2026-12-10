@@ -4,7 +4,14 @@ import type { MobilityPeriod } from "@ea/mobility";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useMemo, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   FormErrorSummary,
   type FormErrors,
@@ -17,70 +24,148 @@ import {
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import {
+  ACADEMIC_YEAR_OTHER,
+  ACADEMIC_YEAR_UNKNOWN,
+  applyDegreeChange,
+  applyStudyPlanChange,
+  applyUniversityChange,
+  buildContextPayload,
+  type ContextCourseOption,
+  type ContextDegreeOption,
+  type ContextInstitutionOption,
+  type ContextPlanCohortOption,
+  type ContextStudyPlanOption,
+  createEmptyDraft,
+  draftFromContext,
+  type InitialStudentContext,
+  isDraftEqualToContext,
+  MOBILITY_PERIODS,
+  needsDegreeChangeConfirmation,
+  needsUniversityChangeConfirmation,
+  PRESET_LANGUAGES,
+  PROFILE_STEP_KEYS,
+  type PresetLanguage,
+  type ProfileDraft,
+  type ProfileStep,
+  resolveAcademicYear,
+  resolveLanguages,
+  type StepValidationError,
+  suggestedAcademicYears,
+  validateStep,
+} from "./profile-model";
 
-export type ContextInstitutionOption = {
-  id: string;
-  name: string;
-};
+export type {
+  ContextCourseOption,
+  ContextDegreeOption,
+  ContextInstitutionOption,
+  ContextPlanCohortOption,
+  ContextStudyPlanOption,
+  InitialStudentContext,
+} from "./profile-model";
 
-export type ContextDegreeOption = {
-  id: string;
-  institutionId: string;
-  name: string;
-};
+type Screen = "step" | "review" | "profile";
 
-export type ContextStudyPlanOption = {
-  id: string;
-  degreeId: string;
-  code: string;
-};
-
-export type ContextPlanCohortOption = {
-  id: string;
-  degreeId: string;
-  studyPlanId: string;
-  academicYear: string;
-};
-
-export type ContextCourseOption = {
-  courseId: string;
-  institutionId: string;
-  code: string;
-  title: string;
-  creditsValue: string;
-  creditsSystem: string;
-};
-
-export type InitialStudentContext = {
-  id: string;
-  institutionId: string;
-  degreeId: string;
-  studyPlanId: string | null;
-  planCohortId: string | null;
-  academicYear: string | null;
-  period: MobilityPeriod;
-  languages: string[];
-  originCourseIds: string[];
-};
+type PendingChange =
+  | { kind: "university"; nextId: string }
+  | { kind: "degree"; nextId: string };
 
 const SELECT_CLASS =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-10 w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 
-const MOBILITY_PERIODS: readonly MobilityPeriod[] = ["S1", "S2", "anual"];
+const OPTION_CARD_CLASS =
+  "flex min-h-11 cursor-pointer items-center gap-3 rounded-[8px] border border-input bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-stone has-[:checked]:border-accent-text has-[:checked]:bg-burgundy-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring";
 
-function parseLanguagesInput(raw: string): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const part of raw.split(",")) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(trimmed);
-    }
+const PILL_CLASS =
+  "inline-flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[8px] border border-input bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-stone has-[:checked]:border-accent-text has-[:checked]:bg-burgundy-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring";
+
+const LINK_CLASS =
+  "rounded-sm text-sm font-semibold text-accent-text underline underline-offset-4 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+function CheckIcon() {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3.5 8.4l3 3 6-6.4" />
+    </svg>
+  );
+}
+
+function ArrowLeftIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M13 8H3M6.5 4.5 3 8l3.5 3.5" />
+    </svg>
+  );
+}
+
+function ArrowRightIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5" />
+    </svg>
+  );
+}
+
+function parseContextResponse(raw: unknown): InitialStudentContext | null {
+  if (!raw || typeof raw !== "object") return null;
+  const ctx = raw as Partial<InitialStudentContext>;
+  if (
+    typeof ctx.id !== "string" ||
+    typeof ctx.institutionId !== "string" ||
+    typeof ctx.degreeId !== "string" ||
+    (ctx.period !== "S1" && ctx.period !== "S2" && ctx.period !== "anual")
+  ) {
+    return null;
   }
-  return result;
+  return {
+    id: ctx.id,
+    institutionId: ctx.institutionId,
+    degreeId: ctx.degreeId,
+    studyPlanId: typeof ctx.studyPlanId === "string" ? ctx.studyPlanId : null,
+    planCohortId:
+      typeof ctx.planCohortId === "string" ? ctx.planCohortId : null,
+    academicYear:
+      typeof ctx.academicYear === "string" ? ctx.academicYear : null,
+    period: ctx.period,
+    languages: Array.isArray(ctx.languages)
+      ? ctx.languages.filter((x): x is string => typeof x === "string")
+      : [],
+    originCourseIds: Array.isArray(ctx.originCourseIds)
+      ? ctx.originCourseIds.filter((x): x is string => typeof x === "string")
+      : [],
+  };
 }
 
 export function StudentContextForm({
@@ -90,6 +175,7 @@ export function StudentContextForm({
   studyPlans,
   planCohorts,
   courses,
+  baseYear,
 }: {
   initialContext: InitialStudentContext | null;
   institutions: readonly ContextInstitutionOption[];
@@ -97,180 +183,406 @@ export function StudentContextForm({
   studyPlans: readonly ContextStudyPlanOption[];
   planCohorts: readonly ContextPlanCohortOption[];
   courses: readonly ContextCourseOption[];
+  baseYear: number;
 }) {
   const router = useRouter();
   const t = useTranslations("StudentContext");
 
-  const defaultInstitutionId =
-    initialContext?.institutionId ?? institutions[0]?.id ?? "";
-  const initialDegrees = degrees.filter(
-    (entry) => entry.institutionId === defaultInstitutionId,
+  const yearPresets = useMemo(
+    () => suggestedAcademicYears(baseYear),
+    [baseYear],
   );
-  const defaultDegreeId =
-    initialContext?.degreeId ?? initialDegrees[0]?.id ?? "";
 
-  const [savedContextId, setSavedContextId] = useState<string | null>(
-    initialContext?.id ?? null,
+  const [saved, setSaved] = useState<InitialStudentContext | null>(
+    initialContext,
   );
-  const [institutionId, setInstitutionId] = useState(defaultInstitutionId);
-  const [degreeId, setDegreeId] = useState(defaultDegreeId);
-  const [studyPlanId, setStudyPlanId] = useState(
-    initialContext?.studyPlanId ?? "",
+  const [draft, setDraft] = useState<ProfileDraft>(() =>
+    initialContext
+      ? draftFromContext(initialContext, yearPresets)
+      : createEmptyDraft(),
   );
-  const [planCohortId, setPlanCohortId] = useState(
-    initialContext?.planCohortId ?? "",
+  const [screen, setScreen] = useState<Screen>(
+    initialContext ? "profile" : "step",
   );
-  const [academicYear, setAcademicYear] = useState(
-    initialContext?.academicYear ?? "",
+  const [step, setStep] = useState<ProfileStep>(0);
+  const [fromReview, setFromReview] = useState(false);
+
+  const [institutionQuery, setInstitutionQuery] = useState("");
+  const [stepError, setStepError] = useState<StepValidationError | null>(null);
+  const [saveErrors, setSaveErrors] = useState<FormErrors | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [pendingChange, setPendingChange] = useState<PendingChange | null>(
+    null,
   );
-  const [period, setPeriod] = useState<MobilityPeriod>(
-    initialContext?.period ?? "S1",
-  );
-  const [languagesInput, setLanguagesInput] = useState(
-    (initialContext?.languages ?? []).join(", "),
-  );
-  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>(
+
+  // Courses selection section (#asignaturas), kept functional on saved profile.
+  const [courseSelection, setCourseSelection] = useState<string[]>(
     initialContext?.originCourseIds ?? [],
   );
   const [courseFilter, setCourseFilter] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [savingCourses, setSavingCourses] = useState(false);
+  const [coursesErrors, setCoursesErrors] = useState<FormErrors | null>(null);
+  const [coursesStatus, setCoursesStatus] = useState<string | null>(null);
+
+  // Self-deletion state.
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [errors, setErrors] = useState<FormErrors | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErrors, setDeleteErrors] = useState<FormErrors | null>(null);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [focusTrigger, setFocusTrigger] = useState(0);
+  const stageFormRef = useRef<HTMLFormElement>(null);
+  const confirmDialogRef = useRef<HTMLDialogElement>(null);
+
+  const navigateStage = useCallback(
+    (nextScreen: Screen, nextStep?: ProfileStep) => {
+      setStepError(null);
+      setSaveErrors(null);
+      if (nextStep !== undefined) setStep(nextStep);
+      setScreen(nextScreen);
+      setFocusTrigger((count) => count + 1);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (focusTrigger === 0) return;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [focusTrigger]);
+
+  // Open/close the native confirmation dialog when pendingChange toggles.
+  useEffect(() => {
+    const dialog = confirmDialogRef.current;
+    if (!dialog) return;
+    if (pendingChange && !dialog.open) {
+      dialog.showModal();
+    } else if (!pendingChange && dialog.open) {
+      dialog.close();
+    }
+  }, [pendingChange]);
+
+  const institutionById = useMemo(
+    () => new Map(institutions.map((entry) => [entry.id, entry])),
+    [institutions],
+  );
+  const degreeById = useMemo(
+    () => new Map(degrees.map((entry) => [entry.id, entry])),
+    [degrees],
+  );
+  const studyPlanById = useMemo(
+    () => new Map(studyPlans.map((entry) => [entry.id, entry])),
+    [studyPlans],
+  );
+  const planCohortById = useMemo(
+    () => new Map(planCohorts.map((entry) => [entry.id, entry])),
+    [planCohorts],
+  );
+
+  const filteredInstitutions = useMemo(() => {
+    const query = institutionQuery.trim().toLowerCase();
+    if (!query) return institutions;
+    return institutions.filter(
+      (entry) =>
+        entry.name.toLowerCase().includes(query) ||
+        entry.code.toLowerCase().includes(query),
+    );
+  }, [institutions, institutionQuery]);
 
   const degreesForInstitution = useMemo(
-    () => degrees.filter((entry) => entry.institutionId === institutionId),
-    [degrees, institutionId],
+    () =>
+      degrees.filter((entry) => entry.institutionId === draft.institutionId),
+    [degrees, draft.institutionId],
   );
   const plansForDegree = useMemo(
-    () => studyPlans.filter((entry) => entry.degreeId === degreeId),
-    [studyPlans, degreeId],
+    () => studyPlans.filter((entry) => entry.degreeId === draft.degreeId),
+    [studyPlans, draft.degreeId],
   );
   const cohortsForSelection = useMemo(
     () =>
       planCohorts.filter(
         (entry) =>
-          entry.degreeId === degreeId &&
-          (!studyPlanId || entry.studyPlanId === studyPlanId),
+          entry.degreeId === draft.degreeId &&
+          (!draft.studyPlanId || entry.studyPlanId === draft.studyPlanId),
       ),
-    [planCohorts, degreeId, studyPlanId],
+    [planCohorts, draft.degreeId, draft.studyPlanId],
   );
-  const coursesForInstitution = useMemo(
-    () => courses.filter((entry) => entry.institutionId === institutionId),
-    [courses, institutionId],
-  );
+
+  const coursesForSavedInstitution = useMemo(() => {
+    if (!saved) return [];
+    return courses.filter(
+      (entry) => entry.institutionId === saved.institutionId,
+    );
+  }, [courses, saved]);
+
   const filteredCourses = useMemo(() => {
     const query = courseFilter.trim().toLowerCase();
-    if (!query) return coursesForInstitution;
-    return coursesForInstitution.filter(
+    if (!query) return coursesForSavedInstitution;
+    return coursesForSavedInstitution.filter(
       (course) =>
         course.code.toLowerCase().includes(query) ||
         course.title.toLowerCase().includes(query),
     );
-  }, [coursesForInstitution, courseFilter]);
+  }, [coursesForSavedInstitution, courseFilter]);
 
-  function handleInstitutionChange(nextInstitutionId: string) {
-    setInstitutionId(nextInstitutionId);
-    const nextDegrees = degrees.filter(
-      (entry) => entry.institutionId === nextInstitutionId,
-    );
-    setDegreeId(nextDegrees[0]?.id ?? "");
-    setStudyPlanId("");
-    setPlanCohortId("");
-    setSelectedCourseIds([]);
-    setCourseFilter("");
-    setStatusMessage(null);
-  }
-
-  function handleDegreeChange(nextDegreeId: string) {
-    setDegreeId(nextDegreeId);
-    setStudyPlanId("");
-    setPlanCohortId("");
-    setStatusMessage(null);
-  }
-
-  function handleStudyPlanChange(nextPlanId: string) {
-    setStudyPlanId(nextPlanId);
-    if (
-      planCohortId &&
-      !planCohorts.some(
-        (entry) =>
-          entry.id === planCohortId &&
-          (!nextPlanId || entry.studyPlanId === nextPlanId),
-      )
-    ) {
-      setPlanCohortId("");
+  function handleSelectInstitution(nextInstitutionId: string) {
+    setStepError(null);
+    if (needsUniversityChangeConfirmation(draft, nextInstitutionId)) {
+      setPendingChange({ kind: "university", nextId: nextInstitutionId });
+      return;
     }
-    setStatusMessage(null);
+    setDraft((current) => applyUniversityChange(current, nextInstitutionId));
   }
 
-  function toggleCourse(courseId: string) {
-    setSelectedCourseIds((current) =>
-      current.includes(courseId)
-        ? current.filter((entry) => entry !== courseId)
-        : [...current, courseId],
+  function handleSelectDegree(nextDegreeId: string) {
+    setStepError(null);
+    if (needsDegreeChangeConfirmation(draft, nextDegreeId)) {
+      setPendingChange({ kind: "degree", nextId: nextDegreeId });
+      return;
+    }
+    setDraft((current) => applyDegreeChange(current, nextDegreeId));
+  }
+
+  function handleCancelPendingChange() {
+    setPendingChange(null);
+    const checked = stageFormRef.current?.querySelector<HTMLInputElement>(
+      'input[type="radio"]:checked',
     );
+    checked?.focus();
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleAcceptPendingChange() {
+    if (!pendingChange) return;
+    if (pendingChange.kind === "university") {
+      setDraft((current) =>
+        applyUniversityChange(current, pendingChange.nextId),
+      );
+    } else {
+      setDraft((current) => applyDegreeChange(current, pendingChange.nextId));
+    }
+    setPendingChange(null);
+  }
+
+  function handleTogglePresetLanguage(language: PresetLanguage) {
+    setStepError(null);
+    setDraft((current) => {
+      const exists = current.selectedLanguages.includes(language);
+      return {
+        ...current,
+        selectedLanguages: exists
+          ? current.selectedLanguages.filter((item) => item !== language)
+          : [...current.selectedLanguages, language],
+      };
+    });
+  }
+
+  function handleToggleOtherLanguage(checked: boolean) {
+    setStepError(null);
+    setDraft((current) => ({
+      ...current,
+      otherLanguageEnabled: checked,
+      otherLanguageText: checked ? current.otherLanguageText : "",
+    }));
+  }
+
+  function handleStepSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || deleting || !institutionId || !degreeId) return;
+    const error = validateStep(step, draft);
+    if (error) {
+      setStepError(error);
+      if (step === 2 && draft.academicYearChoice === ACADEMIC_YEAR_OTHER) {
+        stageFormRef.current
+          ?.querySelector<HTMLInputElement>("#other-academic-year")
+          ?.focus();
+      } else if (step === 4 && draft.otherLanguageEnabled) {
+        stageFormRef.current
+          ?.querySelector<HTMLInputElement>("#other-language")
+          ?.focus();
+      } else {
+        stageFormRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      }
+      return;
+    }
+
+    if (fromReview && step === 0 && !draft.degreeId) {
+      navigateStage("step", 1);
+      return;
+    }
+
+    if (fromReview || step === 4) {
+      setFromReview(false);
+      navigateStage("review");
+      return;
+    }
+
+    navigateStage("step", (step + 1) as ProfileStep);
+  }
+
+  function handleStepBack() {
+    if (fromReview && draft.degreeId) {
+      setFromReview(false);
+      if (saved && isDraftEqualToContext(draft, saved)) {
+        navigateStage("profile");
+      } else {
+        navigateStage("review");
+      }
+      return;
+    }
+    if (step > 0) {
+      navigateStage("step", (step - 1) as ProfileStep);
+      return;
+    }
+    router.push("/estudiante");
+  }
+
+  function handleEditRow(index: ProfileStep) {
+    setFromReview(true);
+    setStatusMessage(null);
+    navigateStage("step", index);
+  }
+
+  function handleDiscardChanges() {
+    if (!saved) return;
+    setDraft(draftFromContext(saved, yearPresets));
+    setFromReview(false);
+    setStatusMessage(null);
+    navigateStage("profile");
+  }
+
+  async function handleSaveProfile() {
+    if (submitting || deleting || savingCourses) return;
+    const payload = buildContextPayload(draft);
+    if (!payload) {
+      setSaveErrors({ summary: t("errorInvalid") });
+      return;
+    }
+
+    const wasSavedBefore = saved !== null;
     setSubmitting(true);
-    setErrors(null);
+    setSaveErrors(null);
     setStatusMessage(null);
 
     try {
       const response = await fetch("/api/estudiante/contexto", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          institutionId,
-          degreeId,
-          studyPlanId: studyPlanId || null,
-          planCohortId: planCohortId || null,
-          academicYear: academicYear.trim() || null,
-          period,
-          languages: parseLanguagesInput(languagesInput),
-          originCourseIds: selectedCourseIds,
-        }),
+        body: JSON.stringify(payload),
       });
-      const payload = (await response.json().catch(() => null)) as {
-        context?: { id?: string };
+      const data = (await response.json().catch(() => null)) as {
+        context?: unknown;
         error?: string;
       } | null;
+      const savedContext = parseContextResponse(data?.context);
 
-      if (!response.ok || !payload?.context?.id) {
-        switch (payload?.error) {
+      if (!response.ok || !savedContext) {
+        switch (data?.error) {
           case "reference":
-            setErrors({ summary: t("errorReference") });
+            setSaveErrors({ summary: t("errorReference") });
             break;
           case "invalid":
-            setErrors({ summary: t("errorInvalid") });
+            setSaveErrors({ summary: t("errorInvalid") });
             break;
           default:
-            setErrors({ summary: t("errorGeneric") });
+            setSaveErrors({ summary: t("errorGeneric") });
             break;
         }
         setSubmitting(false);
         return;
       }
 
-      setSavedContextId(payload.context.id);
+      setSaved(savedContext);
+      setDraft(draftFromContext(savedContext, yearPresets));
+      setCourseSelection(savedContext.originCourseIds);
+      setCoursesStatus(null);
+      setCoursesErrors(null);
       setConfirmDelete(false);
-      setStatusMessage(t("saveSuccess"));
       setSubmitting(false);
+
+      if (!wasSavedBefore) {
+        router.push("/estudiante?perfil=guardado");
+        router.refresh();
+        return;
+      }
+
+      setStatusMessage(t("saveSuccess"));
+      navigateStage("profile");
       router.refresh();
     } catch {
-      setErrors({ summary: t("errorGeneric") });
+      setSaveErrors({ summary: t("errorGeneric") });
       setSubmitting(false);
     }
   }
 
+  function toggleCourse(courseId: string) {
+    setCoursesStatus(null);
+    setCoursesErrors(null);
+    setCourseSelection((current) =>
+      current.includes(courseId)
+        ? current.filter((entry) => entry !== courseId)
+        : [...current, courseId],
+    );
+  }
+
+  async function handleSaveCourses(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!saved || savingCourses || submitting || deleting) return;
+    setSavingCourses(true);
+    setCoursesErrors(null);
+    setCoursesStatus(null);
+
+    try {
+      const response = await fetch("/api/estudiante/contexto", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          institutionId: saved.institutionId,
+          degreeId: saved.degreeId,
+          studyPlanId: saved.studyPlanId,
+          planCohortId: saved.planCohortId,
+          academicYear: saved.academicYear,
+          period: saved.period,
+          languages: saved.languages,
+          originCourseIds: courseSelection,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        context?: unknown;
+        error?: string;
+      } | null;
+      const savedContext = parseContextResponse(data?.context);
+
+      if (!response.ok || !savedContext) {
+        switch (data?.error) {
+          case "reference":
+            setCoursesErrors({ summary: t("errorReference") });
+            break;
+          case "invalid":
+            setCoursesErrors({ summary: t("errorInvalid") });
+            break;
+          default:
+            setCoursesErrors({ summary: t("errorCoursesGeneric") });
+            break;
+        }
+        setSavingCourses(false);
+        return;
+      }
+
+      setSaved(savedContext);
+      setDraft(draftFromContext(savedContext, yearPresets));
+      setCourseSelection(savedContext.originCourseIds);
+      setCoursesStatus(t("coursesSaveSuccess"));
+      setSavingCourses(false);
+      router.refresh();
+    } catch {
+      setCoursesErrors({ summary: t("errorCoursesGeneric") });
+      setSavingCourses(false);
+    }
+  }
+
   async function handleDelete() {
-    if (deleting || submitting) return;
+    if (deleting || submitting || savingCourses) return;
     setDeleting(true);
-    setErrors(null);
+    setDeleteErrors(null);
     setStatusMessage(null);
 
     try {
@@ -278,280 +590,915 @@ export function StudentContextForm({
         method: "DELETE",
       });
       if (!response.ok) {
-        setErrors({ summary: t("deleteError") });
+        setDeleteErrors({ summary: t("deleteError") });
         setDeleting(false);
         return;
       }
 
-      setSavedContextId(null);
-      setStudyPlanId("");
-      setPlanCohortId("");
-      setAcademicYear("");
-      setPeriod("S1");
-      setLanguagesInput("");
-      setSelectedCourseIds([]);
+      setSaved(null);
+      setDraft(createEmptyDraft());
+      setCourseSelection([]);
+      setCourseFilter("");
+      setCoursesStatus(null);
+      setCoursesErrors(null);
+      setFromReview(false);
       setConfirmDelete(false);
       setStatusMessage(t("deleteSuccess"));
       setDeleting(false);
+      navigateStage("step", 0);
       router.refresh();
     } catch {
-      setErrors({ summary: t("deleteError") });
+      setDeleteErrors({ summary: t("deleteError") });
       setDeleting(false);
     }
   }
 
-  const busy = submitting || deleting;
+  const busy = submitting || deleting || savingCourses;
+  const currentStepKey = PROFILE_STEP_KEYS[step];
+  const selectedInstitution = institutionById.get(draft.institutionId);
+  const selectedDegree = degreeById.get(draft.degreeId);
+  const selectedPlan = draft.studyPlanId
+    ? studyPlanById.get(draft.studyPlanId)
+    : undefined;
+  const selectedCohort = draft.planCohortId
+    ? planCohortById.get(draft.planCohortId)
+    : undefined;
+
+  const summaryRows = useMemo(() => {
+    const degreeParts = [
+      selectedDegree?.name ??
+        (draft.degreeId ? t("summaryUnavailableValue") : ""),
+      selectedPlan ? t("summaryPlanDetail", { plan: selectedPlan.code }) : null,
+      selectedCohort
+        ? t("summaryCohortDetail", { cohort: selectedCohort.academicYear })
+        : null,
+    ].filter((part): part is string => Boolean(part));
+
+    const resolvedYear = resolveAcademicYear(draft);
+    const resolvedLangs = resolveLanguages(draft);
+
+    return [
+      {
+        step: 0 as ProfileStep,
+        label: t("stepLabel_institution"),
+        value:
+          selectedInstitution?.name ??
+          (draft.institutionId ? t("summaryUnavailableValue") : ""),
+      },
+      {
+        step: 1 as ProfileStep,
+        label: t("stepLabel_degree"),
+        value: degreeParts.join(" · "),
+      },
+      {
+        step: 2 as ProfileStep,
+        label: t("stepLabel_academicYear"),
+        value: resolvedYear ?? t("academicYearUnknown"),
+      },
+      {
+        step: 3 as ProfileStep,
+        label: t("stepLabel_period"),
+        value: draft.period
+          ? t("periodOption", { value: draft.period })
+          : t("optionalUnselected"),
+      },
+      {
+        step: 4 as ProfileStep,
+        label: t("stepLabel_languages"),
+        value:
+          resolvedLangs.length > 0
+            ? resolvedLangs.join(", ")
+            : t("languagesEmpty"),
+      },
+    ];
+  }, [
+    draft,
+    selectedCohort,
+    selectedDegree,
+    selectedInstitution,
+    selectedPlan,
+    t,
+  ]);
+
+  const showSubmitAsReview =
+    (fromReview && !(step === 0 && !draft.degreeId)) || step === 4;
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <FormErrorSummary id="student-context-errors" errors={errors} />
+      <nav
+        aria-label={t("breadcrumbLabel")}
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        <Link href="/estudiante" className={LINK_CLASS}>
+          {t("breadcrumbHome")}
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span>
+          {screen === "profile"
+            ? t("breadcrumbProfile")
+            : t("breadcrumbOnboarding")}
+        </span>
+      </nav>
 
-        {statusMessage ? (
-          <Alert role="status">
-            <AlertTitle>{t("statusHeading")}</AlertTitle>
-            <AlertDescription className="space-y-2">
-              <p>{statusMessage}</p>
-              {savedContextId ? (
+      {statusMessage ? (
+        <Alert role="status">
+          <AlertTitle>{t("statusHeading")}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{statusMessage}</p>
+            {saved ? (
+              <div className="flex flex-wrap gap-4 pt-1">
+                <Link href="/estudiante" className={LINK_CLASS}>
+                  {t("backToStudent")}
+                </Link>
+                <Link href="/estudiante/comparar" className={LINK_CLASS}>
+                  {t("nextCompareLink")}
+                </Link>
+                <Link href="/estudiante/analisis" className={LINK_CLASS}>
+                  {t("nextAnalysisLink")}
+                </Link>
+              </div>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <section className="grid grid-cols-1 overflow-hidden rounded-[14px] border border-border-strong bg-surface md:grid-cols-[minmax(196px,0.72fr)_minmax(0,1.8fr)]">
+        <aside
+          aria-label={t("railHeading")}
+          className="hidden border-r border-border-strong bg-stone p-7 md:block"
+        >
+          <h2 className="font-serif text-[22px] leading-tight font-medium text-foreground">
+            {t("railHeading")}
+          </h2>
+          <ol className="mt-7 flex flex-col gap-3.5">
+            {PROFILE_STEP_KEYS.map((key, index) => {
+              const isCurrent = screen === "step" && index === step;
+              const isDone = screen !== "step" || index < step;
+              return (
+                <li
+                  key={key}
+                  aria-current={isCurrent ? "step" : undefined}
+                  className={`flex items-center gap-3 text-sm ${
+                    isCurrent
+                      ? "font-semibold text-accent-text"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`flex size-[26px] shrink-0 items-center justify-center rounded-full border font-mono text-xs ${
+                      isCurrent
+                        ? "border-burgundy bg-burgundy text-on-burgundy"
+                        : isDone
+                          ? "border-accent-text text-accent-text"
+                          : "border-input text-muted-foreground"
+                    }`}
+                  >
+                    {isDone ? <CheckIcon /> : index + 1}
+                  </span>
+                  <span>{t(`stepLabel_${key}`)}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+
+        <div
+          key={`${screen}-${step}`}
+          className="profile-stage-enter min-w-0 p-6 sm:p-10 lg:p-12"
+        >
+          {screen === "step" ? (
+            <>
+              <p className="font-mono text-xs font-semibold tracking-[0.12em] text-accent-text uppercase">
+                {t("stepProgress", {
+                  current: step + 1,
+                  total: PROFILE_STEP_KEYS.length,
+                  label: t(`stepLabel_${currentStepKey}`),
+                })}
+              </p>
+              <div aria-hidden="true" className="mt-3 mb-6 flex h-1 gap-1">
+                {PROFILE_STEP_KEYS.map((key, index) => (
+                  <span
+                    key={key}
+                    className={`h-full flex-1 rounded-full ${
+                      index <= step ? "bg-accent-text" : "bg-border"
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <h1
+                id="profile-question"
+                ref={headingRef}
+                tabIndex={-1}
+                className="font-serif text-[clamp(30px,3.6vw,46px)] leading-[1.13] font-medium tracking-[-0.03em] text-balance text-foreground focus:outline-none"
+              >
+                {t(`stepQuestion_${currentStepKey}`)}
+              </h1>
+              <p className="mt-2.5 mb-6 max-w-[50ch] text-base text-muted-foreground">
+                {t(`stepHint_${currentStepKey}`)}
+              </p>
+
+              <form
+                ref={stageFormRef}
+                onSubmit={handleStepSubmit}
+                noValidate
+                className="space-y-5"
+              >
+                {step === 0 ? (
+                  <div className="space-y-3">
+                    {institutions.length > 8 ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="institution-filter">
+                          {t("institutionFilterLabel")}
+                        </Label>
+                        <Input
+                          id="institution-filter"
+                          value={institutionQuery}
+                          onChange={(event) =>
+                            setInstitutionQuery(event.target.value)
+                          }
+                          placeholder={t("institutionFilterPlaceholder")}
+                          disabled={busy}
+                        />
+                      </div>
+                    ) : null}
+
+                    {filteredInstitutions.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t("institutionFilterEmpty")}
+                      </p>
+                    ) : (
+                      <fieldset className="grid gap-2.5">
+                        <legend className="sr-only">
+                          {t("stepQuestion_institution")}
+                        </legend>
+                        {filteredInstitutions.map((entry) => (
+                          <label key={entry.id} className={OPTION_CARD_CLASS}>
+                            <input
+                              type="radio"
+                              name="institutionId"
+                              value={entry.id}
+                              checked={draft.institutionId === entry.id}
+                              onChange={() => handleSelectInstitution(entry.id)}
+                              disabled={busy}
+                              className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-medium text-foreground">
+                                {entry.name}
+                              </span>
+                              {entry.code && entry.code !== entry.name ? (
+                                <span className="block font-mono text-xs text-muted-foreground">
+                                  {entry.code}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
+                  </div>
+                ) : null}
+
+                {step === 1 ? (
+                  <div className="space-y-5">
+                    {degreesForInstitution.length === 0 ? (
+                      <div className="rounded-[10px] border border-border-strong bg-background p-4">
+                        <h2 className="font-serif text-lg font-medium text-foreground">
+                          {t("noDegreesTitle")}
+                        </h2>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {t("noDegreesBody")}
+                        </p>
+                      </div>
+                    ) : (
+                      <fieldset className="grid gap-2.5">
+                        <legend className="sr-only">
+                          {t("stepQuestion_degree")}
+                        </legend>
+                        {degreesForInstitution.map((entry) => (
+                          <label key={entry.id} className={OPTION_CARD_CLASS}>
+                            <input
+                              type="radio"
+                              name="degreeId"
+                              value={entry.id}
+                              checked={draft.degreeId === entry.id}
+                              onChange={() => handleSelectDegree(entry.id)}
+                              disabled={busy}
+                              className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-medium text-foreground">
+                                {entry.name}
+                              </span>
+                              {selectedInstitution ? (
+                                <span className="block text-xs text-muted-foreground">
+                                  {selectedInstitution.name}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
+
+                    {draft.degreeId &&
+                    (plansForDegree.length > 0 ||
+                      cohortsForSelection.length > 0) ? (
+                      <div className="space-y-3 rounded-[10px] border border-border bg-background p-4">
+                        <p className="text-sm font-semibold text-foreground">
+                          {t("degreeDetailsHeading")}
+                        </p>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          {plansForDegree.length > 0 ? (
+                            <div className="space-y-1.5">
+                              <Label htmlFor="context-study-plan">
+                                {t("studyPlanLabel")}
+                              </Label>
+                              <select
+                                id="context-study-plan"
+                                name="studyPlanId"
+                                value={draft.studyPlanId}
+                                onChange={(event) => {
+                                  const nextPlanId = event.target.value;
+                                  setDraft((current) =>
+                                    applyStudyPlanChange(
+                                      current,
+                                      nextPlanId,
+                                      planCohorts,
+                                    ),
+                                  );
+                                }}
+                                disabled={busy}
+                                className={SELECT_CLASS}
+                              >
+                                <option value="">
+                                  {t("optionalUnselected")}
+                                </option>
+                                {plansForDegree.map((entry) => (
+                                  <option key={entry.id} value={entry.id}>
+                                    {entry.code}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : null}
+
+                          {cohortsForSelection.length > 0 ? (
+                            <div className="space-y-1.5">
+                              <Label htmlFor="context-cohort">
+                                {t("cohortLabel")}
+                              </Label>
+                              <select
+                                id="context-cohort"
+                                name="planCohortId"
+                                value={draft.planCohortId}
+                                onChange={(event) => {
+                                  const nextCohortId = event.target.value;
+                                  setDraft((current) => ({
+                                    ...current,
+                                    planCohortId: nextCohortId,
+                                  }));
+                                }}
+                                disabled={busy}
+                                className={SELECT_CLASS}
+                              >
+                                <option value="">
+                                  {t("optionalUnselected")}
+                                </option>
+                                {cohortsForSelection.map((entry) => (
+                                  <option key={entry.id} value={entry.id}>
+                                    {entry.academicYear}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {step === 2 ? (
+                  <div className="space-y-3">
+                    <fieldset className="grid gap-2.5">
+                      <legend className="sr-only">
+                        {t("stepQuestion_academicYear")}
+                      </legend>
+                      {yearPresets.map((year) => (
+                        <label key={year} className={OPTION_CARD_CLASS}>
+                          <input
+                            type="radio"
+                            name="academicYearChoice"
+                            value={year}
+                            checked={draft.academicYearChoice === year}
+                            onChange={() => {
+                              setStepError(null);
+                              setDraft((current) => ({
+                                ...current,
+                                academicYearChoice: year,
+                              }));
+                            }}
+                            disabled={busy}
+                            className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                          />
+                          <span className="font-medium text-foreground">
+                            {year}
+                          </span>
+                        </label>
+                      ))}
+
+                      <label className={OPTION_CARD_CLASS}>
+                        <input
+                          type="radio"
+                          name="academicYearChoice"
+                          value={ACADEMIC_YEAR_OTHER}
+                          checked={
+                            draft.academicYearChoice === ACADEMIC_YEAR_OTHER
+                          }
+                          onChange={() => {
+                            setStepError(null);
+                            setDraft((current) => ({
+                              ...current,
+                              academicYearChoice: ACADEMIC_YEAR_OTHER,
+                            }));
+                          }}
+                          disabled={busy}
+                          className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                        />
+                        <span className="font-medium text-foreground">
+                          {t("academicYearOther")}
+                        </span>
+                      </label>
+
+                      <label className={OPTION_CARD_CLASS}>
+                        <input
+                          type="radio"
+                          name="academicYearChoice"
+                          value={ACADEMIC_YEAR_UNKNOWN}
+                          checked={
+                            draft.academicYearChoice === ACADEMIC_YEAR_UNKNOWN
+                          }
+                          onChange={() => {
+                            setStepError(null);
+                            setDraft((current) => ({
+                              ...current,
+                              academicYearChoice: ACADEMIC_YEAR_UNKNOWN,
+                            }));
+                          }}
+                          disabled={busy}
+                          className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                        />
+                        <span className="font-medium text-foreground">
+                          {t("academicYearUnknown")}
+                        </span>
+                      </label>
+                    </fieldset>
+
+                    {draft.academicYearChoice === ACADEMIC_YEAR_OTHER ? (
+                      <div className="space-y-1.5 pt-1">
+                        <Label htmlFor="other-academic-year">
+                          {t("academicYearOtherLabel")}
+                        </Label>
+                        <Input
+                          id="other-academic-year"
+                          name="customAcademicYear"
+                          value={draft.customAcademicYear}
+                          onChange={(event) => {
+                            setStepError(null);
+                            const value = event.target.value;
+                            setDraft((current) => ({
+                              ...current,
+                              customAcademicYear: value,
+                            }));
+                          }}
+                          placeholder={t("academicYearPlaceholder")}
+                          aria-describedby="other-academic-year-help"
+                          aria-invalid={
+                            stepError === "enterAcademicYear" ||
+                            stepError === "invalidAcademicYear"
+                              ? true
+                              : undefined
+                          }
+                          disabled={busy}
+                        />
+                        <p
+                          id="other-academic-year-help"
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("academicYearHelp")}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {step === 3 ? (
+                  <fieldset className="grid gap-2.5">
+                    <legend className="sr-only">
+                      {t("stepQuestion_period")}
+                    </legend>
+                    {MOBILITY_PERIODS.map((value) => (
+                      <label key={value} className={OPTION_CARD_CLASS}>
+                        <input
+                          type="radio"
+                          name="period"
+                          value={value}
+                          checked={draft.period === value}
+                          onChange={() => {
+                            setStepError(null);
+                            setDraft((current) => ({
+                              ...current,
+                              period: value as MobilityPeriod,
+                            }));
+                          }}
+                          disabled={busy}
+                          className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-medium text-foreground">
+                            {t("periodOption", { value })}
+                          </span>
+                          <span className="block font-mono text-xs text-muted-foreground">
+                            {t("periodOptionCode", { value })}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : null}
+
+                {step === 4 ? (
+                  <div className="space-y-3">
+                    <fieldset className="flex flex-wrap gap-2.5">
+                      <legend className="sr-only">
+                        {t("stepQuestion_languages")}
+                      </legend>
+                      {PRESET_LANGUAGES.map((lang) => (
+                        <label key={lang} className={PILL_CLASS}>
+                          <input
+                            type="checkbox"
+                            name="language"
+                            value={lang}
+                            checked={draft.selectedLanguages.includes(lang)}
+                            onChange={() => handleTogglePresetLanguage(lang)}
+                            disabled={busy}
+                            className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                          />
+                          <span>{t("languageOption", { value: lang })}</span>
+                        </label>
+                      ))}
+                      <label className={PILL_CLASS}>
+                        <input
+                          type="checkbox"
+                          name="languageOther"
+                          checked={draft.otherLanguageEnabled}
+                          onChange={(event) =>
+                            handleToggleOtherLanguage(event.target.checked)
+                          }
+                          disabled={busy}
+                          className="size-[18px] shrink-0 accent-[var(--accent-text)]"
+                        />
+                        <span>{t("languageOther")}</span>
+                      </label>
+                    </fieldset>
+
+                    {draft.otherLanguageEnabled ? (
+                      <div className="space-y-1.5 pt-1">
+                        <Label htmlFor="other-language">
+                          {t("languageOtherLabel")}
+                        </Label>
+                        <Input
+                          id="other-language"
+                          name="otherLanguageText"
+                          maxLength={400}
+                          value={draft.otherLanguageText}
+                          onChange={(event) => {
+                            setStepError(null);
+                            const value = event.target.value;
+                            setDraft((current) => ({
+                              ...current,
+                              otherLanguageText: value,
+                            }));
+                          }}
+                          placeholder={t("languageOtherPlaceholder")}
+                          aria-describedby="other-language-help"
+                          aria-invalid={
+                            stepError === "enterOtherLanguage" ||
+                            stepError === "otherLanguageTooLong" ||
+                            stepError === "tooManyLanguages"
+                              ? true
+                              : undefined
+                          }
+                          disabled={busy}
+                        />
+                        <p
+                          id="other-language-help"
+                          className="text-xs text-muted-foreground"
+                        >
+                          {t("languageOtherHelp")}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {stepError ? (
+                  <p
+                    role="alert"
+                    className="text-sm font-semibold text-destructive"
+                  >
+                    {t(`validation_${stepError}`)}
+                  </p>
+                ) : null}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleStepBack}
+                    disabled={busy}
+                    className="min-h-11 rounded-[8px] px-4"
+                  >
+                    <ArrowLeftIcon />
+                    <span>{t("backButton")}</span>
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={busy}
+                    className="min-h-11 rounded-[8px] px-5 font-semibold"
+                  >
+                    <span>
+                      {showSubmitAsReview
+                        ? t("reviewButton")
+                        : t("continueButton")}
+                    </span>
+                    <ArrowRightIcon />
+                  </Button>
+                </div>
+              </form>
+            </>
+          ) : (
+            <>
+              <p className="font-mono text-xs font-semibold tracking-[0.12em] text-accent-text uppercase">
+                {screen === "profile"
+                  ? t("profileKicker")
+                  : saved
+                    ? t("reviewEditedKicker")
+                    : t("reviewKicker")}
+              </p>
+              <h1
+                ref={headingRef}
+                tabIndex={-1}
+                className="mt-2 font-serif text-[clamp(30px,3.6vw,46px)] leading-[1.13] font-medium tracking-[-0.03em] text-balance text-foreground focus:outline-none"
+              >
+                {screen === "profile"
+                  ? t("profileTitle")
+                  : saved
+                    ? t("reviewEditedTitle")
+                    : t("reviewTitle")}
+              </h1>
+              <p className="mt-2.5 mb-5 max-w-[50ch] text-base text-muted-foreground">
+                {t("summaryLead")}
+              </p>
+
+              <FormErrorSummary
+                id="student-profile-errors"
+                errors={saveErrors}
+              />
+
+              <dl className="mt-4 divide-y divide-border border-y border-border">
+                {summaryRows.map((row) => (
+                  <div
+                    key={row.step}
+                    className="flex items-center justify-between gap-4 py-3.5"
+                  >
+                    <div className="min-w-0">
+                      <dt className="text-xs font-medium text-muted-foreground">
+                        {row.label}
+                      </dt>
+                      <dd className="mt-0.5 text-base font-medium break-words text-foreground">
+                        {row.value}
+                      </dd>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleEditRow(row.step)}
+                      disabled={busy}
+                      aria-label={t("summaryEditAria", { label: row.label })}
+                      className={`shrink-0 py-1 ${LINK_CLASS}`}
+                    >
+                      {t("summaryEditButton")}
+                    </button>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                {screen === "profile" ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="min-h-11 rounded-[8px] px-4"
+                  >
+                    <Link href="/estudiante">{t("backToStudent")}</Link>
+                  </Button>
+                ) : saved ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleDiscardChanges}
+                      disabled={busy}
+                      className="min-h-11 rounded-[8px] px-4"
+                    >
+                      {t("discardChangesButton")}
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={handleSaveProfile}
+                      disabled={busy}
+                      className="min-h-11 rounded-[8px] px-5 font-semibold"
+                    >
+                      {submitting ? t("savingButton") : t("saveButton")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => navigateStage("step", 4)}
+                      disabled={busy}
+                      className="min-h-11 rounded-[8px] px-4"
+                    >
+                      <ArrowLeftIcon />
+                      <span>{t("backButton")}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={handleSaveProfile}
+                      disabled={busy}
+                      className="min-h-11 rounded-[8px] px-5 font-semibold"
+                    >
+                      {submitting ? t("savingButton") : t("saveButton")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {saved && screen === "profile" ? (
+        <section
+          id="asignaturas"
+          aria-labelledby="courses-section-heading"
+          className="scroll-mt-6 space-y-4 rounded-[14px] border border-border-strong bg-surface p-6 sm:p-8"
+        >
+          <div className="space-y-1">
+            <h2
+              id="courses-section-heading"
+              className="font-serif text-2xl font-medium text-foreground"
+            >
+              {t("coursesSectionTitle")}
+            </h2>
+            <p className="text-sm text-muted-foreground">{t("coursesHelp")}</p>
+          </div>
+
+          <FormErrorSummary
+            id="student-courses-errors"
+            errors={coursesErrors}
+          />
+
+          {coursesStatus ? (
+            <Alert role="status">
+              <AlertTitle>{t("statusHeading")}</AlertTitle>
+              <AlertDescription className="space-y-2">
+                <p>{coursesStatus}</p>
                 <div className="flex flex-wrap gap-4 pt-1">
-                  <Link href="/estudiante/comparar" className="underline">
+                  <Link href="/estudiante" className={LINK_CLASS}>
+                    {t("backToStudent")}
+                  </Link>
+                  <Link href="/estudiante/comparar" className={LINK_CLASS}>
                     {t("nextCompareLink")}
                   </Link>
-                  <Link href="/estudiante/analisis" className="underline">
+                  <Link href="/estudiante/analisis" className={LINK_CLASS}>
                     {t("nextAnalysisLink")}
                   </Link>
                 </div>
-              ) : null}
-            </AlertDescription>
-          </Alert>
-        ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="context-institution">{t("institutionLabel")}</Label>
-            <select
-              id="context-institution"
-              name="institutionId"
-              value={institutionId}
-              onChange={(event) => handleInstitutionChange(event.target.value)}
-              disabled={busy}
-              required
-              className={SELECT_CLASS}
-            >
-              <option value="" disabled>
-                {t("institutionPlaceholder")}
-              </option>
-              {institutions.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <form onSubmit={handleSaveCourses} className="space-y-4">
+            <fieldset className="space-y-3 rounded-[10px] border border-border p-4">
+              <legend className="px-1 text-sm font-semibold text-foreground">
+                {t("coursesHeading", { count: courseSelection.length })}
+              </legend>
 
-          <div className="space-y-2">
-            <Label htmlFor="context-degree">{t("degreeLabel")}</Label>
-            <select
-              id="context-degree"
-              name="degreeId"
-              value={degreeId}
-              onChange={(event) => handleDegreeChange(event.target.value)}
-              disabled={busy || degreesForInstitution.length === 0}
-              required
-              className={SELECT_CLASS}
-            >
-              <option value="" disabled>
-                {t("degreePlaceholder")}
-              </option>
-              {degreesForInstitution.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="context-study-plan">{t("studyPlanLabel")}</Label>
-            <select
-              id="context-study-plan"
-              name="studyPlanId"
-              value={studyPlanId}
-              onChange={(event) => handleStudyPlanChange(event.target.value)}
-              disabled={busy || plansForDegree.length === 0}
-              className={SELECT_CLASS}
-            >
-              <option value="">{t("optionalUnselected")}</option>
-              {plansForDegree.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.code}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="context-cohort">{t("cohortLabel")}</Label>
-            <select
-              id="context-cohort"
-              name="planCohortId"
-              value={planCohortId}
-              onChange={(event) => setPlanCohortId(event.target.value)}
-              disabled={busy || cohortsForSelection.length === 0}
-              className={SELECT_CLASS}
-            >
-              <option value="">{t("optionalUnselected")}</option>
-              {cohortsForSelection.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.academicYear}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="context-academic-year">
-              {t("academicYearLabel")}
-            </Label>
-            <Input
-              id="context-academic-year"
-              name="academicYear"
-              value={academicYear}
-              onChange={(event) => setAcademicYear(event.target.value)}
-              placeholder={t("academicYearPlaceholder")}
-              disabled={busy}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("academicYearHelp")}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="context-period">{t("periodLabel")}</Label>
-            <select
-              id="context-period"
-              name="period"
-              value={period}
-              onChange={(event) =>
-                setPeriod(event.target.value as MobilityPeriod)
-              }
-              disabled={busy}
-              required
-              className={SELECT_CLASS}
-            >
-              {MOBILITY_PERIODS.map((value) => (
-                <option key={value} value={value}>
-                  {t("periodOption", { value })}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="context-languages">{t("languagesLabel")}</Label>
-          <Input
-            id="context-languages"
-            name="languages"
-            value={languagesInput}
-            onChange={(event) => setLanguagesInput(event.target.value)}
-            placeholder={t("languagesPlaceholder")}
-            disabled={busy}
-          />
-          <p className="text-xs text-muted-foreground">{t("languagesHelp")}</p>
-        </div>
-
-        <fieldset
-          id="asignaturas"
-          className="scroll-mt-6 space-y-3 rounded-md border p-4"
-        >
-          <legend className="px-1 text-sm font-semibold">
-            {t("coursesHeading", { count: selectedCourseIds.length })}
-          </legend>
-          <p className="text-xs text-muted-foreground">{t("coursesHelp")}</p>
-
-          {coursesForInstitution.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("coursesEmpty")}</p>
-          ) : (
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label htmlFor="context-course-filter">
-                  {t("courseFilterLabel")}
-                </Label>
-                <Input
-                  id="context-course-filter"
-                  value={courseFilter}
-                  onChange={(event) => setCourseFilter(event.target.value)}
-                  placeholder={t("courseFilterPlaceholder")}
-                  disabled={busy}
-                />
-              </div>
-
-              {filteredCourses.length === 0 ? (
+              {coursesForSavedInstitution.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {t("courseFilterEmpty")}
+                  {t("coursesEmpty")}
                 </p>
               ) : (
-                <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                  {filteredCourses.map((course) => {
-                    const checked = selectedCourseIds.includes(course.courseId);
-                    const inputId = `origin-course-${course.courseId}`;
-                    return (
-                      <li key={course.courseId}>
-                        <label
-                          htmlFor={inputId}
-                          className="flex cursor-pointer items-start gap-2 rounded-md border p-2 text-sm hover:bg-muted/50"
-                        >
-                          <input
-                            id={inputId}
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleCourse(course.courseId)}
-                            disabled={busy}
-                            className="mt-1 h-4 w-4"
-                          />
-                          <span>
-                            {t("courseItemLabel", {
-                              code: course.code,
-                              title: course.title,
-                              credits: course.creditsValue,
-                              system: course.creditsSystem,
-                            })}
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="context-course-filter">
+                      {t("courseFilterLabel")}
+                    </Label>
+                    <Input
+                      id="context-course-filter"
+                      value={courseFilter}
+                      onChange={(event) => setCourseFilter(event.target.value)}
+                      placeholder={t("courseFilterPlaceholder")}
+                      disabled={busy}
+                    />
+                  </div>
+
+                  {filteredCourses.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t("courseFilterEmpty")}
+                    </p>
+                  ) : (
+                    <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                      {filteredCourses.map((course) => {
+                        const checked = courseSelection.includes(
+                          course.courseId,
+                        );
+                        const inputId = `origin-course-${course.courseId}`;
+                        return (
+                          <li key={course.courseId}>
+                            <label
+                              htmlFor={inputId}
+                              className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-surface p-2.5 text-sm hover:bg-stone"
+                            >
+                              <input
+                                id={inputId}
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleCourse(course.courseId)}
+                                disabled={busy}
+                                className="mt-0.5 size-4 shrink-0 accent-[var(--accent-text)]"
+                              />
+                              <span>
+                                {t("courseItemLabel", {
+                                  code: course.code,
+                                  title: course.title,
+                                  credits: course.creditsValue,
+                                  system: course.creditsSystem,
+                                })}
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               )}
-            </div>
-          )}
-        </fieldset>
+            </fieldset>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={busy || !institutionId || !degreeId}>
-            {submitting ? t("savingButton") : t("saveButton")}
-          </Button>
-          {savedContextId ? (
-            <Link
-              href="/estudiante/comparar"
-              className="text-sm font-medium underline"
-            >
-              {t("nextCompareLink")}
-            </Link>
-          ) : null}
-        </div>
-      </form>
+            {coursesForSavedInstitution.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-4">
+                <Button type="submit" disabled={busy}>
+                  {savingCourses
+                    ? t("savingCoursesButton")
+                    : t("saveCoursesButton")}
+                </Button>
+                <Link href="/estudiante/comparar" className={LINK_CLASS}>
+                  {t("nextCompareLink")}
+                </Link>
+              </div>
+            ) : null}
+          </form>
+        </section>
+      ) : null}
 
-      {savedContextId ? (
+      <Alert role="note">
+        <AlertTitle>{t("privacyTitle")}</AlertTitle>
+        <AlertDescription>{t("privacyBody")}</AlertDescription>
+      </Alert>
+
+      {saved && screen === "profile" ? (
         <section
           aria-labelledby="delete-context-heading"
-          className="space-y-3 rounded-md border border-destructive/30 p-4"
+          className="space-y-3 rounded-[14px] border border-destructive/40 bg-surface p-6"
         >
-          <h2 id="delete-context-heading" className="text-base font-semibold">
+          <h2
+            id="delete-context-heading"
+            className="font-serif text-lg font-medium text-foreground"
+          >
             {t("deleteHeading")}
           </h2>
           <p className="text-sm text-muted-foreground">{t("deleteBody")}</p>
+          <FormErrorSummary
+            id="student-profile-delete-errors"
+            errors={deleteErrors}
+          />
           {!confirmDelete ? (
             <Button
               type="button"
@@ -583,6 +1530,54 @@ export function StudentContextForm({
           )}
         </section>
       ) : null}
+
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: backdrop click only; Escape triggers onCancel and Cancel button handles keyboard close. */}
+      <dialog
+        ref={confirmDialogRef}
+        aria-labelledby="confirm-change-title"
+        className="profile-confirm-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          handleCancelPendingChange();
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            handleCancelPendingChange();
+          }
+        }}
+      >
+        <h2
+          id="confirm-change-title"
+          className="font-serif text-2xl font-medium text-foreground"
+        >
+          {pendingChange?.kind === "degree"
+            ? t("confirmDegreeTitle")
+            : t("confirmUniTitle")}
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          {pendingChange?.kind === "degree"
+            ? t("confirmDegreeBody")
+            : draft.originCourseIds.length > 0
+              ? t("confirmUniBodyWithCourses", {
+                  count: draft.originCourseIds.length,
+                })
+              : t("confirmUniBody")}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleCancelPendingChange}
+          >
+            {t("confirmCancel")}
+          </Button>
+          <Button type="button" onClick={handleAcceptPendingChange}>
+            {pendingChange?.kind === "degree"
+              ? t("confirmDegreeAccept")
+              : t("confirmUniAccept")}
+          </Button>
+        </div>
+      </dialog>
     </div>
   );
 }
