@@ -483,6 +483,24 @@ test("student compares studied destinations with viability, unknown metadata kep
   await expect(
     detail.getByRole("link", { name: /^Ver fuente del plazo/ }),
   ).toHaveAttribute("href", DEADLINE_URL);
+  // Every verdict keeps the rule of the centre that backs it, with its quote
+  // and source, plus the candidates and the offer's source.
+  await expect(
+    detail.getByRole("heading", { name: "Normas de tu centro" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByText("Coincidencia de cuatrimestre S1."),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: /^Ver norma de periodo/ }),
+  ).toHaveAttribute("href", `${REGISTRY_URL}/norma-periodo`);
+  await expect(
+    detail.getByRole("link", { name: /^Ver norma de idioma/ }),
+  ).toHaveAttribute("href", `${REGISTRY_URL}/norma-idioma`);
+  await expect(detail.getByText(/\d+ candidatas? \(/)).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: /^Ver fuente de la oferta/ }).first(),
+  ).toBeVisible();
 
   // Unknown metadata stays eligible as «No confirmado», never discarded, and
   // the student's own note is there.
