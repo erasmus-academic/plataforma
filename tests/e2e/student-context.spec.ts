@@ -406,9 +406,9 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
 
       await page.getByRole("button", { name: "Guardar perfil" }).click();
       await expect(page).toHaveURL(/\/estudiante\?perfil=guardado$/);
-      await expect(page.locator("main").getByRole("status")).toContainText(
-        "Hemos guardado tu perfil.",
-      );
+      await expect(
+        page.locator('main [role="status"][data-slot="alert"]'),
+      ).toContainText("Hemos guardado tu perfil.");
       await expect(
         page.getByRole("heading", { name: "Elige tus asignaturas", level: 1 }),
       ).toBeVisible();
@@ -431,9 +431,9 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       // Select origin course and save courses.
       await page.getByLabel(`CTX-${suffix}`, { exact: false }).check();
       await page.getByRole("button", { name: "Guardar asignaturas" }).click();
-      await expect(page.locator("main").getByRole("status")).toContainText(
-        "Hemos guardado tu selección de asignaturas.",
-      );
+      await expect(
+        page.locator('main [role="status"][data-slot="alert"]'),
+      ).toContainText("Hemos guardado tu selección de asignaturas.");
 
       // Reload: opens «Mi perfil» directly with course still checked.
       await page.reload();
@@ -449,9 +449,9 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       await page.getByRole("radio", { name: /Curso completo/ }).check();
       await page.getByRole("button", { name: "Ver resumen" }).click();
       await page.getByRole("button", { name: "Guardar perfil" }).click();
-      await expect(page.locator("main").getByRole("status")).toContainText(
-        "Hemos guardado tu perfil.",
-      );
+      await expect(
+        page.locator('main [role="status"][data-slot="alert"]'),
+      ).toContainText("Hemos guardado tu perfil.");
       await expect(
         page.getByLabel(`CTX-${suffix}`, { exact: false }),
       ).toBeChecked();
@@ -549,9 +549,9 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
 
       await page.getByRole("button", { name: "Borrar mi perfil" }).click();
       await page.getByRole("button", { name: "Confirmar borrado" }).click();
-      await expect(page.locator("main").getByRole("status")).toContainText(
-        "Hemos borrado tu perfil.",
-      );
+      await expect(
+        page.locator('main [role="status"][data-slot="alert"]'),
+      ).toContainText("Hemos borrado tu perfil.");
       await expect(page).toHaveTitle(/Mi perfil/);
       await checkAxe(page);
 
