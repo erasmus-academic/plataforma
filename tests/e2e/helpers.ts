@@ -137,6 +137,20 @@ export async function expectPath(page: Page, pathname: string): Promise<void> {
   await expect(page).toHaveURL((url) => url.pathname === pathname);
 }
 
+export async function expectRecommendationNotice(
+  page: Page,
+  title: string,
+): Promise<void> {
+  // The App Router can retain a previous page in a hidden subtree. Count the
+  // notes exposed by the current page and require its exact title to be visible.
+  const titleText = page.getByText(title, { exact: true });
+  const notice = page.getByRole("main").getByRole("note").filter({
+    has: titleText,
+  });
+  await expect(notice).toHaveCount(1);
+  await expect(notice.getByText(title, { exact: true })).toBeVisible();
+}
+
 export async function activateMfa(page: Page) {
   const enableForm = page.getByRole("form", {
     name: "Activar la verificación en dos pasos",
