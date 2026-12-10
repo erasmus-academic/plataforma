@@ -13,8 +13,47 @@ import type { StudentHome } from "./types";
  * else; every command is a link the page already has.
  */
 export async function HomeCommands({ home }: { home: StudentHome }) {
-  if (home.state !== "en_marcha") return null;
   const t = await getTranslations("StudentCommands");
+  if (home.state === "sin_contexto") {
+    return (
+      <RegisterCommands
+        commands={[
+          {
+            id: "action:complete-profile",
+            group: "acciones",
+            label: t("completeProfile"),
+            href: "/estudiante/contexto",
+          },
+        ]}
+      />
+    );
+  }
+  if (home.state === "sin_asignaturas") {
+    const commands: Command[] = [];
+    if (home.originCatalogAvailable !== false) {
+      commands.push({
+        id: "action:choose-courses",
+        group: "acciones",
+        label: t("chooseCourses"),
+        href: "/estudiante/contexto#asignaturas",
+      });
+    }
+    return <RegisterCommands commands={commands} />;
+  }
+  if (home.state === "sin_destinos") {
+    return (
+      <RegisterCommands
+        commands={[
+          {
+            id: "action:explore",
+            group: "acciones",
+            label: t("exploreDestinations"),
+            href: "/estudiante/comparar",
+          },
+        ]}
+      />
+    );
+  }
   const status = await getTranslations("StudentHomeEvidence");
   const view = matrixView(home);
   const tabs = destinationTabs(home);

@@ -9,6 +9,7 @@ import { HomeDestinations } from "./_home/home-destinations";
 import { HomeHero } from "./_home/home-hero";
 import { HomeInteractions } from "./_home/home-interactions";
 import { HomeMatrix } from "./_home/home-matrix";
+import { HomeOnboarding } from "./_home/home-onboarding";
 import { HomeNotice, HomeProposal } from "./_home/home-proposal";
 import { HomeSkeleton } from "./_home/home-skeleton";
 import { HomeStart } from "./_home/home-start";
@@ -36,6 +37,7 @@ function single(value: string | string[] | undefined): string | null {
 type Query = Promise<{
   destino?: string | string[];
   asignatura?: string | string[];
+  perfil?: string | string[];
 }>;
 
 type SignedInActor = Awaited<ReturnType<typeof requireAccess>>;
@@ -57,14 +59,25 @@ async function HomeContent({
     },
     now,
   );
+  const onboarding =
+    home.state === "sin_contexto" || home.state === "sin_asignaturas";
   return (
     <HomeInteractions>
-      <HomeHero home={home} now={now} />
-      <HomeAlerts home={home} />
-      <HomeStart home={home} />
-      <HomeDestinations home={home} now={now} />
-      <HomeMatrix home={home} now={now} />
-      <HomeProposal home={home} />
+      {onboarding ? (
+        <HomeOnboarding
+          home={home}
+          profileSaved={single(query.perfil) === "guardado"}
+        />
+      ) : (
+        <>
+          <HomeHero home={home} now={now} />
+          <HomeAlerts home={home} />
+          <HomeStart home={home} />
+          <HomeDestinations home={home} now={now} />
+          <HomeMatrix home={home} now={now} />
+          <HomeProposal home={home} />
+        </>
+      )}
       <HomeNotice />
       <HomeAnalysisWatcher watched={watchedAnalyses(home)} />
       <HomeCommands home={home} />

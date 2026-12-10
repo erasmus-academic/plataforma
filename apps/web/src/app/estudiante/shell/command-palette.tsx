@@ -150,6 +150,7 @@ function CommandDialog({
         group: "secciones",
         label: t("context"),
         href: STUDENT_CONTEXT_PATH,
+        keywords: t("contextKeywords").split(" "),
       },
       {
         id: "nav:security",
