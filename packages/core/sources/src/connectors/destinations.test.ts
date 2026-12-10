@@ -511,7 +511,7 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
   it("extracts title, hp credits and nested ILO subsections from live COURSE SYLLABUS layout", async () => {
     const liveSyllabusHtml = `<!doctype html><html><body><main>
       <h1>COURSE SYLLABUS</h1>
-      <p>Distributed Data Engineering, 15 credits</p>
+      <p class="huvudBenamning">Distributed Data Engineering, 15 credits</p>
       <p>Distribuerad datateknik, 15 högskolepoäng</p>
       <p>Course Code: SYNJ14</p>
       <p>Valid From: Sep 01, 2026</p>
@@ -527,6 +527,8 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
       <p>Event logs, partitioning, stream joins and observability.</p>
       <h2>Type of instruction</h2>
       <p>Lectures and labs. Language of instruction is English.</p>
+      <h2>Course literature</h2>
+      <table><tr><th>Title</th><td>Synthetic Bibliography Title</td></tr></table>
     </main></body></html>`;
 
     const extracted = await extractDocument(
