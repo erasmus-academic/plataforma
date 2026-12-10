@@ -322,22 +322,28 @@ test.describe("student origin course selector (M6-13, #221)", () => {
       await expect(searchInput).toBeFocused();
       await searchInput.fill("algebra");
       await expect(page.locator("mark.courses-mark")).toHaveText("Álgebra");
-      await expect(page.getByText("1 asignatura")).toBeVisible();
+      await expect(
+        page.locator("#courses-list").getByText("1 asignatura"),
+      ).toBeVisible();
 
       // Select Álgebra while filtered, then filter to year 2 -> Álgebra stays selected in summary!
-      await page.getByLabel("Álgebra para Datos", { exact: false }).check();
+      await page.getByRole("checkbox", { name: /Álgebra para Datos/ }).check();
       await page.getByRole("button", { name: "Borrar búsqueda" }).click();
       await expect(searchInput).toBeFocused();
       await page
         .getByRole("radio", { name: "2.º curso" })
         .click({ force: true });
-      await expect(page.getByText("Optimización Numérica")).toBeVisible();
+      await expect(
+        page.getByRole("checkbox", { name: /Optimización Numérica/ }),
+      ).toBeVisible();
       await expect(
         page.getByRole("complementary", { name: "Resumen de la selección" }),
       ).toContainText("Álgebra para Datos");
 
       // Check Optimización Numérica (exact sum 4,5 + 6 = 10,5 ECTS).
-      await page.getByLabel("Optimización Numérica", { exact: false }).check();
+      await page
+        .getByRole("checkbox", { name: /Optimización Numérica/ })
+        .check();
       const summaryAside = page.getByRole("complementary", {
         name: "Resumen de la selección",
       });
@@ -346,7 +352,9 @@ test.describe("student origin course selector (M6-13, #221)", () => {
 
       // Clear filters and add mixed-system course (3 CFU) -> verifiable breakdown, never summed across systems.
       await page.getByRole("button", { name: "Quitar filtros" }).click();
-      await page.getByLabel("Laboratorio Semestral", { exact: false }).check();
+      await page
+        .getByRole("checkbox", { name: /Laboratorio Semestral/ })
+        .check();
       await expect(summaryAside).toContainText("10,5 ECTS · 3 CFU");
 
       // Remove mixed-system course from summary.
@@ -463,7 +471,9 @@ test.describe("student origin course selector (M6-13, #221)", () => {
       expect(concurrentPut.status()).toBe(200);
 
       // Attempting to save from the stale courses screen MUST surface 409 conflict without overwriting S2.
-      await page.getByLabel("Laboratorio Semestral", { exact: false }).check();
+      await page
+        .getByRole("checkbox", { name: /Laboratorio Semestral/ })
+        .check();
       await summaryAside
         .getByRole("button", { name: "Guardar selección" })
         .click();
@@ -480,9 +490,11 @@ test.describe("student origin course selector (M6-13, #221)", () => {
 
       // Reload fresh data, empty selection -> requires confirmation -> returns Inicio to step 2.
       await page.reload();
-      await page.getByLabel("Álgebra para Datos", { exact: false }).uncheck();
       await page
-        .getByLabel("Optimización Numérica", { exact: false })
+        .getByRole("checkbox", { name: /Álgebra para Datos/ })
+        .uncheck();
+      await page
+        .getByRole("checkbox", { name: /Optimización Numérica/ })
         .uncheck();
       await summaryAside
         .getByRole("button", { name: "Guardar selección" })
@@ -610,7 +622,9 @@ test.describe("student origin course selector (M6-13, #221)", () => {
       await checkAxe(page);
 
       // Select the available course and save -> unavailable course MUST be preserved!
-      await page.getByLabel("Estructuras de Datos", { exact: false }).check();
+      await page
+        .getByRole("checkbox", { name: /Estructuras de Datos/ })
+        .check();
       await page.getByRole("button", { name: /Ver selección/ }).click();
       const mobileSummary = page.getByRole("dialog", { name: "Tu selección" });
       await expect(mobileSummary).toBeVisible();
