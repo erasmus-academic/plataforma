@@ -1,5 +1,8 @@
-import { listCurrentEditionsForInstitutions } from "@ea/catalog";
-import { listEntries } from "@ea/institutions";
+import {
+  listCourseSummariesByIds,
+  listOriginCatalogCoursesForStudyPlans,
+} from "@ea/catalog";
+import { getPublicDegree, listEntries } from "@ea/institutions";
 import { getStudentContext } from "@ea/mobility";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -13,10 +16,10 @@ import { Button } from "../../../components/ui/button";
 import { requireAccess } from "../../../lib/access";
 import { StudentContextForm } from "./context-form";
 import type {
-  ContextCourseOption,
   ContextDegreeOption,
   ContextInstitutionOption,
   ContextPlanCohortOption,
+  ContextSelectedCourseSummary,
   ContextStudyPlanOption,
 } from "./profile-model";
 
@@ -102,26 +105,60 @@ export default async function StudentContextPage() {
       right.academicYear.localeCompare(left.academicYear, "es"),
     );
 
-  const editions = await listCurrentEditionsForInstitutions(
-    institutions.map((entry) => entry.id),
-  );
-  const seenCourseIds = new Set<string>();
-  const courses: ContextCourseOption[] = [];
-  for (const edition of editions) {
-    if (seenCourseIds.has(edition.courseId)) continue;
-    seenCourseIds.add(edition.courseId);
-    courses.push({
-      courseId: edition.courseId,
-      institutionId: edition.institutionId,
-      code: edition.code,
-      title: edition.title,
-      creditsValue: edition.creditsValue,
-      creditsSystem: edition.creditsSystem,
-    });
-  }
-
   const existing = contextResult.ok ? contextResult.context : null;
   const baseYear = currentMadridYear(new Date());
+
+  let selectedCourses: ContextSelectedCourseSummary[] = [];
+  if (existing && existing.originCourseIds.length > 0) {
+    const publicDegree = await getPublicDegree(
+      existing.institutionId,
+      existing.degreeId,
+    );
+    const accreditedPlanIds =
+      existing.studyPlanId !== null
+        ? [existing.studyPlanId]
+        : (publicDegree?.plans.map((plan) => plan.id) ?? []);
+    const [accreditedCourses, summaries] = await Promise.all([
+      listOriginCatalogCoursesForStudyPlans({
+        institutionId: existing.institutionId,
+        studyPlanIds: accreditedPlanIds,
+        academicYear: existing.academicYear,
+      }),
+      listCourseSummariesByIds(
+        existing.institutionId,
+        existing.originCourseIds,
+        existing.academicYear,
+      ),
+    ]);
+    const accreditedById = new Map(
+      accreditedCourses.map((course) => [course.courseId, course]),
+    );
+    const summaryById = new Map(
+      summaries.map((course) => [course.courseId, course]),
+    );
+    selectedCourses = existing.originCourseIds.map((courseId) => {
+      const accredited = accreditedById.get(courseId);
+      if (accredited) {
+        return {
+          courseId,
+          code: accredited.code,
+          title: accredited.title,
+          creditsValue: accredited.creditsValue,
+          creditsSystem: accredited.creditsSystem,
+          available: true,
+        };
+      }
+      const summary = summaryById.get(courseId);
+      return {
+        courseId,
+        code: summary?.code ?? null,
+        title: summary?.title ?? null,
+        creditsValue: summary?.creditsValue ?? null,
+        creditsSystem: summary?.creditsSystem ?? null,
+        available: false,
+      };
+    });
+  }
 
   if (institutions.length === 0) {
     return (
@@ -182,6 +219,7 @@ export default async function StudentContextPage() {
               period: existing.period,
               languages: existing.languages,
               originCourseIds: existing.originCourseIds,
+              updatedAt: existing.updatedAt.toISOString(),
             }
           : null
       }
@@ -189,7 +227,7 @@ export default async function StudentContextPage() {
       degrees={degrees}
       studyPlans={studyPlans}
       planCohorts={planCohorts}
-      courses={courses}
+      selectedCourses={selectedCourses}
       baseYear={baseYear}
     />
   );
