@@ -150,9 +150,11 @@ El comando `pnpm sources:uam-batch` (también compilado en la imagen del worker 
 
 El parámetro opcional `sourceSyncTargetsJson` de `infra/worker.bicep` (configurado en `infra/worker.parameters.json`, fuera de la lógica de negocio y sin secretos) declara los lotes académicos públicos que `ea-pruebas-worker` reconcilia en cada ejecución normal (`node dist/main.js`, diaria a las `03:00 UTC` o lanzada con `az containerapp job start --name ea-pruebas-worker --resource-group ea-pruebas`):
 
-- En `pruebas` está configurado para UAM EPS `350`, plan `771`, curso `2026-27`, `expectedCount: 40`, `maxNewFetchesPerRun: 40`, `retryFailed: true`, `retryUnavailable: false`.
-- Antes de drenar la cola, descubre las guías en español (`es.ES`), registra las ausentes y encola solo las pendientes (o solo `sources.extract` si una captura quedó sin extracción). Comparte el `HostRateLimiter` (`5 s` globales en `secretaria-virtual.uam.es`) y la caché de `robots.txt` con `sources.fetch`, y usa el Blob privado ya configurado (`FILES_DRIVER=azure`).
-- Al terminar `drain()`, verifica cada código contra `listReviewQueue()` (la misma consulta de `/equipo/revision`) y registra en Log Analytics (`ea-pruebas-logs`) el resumen `sources.uam_batch.verified` y una línea `sources.uam_batch.guide` por código sin docentes, sin HTML original y sin secretos.
+- En `pruebas` coexisten los dos pilotos de origen aprobados, aislados entre sí (un fallo transitorio en un servidor nunca bloquea al otro):
+  - **UAM (`uam-sigma-html`, `FU-02`):** centro `350`, plan `771`, curso `2026-27`, `expectedCount: 40`, `maxNewFetchesPerRun: 40`, `retryFailed: true`, `retryUnavailable: false` (~4–6 min en frío a `5 s`).
+  - **URJC (`urjc-guias-pdf`, `FU-01`):** plan `2034` (Grado en Ingeniería del Software, Móstoles), curso `2026-27`, `expectedCount: 40`, `maxNewFetchesPerRun: 15`, `retryFailed: true`, `retryUnavailable: false`. Cada PDF requiere arranque de sesión + `POST pdfGuia.jsp` a `10 s` (~20–24 s/guía), así que `15` guías tardan ~6 min (completando las 40 en 3 ejecuciones idempotentes) y dejan margen holgado tanto dentro del límite de `1800 s` del job (incluso en frío junto con UAM, ~10–11 min en total) como del sondeo post-despliegue de `600 s`.
+- Antes de drenar la cola, descubre las guías válidas (`es.ES` en UAM; `Finalizada` deduplicadas en URJC), registra las ausentes y encola solo las pendientes (o solo `sources.extract` si una captura quedó sin extracción). Comparte el `HostRateLimiter` (`5 s` en `secretaria-virtual.uam.es`, `10 s` en `servicios.urjc.es` incluido el arranque de sesión) y la caché de `robots.txt` con `sources.fetch`, y usa el Blob privado ya configurado (`FILES_DRIVER=azure`).
+- Al terminar `drain()`, verifica cada código contra `listReviewQueue()` (la misma consulta de `/equipo/revision`) y registra en Log Analytics (`ea-pruebas-logs`) los resúmenes `sources.uam_batch.verified` / `sources.urjc_batch.verified` y una línea `sources.uam_batch.guide` / `sources.urjc_batch.guide` por código sin docentes, sin cookies de sesión, sin originales y sin secretos.
 - Si una guía falla por error transitorio (`5xx`/red), la siguiente ejecución del worker reintenta solo esa guía sin redescargar las ya capturadas y extraídas. Si alguna devuelve `404` o queda bloqueada por `robots.txt`/TDM, no se reintenta en bucle.
 
 ### Ejecución manual puntual en `ea-pruebas-worker` (sin abrir el cortafuegos)
@@ -193,6 +195,36 @@ az containerapp job start \
    - El manifiesto diferencia por código individual cinco estados: `ready_for_review` (lista), `in_review` (en revisión por calidad o nota), `reviewed` (publicada o rechazada), `extraction_invalid` (extracción faltante, desactualizada, código mezclado o fuga PII) y `absent` (no registrada, pendiente, fallida, 404 o bloqueada por política).
    - Código de salida `0`: todas las guías esperadas están en `/equipo/revision` sin duplicados ni fugas PII y sin decisión humana previa. Código `2`: quedan códigos pendientes, ausentes o inválidos (detallados en `blockingReasons`).
 5. **Revisión humana:** con cuenta de equipo y 2FA, abrir `/equipo/revision` (o cada enlace `/equipo/revision?captura=<captureId>#selected-capture` del manifiesto), contrastar campos, citas y ausencia de PII frente al original y decidir publicación o rechazo cuando proceda.
+
+## Lote completo de guías URJC plan 2034 (I1-09, FU-01)
+
+El comando `pnpm sources:urjc-batch` (compilado en la imagen del worker como `node dist/urjc-pilot-batch.js`, compartiendo el motor común de lotes con UAM) descubre las guías `Finalizada` del plan `2034` (Grado en Ingeniería del Software en Móstoles, curso `2026-27`), deduplica códigos, las registra canónicamente sobre `servicios.urjc.es`, las captura y extrae en PDF, y verifica identidad, captura, extracción, evidencia limpia (`IX.-Profesorado` y pie de firma eliminados) y estado por código frente a `listReviewQueue()` aplicando las condiciones de `FU-01`:
+
+- Solo acepta parámetros académicos acotados (`--academic-year` `AAAA-AA`, `--plan`, `--expected-count`, `--max-new-fetches`, `--institution-id` opcional), nunca URLs ni hosts arbitrarios (ni `gestion3.urjc.es`).
+- Exige el rol de aplicación `ea_app` (y `sslmode=verify-full` fuera de `localhost`), nunca modifica catálogo ni planes (el plan `2034` sigue pendiente de `validFrom` oficial acreditado e `I-03`) y nunca aprueba, publica ni rechaza automáticamente.
+- Respeta `robots.txt`, reservas TDM y el ritmo compartido de `1 petición / 10 s` hacia `servicios.urjc.es` entre descubrimiento, arranque de sesión (`GET /guiasdocentes/`) y descargas `POST pdfGuia.jsp`, con normalización AR-13 (`urjc-guias-pdf-norm@1.1.0`) para evitar capturas duplicadas cuando solo cambia el pie de firma.
+- Es idempotente y reanudable: tras una interrupción con PDF ya capturado sin extraer encola solo `sources.extract` (0 peticiones HTTP a URJC); `verify --offline` funciona tanto con `--manifest` como directamente sobre las fuentes canónicas registradas en PostgreSQL (0 peticiones HTTP a URJC, útil dentro del contenedor de `ea-pruebas-worker`).
+
+```bash
+# Verificación técnica offline desde operador autorizado en ea-pruebas-worker (0 peticiones HTTP a URJC)
+IMAGE=$(az containerapp job show --name ea-pruebas-worker --resource-group ea-pruebas --query properties.template.containers[0].image --output tsv)
+az containerapp job start \
+  --name ea-pruebas-worker \
+  --resource-group ea-pruebas \
+  --image "$IMAGE" \
+  --command node \
+  --args dist/urjc-pilot-batch.js verify --academic-year 2026-27 --plan 2034 --expected-count 40 --offline --format markdown
+
+# Avance puntual acotado (p. ej. 15 guías por tanda dentro del presupuesto de 1800 s)
+az containerapp job start \
+  --name ea-pruebas-worker \
+  --resource-group ea-pruebas \
+  --image "$IMAGE" \
+  --command node \
+  --args dist/urjc-pilot-batch.js run --academic-year 2026-27 --plan 2034 --expected-count 40 --max-new-fetches 15 --format markdown
+```
+
+*(Conservar siempre las variables y `secretRef` existentes del job al sobrescribir la plantilla, sin imprimir secretos ni abrir el cortafuegos. Desde una sesión autorizada con `ea_app` también se puede usar `pnpm sources:urjc-batch preflight|enqueue|run|verify` con los mismos argumentos.)*
 
 ## Retención de originales de fuentes (I1-16)
 

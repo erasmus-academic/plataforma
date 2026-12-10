@@ -1,0 +1,640 @@
+import { UAM_CONNECTOR_ID, URJC_CONNECTOR_ID } from "@ea/sources";
+import type { Logger } from "./log.ts";
+import {
+  type BatchEnqueueCounts,
+  defaultSleep,
+  enqueueBatchGuides,
+  failPilotBatch,
+  type GuideInspection,
+  type ManifestGuideRef,
+  type PilotBatchDependencies,
+  type ResolvedInstitution,
+  summarizeEnqueueCounts,
+  type ValidatedDatabaseEnv,
+  validateBatchDatabaseUrl,
+} from "./pilot-batch-core.ts";
+import {
+  type BatchVerificationManifest,
+  buildUamVerificationManifest,
+  discoverValidatedUamGuides,
+  resolveUamInstitution,
+  UAM_BATCH_SPEC,
+} from "./uam-pilot-batch.ts";
+import {
+  buildUrjcVerificationManifest,
+  discoverValidatedUrjcGuides,
+  resolveUrjcInstitution,
+  URJC_BATCH_SPEC,
+  type UrjcBatchVerificationManifest,
+} from "./urjc-pilot-batch.ts";
+
+export type UamSourceSyncTarget = {
+  connector: typeof UAM_CONNECTOR_ID;
+  academicYear: string;
+  centreCode: string;
+  planCode: string;
+  institutionId?: string;
+  expectedCount?: number;
+  maxNewFetchesPerRun: number;
+  retryFailed: boolean;
+  retryUnavailable: boolean;
+};
+
+export type UrjcSourceSyncTarget = {
+  connector: typeof URJC_CONNECTOR_ID;
+  academicYear: string;
+  planCode: string;
+  institutionId?: string;
+  expectedCount?: number;
+  maxNewFetchesPerRun: number;
+  retryFailed: boolean;
+  retryUnavailable: boolean;
+};
+
+export type SourceSyncTarget = UamSourceSyncTarget | UrjcSourceSyncTarget;
+
+const UAM_SYNC_ALLOWED_KEYS = new Set([
+  "connector",
+  "academicYear",
+  "centreCode",
+  "planCode",
+  "institutionId",
+  "expectedCount",
+  "maxNewFetchesPerRun",
+  "retryFailed",
+  "retryUnavailable",
+]);
+
+const URJC_SYNC_ALLOWED_KEYS = new Set([
+  "connector",
+  "academicYear",
+  "planCode",
+  "institutionId",
+  "expectedCount",
+  "maxNewFetchesPerRun",
+  "retryFailed",
+  "retryUnavailable",
+]);
+
+const SYNC_YEAR_RANGE_RE = /^(\d{4})-(\d{2})$/;
+const SYNC_YEAR_SINGLE_RE = /^(\d{4})$/;
+const SYNC_CODE_RE = /^\d{1,10}$/;
+const SYNC_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Default per-run fetch cap for URJC PDFs (`FU-01`: 1 req/10 s with session
+ * bootstrap + PDF POST ≈ 20–24 s/guide). 15 guides take ~6 min, leaving ample
+ * headroom inside both the 1800 s worker timeout (even coexisting with a full
+ * 40-guide UAM run) and the 600 s post-deploy smoke poll.
+ */
+export const DEFAULT_URJC_MAX_NEW_FETCHES_PER_RUN = 15;
+export const MAX_URJC_FETCHES_PER_RUN = 40;
+
+function validateCommonSyncFields(obj: Record<string, unknown>): {
+  institutionId?: string;
+  expectedCount?: number;
+  retryFailed: boolean;
+  retryUnavailable: boolean;
+} {
+  let institutionId: string | undefined;
+  if (obj.institutionId !== undefined) {
+    if (
+      typeof obj.institutionId !== "string" ||
+      !SYNC_UUID_RE.test(obj.institutionId.trim())
+    ) {
+      failPilotBatch(
+        "institutionId in SOURCE_SYNC_TARGETS must be a valid UUID",
+      );
+    }
+    institutionId = obj.institutionId.trim().toLowerCase();
+  }
+
+  let expectedCount: number | undefined;
+  if (obj.expectedCount !== undefined) {
+    if (
+      typeof obj.expectedCount !== "number" ||
+      !Number.isInteger(obj.expectedCount) ||
+      obj.expectedCount < 1 ||
+      obj.expectedCount > 500
+    ) {
+      failPilotBatch(
+        "expectedCount in SOURCE_SYNC_TARGETS must be an integer 1..500",
+      );
+    }
+    expectedCount = obj.expectedCount;
+  }
+
+  const retryFailed =
+    obj.retryFailed === undefined ? true : Boolean(obj.retryFailed);
+  const retryUnavailable =
+    obj.retryUnavailable === undefined ? false : Boolean(obj.retryUnavailable);
+  if (retryUnavailable && !retryFailed) {
+    failPilotBatch(
+      "retryUnavailable requires retryFailed in SOURCE_SYNC_TARGETS",
+    );
+  }
+
+  return { institutionId, expectedCount, retryFailed, retryUnavailable };
+}
+
+function parseSyncAcademicYear(raw: unknown, allowSingleYear: boolean): string {
+  const academicYear = typeof raw === "string" ? raw.trim() : "";
+  const range = SYNC_YEAR_RANGE_RE.exec(academicYear);
+  if (range?.[1] && range[2]) {
+    const start = Number.parseInt(range[1], 10);
+    const end = Number.parseInt(range[2], 10);
+    if (start < 2000 || start > 2100 || (start + 1) % 100 !== end) {
+      failPilotBatch("Invalid academicYear in SOURCE_SYNC_TARGETS");
+    }
+    return academicYear;
+  }
+  if (allowSingleYear) {
+    const single = SYNC_YEAR_SINGLE_RE.exec(academicYear);
+    if (single?.[1]) {
+      const start = Number.parseInt(single[1], 10);
+      if (start < 2000 || start > 2100) {
+        failPilotBatch("Invalid academicYear in SOURCE_SYNC_TARGETS");
+      }
+      return academicYear;
+    }
+  }
+  failPilotBatch("Invalid academicYear in SOURCE_SYNC_TARGETS");
+}
+
+/**
+ * Strictly parses the `SOURCE_SYNC_TARGETS` environment configuration into
+ * bounded public academic targets (`uam-sigma-html` FU-02 and `urjc-guias-pdf`
+ * FU-01). Rejects arbitrary URLs, hosts, unknown keys, or unsupported connectors.
+ */
+export function parseSourceSyncTargets(
+  raw: string | undefined,
+): SourceSyncTarget[] {
+  if (!raw || raw.trim().length === 0) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    failPilotBatch("SOURCE_SYNC_TARGETS must be valid JSON");
+  }
+  if (!Array.isArray(parsed)) {
+    failPilotBatch("SOURCE_SYNC_TARGETS must be a JSON array");
+  }
+  if (parsed.length > 10) {
+    failPilotBatch("SOURCE_SYNC_TARGETS supports at most 10 entries");
+  }
+
+  const targets: SourceSyncTarget[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      failPilotBatch("Each SOURCE_SYNC_TARGETS entry must be a JSON object");
+    }
+    const obj = item as Record<string, unknown>;
+    const connector = obj.connector;
+
+    if (connector === UAM_CONNECTOR_ID) {
+      for (const key of Object.keys(obj)) {
+        if (!UAM_SYNC_ALLOWED_KEYS.has(key)) {
+          failPilotBatch(`Unsupported key "${key}" in SOURCE_SYNC_TARGETS`);
+        }
+      }
+      const academicYear = parseSyncAcademicYear(obj.academicYear, true);
+      const centreCode =
+        typeof obj.centreCode === "string" ? obj.centreCode.trim() : "";
+      const planCode =
+        typeof obj.planCode === "string" ? obj.planCode.trim() : "";
+      if (!SYNC_CODE_RE.test(centreCode) || !SYNC_CODE_RE.test(planCode)) {
+        failPilotBatch("centreCode and planCode must be numeric SIGMA codes");
+      }
+
+      const maxNewFetchesPerRun =
+        obj.maxNewFetchesPerRun === undefined ? 40 : obj.maxNewFetchesPerRun;
+      if (
+        typeof maxNewFetchesPerRun !== "number" ||
+        !Number.isInteger(maxNewFetchesPerRun) ||
+        maxNewFetchesPerRun < 1 ||
+        maxNewFetchesPerRun > 100
+      ) {
+        failPilotBatch(
+          "maxNewFetchesPerRun in SOURCE_SYNC_TARGETS must be an integer 1..100",
+        );
+      }
+
+      const common = validateCommonSyncFields(obj);
+      targets.push({
+        connector: UAM_CONNECTOR_ID,
+        academicYear,
+        centreCode,
+        planCode,
+        ...common,
+        maxNewFetchesPerRun,
+      });
+      continue;
+    }
+
+    if (connector === URJC_CONNECTOR_ID) {
+      for (const key of Object.keys(obj)) {
+        if (!URJC_SYNC_ALLOWED_KEYS.has(key)) {
+          failPilotBatch(`Unsupported key "${key}" in SOURCE_SYNC_TARGETS`);
+        }
+      }
+      const academicYear = parseSyncAcademicYear(obj.academicYear, false);
+      const planCode =
+        typeof obj.planCode === "string" ? obj.planCode.trim() : "";
+      if (!SYNC_CODE_RE.test(planCode)) {
+        failPilotBatch("planCode must be a numeric URJC plan code");
+      }
+
+      const maxNewFetchesPerRun =
+        obj.maxNewFetchesPerRun === undefined
+          ? DEFAULT_URJC_MAX_NEW_FETCHES_PER_RUN
+          : obj.maxNewFetchesPerRun;
+      if (
+        typeof maxNewFetchesPerRun !== "number" ||
+        !Number.isInteger(maxNewFetchesPerRun) ||
+        maxNewFetchesPerRun < 1 ||
+        maxNewFetchesPerRun > MAX_URJC_FETCHES_PER_RUN
+      ) {
+        failPilotBatch(
+          `maxNewFetchesPerRun for ${URJC_CONNECTOR_ID} must be an integer 1..${MAX_URJC_FETCHES_PER_RUN}`,
+        );
+      }
+
+      const common = validateCommonSyncFields(obj);
+      targets.push({
+        connector: URJC_CONNECTOR_ID,
+        academicYear,
+        planCode,
+        ...common,
+        maxNewFetchesPerRun,
+      });
+      continue;
+    }
+
+    failPilotBatch(
+      `Unsupported connector in SOURCE_SYNC_TARGETS (expected ${UAM_CONNECTOR_ID} or ${URJC_CONNECTOR_ID})`,
+    );
+  }
+  return targets;
+}
+
+export type SyncedUamSourceTarget = {
+  target: UamSourceSyncTarget;
+  dbEnv: ValidatedDatabaseEnv;
+  institution: ResolvedInstitution;
+  listingUrl: string;
+  droppedTeacherCells: number;
+  guides: ManifestGuideRef[];
+  counts: BatchEnqueueCounts;
+};
+
+export type SyncedUrjcSourceTarget = {
+  target: UrjcSourceSyncTarget;
+  dbEnv: ValidatedDatabaseEnv;
+  institution: ResolvedInstitution;
+  listingUrl: string;
+  totalListed: number;
+  finalizedCount: number;
+  deduplicatedCodes: string[];
+  guides: ManifestGuideRef[];
+  counts: BatchEnqueueCounts;
+};
+
+export type SyncedSourceTarget = SyncedUamSourceTarget | SyncedUrjcSourceTarget;
+
+export type VerifiedSourceTargetManifest =
+  | BatchVerificationManifest
+  | UrjcBatchVerificationManifest;
+
+function emitGuideVerificationLogs(
+  log: Logger | undefined,
+  eventName: string,
+  planCode: string,
+  guides: readonly GuideInspection[],
+): void {
+  if (!log) return;
+  for (const guide of guides) {
+    log("info", eventName, {
+      planCode,
+      code: guide.code,
+      batchStatus: guide.batchStatus,
+      sourceId: guide.sourceId,
+      captureId: guide.capture?.captureId ?? null,
+      extractionId: guide.extraction?.extractionId ?? null,
+      credits: guide.extraction?.credits
+        ? `${guide.extraction.credits.value} ${guide.extraction.credits.system}`
+        : null,
+      period: guide.extraction?.period ?? null,
+      languages: guide.extraction?.languages.join(",") ?? null,
+      fragmentCount: guide.evidence?.fragmentCount ?? 0,
+      piiRemovedCount: guide.extraction?.piiRemovedCount ?? 0,
+      piiLeakCount: guide.evidence?.piiLeakCount ?? 0,
+      needsReview: guide.extraction?.qualityReport.needsReview ?? null,
+      inReviewQueue: guide.review?.inReviewQueue ?? false,
+      latestDecision: guide.review?.latestDecision ?? null,
+      blockingReasons:
+        guide.blockingReasons.length > 0
+          ? guide.blockingReasons.join("|")
+          : null,
+    });
+  }
+}
+
+/**
+ * Discovers, registers canonically, and idempotently enqueues configured
+ * bounded UAM (`FU-02`) and URJC (`FU-01`) targets before the worker drains
+ * its queues. Shares the module default rate limiter and robots cache when
+ * none are injected so global per-host spacing (5 s UAM / 10 s URJC) holds
+ * across discovery, session bootstrap, and all queued fetches.
+ */
+export async function syncConfiguredSourceTargets(
+  targets: readonly SourceSyncTarget[],
+  deps: PilotBatchDependencies & {
+    log?: Logger;
+    allowLocalTest?: boolean;
+    uamBaseUrl?: string;
+    urjcBaseUrl?: string;
+  } = {},
+): Promise<SyncedSourceTarget[]> {
+  if (targets.length === 0) return [];
+  const allowLocalTest = deps.allowLocalTest ?? false;
+  const dbEnv = validateBatchDatabaseUrl(
+    process.env.DATABASE_URL,
+    allowLocalTest,
+  );
+  const now = deps.now ?? (() => Date.now());
+  const sleep = deps.sleep ?? defaultSleep;
+  const allowPrivateAddresses = deps.allowPrivateAddresses ?? allowLocalTest;
+  const synced: SyncedSourceTarget[] = [];
+
+  for (const target of targets) {
+    if (target.connector === UAM_CONNECTOR_ID) {
+      const institution = await resolveUamInstitution(target.institutionId);
+      const discovered = await discoverValidatedUamGuides(
+        {
+          academicYear: target.academicYear,
+          centreCode: target.centreCode,
+          planCode: target.planCode,
+          noWaitCooldown: false,
+          uamBaseUrl: deps.uamBaseUrl,
+        },
+        {
+          now,
+          sleep,
+          fetchFn: deps.fetchFn,
+          rateLimiter: deps.rateLimiter,
+          robotsCache: deps.robotsCache,
+          allowPrivateAddresses,
+        },
+      );
+
+      const enqueueResults = await enqueueBatchGuides({
+        spec: UAM_BATCH_SPEC,
+        guides: discovered.guides,
+        institutionId: institution.id,
+        options: {
+          retryFailed: target.retryFailed,
+          retryUnavailable: target.retryUnavailable,
+          refresh: false,
+          allowPrivateAddresses,
+          maxNewFetchesPerRun: target.maxNewFetchesPerRun,
+        },
+      });
+      const counts = summarizeEnqueueCounts(enqueueResults);
+
+      deps.log?.("info", "sources.uam_batch.sync_planned", {
+        connector: target.connector,
+        academicYear: target.academicYear,
+        centreCode: target.centreCode,
+        planCode: target.planCode,
+        institutionId: institution.id,
+        discovered: counts.discovered,
+        expectedCount: target.expectedCount ?? null,
+        droppedTeacherCells: discovered.droppedTeacherCells,
+        enqueuedFetch: counts.enqueuedFetch,
+        duplicateFetch: counts.duplicateFetch,
+        deferredByLimit: counts.deferredByLimit,
+        enqueuedExtract: counts.enqueuedExtract,
+        alreadyCapturedAndExtracted: counts.alreadyCapturedAndExtracted,
+        alreadyReviewed: counts.alreadyReviewed,
+        alreadyAttempted: counts.alreadyAttempted,
+        blockedByPolicy: counts.blockedByPolicy,
+      });
+
+      synced.push({
+        target,
+        dbEnv,
+        institution,
+        listingUrl: discovered.listingUrl,
+        droppedTeacherCells: discovered.droppedTeacherCells,
+        guides: enqueueResults,
+        counts,
+      });
+      continue;
+    }
+
+    const institution = await resolveUrjcInstitution(target.institutionId);
+    const discovered = await discoverValidatedUrjcGuides(
+      {
+        academicYear: target.academicYear,
+        planCode: target.planCode,
+        noWaitCooldown: false,
+        urjcBaseUrl: deps.urjcBaseUrl,
+      },
+      {
+        now,
+        sleep,
+        fetchFn: deps.fetchFn,
+        rateLimiter: deps.rateLimiter,
+        robotsCache: deps.robotsCache,
+        allowPrivateAddresses,
+      },
+    );
+
+    const enqueueResults = await enqueueBatchGuides({
+      spec: URJC_BATCH_SPEC,
+      guides: discovered.guides,
+      institutionId: institution.id,
+      options: {
+        retryFailed: target.retryFailed,
+        retryUnavailable: target.retryUnavailable,
+        refresh: false,
+        allowPrivateAddresses,
+        maxNewFetchesPerRun: target.maxNewFetchesPerRun,
+      },
+    });
+    const counts = summarizeEnqueueCounts(enqueueResults);
+
+    deps.log?.("info", "sources.urjc_batch.sync_planned", {
+      connector: target.connector,
+      academicYear: target.academicYear,
+      planCode: target.planCode,
+      institutionId: institution.id,
+      totalListed: discovered.totalListed,
+      finalizedCount: discovered.finalizedCount,
+      deduplicatedCount: discovered.deduplicatedCodes.length,
+      discovered: counts.discovered,
+      expectedCount: target.expectedCount ?? null,
+      enqueuedFetch: counts.enqueuedFetch,
+      duplicateFetch: counts.duplicateFetch,
+      deferredByLimit: counts.deferredByLimit,
+      enqueuedExtract: counts.enqueuedExtract,
+      alreadyCapturedAndExtracted: counts.alreadyCapturedAndExtracted,
+      alreadyReviewed: counts.alreadyReviewed,
+      alreadyAttempted: counts.alreadyAttempted,
+      blockedByPolicy: counts.blockedByPolicy,
+    });
+
+    synced.push({
+      target,
+      dbEnv,
+      institution,
+      listingUrl: discovered.listingUrl,
+      totalListed: discovered.totalListed,
+      finalizedCount: discovered.finalizedCount,
+      deduplicatedCodes: discovered.deduplicatedCodes,
+      guides: enqueueResults,
+      counts,
+    });
+  }
+
+  return synced;
+}
+
+/**
+ * Verifies each previously synced target against PostgreSQL and
+ * `listReviewQueue()` (zero extra HTTP traffic) and emits PII-free structured
+ * logs for team inspection in Azure Log Analytics.
+ */
+export async function verifyConfiguredSourceTargets(
+  syncedTargets: readonly SyncedSourceTarget[],
+  deps: {
+    now?: () => number;
+    log?: Logger;
+    allowLocalTest?: boolean;
+    uamBaseUrl?: string;
+    urjcBaseUrl?: string;
+  } = {},
+): Promise<VerifiedSourceTargetManifest[]> {
+  const now = deps.now ?? (() => Date.now());
+  const manifests: VerifiedSourceTargetManifest[] = [];
+
+  for (const item of syncedTargets) {
+    if (item.target.connector === UAM_CONNECTOR_ID) {
+      const uamItem = item as SyncedUamSourceTarget;
+      const manifest = await buildUamVerificationManifest({
+        command: "verify",
+        dbEnv: uamItem.dbEnv,
+        institution: uamItem.institution,
+        options: {
+          academicYear: uamItem.target.academicYear,
+          centreCode: uamItem.target.centreCode,
+          planCode: uamItem.target.planCode,
+          expectedCount: uamItem.target.expectedCount,
+        },
+        listingUrl: uamItem.listingUrl,
+        discoverySource: "manifest",
+        droppedTeacherCells: uamItem.droppedTeacherCells,
+        guides: uamItem.guides,
+        includeJobInfo: true,
+        now,
+      });
+
+      deps.log?.("info", "sources.uam_batch.verified", {
+        connector: uamItem.target.connector,
+        academicYear: uamItem.target.academicYear,
+        centreCode: uamItem.target.centreCode,
+        planCode: uamItem.target.planCode,
+        institutionId: uamItem.institution.id,
+        discovered: manifest.counts.discovered,
+        expectedCount: manifest.counts.expectedCount,
+        registered: manifest.counts.registered,
+        captured: manifest.counts.captured,
+        extracted: manifest.counts.extracted,
+        readyForReview: manifest.counts.readyForReview,
+        inReview: manifest.counts.inReview,
+        reviewed: manifest.counts.reviewed,
+        extractionInvalid: manifest.counts.extractionInvalid,
+        absent: manifest.counts.absent,
+        inReviewQueue: manifest.counts.inReviewQueue,
+        hasDuplicates: manifest.duplicates.hasDuplicates,
+        totalPiiRemoved: manifest.qualitySummary.totalPiiRemoved,
+        totalPiiLeaks: manifest.qualitySummary.totalPiiLeaks,
+        cleanQualityCount: manifest.qualitySummary.cleanQualityCount,
+        needsReviewCount: manifest.qualitySummary.needsReviewCount,
+        minFragments: manifest.qualitySummary.fragmentCountRange?.min ?? null,
+        maxFragments: manifest.qualitySummary.fragmentCountRange?.max ?? null,
+        allCleanReady: manifest.allCleanReady,
+        allPendingInReviewQueue: manifest.allPendingInReviewQueue,
+      });
+
+      emitGuideVerificationLogs(
+        deps.log,
+        "sources.uam_batch.guide",
+        uamItem.target.planCode,
+        manifest.guides,
+      );
+      manifests.push(manifest);
+      continue;
+    }
+
+    const urjcItem = item as SyncedUrjcSourceTarget;
+    const manifest = await buildUrjcVerificationManifest({
+      command: "verify",
+      dbEnv: urjcItem.dbEnv,
+      institution: urjcItem.institution,
+      options: {
+        academicYear: urjcItem.target.academicYear,
+        planCode: urjcItem.target.planCode,
+        expectedCount: urjcItem.target.expectedCount,
+      },
+      listingUrl: urjcItem.listingUrl,
+      discoverySource: "manifest",
+      totalListed: urjcItem.totalListed,
+      finalizedCount: urjcItem.finalizedCount,
+      deduplicatedCodes: urjcItem.deduplicatedCodes,
+      guides: urjcItem.guides,
+      includeJobInfo: true,
+      now,
+    });
+
+    deps.log?.("info", "sources.urjc_batch.verified", {
+      connector: urjcItem.target.connector,
+      academicYear: urjcItem.target.academicYear,
+      planCode: urjcItem.target.planCode,
+      institutionId: urjcItem.institution.id,
+      totalListed: urjcItem.totalListed,
+      finalizedCount: urjcItem.finalizedCount,
+      discovered: manifest.counts.discovered,
+      expectedCount: manifest.counts.expectedCount,
+      registered: manifest.counts.registered,
+      captured: manifest.counts.captured,
+      extracted: manifest.counts.extracted,
+      readyForReview: manifest.counts.readyForReview,
+      inReview: manifest.counts.inReview,
+      reviewed: manifest.counts.reviewed,
+      extractionInvalid: manifest.counts.extractionInvalid,
+      absent: manifest.counts.absent,
+      inReviewQueue: manifest.counts.inReviewQueue,
+      hasDuplicates: manifest.duplicates.hasDuplicates,
+      totalPiiRemoved: manifest.qualitySummary.totalPiiRemoved,
+      totalPiiLeaks: manifest.qualitySummary.totalPiiLeaks,
+      cleanQualityCount: manifest.qualitySummary.cleanQualityCount,
+      needsReviewCount: manifest.qualitySummary.needsReviewCount,
+      minFragments: manifest.qualitySummary.fragmentCountRange?.min ?? null,
+      maxFragments: manifest.qualitySummary.fragmentCountRange?.max ?? null,
+      allCleanReady: manifest.allCleanReady,
+      allPendingInReviewQueue: manifest.allPendingInReviewQueue,
+    });
+
+    emitGuideVerificationLogs(
+      deps.log,
+      "sources.urjc_batch.guide",
+      urjcItem.target.planCode,
+      manifest.guides,
+    );
+    manifests.push(manifest);
+  }
+
+  return manifests;
+}
