@@ -7,10 +7,11 @@ describe("StudentComparison copy guard (I3-05, D05, M5)", () => {
     expect(messages.StudentComparison.disclaimer).toBe(ANALYSIS_DISCLAIMER);
   });
 
-  it("never uses forbidden academic endorsement wording in Student or StudentComparison messages", () => {
+  it("never uses forbidden academic endorsement wording in Student, StudentComparison or StudentExplorer messages", () => {
     const namespaces = {
       Student: messages.Student,
       StudentComparison: messages.StudentComparison,
+      StudentExplorer: messages.StudentExplorer,
     };
     const offenders: string[] = [];
     for (const [namespace, entries] of Object.entries(namespaces)) {

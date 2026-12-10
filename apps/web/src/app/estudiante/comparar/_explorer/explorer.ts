@@ -1,0 +1,473 @@
+import {
+  type AnalysisStatus,
+  type DestinationScreeningItem,
+  sumExactCredits,
+} from "@ea/engine";
+
+/**
+ * View model of the Explorer (M6-10, blocks 1–2; ficha approved, D24): the
+ * whole offer of the student's call, searchable, filterable and sortable
+ * through the URL, with the selected destination in detail. There is no
+ * Atlas, city or precedent: no data supports them. The recommended figure
+ * appears only where the analysis proves its total (D20).
+ */
+
+export type ExplorerFilter = "ingles" | "guias" | "analizados" | "estudio";
+export type ExplorerSort = "recomendados" | "plazas" | "nombre";
+export const EXPLORER_FILTERS: readonly ExplorerFilter[] = [
+  "ingles",
+  "guias",
+  "analizados",
+  "estudio",
+];
+export const EXPLORER_SORTS: readonly ExplorerSort[] = [
+  "recomendados",
+  "plazas",
+  "nombre",
+];
+
+export type ExplorerStatus =
+  | DestinationScreeningItem["screeningStatus"]
+  | "sin_oferta";
+
+export type ExplorerAnalysis =
+  | {
+      kind: "resultado";
+      recommended: string;
+      total: string;
+      system: string;
+      href: string;
+    }
+  | {
+      kind: "sin_comparar" | "parcial" | "analizando" | "fallido";
+      href: string;
+    }
+  | { kind: "sin_analisis" };
+
+export type ExplorerDeadline = {
+  key: string;
+  label: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  sourceUrl: string | null;
+};
+
+/** A rule of the student's centre that backs a period or language verdict. */
+export type ExplorerRule = {
+  key: string;
+  dimension: "periodo" | "idioma";
+  verdict: "cumple" | "no_cumple" | "no_se_puede_comprobar";
+  sourceUrl: string;
+  sourceQuote: string;
+};
+
+export type ExplorerOffer = {
+  offerId: string;
+  programme: string;
+  call: string;
+  academicYear: string;
+  places: number;
+  sourceUrl: string;
+};
+
+export type ExplorerRow = {
+  id: string;
+  name: string;
+  code: string;
+  country: string;
+  status: ExplorerStatus;
+  inStudy: boolean;
+  interestId: string | null;
+  offerId: string | null;
+  notes: string | null;
+  priority: number | null;
+  /** Why the screening gave this status, as the engine words it. */
+  notice: string | null;
+  places: number;
+  months: string | null;
+  languages: string[];
+  languageRequirement: string | null;
+  english: boolean;
+  period: string | null;
+  languageFit: string | null;
+  coverage: { status: string; withContents: number; total: number } | null;
+  /** Rules behind the period and language verdicts, with their source. */
+  rules: ExplorerRule[];
+  /** Courses of the destination that the screening keeps or excludes. */
+  candidates: {
+    total: number;
+    confirmed: number;
+    unconfirmed: number;
+    excluded: number;
+  } | null;
+  offers: ExplorerOffer[];
+  analysis: ExplorerAnalysis;
+  deadlines: ExplorerDeadline[];
+  href: string;
+  selected: boolean;
+};
+
+export type ExplorerQuery = {
+  q: string;
+  filters: ExplorerFilter[];
+  sort: ExplorerSort;
+  selected: string | null;
+};
+
+export type ExplorerInput = {
+  screening: readonly DestinationScreeningItem[];
+  interests: readonly {
+    id: string;
+    destinationInstitutionId: string;
+    offerId: string | null;
+    priority: number | null;
+    notes: string | null;
+  }[];
+  /** Studied destinations that are not in the screening (no offer). */
+  extraInstitutions: readonly {
+    id: string;
+    code: string;
+    name: string;
+    country: string;
+  }[];
+  analyses: readonly {
+    id: string;
+    destinationInstitutionId: string;
+    status: AnalysisStatus;
+    isPartial: boolean;
+    createdAt: Date;
+    blocks: readonly { status: string; originCreditsTotal: string }[];
+  }[];
+  /** Proven origin total of each latest analysis (D20), by analysis id. */
+  totals: ReadonlyMap<string, { credits: string; system: string } | null>;
+  query: ExplorerQuery;
+  /** Section path, `/estudiante/comparar`. */
+  path: string;
+};
+
+export type ExplorerView = {
+  rows: ExplorerRow[];
+  /** All destinations of the offer, before filters. */
+  offered: number;
+  academicYear: string | null;
+  detail: ExplorerRow | null;
+  query: ExplorerQuery;
+};
+
+const regions = new Intl.DisplayNames(["es"], { type: "region" });
+
+/** «CZ» → «Chequia»; anything that is not a region code stays as it is. */
+export function countryName(country: string): string {
+  if (!/^[A-Za-z]{2}$/.test(country)) return country;
+  try {
+    return regions.of(country.toUpperCase()) ?? country;
+  } catch {
+    return country;
+  }
+}
+
+/** «5.00» → «5»; «5,5» stays readable. Free text is kept. */
+export function formatMonths(months: string | null): string | null {
+  if (!months) return null;
+  const n = Number(months.replace(",", "."));
+  return Number.isFinite(n) ? String(n).replace(".", ",") : months;
+}
+
+/** «Ingles», «inglés», «English»… compared without case or accents. */
+export function normalize(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .trim();
+}
+
+const isEnglish = (language: string) => {
+  const n = normalize(language);
+  return n.startsWith("ingl") || n.startsWith("engl") || n === "en";
+};
+
+/** Reads the URL query, ignoring anything unknown. */
+export function parseExplorerQuery(params: {
+  q?: string | string[];
+  filtro?: string | string[];
+  orden?: string | string[];
+  destino?: string | string[];
+}): ExplorerQuery {
+  const one = (v: string | string[] | undefined) =>
+    typeof v === "string" ? v : Array.isArray(v) ? (v[0] ?? "") : "";
+  const filters = one(params.filtro)
+    .split(",")
+    .filter((f): f is ExplorerFilter =>
+      (EXPLORER_FILTERS as readonly string[]).includes(f),
+    );
+  const sort = one(params.orden);
+  return {
+    q: one(params.q).slice(0, 100),
+    filters: [...new Set(filters)],
+    sort: (EXPLORER_SORTS as readonly string[]).includes(sort)
+      ? (sort as ExplorerSort)
+      : "recomendados",
+    selected: one(params.destino) || null,
+  };
+}
+
+/** The URL of the Explorer with a changed query. */
+export function explorerHref(
+  path: string,
+  query: ExplorerQuery,
+  change: Partial<ExplorerQuery> = {},
+): string {
+  const next = { ...query, ...change };
+  const params = new URLSearchParams();
+  if (next.q) params.set("q", next.q);
+  if (next.filters.length) params.set("filtro", next.filters.join(","));
+  if (next.sort !== "recomendados") params.set("orden", next.sort);
+  if (next.selected) params.set("destino", next.selected);
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
+}
+
+function rulesOf(item: DestinationScreeningItem): ExplorerRule[] {
+  const out: ExplorerRule[] = [];
+  const seen = new Set<string>();
+  const dims = [
+    ["periodo", item.period.citations],
+    ["idioma", item.language.citations],
+  ] as const;
+  for (const [dimension, citations] of dims) {
+    for (const c of citations) {
+      const key = `${dimension}:${c.ruleId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key,
+        dimension,
+        verdict: c.verdict,
+        sourceUrl: c.sourceUrl,
+        sourceQuote: c.sourceQuote,
+      });
+    }
+  }
+  return out;
+}
+
+function deadlinesOf(item: DestinationScreeningItem): ExplorerDeadline[] {
+  const seen = new Set<string>();
+  const out: ExplorerDeadline[] = [];
+  for (const offer of item.offers) {
+    for (const d of offer.callDeadlines) {
+      const key = `${offer.callId}:${d.key}:${d.startsAt ?? ""}:${d.endsAt ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key,
+        label: d.label,
+        startsAt: d.startsAt,
+        endsAt: d.endsAt,
+        sourceUrl: d.sourceUrl,
+      });
+    }
+    if (
+      offer.callDeadlines.length === 0 &&
+      (offer.applicationOpensAt || offer.applicationClosesAt)
+    ) {
+      const key = `${offer.callId}:window`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({
+          key,
+          label: offer.callTitle,
+          startsAt: offer.applicationOpensAt,
+          endsAt: offer.applicationClosesAt,
+          sourceUrl: offer.callSourceUrl,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export function explorerView(input: ExplorerInput): ExplorerView {
+  const { query } = input;
+  const interestBy = new Map(
+    input.interests.map((i) => [i.destinationInstitutionId, i]),
+  );
+  const latest = new Map<string, ExplorerInput["analyses"][number]>();
+  for (const a of input.analyses) {
+    const best = latest.get(a.destinationInstitutionId);
+    if (!best || a.createdAt > best.createdAt)
+      latest.set(a.destinationInstitutionId, a);
+  }
+
+  const analysisOf = (id: string): ExplorerAnalysis => {
+    const a = latest.get(id);
+    if (!a) return { kind: "sin_analisis" };
+    const href = `/estudiante/analisis/${a.id}`;
+    if (a.status === "queued" || a.status === "running")
+      return { kind: "analizando", href };
+    if (a.status === "failed") return { kind: "fallido", href };
+    if (a.isPartial) return { kind: "parcial", href };
+    const total = input.totals.get(a.id);
+    if (!total) return { kind: "sin_comparar", href };
+    const recommended = a.blocks
+      .filter((b) => b.status === "recomendada")
+      .map((b) => b.originCreditsTotal);
+    return {
+      kind: "resultado",
+      recommended: recommended.length ? sumExactCredits(recommended) : "0",
+      total: total.credits,
+      system: total.system,
+      href,
+    };
+  };
+
+  const base = (
+    id: string,
+  ): Pick<
+    ExplorerRow,
+    | "inStudy"
+    | "interestId"
+    | "offerId"
+    | "notes"
+    | "priority"
+    | "analysis"
+    | "href"
+  > => {
+    const interest = interestBy.get(id);
+    return {
+      inStudy: interest !== undefined,
+      interestId: interest?.id ?? null,
+      offerId: interest?.offerId ?? null,
+      notes: interest?.notes?.trim() ? interest.notes : null,
+      priority: interest?.priority ?? null,
+      analysis: analysisOf(id),
+      href: "",
+    };
+  };
+
+  const screened: ExplorerRow[] = input.screening.map((item) => {
+    const languages = [
+      ...new Set(item.offers.flatMap((o) => o.languages).filter(Boolean)),
+    ];
+    const b = base(item.destinationInstitutionId);
+    return {
+      ...b,
+      id: item.destinationInstitutionId,
+      name: item.destinationInstitutionName,
+      code: item.destinationInstitutionCode,
+      country: countryName(item.destinationInstitutionCountry),
+      status: item.screeningStatus,
+      notice: item.notice || null,
+      offerId: b.offerId ?? item.offers[0]?.offerId ?? null,
+      places: item.totalPlaces,
+      months: formatMonths(item.offers.find((o) => o.months)?.months ?? null),
+      languages,
+      languageRequirement:
+        item.offers.find((o) => o.languageRequirement)?.languageRequirement ??
+        null,
+      english:
+        languages.some(isEnglish) ||
+        item.courses.some((c) => c.languages.some(isEnglish)),
+      period: item.period.status,
+      languageFit: item.language.status,
+      coverage: {
+        status: item.coverage.status,
+        withContents: item.coverage.editionsWithContents,
+        total: item.coverage.totalCurrentEditions,
+      },
+      rules: rulesOf(item),
+      candidates: {
+        total: item.candidateCount,
+        confirmed: item.confirmedCandidateCount,
+        unconfirmed: item.unconfirmedCount,
+        excluded: item.excludedByRuleCount,
+      },
+      offers: item.offers.map((o) => ({
+        offerId: o.offerId,
+        programme: o.programmeName,
+        call: o.callTitle,
+        academicYear: o.academicYear,
+        places: o.places,
+        sourceUrl: o.sourceUrl,
+      })),
+      deadlines: deadlinesOf(item),
+      selected: false,
+    };
+  });
+  const screenedIds = new Set(screened.map((r) => r.id));
+  const extra: ExplorerRow[] = input.extraInstitutions
+    .filter((i) => !screenedIds.has(i.id) && interestBy.has(i.id))
+    .map((i) => ({
+      ...base(i.id),
+      id: i.id,
+      name: i.name,
+      code: i.code,
+      country: countryName(i.country),
+      status: "sin_oferta",
+      notice: null,
+      places: 0,
+      months: null,
+      languages: [],
+      languageRequirement: null,
+      english: false,
+      period: null,
+      languageFit: null,
+      coverage: null,
+      rules: [],
+      candidates: null,
+      offers: [],
+      deadlines: [],
+      selected: false,
+    }));
+
+  const needle = normalize(query.q);
+  const test: Record<ExplorerFilter, (r: ExplorerRow) => boolean> = {
+    ingles: (r) => r.english,
+    guias: (r) => r.coverage?.status === "disponible",
+    analizados: (r) => r.analysis.kind !== "sin_analisis",
+    estudio: (r) => r.inStudy,
+  };
+  const recommendedOf = (r: ExplorerRow) =>
+    r.analysis.kind === "resultado" ? Number(r.analysis.recommended) : -1;
+  const byName = (a: ExplorerRow, b: ExplorerRow) =>
+    a.name.localeCompare(b.name, "es");
+  const sorter: Record<
+    ExplorerSort,
+    (a: ExplorerRow, b: ExplorerRow) => number
+  > = {
+    recomendados: (a, b) => recommendedOf(b) - recommendedOf(a) || byName(a, b),
+    plazas: (a, b) => b.places - a.places || byName(a, b),
+    nombre: byName,
+  };
+
+  const all = [...screened, ...extra];
+  const rows = all
+    .filter(
+      (r) =>
+        !needle ||
+        [r.name, r.code, r.country].some((f) => normalize(f).includes(needle)),
+    )
+    .filter((r) => query.filters.every((f) => test[f](r)))
+    .sort(sorter[query.sort]);
+
+  const selectedId =
+    query.selected && rows.some((r) => r.id === query.selected)
+      ? query.selected
+      : (rows[0]?.id ?? null);
+  const withLinks = rows.map((r) => ({
+    ...r,
+    href: explorerHref(input.path, query, { selected: r.id }),
+    selected: r.id === selectedId,
+  }));
+
+  return {
+    rows: withLinks,
+    offered: screened.length,
+    academicYear:
+      input.screening.flatMap((s) => s.offers).find((o) => o.academicYear)
+        ?.academicYear ?? null,
+    detail: withLinks.find((r) => r.selected) ?? null,
+    query: { ...query, selected: selectedId },
+  };
+}

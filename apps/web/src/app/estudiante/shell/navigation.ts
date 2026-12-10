@@ -45,6 +45,7 @@ export function isWideStudentPage(pathname: string): boolean {
   const path = normalize(pathname);
   return (
     path === STUDENT_HOME_PATH ||
+    path === "/estudiante/comparar" ||
     /^\/estudiante\/(analisis|propuestas)\/[^/]+$/.test(path)
   );
 }

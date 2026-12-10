@@ -43,7 +43,7 @@ describe("student navigation", () => {
     expect(isWideStudentPage("/estudiante/analisis/abc/")).toBe(true);
     expect(isWideStudentPage("/estudiante/analisis")).toBe(false);
     expect(isWideStudentPage("/estudiante/analisis/abc/otra")).toBe(false);
-    expect(isWideStudentPage("/estudiante/comparar")).toBe(false);
+    expect(isWideStudentPage("/estudiante/comparar")).toBe(true);
     expect(isWideStudentPage("/estudiante/propuestas/abc")).toBe(true);
     expect(isWideStudentPage("/estudiante/propuestas")).toBe(false);
   });
