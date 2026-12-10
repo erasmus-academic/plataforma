@@ -14,6 +14,7 @@ import {
 import { mergeBlockedHosts } from "./configurable.ts";
 import {
   AGH_CONNECTOR_ID,
+  aghConnector,
   aghExtractionProfile,
   BERGEN_MIN_INTERVAL_SECONDS,
   bergenExtractionProfile,
@@ -1155,6 +1156,54 @@ describe("FU-07 & FU-10 · Shared Polish syllabus connector (AGH & Lodz)", () =>
     );
     expect(allExtractedText(aghLiveRes)).not.toContain(
       "Hidden Polish Lecturer",
+    );
+  });
+
+  it("omits AGH staff publications from AR-13 without dropping academic evidence", async () => {
+    const guide = (researcher: string) => ({
+      bytes: utf8(`<html><body><main>
+        <div class="syllabus-name">Synthetic data processing</div>
+        <h2>Basic information</h2>
+        <dl>
+          <dt>Course code</dt><dd>SYN.Ii1.12345.26</dd>
+          <dt>Lecture languages</dt><dd>Polish</dd>
+        </dl>
+        <table><tr>
+          <td><div class="row_header">Period</div><div>Semester 3</div></td>
+          <td><div class="row_header">Number of ECTS credits</div><div>4</div></td>
+        </tr></table>
+        <h2>Program content</h2>
+        <p>Transform typed datasets.</p>
+        <h2>Scientific research and publications</h2>
+        <strong>Publications</strong>
+        <ol><li>A synthetic paper by ${researcher}.</li></ol>
+        <h2>Course's learning outcomes</h2>
+        <p>Verify dataset constraints.</p>
+      </main></body></html>`),
+      contentType: "text/html; charset=utf-8",
+      url: "https://sylabusy.agh.edu.pl/en/document/synthetic.html",
+    });
+
+    const first = guide("Hidden Synthetic One");
+    const edited = guide("Hidden Synthetic Two");
+    const normalized = await aghConnector.normalizer.normalize(first);
+    expect(normalized).toContain("Transform typed datasets.");
+    expect(normalized).toContain("Verify dataset constraints.");
+    expect(normalized).not.toContain("Hidden Synthetic");
+
+    const original = await computeFingerprints(first, aghConnector.normalizer);
+    const changed = await computeFingerprints(edited, aghConnector.normalizer);
+    expect(changed.fileSha256).not.toBe(original.fileSha256);
+    expect(changed.normalizedTextSha256).toBe(original.normalizedTextSha256);
+
+    const extraction = await extractDocument(first, aghExtractionProfile);
+    expect(extraction.fields.code).toBe("SYN.Ii1.12345.26");
+    expect(extraction.fields.period).toBe("Semester 3");
+    expect(extraction.fields.languages).toEqual(["Polish"]);
+    expect(extraction.fields.credits?.value).toBe("4");
+    expect(extraction.fields.contents).toContain("Transform typed datasets.");
+    expect(extraction.fields.learningOutcomes).toContain(
+      "Verify dataset constraints.",
     );
   });
 });
