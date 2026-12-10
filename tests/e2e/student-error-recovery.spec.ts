@@ -44,7 +44,7 @@ test.describe("student error boundary and DB pool recovery", () => {
       // Client navigation keeps StudentLayout mounted while the target page fails.
       await nav.getByRole("link", { name: "Explorador de destinos" }).click();
 
-      const alert = page.getByRole("alert");
+      const alert = page.getByRole("main").getByRole("alert");
       await expect(
         alert.getByRole("heading", {
           name: "No se ha podido cargar esta página",
