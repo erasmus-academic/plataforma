@@ -152,8 +152,11 @@ export async function listEditionHistory(
   return rows.map(({ edition }) => edition);
 }
 
-export async function listPlanCourses(studyPlanId: string) {
-  return getDb()
+export async function listPlanCourses(
+  studyPlanId: string,
+  db: Db | DbTransaction = getDb(),
+) {
+  return db
     .select({ association: planCourse, course })
     .from(planCourse)
     .innerJoin(course, eq(planCourse.courseId, course.id))

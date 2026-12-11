@@ -482,6 +482,25 @@ La escritura del original, la revisión y la purga se serializan con el mismo bl
 
 ## 14. Recetas: cómo añadir piezas sin inventar
 
+**Comprobar la cobertura persistida de un plan de origen (I1-17)**
+
+En una sesión con `DATABASE_URL` autorizada para leer el entorno que se va a comprobar, ejecuta el informe con Node 24. Usa el manifiesto privado v1 del inventario y un fichero privado de vínculos. La transacción de cada plan usa una instantánea de solo lectura. El informe consulta PostgreSQL directamente y puede ejecutarse sin acceso a las universidades.
+
+```bash
+umask 077
+node --experimental-transform-types scripts/origin-plan-coverage.ts \
+  "$MANIFEST_PATH" "$BINDINGS_PATH" > "$COVERAGE_PATH"
+```
+
+En el fichero de vínculos, `institutions` mapea los identificadores de conector `uam-sigma-html` y `urjc-guias-pdf` a los UUID de las instituciones curadas de ese entorno. `plans` contiene los vínculos a los UUID curados de los planes. Cada entrada copia `connectorId`, `centerCode`, `planCode`, `academicYear` y `listingUrl` del manifiesto y añade `studyPlanId`. Si el plan aún no se ha curado, su vínculo se omite y el informe mide la persistencia de las guías con `studyPlanId` nulo. Conserva los tres ficheros fuera del repositorio.
+
+- `officialCountDelta` resta al total oficial los códigos distintos de `guides` e `incidents`. Devuelve nulo si falta un denominador fiable. `associatedOutsideInventory` señala asociaciones sin código en ese inventario o con emisor distinto.
+- La captura es la última descarga persistida de la fuente exacta y `lastAttempt` conserva el resultado del último intento. `inReviewQueue` usa `listReviewQueue()`, que incluye descargas a la espera de extracción. `extractedCodeMatches` comprueba la identidad de la materia.
+- `published` cuenta ediciones vigentes del curso objetivo con procedencia comprobada en una captura revisada. Para acreditar la reutilización entre URLs se exige identidad de emisor, conector y código y coincidencia de huella, con la misma versión del normalizador si se usa la huella de texto. Cada plan requiere su propio vínculo en `plan_course`.
+- El selector puede mostrar una edición publicada de otro curso. Ese caso se identifica con `selector_year_fallback` y queda fuera de `selectableForYear`. `selectableWithMatchingGuide` requiere además procedencia coincidente. `hasCitableAcademicContent` indica que la edición contiene temario o resultados de aprendizaje con referencias a fragmentos. El análisis comprueba la pertenencia de las asignaturas guardadas al plan seleccionado, o a los planes vigentes del grado cuando el perfil no indica un plan.
+
+La prueba `pnpm test:integration tests/integration/origin-plan-coverage.test.ts tests/integration/engine-analysis.test.ts` cubre el informe, la selección y el análisis con guías ficticias en la base de integración.
+
 **Una acción de permiso nueva**
 1. Añádela a `ResourceFor` con el tipo de recurso sobre el que actúa (`GlobalResource`, `InstitutionResource` o `UserResource`), y a `EXPECTED_KIND`. Escribe su regla en el `switch` de `authorize` (los helpers `hasActiveMembership`, `membershipCovers` y `ownsResource` son internos de `authorization.ts` y nunca salen de `@ea/identity`).
    - **Acciones del equipo** (por ejemplo, `team.institutions.manage` en I1-07): son globales (`GlobalResource`), exigen `team` global y verificación en dos pasos, y usan la función común `authorizeTeamAction` para no olvidar la 2FA. El identificador que llega en la petición solo elige el registro, nunca decide el acceso.
