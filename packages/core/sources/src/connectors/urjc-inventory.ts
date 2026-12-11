@@ -25,6 +25,12 @@ function subjectListUrl(planCode: string, academicYear: string): string {
   return `${URJC_PORTAL_URL}getAsignaturasAlumnoAjax.jsp?${new URLSearchParams({ codPlan: planCode, alumno: "1", cursoAcademico: academicYear })}`;
 }
 
+function manifestEvidence(evidence: Evidence): Evidence {
+  const url = new URL(evidence.url);
+  url.hash = "";
+  return { ...evidence, url: url.href };
+}
+
 export type UrjcDirectoryEntry = {
   type: DegreeType;
   title: string;
@@ -453,8 +459,14 @@ export function buildUrjcSharedGuideManifest(
     }
     return {
       ...listing,
+      evidence: manifestEvidence(listing.evidence),
       guides,
-      incidents: incidents.filter((incident) => !resolved.has(incident.code)),
+      incidents: incidents
+        .filter((incident) => !resolved.has(incident.code))
+        .map((incident) => ({
+          ...incident,
+          evidence: manifestEvidence(incident.evidence),
+        })),
     };
   });
   return { version: 1 as const, plans, shared };

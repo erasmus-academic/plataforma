@@ -260,6 +260,13 @@ describe("URJC origin inventory", () => {
       expect(readFileSync(join(root, "manifest.json"), "utf8")).toBe(first);
       const { plans } = JSON.parse(first);
       expect(plans[1].guides[0].guideUrl).toBe(plans[0].guides[0].guideUrl);
+      expect(plans[0].evidence.url).toBe(degreeUrl);
+      const { details: savedDetails } = JSON.parse(
+        readFileSync(join(root, "inventory.json"), "utf8"),
+      );
+      expect(savedDetails[degreeUrl].plans[0].evidence.url).toBe(
+        `${degreeUrl}#itinerario`,
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

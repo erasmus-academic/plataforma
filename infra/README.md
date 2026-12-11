@@ -388,7 +388,7 @@ node --experimental-transform-types packages/core/sources/src/connectors/urjc-in
 
 `directory` abre los directorios y fichas académicas enlazadas del portal oficial. `plans` comprueba el curso `2026-27`, cruza los planes con el selector de FU-01 y consulta el estado de cada código. `--offline` reconstruye los resultados desde los recibos saneados. Ejecuta las fases con red dentro de la ventana coordinada para URJC. El comando aplica un intervalo de 10 segundos por host y conserva el último inicio de petición para reanudarlo.
 
-`inventory.json` reúne itinerarios, variantes, citas e incidencias. `manifest.json` registra el denominador del listado y las guías `Finalizada` acreditadas por código. `shared-editions.json` conserva la evidencia de la asociación y las URL candidatas para resolver casos ambiguos. Los recibos contienen los campos académicos seleccionados. La descarga de guías y su revisión siguen el circuito de fuentes.
+`inventory.json` reúne itinerarios, variantes, citas e incidencias y conserva las anclas que localizan la evidencia. `manifest.json` registra el denominador del listado y las guías `Finalizada` acreditadas por código, con URL compatibles con `sources:origin-batch`. `shared-editions.json` conserva la evidencia de la asociación y las URL candidatas para resolver casos ambiguos. Los recibos contienen los campos académicos seleccionados. La descarga de guías y su revisión siguen el circuito de fuentes.
 
 ## Retención y borrado de cuentas (S-07)
 
