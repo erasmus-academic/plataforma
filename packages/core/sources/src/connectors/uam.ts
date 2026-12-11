@@ -3,7 +3,11 @@ import {
   decodeHtmlBytes,
   parseHtmlDocument,
 } from "../extraction/html-parser.ts";
-import { sanitizeDocumentPii, scrubPiiText } from "../extraction/pii.ts";
+import {
+  sanitizeDocumentPii,
+  scrubPiiText,
+  sumPiiBreakdown,
+} from "../extraction/pii.ts";
 import { normalizeLine } from "../extraction/text.ts";
 import type { ConnectorExtractionProfile } from "../extraction/types.ts";
 import { type FetchSourceResult, fetchSource } from "../fetcher.ts";
@@ -71,6 +75,68 @@ const UAM_SUFFIXED_HIDDEN_FIELD_PATTERN = new RegExp(
 const UAM_LANZAR_URL_CODE_PATTERN =
   /lanzarUrl\s*\(\s*['"][^'"]*MostrarPubGuiaDocAs[^'"]*['"]\s*,\s*['"][^'"]*['"]\s*,\s*['"]([^'"]+)['"]\s*\)/gi;
 
+function hasLooseText(node: HTMLElement): boolean {
+  return node.childNodes.some(
+    (child) => child.nodeType === NodeType.TEXT_NODE && child.text.trim(),
+  );
+}
+
+function isUnitLine(node: HTMLElement): boolean {
+  const text = normalizeLine(node.text);
+  return (
+    /\p{L}/u.test(text) &&
+    sumPiiBreakdown(scrubPiiText(text, uamExtractionProfile.pii).breakdown) ===
+      0 &&
+    node
+      .querySelectorAll("*")
+      .every((child) => ["EM", "STRONG", "B", "I"].includes(child.tagName)) &&
+    !/^(?:1\.\d+\b|(?:n\/?a\.?|none|null|tbd|tba|n\.? *d\.?)$)/i.test(text) &&
+    !/^(?:excepci[oó]n(?:es)?\s*:|(?:[\w$]+\.)+[\w$]*Exception\b|HTTP Status [45]\d\d\b)/i.test(
+      text,
+    ) &&
+    !/\b(?:profesor(?:a|ado)?|docentes?|coordinador(?:a)?|tutor(?:a)?|contacto|correo|teléfono)\b/i.test(
+      text,
+    )
+  );
+}
+
+// SIGMA sometimes nests an alternating sequence of unit headings and lists
+// inside one paragraph. Do not follow sibling sections or infer missing units.
+function isUamUnitParagraph(paragraph: HTMLElement): boolean {
+  const heading = paragraph.previousElementSibling;
+  if (
+    !heading ||
+    !/^1\.13\.?\s*contenidos(?: del programa)?$/i.test(
+      normalizeLine(heading.text),
+    ) ||
+    paragraph.closest('[lang|="en"], [data-lang|="en"]') ||
+    paragraph.querySelector(
+      "[lang], [data-lang], [data-section], .coordinador, #coordinador",
+    ) ||
+    hasLooseText(paragraph)
+  ) {
+    return false;
+  }
+
+  const blocks = paragraph.children;
+  if (!blocks.length || blocks.length % 2 !== 0) return false;
+  return blocks.every((block, index) => {
+    if (index % 2 === 0) {
+      return (
+        block.tagName === "H3" &&
+        /^unidad +[1-9]\d* *: *\p{L}/iu.test(normalizeLine(block.text)) &&
+        isUnitLine(block)
+      );
+    }
+    return (
+      block.tagName === "UL" &&
+      !hasLooseText(block) &&
+      block.children.length > 0 &&
+      block.children.every((item) => item.tagName === "LI" && isUnitLine(item))
+    );
+  });
+}
+
 /**
  * Deterministic extraction and PII removal profile for UAM SIGMA HTML teaching
  * guides (`FU-02`, `DOMINIO.md` §5.1).
@@ -85,7 +151,7 @@ const UAM_LANZAR_URL_CODE_PATTERN =
  */
 export const uamExtractionProfile: ConnectorExtractionProfile = {
   profileId: UAM_CONNECTOR_ID,
-  version: "1.3.0",
+  version: "1.4.0",
   format: "html",
   defaultEncoding: "iso-8859-1",
   rootSelector: [
@@ -224,6 +290,12 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
       {
         labelPattern: /^1\.13(?:\.\d+)?\.?\s*(?:contenidos?|temario|programa)/i,
+      },
+      {
+        selector: {
+          css: "h3 + p:has(> h3)",
+          accepts: isUamUnitParagraph,
+        },
       },
     ],
   },
