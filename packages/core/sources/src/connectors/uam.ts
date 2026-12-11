@@ -18,13 +18,19 @@ export const UAM_MIN_INTERVAL_SECONDS = 5;
 export const UAM_DEFAULT_BASE_URL =
   "https://secretaria-virtual.uam.es/doa/consultaPublica";
 export const UAM_LEGAL_NOTICE_URL = "https://www.uam.es/uam/aviso-legal";
-export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.1.0";
+export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.2.0";
 
 const UAM_PII_PARAM_NAME_PATTERN =
   /(?:docent|profesor|coord|email|mail|telef|phone|persona|usuario|teacher|lecturer)/i;
 
 const UAM_LISTING_TEACHER_COLUMN_PATTERN =
   /\b(?:docente(?:s)?|profesor(?:a|ado)?|coordinador(?:\/a|a)?|teacher(?:s)?|lecturer(?:s)?)\b/i;
+
+const UAM_PERSONAL_ROLE_LABEL =
+  /^(?:tutor(?:\/a|a)?(?:\s+acad[eé]mic[oa](?:\/a)?)?|director(?:\/a|a)?)\s+(?:de(?:l|\s+las?)?\s+)?(?:pr[aá]cticas(?:\s+(?:externas|curriculares))?|TFG|trabajo\s+fin\s+de\s+grado)$/i;
+
+const UAM_SINGLE_CREDIT_VALUE = /^\d+(?:[.,]\d+)?(?:\s+ECTS)?$/i;
+const UAM_SINGLE_PERIOD_VALUE = /^(?!.*\b\d{3,}\s*[-–—])[^\r\n]+$/;
 
 const UAM_LIVE_SUFFIXED_HIDDEN_FIELDS = [
   "_numGrupos",
@@ -75,7 +81,7 @@ const UAM_LANZAR_URL_CODE_PATTERN =
  */
 export const uamExtractionProfile: ConnectorExtractionProfile = {
   profileId: UAM_CONNECTOR_ID,
-  version: "1.1.0",
+  version: "1.2.0",
   format: "html",
   defaultEncoding: "iso-8859-1",
   rootSelector: [
@@ -113,12 +119,14 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       /^1\.11\.?\s*coordinador/i,
       /\bcoordinador(?:\/a|a)?\s+de\s+la\s+asignatura\b/i,
       /^(?:equipo\s+docente|profesorado|docentes)\b/i,
+      UAM_PERSONAL_ROLE_LABEL,
     ],
     tableColumnPatterns: [UAM_LISTING_TEACHER_COLUMN_PATTERN],
     inlineLabelPatterns: [
       /^1\.11(?:\.\d+)?\.?\s*coordinador/i,
       /^coordinador(?:\/a|a)?(?:\s+de\s+la\s+asignatura)?$/i,
       /^(?:docente(?:s)?|profesor(?:a|ado)?)$/i,
+      UAM_PERSONAL_ROLE_LABEL,
     ],
     personalUrlPatterns: [
       /https?:\/\/autoservicio\.uam\.es\/paginas-blancas[^\s"'<>)]*/i,
@@ -152,20 +160,24 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       {
         labelPattern:
           /^(?:1\.6\.?\s*)?n[uú]mero\s+de\s+cr[eé]ditos(?:\s+ects)?$/i,
+        valuePattern: UAM_SINGLE_CREDIT_VALUE,
         defaultCreditSystem: "ECTS",
       },
       {
         labelPattern:
           /^(?:1\.6\.?\s*)?n\.?[º°o.]?\s*(?:de\s+)?cr[eé]ditos(?:\s+ects)?$/i,
+        valuePattern: UAM_SINGLE_CREDIT_VALUE,
         defaultCreditSystem: "ECTS",
       },
       {
         labelPattern: /^(?:1\.6\.?\s*)?cr[eé]ditos(?:\s+ects)?$/i,
+        valuePattern: UAM_SINGLE_CREDIT_VALUE,
         defaultCreditSystem: "ECTS",
       },
       {
         sectionHeadingPattern:
           /^1\.6\.?\s*(?:n[uú]mero\s+de\s+|n\.?[º°o.]?\s*(?:de\s+)?)?cr[eé]ditos(?:\s+ects)?$/i,
+        valuePattern: UAM_SINGLE_CREDIT_VALUE,
         defaultCreditSystem: "ECTS",
       },
     ],
@@ -173,10 +185,12 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       {
         labelPattern:
           /^(?:1\.5\.?\s*)?(?:semestre|cuatrimestre|per[ií]odo(?:\s+de\s+impartici[oó]n)?)$/i,
+        valuePattern: UAM_SINGLE_PERIOD_VALUE,
       },
       {
         sectionHeadingPattern:
           /^1\.5\.?\s*(?:semestre|cuatrimestre|per[ií]odo(?:\s+de\s+impartici[oó]n)?)$/i,
+        valuePattern: UAM_SINGLE_PERIOD_VALUE,
       },
     ],
     languages: [
@@ -209,7 +223,7 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
   },
-  criticalFields: ["code", "title", "credits", "contents"],
+  criticalFields: ["code", "title", "credits", "period", "contents"],
 };
 
 /**

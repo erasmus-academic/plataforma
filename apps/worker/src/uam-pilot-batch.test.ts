@@ -6,6 +6,7 @@ import {
   UAM_EPS_OFFER_CONNECTOR_ID,
   UAM_LEGAL_NOTICE_URL,
   UAM_MIN_INTERVAL_SECONDS,
+  UAM_NORMALIZER_VERSION,
   type UamDiscoveredGuide,
   URJC_CONNECTOR_ID,
 } from "@ea/sources";
@@ -284,7 +285,7 @@ describe("uam-pilot-batch guards and planners", () => {
         fileKey: `captures/${"a".repeat(64)}`,
         fileSha256: "a".repeat(64),
         normalizedTextSha256: "b".repeat(64),
-        normalizerVersion: "uam-sigma-html-norm@1.1.0",
+        normalizerVersion: UAM_NORMALIZER_VERSION,
         originalPurged: false,
       },
       checks: {
