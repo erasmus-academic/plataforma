@@ -29,6 +29,15 @@ export interface FileStore {
 export interface CaptureFileStore extends FileStore {
   /** Deletes a captures/ key. Returns false if the original was already absent. */
   delete(key: FileKey): Promise<boolean>;
+  /** Local adapter only. The caller must lock each key and check its references. */
+  pruneInterruptedWrites?(
+    cutoff: Date,
+    reconcile: (
+      key: FileKey,
+      temporary: boolean,
+      removeIfStillExpired: () => Promise<void>,
+    ) => Promise<void>,
+  ): Promise<void>;
 }
 
 /** Captured course guides are a few MB at most; this stops runaway input. */

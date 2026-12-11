@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
+  lstat,
   mkdir,
+  readdir,
   readFile,
   rename,
   rm,
@@ -21,6 +23,10 @@ import {
   verify,
 } from "./port.ts";
 
+const SHARD = /^[a-f0-9]{2}$/;
+const CAPTURE_NAME =
+  /^([a-f0-9]{64})(\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.tmp)?$/;
+
 /** [space/]ab/cd/abcd…: keeps directories small. The key is validated first. */
 function pathFor(root: string, key: FileKey): string {
   const { space, sha256 } = parseFileKey(key);
@@ -35,6 +41,43 @@ async function fileExists(path: string): Promise<boolean> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
+  }
+}
+
+async function captureEntries(directory: string) {
+  try {
+    if (!(await lstat(directory)).isDirectory()) return [];
+    return await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function isExpiredCaptureFile(path: string, cutoff: Date) {
+  const file = await lstat(path, { throwIfNoEntry: false });
+  return file?.isFile() && file.mtimeMs <= cutoff.getTime();
+}
+
+async function* captureFiles(root: string) {
+  const captures = join(root, "captures");
+  for (const first of await captureEntries(captures)) {
+    if (!first.isDirectory() || !SHARD.test(first.name)) continue;
+    for (const second of await captureEntries(join(captures, first.name))) {
+      if (!second.isDirectory() || !SHARD.test(second.name)) continue;
+      const directory = join(captures, first.name, second.name);
+      for (const entry of await captureEntries(directory)) {
+        if (!entry.isFile()) continue;
+        const match = CAPTURE_NAME.exec(entry.name);
+        const hash = match?.[1];
+        if (!hash?.startsWith(first.name + second.name)) continue;
+        yield {
+          key: `captures/${hash}`,
+          path: join(directory, entry.name),
+          temporary: Boolean(match?.[2]),
+        };
+      }
+    }
   }
 }
 
@@ -83,6 +126,17 @@ export function localFileStore(root: string): CaptureFileStore {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
         throw error;
+      }
+    },
+    async pruneInterruptedWrites(cutoff, reconcile) {
+      for await (const { key, path, temporary } of captureFiles(root)) {
+        if (!(await isExpiredCaptureFile(path, cutoff))) continue;
+        await reconcile(key, temporary, async () => {
+          // A recovery can rewrite the file while the purger waits for the lock.
+          if (await isExpiredCaptureFile(path, cutoff)) {
+            await rm(path, { force: true });
+          }
+        });
       }
     },
   };
