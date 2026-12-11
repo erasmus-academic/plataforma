@@ -178,6 +178,18 @@ Las comprobaciones se hicieron el 30/11/2026, entre las 12:56 y las 13:06 (hora 
 - **I1-06:** el mapa de secciones con datos personales es «IX.-Profesorado» en la URJC, y «1.11» más la columna de docentes del listado en la UAM. Los créditos llegan como `6` (URJC) y `6.0` (UAM) y se guardan exactos.
 - **I1-09:** el listado de la UAM ya trae curso, créditos, periodo e idioma de las 40 asignaturas en una sola petición.
 
+#### Inventario UAM 2026/27 (I1-17)
+
+El directorio UAM «Todos los grados» contiene las fichas de estudios, las menciones y los centros adscritos. El anexo «Oferta de plazas curso 2026-2027» del BOUAM acredita la admisión por variante y centro, incluida «Enfermería - E.U. Fundación Jiménez Diaz (Villalba)». Cada listado SIGMA acredita un centro, un plan y el conjunto de códigos para el curso consultado. El anexo documenta plazas de admisión y SIGMA aporta el denominador de guías por plan. [Directorio UAM](https://www.uam.es/uam/todos-grados) · [Acuerdo 13/CG del BOUAM, anexo](https://www.uam.es/BOUAM/documento/1446869804530/BOUAM_2026_02_de_05-03-2026_I.3.12_Acuerdo_13CG_de_12-02-2026.pdf?blobheader=application%2Fpdf#page=2)
+
+```bash
+pnpm --filter @ea/worker exec tsx src/commands/uam-inventory.ts \
+  --academic-year 2026-27 --output-dir /ruta/privada \
+  --admissions-url 'https://www.uam.es/BOUAM/documento/1446869804530/BOUAM_2026_02_de_05-03-2026_I.3.12_Acuerdo_13CG_de_12-02-2026.pdf?blobheader=application%2Fpdf'
+```
+
+El comando conserva el avance en `inventory.json` y los planes conciliados con SIGMA en `manifest.json`. Usa un directorio privado fuera de Git y reserva una ventana para descubrimiento compartida con la captura. Las fichas que remiten a un portal externo quedan pendientes de evaluar esa fuente. Si el periodo de la guía agrupa varios planes o el idioma depende del grupo, la extracción conserva la incertidumbre para la revisión. Cada guía se extrae de su pestaña española.
+
 ### 5.2 Fuentes de guías de destino evaluadas (adelanto de I1-11)
 
 Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (Brno FIT, Jönköping, Bergen y Pázmány) y de 22:26 a 22:35 (AGH Kraków, TU Dresden, Politecnico di Milano y Lodz), hora de Madrid. Para estudiar el formato se descargaron 1–2 fichas o catálogos de ejemplo por fuente, que no se guardan en el repositorio. Las citas son literales. Las recomendaciones quedan pendientes de aprobación por Fernán o Juan (como en I1-04) antes de crear cada conector en I1-11.

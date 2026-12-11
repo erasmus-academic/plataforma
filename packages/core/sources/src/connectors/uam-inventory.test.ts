@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from "vitest";
+import { parseUamAdmissionsTable } from "./uam-admissions.ts";
+import {
+  collectUamInventory,
+  parseUamDirectoryHtml,
+  parseUamPlanLinksHtml,
+} from "./uam-inventory.ts";
+
+const directory = `<main>
+  <a href="/uam/doble-ejemplo">CienciasDoble Grado en Álgebras y LógicasIdioma: Español</a>
+  <a href="/uam/ensayo">CienciasGrado en Ensayo (Centro Adscrito)</a>
+</main>`;
+const programUrl = "https://www.uam.es/uam/doble-ejemplo";
+const listingUrl =
+  "https://secretaria-virtual.uam.es/doa/consultaPublica/look[conpub]BuscarPubGuiaDocAs?entradaPublica=true&idiomaPais=es.ES&_anoAcademico=2026&_centro=901&_planEstudio=801";
+const card = `<main><h1>Doble Grado en Álgebras y Lógicas</h1>
+  <a href="${listingUrl.replaceAll("[", "%5b").replaceAll("]", "%5d")}">Guías docentes</a>
+  <a href="https://adscrito.example.test/guias">Guías docentes del centro</a>
+</main>`;
+const listing = `<main>
+  <form name="formu_Edi" action="look[conpub]MostrarPubGuiaDocAs">
+    <input type="hidden" name="entradaPublica" value="true">
+    <input type="hidden" name="idiomaPais" value="es.ES">
+  </form>
+  <table>
+    <tr><th>Curso</th><th>Código</th><th>Asignatura</th><th>Créditos</th><th>Semestre</th><th>Docentes</th></tr>
+    <tr>
+      <td>1</td><td><a href="javascript:lanzarUrl('MostrarPubGuiaDocAs','formu_Edi','90101')">90101</a></td>
+      <td>Álgebra ficticia</td><td>6.0</td><td>Primer semestre</td><td>Persona Ficticia</td>
+      <td>
+        <input type="hidden" name="_centroDesc90101" value="901">
+        <input type="hidden" name="_estudioDesc90101" value="701">
+        <input type="hidden" name="_codigoPlan90101" value="801">
+        <input type="hidden" name="_codigoCurso90101" value="1">
+        <input type="hidden" name="_numGrupos90101" value="1">
+      </td>
+    </tr>
+    <tr><td>1</td><td>90102</td><td>Sin guía</td><td>6.0</td><td>Segundo semestre</td><td>Otra Persona Ficticia</td></tr>
+  </table>
+</main>`;
+
+describe("UAM inventory", () => {
+  it("keeps the institutional directory, external portals, and SIGMA plan IDs distinct", () => {
+    expect(parseUamDirectoryHtml(directory)).toMatchObject([
+      {
+        type: "double",
+        affiliated: false,
+        quote: "Doble Grado en Álgebras y Lógicas",
+      },
+      {
+        type: "degree",
+        affiliated: true,
+        quote: "Grado en Ensayo (Centro Adscrito)",
+      },
+    ]);
+    expect(parseUamPlanLinksHtml(card, programUrl)).toMatchObject({
+      plans: [{ centerCode: "901", planCode: "801", quote: "Guías docentes" }],
+      academicLinks: [{ url: "https://adscrito.example.test/guias" }],
+    });
+  });
+
+  it("records the official listing denominator and resumes without requesting completed pages", async () => {
+    const request = vi.fn(async ({ url }) => {
+      const body =
+        url === programUrl
+          ? card
+          : url === listingUrl
+            ? listing
+            : url.endsWith("/ensayo")
+              ? "<main><h1>Grado en Ensayo</h1></main>"
+              : directory;
+      return {
+        outcome: "ok" as const,
+        httpStatus: 200,
+        finalUrl: url,
+        headers: new Headers(),
+        contentType: "text/html; charset=utf-8",
+        bytes: new TextEncoder().encode(body),
+        attempts: 1,
+      };
+    });
+    const persist = vi.fn();
+    const existing = await collectUamInventory({
+      academicYear: "2026-27",
+      request,
+      persist,
+    });
+    expect(existing.plans).toHaveLength(1);
+    expect(existing.plans[0]).toMatchObject({
+      expectedCount: 2,
+      guides: [{ code: "90101", title: "Álgebra ficticia" }],
+      incidents: [{ code: "90102", reason: "no_canonical_guide" }],
+    });
+    expect(JSON.stringify(existing)).not.toContain("Persona Ficticia");
+    expect(request).toHaveBeenCalledTimes(7);
+    expect(
+      request.mock.calls.every(([call]) => call.minIntervalSeconds === 5),
+    ).toBe(true);
+    request.mockClear();
+    await collectUamInventory({
+      academicYear: "2026-27",
+      existing,
+      request,
+      persist,
+    });
+    expect(request).not.toHaveBeenCalled();
+
+    const savedPlan = existing.plans[0];
+    if (!savedPlan) throw new Error("Missing test plan");
+    savedPlan.guides = [];
+    savedPlan.expectedCount = null;
+    savedPlan.incidents = [
+      { code: "801", reason: "HTTP_503", evidence: savedPlan.evidence },
+    ];
+    const program = existing.cards[programUrl];
+    const affiliate = existing.cards["https://www.uam.es/uam/ensayo"];
+    if (!program || !affiliate) throw new Error("Missing test cards");
+    program.failure = "NETWORK_ERROR";
+    affiliate.failure = "TDM_RESERVED";
+    await collectUamInventory({
+      academicYear: "2026-27",
+      existing,
+      request,
+      persist,
+    });
+    expect(request.mock.calls.map(([call]) => call.url)).toEqual([
+      programUrl,
+      listingUrl,
+    ]);
+    expect(existing.plans).toHaveLength(1);
+    expect(existing.plans[0]?.guides.map((guide) => guide.code)).toEqual([
+      "90101",
+    ]);
+    expect(
+      existing.plans[0]?.incidents.map((incident) => incident.code),
+    ).toEqual(["90102"]);
+  });
+
+  it("counts admitted affiliates and variants independently of guide coverage", () => {
+    const item = (str: string, x: number, y: number) => ({
+      str,
+      x,
+      y,
+      width: 10,
+      height: 7,
+      fontSize: 10,
+      fontFamily: "",
+      dir: "ltr" as const,
+      hasEOL: false,
+    });
+    const pages = [
+      [item("curso académico 2026-2027", 120, 450)],
+      [
+        item("Grado de Ensayo", 195, 400),
+        item("27", 354, 400),
+        item("Ensayo bilingüe", 505, 400),
+        item("0", 663, 400),
+      ],
+      [
+        item("DOBLES GRADOS", 301, 326),
+        item("Ensayo - Lógicas", 218, 300),
+        item("12", 465, 300),
+      ],
+      [
+        item("Grado de Ensayo (campus ficticio)", 193, 399),
+        item("10", 351, 399),
+      ],
+    ];
+    const admissions = parseUamAdmissionsTable(
+      pages,
+      "https://www.uam.es/BOUAM/documento/0/ejemplo.pdf",
+      "2026-27",
+    );
+    expect(admissions.offerings).toMatchObject([
+      { type: "degree", sector: "own", offeredPlaces: 27 },
+      { type: "degree", sector: "own", offeredPlaces: 0 },
+      { type: "double", sector: "own", offeredPlaces: 12 },
+      {
+        type: "degree",
+        sector: "affiliated",
+        offeredPlaces: 10,
+        evidence: {
+          url: expect.stringMatching(/#page=4$/),
+          quote: "Grado de Ensayo (campus ficticio)",
+        },
+      },
+    ]);
+    expect(() =>
+      parseUamAdmissionsTable(
+        pages,
+        "https://example.test/boletin.pdf",
+        "2025-26",
+      ),
+    ).toThrow("academic year");
+  });
+});

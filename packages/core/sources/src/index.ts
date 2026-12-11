@@ -206,6 +206,10 @@ export {
   uamHtmlNormalizer,
 } from "./connectors/uam.ts";
 export {
+  collectUamInventory,
+  type UamInventory,
+} from "./connectors/uam-inventory.ts";
+export {
   buildUrjcGuideUrl,
   type DiscoverUrjcGuidesInput,
   type DiscoverUrjcGuidesResult,
