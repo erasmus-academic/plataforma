@@ -220,6 +220,13 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Qué:** un conector genérico configurable (HTML o PDF con mapa de campos) y, solo si hace falta, conectores específicos.
 - **Hecho cuando:** las guías de los destinos elegidos están capturadas y extraídas en `pruebas`.
 
+### I1-18 · Destinos adicionales de Ingeniería del Software de la URJC (#253)
+- **Módulos:** `sources`, `catalog` y comprobación con el motor existente. **Crítico:** sí. **Depende de** I1-10, I1-16 y la evaluación de cada fuente como en I1-04.
+- **Qué:** conservar los pilotos de I1-11 y ampliar la evaluación a Haaga-Helia, LUT, Vaasa, VIKO, Blekinge, Karlstad, Skövde, Erasmushogeschool Brussel, HEIG-VD, HEG Genève y Universität Zürich. Jönköping continúa con FU-04. Separar los centros aunque compartan institución. Usar las fuentes oficiales de intercambio de grado y distinguir curso, campus, periodo, nivel, requisitos e idioma de impartición.
+- **Por fuente:** documentar acceso público, reservas, límites y citas antes de habilitar un lector. Capturar y extraer las guías permitidas con el circuito de I1-11. Distinguir una ficha docente de una entrada de calendario y señalar las lagunas de 2027/28. Reutilizar documentos entre pilotos conservando sus asociaciones.
+- **Hecho cuando:** cada centro tiene cobertura o impedimento documentado, las fichas permitidas se verifican en la cola de `pruebas` y se comprueba el cruce del plan de Móstoles con las ediciones revisadas y publicadas. El motor conserva las condiciones de I2 y sus citas.
+- **Fuera:** automatizar la intranet, deducir plazas de un catálogo o extrapolar la vigencia de un curso anterior. La oferta URJC sigue I-02.
+
 ### I1-12 · Back-office de revisión
 - **Módulos:** `apps/web`, `sources`, `catalog`. **Crítico:** sí (permisos).
 - **Qué:**
@@ -541,7 +548,7 @@ Concreta M6 a partir de la propuesta de UI y UX (#148). Cada sección sigue el m
 | ID | Decisión | Bloquea | Recomendación | Quién |
 | --- | --- | --- | --- | --- |
 | Q-01 | Fuentes de guías de los pilotos (resultado de I1-04) | I1-09 | **Decidida:** las dos se pueden conectar, con condiciones (FU-01 y FU-02 en DECISIONES) | Juan, 30/11/2026 |
-| Q-02 | Destinos piloto | I1-11 | 3–5 por titulación, con guías públicas. **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
+| Q-02 | Destinos piloto | I1-11 | Pilotos iniciales de 3–5 por titulación, con guías públicas. Ampliación URJC acordada en D26 (I1-18). **Decidida** (Juan y Fernán, 30/11): UAM y URJC, en DOMINIO (apartados 2 y 3) | Fernán y Juan |
 | Q-03 | Proveedor de IA, embeddings y techo de gasto | I2-02b, I2-05 e I2-06b (`I2-02a` e `I2-06a` desbloqueados sin proveedor real, AR-15 y AR-16) | Decidir con números (I2-01, #25) | Fernán y Juan |
 | Q-04 | Herramienta de diseño | M1–M4 | **Decidida (MA-01):** Figma Education como espacio compartido de trabajo (con verificación SheerID y uso no comercial mientras seamos estudiantes) y `brand/` en Git como única fuente de verdad | Fernán y Juan, 01/12/2026 |
 | Q-05 | Nombre definitivo | S-13, dominio y correo propio | **Decidida:** Erasmust (MA-02) | Fernán y Juan |
