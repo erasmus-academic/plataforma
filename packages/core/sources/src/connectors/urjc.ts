@@ -194,6 +194,7 @@ export type UrjcDiscoveredGuide = {
   status: string;
   finalized: boolean;
   guideUrl: string;
+  conflictingTitles?: string[];
 };
 
 export type UrjcGuideParams = {
@@ -308,18 +309,30 @@ const ASIGNATURA_XML_PATTERN =
  * entries without carrying any personal data.
  */
 export function parseUrjcSubjectsXml(xmlText: string): UrjcSubjectEntry[] {
-  const seen = new Set<string>();
-  const subjects: UrjcSubjectEntry[] = [];
+  return readUrjcSubjectsXml(xmlText).subjects;
+}
+
+function readUrjcSubjectsXml(xmlText: string): {
+  subjects: UrjcSubjectEntry[];
+  conflictingTitles: Map<string, Set<string>>;
+} {
+  const unique = new Map<string, UrjcSubjectEntry>();
+  const conflictingTitles = new Map<string, Set<string>>();
 
   for (const match of xmlText.matchAll(ASIGNATURA_XML_PATTERN)) {
     const code = normalizeLine(decodeXmlEntities(match[1] ?? match[2] ?? ""));
     const title = normalizeLine(decodeXmlEntities(match[3] ?? ""));
-    if (!code || !title || /^todas$/i.test(code) || seen.has(code)) continue;
-    seen.add(code);
-    subjects.push({ code, title });
+    if (!code || !title || /^todas$/i.test(code)) continue;
+    const known = unique.get(code);
+    if (!known) unique.set(code, { code, title });
+    else if (normalizeLookupKey(known.title) !== normalizeLookupKey(title)) {
+      const titles = conflictingTitles.get(code) ?? new Set([known.title]);
+      titles.add(title);
+      conflictingTitles.set(code, titles);
+    }
   }
 
-  return subjects;
+  return { subjects: [...unique.values()], conflictingTitles };
 }
 
 /**
@@ -511,7 +524,7 @@ export async function discoverUrjcGuides(
     xmlResponse.contentType,
     "iso-8859-1",
   );
-  const subjects = parseUrjcSubjectsXml(xmlText);
+  const { subjects, conflictingTitles } = readUrjcSubjectsXml(xmlText);
 
   // 3. Publication status table (`mostrarGuias.jsp`).
   const statusBody = new URLSearchParams({
@@ -575,13 +588,15 @@ export async function discoverUrjcGuides(
     ) {
       matched = uncodedByTitle.get(title);
     }
+    const conflicting = conflictingTitles.get(subject.code);
     return {
       code: subject.code,
       title: subject.title,
       academicYear: input.academicYear.trim(),
       planCode: input.planCode.trim(),
-      status: matched?.status ?? "Desconocido",
-      finalized: matched?.finalized ?? false,
+      status: conflicting ? "Desconocido" : (matched?.status ?? "Desconocido"),
+      finalized: !conflicting && (matched?.finalized ?? false),
+      ...(conflicting ? { conflictingTitles: [...conflicting] } : {}),
       guideUrl: buildUrjcGuideUrl({
         baseUrl,
         academicYear: input.academicYear,

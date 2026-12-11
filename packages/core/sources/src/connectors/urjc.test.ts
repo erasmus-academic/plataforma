@@ -684,6 +684,8 @@ describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () 
         <asignatura cod="2034014">Materia contradictoria</asignatura>
         <asignatura cod="2034015">Materia con código ajeno</asignatura>
         <asignatura cod="2034016">Materia duplicada</asignatura>
+        <asignatura cod="2034017">Materia con dos títulos</asignatura>
+        <asignatura cod="2034017">Otro título para el mismo código</asignatura>
       </asignaturas>`);
       },
     );
@@ -700,6 +702,7 @@ describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () 
         <tr><td></td><td>Materia con código ajeno</td><td>Finalizada</td></tr>
         <tr><td>2034016</td><td>Materia duplicada</td><td>Finalizada</td></tr>
         <tr><td>2034016</td><td>Materia duplicada</td><td>FINALIZADA</td></tr>
+        <tr><td>2034017</td><td>Materia con dos títulos</td><td>Finalizada</td></tr>
       </table>`);
     });
 
@@ -717,7 +720,7 @@ describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () 
     });
 
     expect(result.outcome).toBe("ok");
-    expect(result.totalListed).toBe(7);
+    expect(result.totalListed).toBe(8);
     expect(result.finalizedCount).toBe(2);
     expect(
       result.guides.map(({ code, status, finalized }) => [
@@ -733,6 +736,11 @@ describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () 
       ["2034014", "Desconocido", false],
       ["2034015", "Desconocido", false],
       ["2034016", "Finalizada", true],
+      ["2034017", "Desconocido", false],
+    ]);
+    expect(result.guides.at(-1)?.conflictingTitles).toEqual([
+      "Materia con dos títulos",
+      "Otro título para el mismo código",
     ]);
   });
 
