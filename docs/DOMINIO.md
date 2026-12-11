@@ -196,6 +196,8 @@ Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (B
 
 #### Brno (FIT) y Jönköping University (School of Engineering)
 
+**Jönköping, 11/12/2026.** La [guía de Full-Stack Web Development](https://syllabus.ju.se/Syllabus/CourseOccasion/36b1bdcf-8cc5-11f1-909e-43b32c9e42c2?lang=en) indica «Valid From: Jan 18, 2027». Es el inicio de vigencia del documento. La [edición](https://ju.se/en/education/programme-courses/full-stack-web-development-tfwk17/full-stack-web-development-spring-2028-t1013) corresponde a «Spring 2028». FU-04 solo toma el periodo de la guía cuando aparece una etiqueta explícita de semestre o periodo. Si falta, conservar el dato de la edición y su cita por separado.
+
 **Contraste de Jönköping del 10/12/2026.** La [ficha de Databases](https://syllabus.ju.se/Syllabus/CourseOccasion/ed7b2dd6-8cb4-11f0-86ba-675da05741d8?lang=en) incluye «Databases, 7.5 credits» en la cabecera y una etiqueta «Title» en la bibliografía. El perfil `jonkoping-syllabus-html@1.2.0` toma el título académico de la cabecera o de «Course title». «Valid From» acredita la vigencia del programa de la asignatura. El periodo de impartición requiere evidencia de la edición en `ju.se`.
 
 | Aspecto | Brno · Faculty of Information Technology (FIT) | Jönköping University · School of Engineering (JTH) |
