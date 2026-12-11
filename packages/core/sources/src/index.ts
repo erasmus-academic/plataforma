@@ -232,7 +232,7 @@ export {
   urjcExtractionProfile,
   urjcPdfNormalizer,
 } from "./connectors/urjc.ts";
-
+export { reportDestinationCoverage } from "./destination-coverage.ts";
 export {
   type CreditParseResult,
   parseExactCredits,
