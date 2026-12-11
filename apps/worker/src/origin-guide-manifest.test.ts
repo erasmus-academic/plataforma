@@ -1,0 +1,147 @@
+import {
+  buildUamGuideUrl,
+  buildUamListingUrl,
+  buildUrjcGuideUrl,
+  UAM_CONNECTOR_ID,
+  URJC_CONNECTOR_ID,
+} from "@ea/sources";
+import { describe, expect, it } from "vitest";
+import { executeOriginGuideBatch } from "./origin-guide-batch.ts";
+import {
+  parseOriginGuideManifest,
+  validateOriginGuidePlans,
+} from "./origin-guide-manifest.ts";
+
+const academicYear = "2026-27";
+const uam = {
+  connectorId: UAM_CONNECTOR_ID,
+  academicYear,
+  centerCode: "999",
+  planCode: "888",
+  listingUrl: buildUamListingUrl({
+    academicYear,
+    centreCode: "999",
+    planCode: "888",
+  }),
+  expectedCount: 2,
+  evidence: {
+    url: "https://example.test/plan",
+    quote: "Plan ficticio con dos asignaturas",
+  },
+  guides: [
+    {
+      code: "100001",
+      title: "Materia de prueba",
+      guideUrl: buildUamGuideUrl({
+        formFields: {
+          _codAsignatura: "100001",
+          _anoAcademico: "2026",
+          _centroDesc: "999",
+          _codigoPlan: "888",
+          idiomaPais: "es.ES",
+          entradaPublica: "true",
+        },
+      }),
+    },
+  ],
+  incidents: [{ code: "100002", reason: "not_listed", evidence: null }],
+};
+const urjc = {
+  ...uam,
+  connectorId: URJC_CONNECTOR_ID,
+  centerCode: null,
+  planCode: "887",
+  listingUrl: "https://servicios.urjc.es/guiasdocentes/mostrarGuias.jsp",
+  guides: [
+    {
+      code: "100001",
+      title: "Otra materia de prueba",
+      status: "Finalizada",
+      guideUrl: buildUrjcGuideUrl({
+        academicYear,
+        planCode: "887",
+        subjectCode: "100001",
+      }),
+    },
+  ],
+};
+const preflight = {
+  command: "preflight",
+  limit: 1,
+  maxJobs: 1,
+  budgetSeconds: 1,
+} as const;
+const digest = "a".repeat(64);
+
+describe("I1-17 origin guide manifest", () => {
+  it("keeps plan associations and incidents while only paging unique canonical sources", async () => {
+    const shared = {
+      ...uam,
+      planCode: "777",
+      listingUrl: buildUamListingUrl({
+        academicYear,
+        centreCode: "999",
+        planCode: "777",
+      }),
+    };
+    const manifest = parseOriginGuideManifest({
+      version: 1,
+      plans: [shared, uam, urjc],
+    });
+    const first = await executeOriginGuideBatch(
+      { manifest, digest },
+      preflight,
+    );
+    expect(first).toMatchObject({
+      plans: 3,
+      associations: 3,
+      guides: 2,
+      incidents: 3,
+      pageSize: 1,
+      nextCursor: `${digest}:1`,
+    });
+    const second = await executeOriginGuideBatch(
+      { manifest, digest },
+      { ...preflight, cursor: first.nextCursor ?? undefined },
+    );
+    expect(second).toMatchObject({ offset: 1, pageSize: 1, nextCursor: null });
+    await expect(
+      executeOriginGuideBatch(
+        { manifest, digest: "b".repeat(64) },
+        { ...preflight, cursor: first.nextCursor ?? undefined },
+      ),
+    ).rejects.toThrow("Cursor");
+  });
+
+  it.each([
+    { ...uam, listingUrl: "https://example.test/doa/consultaPublica" },
+    {
+      ...uam,
+      guides: [
+        {
+          ...uam.guides[0],
+          guideUrl: `${uam.guides[0]?.guideUrl}&email=person%40example.test`,
+        },
+      ],
+    },
+    { ...uam, planCode: "777" },
+    { ...urjc, guides: [{ ...urjc.guides[0], status: "Pendiente" }] },
+  ])(
+    "rejects out-of-scope plans and URLs before work is queued (%#)",
+    (plan) => {
+      const manifest = parseOriginGuideManifest({ version: 1, plans: [plan] });
+      expect(() => validateOriginGuidePlans(manifest)).toThrow();
+    },
+  );
+
+  it("represents a plan without available guides without inventing a denominator", async () => {
+    const manifest = parseOriginGuideManifest({
+      version: 1,
+      plans: [{ ...uam, guides: [], expectedCount: null }],
+    });
+    expect(
+      await executeOriginGuideBatch({ manifest, digest }, preflight),
+    ).toMatchObject({ guides: 0, incidents: 1, nextCursor: null });
+    expect(manifest.plans[0]?.expectedCount).toBeNull();
+  });
+});

@@ -1,6 +1,16 @@
 import { getDb } from "@ea/db";
 import { FileNotFoundError, type FileStore, getFileStore } from "@ea/files";
-import { and, asc, count, desc, eq, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import { lockCaptureOriginal } from "./capture-lock.ts";
 import {
   getLatestExtractionForCapture,
@@ -19,11 +29,12 @@ import {
   source,
 } from "./schema.ts";
 
-export function listSourceSummaries() {
+export function listSourceSummaries(urls?: readonly string[]) {
   const db = getDb();
   const totals = db
     .select({ sourceId: capture.sourceId, total: count().as("total") })
     .from(capture)
+    .where(eq(capture.sourceId, source.id))
     .groupBy(capture.sourceId)
     .as("totals");
   const latest = db
@@ -44,8 +55,9 @@ export function listSourceSummaries() {
       captureCount: sql<number>`coalesce(${totals.total}, 0)`.mapWith(Number),
     })
     .from(source)
-    .leftJoin(totals, eq(totals.sourceId, source.id))
+    .leftJoinLateral(totals, sql`true`)
     .leftJoinLateral(latest, sql`true`)
+    .where(urls ? inArray(source.url, urls) : undefined)
     .orderBy(asc(source.url), asc(source.id));
 }
 
@@ -59,7 +71,7 @@ function latestExtractedFields() {
     .as("latest_extraction");
 }
 
-export function listReviewQueue() {
+export function listReviewQueue(sourceUrls?: readonly string[]) {
   const db = getDb();
   const review = latestCaptureReviewQuery(db);
   const latest = latestExtractedFields();
@@ -79,6 +91,7 @@ export function listReviewQueue() {
     .where(
       and(
         eq(capture.status, "downloaded"),
+        sourceUrls ? inArray(source.url, sourceUrls) : undefined,
         or(isNull(review.decision), eq(review.decision, "in_review")),
       ),
     )
