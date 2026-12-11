@@ -235,7 +235,30 @@ Para reextraer una captura retenida con el perfil URJC `1.3.0` en un entorno ais
 
 En un checkout limpio usa Node 24 y ejecuta `pnpm install --frozen-lockfile`. Los comandos se ejecutan desde una terminal ordinaria y la captura y extracción son deterministas. Para operar basta el acceso existente a PostgreSQL y al almacenamiento de originales del entorno. Usa `umask 077` al generar los manifiestos y los informes.
 
-Usa el manifiesto JSON privado de los inventarios UAM y URJC, con `version: 1` y `plans`. Cada fila conserva `connectorId`, `academicYear`, `centerCode` (nulo en URJC), `planCode`, `listingUrl`, `expectedCount`, `evidence`, `guides` e `incidents`. Una cifra oficial sin acreditar se representa con `expectedCount: null`. Cada guía aporta `code`, `title` y `guideUrl` canónica, y las de URJC declaran `status: "Finalizada"`. Los planes sin identificador verificado se conservan en el inventario general hasta poder conciliarlos. Guarda manifiestos e informes con acceso privado.
+### Inventario y manifiesto de ingestión
+
+Define `PRIVATE_DIR` como una ruta absoluta fuera del repositorio. Usa un directorio para cada inventario y reserva una ventana para los hosts que compartan la VM y el worker de `pruebas` antes de abrir los portales.
+
+```bash
+umask 077
+install -d -m 700 "$PRIVATE_DIR/uam" "$PRIVATE_DIR/urjc"
+pnpm sources:uam-inventory --academic-year 2026-27 --output-dir "$PRIVATE_DIR/uam"
+pnpm sources:urjc-inventory --output-dir "$PRIVATE_DIR/urjc" --phase all --max-details 20 --max-plans 10
+```
+
+UAM guarda el avance en `inventory.json`. Repite el comando con el mismo curso y directorio para continuar. Puedes usar `--admissions-url` con la URL oficial del anexo del curso y `--catalog-only` para inventariar sin consultar los listados de SIGMA. Para URJC, repite el comando en el mismo directorio o trabaja por [fases](#inventario-de-grados-y-dobles-grados-urjc-i1-17-fu-01). `--offline` reconstruye el manifiesto URJC desde sus recibos saneados.
+
+Usa el `manifest.json` de cada inventario o congela ambos en una sola entrada. Mantén esa copia mientras uses sus cursores.
+
+```bash
+MANIFEST="$PRIVATE_DIR/origin-$(date -u +%Y%m%dT%H%M%SZ).json"
+jq -se 'if all(.[]; .version == 1) then {version: 1, plans: (map(.plans) | add)} else error("Versión de manifiesto sin admitir") end' \
+  "$PRIVATE_DIR/uam/manifest.json" "$PRIVATE_DIR/urjc/manifest.json" > "$MANIFEST"
+```
+
+Cada plan del manifiesto conserva `connectorId`, `academicYear`, `centerCode` (nulo en URJC), `planCode`, `listingUrl`, `expectedCount`, `evidence`, `guides` e `incidents`. Una cifra oficial sin acreditar se representa con `expectedCount: null`. Cada guía aporta `code`, `title` y `guideUrl` canónica, y las de URJC declaran `status: "Finalizada"`. Los planes sin identificador verificado se conservan en el inventario general hasta poder conciliarlos.
+
+### Encolado y reanudación
 
 Desde la sesión autorizada que ya puede conectar con PostgreSQL de `pruebas` como `ea_app`, comprueba el manifiesto y encola una página:
 
@@ -245,6 +268,12 @@ pnpm sources:origin-batch enqueue --manifest "$MANIFEST" --limit 15
 ```
 
 `preflight` solo lee el archivo local. `enqueue` consulta y registra las URLs de la página y usa `sources.fetch` y `sources.extract`. Deja el procesamiento al `ea-pruebas-worker` existente, con los secretos y el almacenamiento privado de su configuración habitual. Puedes comprobar su ejecución programada en el historial del job. Usa primero una página de muestra y contrasta sus resultados persistidos antes de encolar otra.
+
+Para avanzar, copia `nextCursor` del encolado anterior a `NEXT_CURSOR`. Si el comando se interrumpió antes de devolverlo, repite la misma página.
+
+```bash
+pnpm sources:origin-batch enqueue --manifest "$MANIFEST" --limit 15 --cursor "$NEXT_CURSOR"
+```
 
 En una sesión con la imagen del worker y su configuración de archivos privados también se puede encolar y procesar directamente:
 
@@ -258,16 +287,37 @@ node dist/origin-guide-batch.js run --manifest "$MANIFEST" --limit 15 --max-jobs
 - Una captura válida pendiente de extracción encola solo `sources.extract`. Usa `--retry-failed` en una nueva pasada para fallos transitorios. Registra como incidencias las guías no disponibles o con reserva, con seguimiento en el inventario privado.
 - Las URLs idénticas se capturan una vez. Una asociación compartida debe referenciar la misma URL y código que figuran en el plan de origen de esa guía dentro del manifiesto. Si el mismo código aparece en varias URLs, el equipo coteja huellas y citas antes de reutilizar una edición o registrar la discrepancia.
 
-Para el [verificador de cobertura](../scripts/origin-plan-coverage.ts), prepara un JSON privado de vínculos a los UUID del entorno (`institutions` por conector y `plans` por centro, plan, curso y listado). Si un plan está pendiente de curar, omite su vínculo. El informe contrasta la captura, la extracción, el estado de revisión y las ediciones persistidas con el manifiesto de entrada.
+### Cobertura e incidencias
+
+Para el [verificador de cobertura](../scripts/origin-plan-coverage.ts), guarda en `bindings.json` los UUID del entorno. `institutions` vincula cada `connectorId` con el UUID de su institución. Cada objeto de `plans` copia `connectorId`, `centerCode`, `planCode`, `academicYear` y `listingUrl` del manifiesto y añade el `studyPlanId` curado. Si un plan está pendiente de curar, omite su vínculo. El informe contrasta la captura, la extracción, el estado de revisión y las ediciones persistidas con el manifiesto de entrada.
 
 ```bash
 umask 077
+BINDINGS="$PRIVATE_DIR/bindings.json"
+COVERAGE_REPORT="${MANIFEST%.json}-coverage.json"
+INCIDENTS_REPORT="${MANIFEST%.json}-incidents.json"
 node --experimental-transform-types scripts/origin-plan-coverage.ts "$MANIFEST" "$BINDINGS" > "$COVERAGE_REPORT"
 jq '[.plans[] | {connectorId, planCode, officialCountDelta, incidents, rows: [.rows[] | select(.issues | length > 0) | {code, issues}]}]' \
   "$COVERAGE_REPORT" > "$INCIDENTS_REPORT"
 ```
 
 Revisa los resultados en `/equipo/revision` y las asociaciones y ediciones en el catálogo. Las decisiones de publicación y las asociaciones acreditadas se curan con 2FA.
+
+### Ensayo con fixtures
+
+Con las dependencias en la caché local puedes instalarlas en el checkout limpio con `pnpm install --offline --frozen-lockfile`. Usa PostgreSQL aislado de desarrollo con los roles de prueba de [Desarrollo local](../CONTRIBUTING.md#comandos-de-desarrollo). Las pruebas sustituyen los portales por fixtures y solo la integración conecta con la base local `ea_test`.
+
+```bash
+pnpm exec vitest run \
+  packages/core/sources/src/connectors/uam-inventory.test.ts \
+  packages/core/sources/src/connectors/urjc-inventory.test.ts \
+  apps/worker/src/origin-guide-manifest.test.ts
+pnpm test:integration \
+  tests/integration/origin-guide-batch.test.ts \
+  tests/integration/origin-plan-coverage.test.ts
+```
+
+El ensayo cubre reanudar el inventario UAM desde un checkpoint, reconstruir dos veces el mismo manifiesto URJC, importar por páginas, recuperar una captura interrumpida antes de extraerla y cotejar la cobertura persistida. La segunda ejecución permite comprobar la ausencia de descargas y capturas duplicadas.
 
 ## Primer conjunto de destino University of Bergen (`N BERGEN01`, I1-11 · FU-05)
 
@@ -380,12 +430,9 @@ Desde la raíz del repositorio, con las dependencias instaladas, prepara un dire
 
 ```bash
 install -d -m 700 "$INVENTORY_DIR"
-node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
-  --output-dir "$INVENTORY_DIR" --phase directory --max-details 20
-node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
-  --output-dir "$INVENTORY_DIR" --phase plans --max-plans 10
-node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
-  --output-dir "$INVENTORY_DIR" --offline
+pnpm sources:urjc-inventory --output-dir "$INVENTORY_DIR" --phase directory --max-details 20
+pnpm sources:urjc-inventory --output-dir "$INVENTORY_DIR" --phase plans --max-plans 10
+pnpm sources:urjc-inventory --output-dir "$INVENTORY_DIR" --offline
 ```
 
 `directory` abre los directorios y fichas académicas enlazadas del portal oficial. `plans` comprueba el curso `2026-27`, cruza los planes con el selector de FU-01 y consulta el estado de cada código. `--offline` reconstruye los resultados desde los recibos saneados. Ejecuta las fases con red dentro de la ventana coordinada para URJC. El comando aplica un intervalo de 10 segundos por host y conserva el último inicio de petición para reanudarlo.

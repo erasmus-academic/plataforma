@@ -58,7 +58,7 @@ export type PiiLeakFinding = {
 
 export type PiiLeakRule = {
   name: string;
-  pattern: RegExp;
+  pattern: RegExp | ((text: string, field: string) => boolean);
 };
 
 export const COMMON_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
@@ -509,7 +509,11 @@ export function detectPiiLeaks(
   const findings: PiiLeakFinding[] = [];
   for (const frag of fragments) {
     for (const check of rules) {
-      if (check.pattern.test(frag.text)) {
+      const matches =
+        typeof check.pattern === "function"
+          ? check.pattern(frag.text, frag.field)
+          : check.pattern.test(frag.text);
+      if (matches) {
         findings.push({
           fragmentId: frag.id,
           field: frag.field,

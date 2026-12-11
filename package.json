@@ -32,6 +32,8 @@
     "sources:uam-batch": "pnpm --filter @ea/worker run sources:uam-batch",
     "sources:urjc-batch": "pnpm --filter @ea/worker run sources:urjc-batch",
     "sources:origin-batch": "pnpm --filter @ea/worker run sources:origin-batch",
+    "sources:uam-inventory": "pnpm --filter @ea/worker exec tsx src/commands/uam-inventory.ts",
+    "sources:urjc-inventory": "node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts",
     "eval:engine": "pnpm --filter @ea/worker run eval:engine",
     "seed:demo": "pnpm --filter @ea/worker run seed:demo"
   },
