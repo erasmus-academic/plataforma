@@ -1,0 +1,332 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { closeDb } from "@ea/db";
+import { localFileStore } from "@ea/files";
+import { closeJobs, enqueue, getJobInfo } from "@ea/jobs";
+import {
+  buildUamGuideUrl,
+  buildUamListingUrl,
+  type ConnectorFetchOptions,
+  HostRateLimiter,
+  listReviewQueue,
+  PostgresHostRateLimiter,
+  RobotsCache,
+  registerSource,
+  sourceFetchJob,
+  UAM_CONNECTOR_ID,
+  UAM_LEGAL_NOTICE_URL,
+} from "@ea/sources";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  executeOriginGuideBatch,
+  OriginGuideBatchBusyError,
+} from "../../apps/worker/src/origin-guide-batch.ts";
+import { parseOriginGuideManifest } from "../../apps/worker/src/origin-guide-manifest.ts";
+import { closeSql, sql } from "./helpers.ts";
+
+const institutionId = randomUUID();
+const year = "2026-27";
+const center = "896";
+const digest = "a".repeat(64);
+const options = {
+  command: "run",
+  limit: 1,
+  maxJobs: 1,
+  budgetSeconds: 30,
+} as const;
+let filesRoot: string;
+
+function plan(planCode: string, subjectCode: string) {
+  const listingUrl = buildUamListingUrl({
+    academicYear: year,
+    centreCode: center,
+    planCode,
+  });
+  return {
+    connectorId: UAM_CONNECTOR_ID,
+    academicYear: year,
+    centerCode: center,
+    planCode,
+    listingUrl,
+    expectedCount: 1,
+    incidents: [],
+    evidence: { url: listingUrl, quote: `Lista ficticia del plan ${planCode}` },
+    guides: [
+      {
+        code: subjectCode,
+        title: "Materia inventada",
+        guideUrl: buildUamGuideUrl({
+          formFields: {
+            _codAsignatura: subjectCode,
+            _anoAcademico: "2026",
+            _centroDesc: center,
+            _codigoPlan: planCode,
+            idiomaPais: "es.ES",
+            entradaPublica: "true",
+          },
+        }),
+      },
+    ],
+  };
+}
+
+const firstPlan = plan("781", "909001");
+const secondPlan = plan("782", "909002");
+const outsidePlan = plan("783", "909003");
+const input = {
+  digest,
+  manifest: parseOriginGuideManifest({
+    version: 1,
+    plans: [firstPlan, secondPlan],
+  }),
+};
+const guideUrlFor = (fixture: ReturnType<typeof plan>) =>
+  fixture.guides[0]?.guideUrl ?? "";
+
+function fakeGuide(code: string) {
+  return `<html lang="es"><body><div id="pilles">
+    <h2>${code} - Materia inventada</h2>
+    <h3>1.5. Semestre</h3><p>Primer semestre</p>
+    <h3>1.6. Número de créditos ECTS</h3><p>6.0</p>
+    <h3>1.7. Idioma</h3><p>Español</p>
+    <h3>1.11. Coordinador/a de la asignatura</h3><p>Persona Ficticia, fixture@example.test</p>
+    <h3>1.12.1. Resultados de aprendizaje</h3><p>Explicar un tema de prueba.</p>
+    <h3>1.13. Contenidos del programa</h3><p>Tema de prueba con evidencia.</p>
+    </div></body></html>`;
+}
+
+beforeAll(async () => {
+  filesRoot = await mkdtemp(join(tmpdir(), "ea-origin-guides-it-"));
+  await sql().query(
+    `INSERT INTO institutions.institution
+    (id, code, name, country, website, source_url, source_quote)
+    VALUES ($1, 'ORIGIN-BATCH-FIXTURE', 'Institución de prueba', 'España', 'https://www.uam.es', 'https://example.test', 'Ficha ficticia')`,
+    [institutionId],
+  );
+});
+
+afterAll(async () => {
+  await sql().query("DELETE FROM institutions.institution WHERE id = $1", [
+    institutionId,
+  ]);
+  await closeSql();
+  await closeJobs();
+  await closeDb();
+  await rm(filesRoot, { recursive: true, force: true });
+});
+
+it("imports bounded pages, excludes concurrent sessions and resumes extraction without redownloading", async () => {
+  const unrelated = await registerSource({
+    institutionId,
+    url: guideUrlFor(outsidePlan),
+    kind: "html",
+    connector: UAM_CONNECTOR_ID,
+    legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
+  });
+  const ordinaryJob = await enqueue(sourceFetchJob, { sourceId: unrelated.id });
+  if (!ordinaryJob.enqueued)
+    throw new Error("Ordinary fixture job was not queued");
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const posted: string[] = [];
+  const deps: ConnectorFetchOptions = {
+    files: localFileStore(filesRoot),
+    rateLimiter: new HostRateLimiter({ sleep: async () => {} }),
+    robotsCache: new RobotsCache(),
+    lookupAddresses: async () => ["1.1.1.1"],
+    fetchFn: async (target, init) => {
+      const url = new URL(String(target));
+      if (url.pathname === "/robots.txt")
+        return new Response("User-agent: *\nAllow: /\n");
+      const code = new URLSearchParams(String(init?.body)).get(
+        "_codAsignatura",
+      );
+      if (code !== "909001" && code !== "909002")
+        throw new Error("Unexpected request for fixture");
+      posted.push(code);
+      if (code === "909001") {
+        entered.resolve();
+        await release.promise;
+      }
+      return new Response(fakeGuide(code), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    },
+  };
+  const running = executeOriginGuideBatch(input, options, deps);
+  try {
+    await Promise.race([
+      entered.promise,
+      running.then(() => {
+        throw new Error("Capture did not reach fixture");
+      }),
+    ]);
+    await expect(
+      executeOriginGuideBatch(input, { ...options, command: "enqueue" }, deps),
+    ).rejects.toBeInstanceOf(OriginGuideBatchBusyError);
+  } finally {
+    release.resolve();
+  }
+  const first = await running;
+  expect(first).toMatchObject({
+    nextCursor: `${digest}:1`,
+    counts: { enqueuedFetch: 1 },
+    drain: { completed: 1, failed: 0 },
+  });
+  expect(posted).toEqual(["909001"]);
+  expect((await getJobInfo(sourceFetchJob, ordinaryJob.jobId))?.status).toBe(
+    "queued",
+  );
+  await sql().query("DELETE FROM jobs.job WHERE id = $1", [ordinaryJob.jobId]);
+
+  // Simulate termination after committing the original and before enqueuing extraction.
+  await sql().query(
+    `DELETE FROM jobs.job WHERE name = 'sources.extract' AND data->>'captureId' IN (
+    SELECT c.id::text FROM sources.capture c JOIN sources.source s ON s.id = c.source_id
+    WHERE s.url = $1)`,
+    [guideUrlFor(firstPlan)],
+  );
+  const restored = await executeOriginGuideBatch(input, options, deps);
+  expect(restored).toMatchObject({
+    counts: { enqueuedExtract: 1, enqueuedFetch: 0 },
+    drain: { completed: 1, failed: 0 },
+  });
+  expect(posted).toEqual(["909001"]);
+
+  const stopped = await executeOriginGuideBatch(
+    input,
+    { ...options, cursor: `${digest}:1`, signal: AbortSignal.abort() },
+    deps,
+  );
+  expect(stopped).toMatchObject({
+    budgetExhausted: true,
+    nextCursor: `${digest}:1`,
+    counts: { enqueuedFetch: 0 },
+  });
+  const last = await executeOriginGuideBatch(
+    input,
+    { ...options, cursor: `${digest}:1`, maxJobs: 2 },
+    deps,
+  );
+  expect(last).toMatchObject({
+    nextCursor: null,
+    drain: { completed: 2, failed: 0 },
+  });
+  const repeated = await executeOriginGuideBatch(
+    input,
+    { ...options, limit: 2, maxJobs: 4 },
+    deps,
+  );
+  expect(repeated).toMatchObject({
+    counts: { alreadyCapturedAndExtracted: 2 },
+    drain: { completed: 0, failed: 0 },
+  });
+  expect(posted).toEqual(["909001", "909002"]);
+
+  const persisted = await sql().query(
+    `SELECT c.id, c.normalized_text_sha256, e.extracted_fields
+    FROM sources.source s JOIN sources.capture c ON c.source_id = s.id
+    JOIN sources.extraction e ON e.capture_id = c.id WHERE s.url = ANY($1)
+    ORDER BY e.extracted_fields->>'code'`,
+    [[guideUrlFor(firstPlan), guideUrlFor(secondPlan)]],
+  );
+  expect(persisted.rows).toHaveLength(2);
+  expect(persisted.rows.map((row) => row.extracted_fields.code)).toEqual([
+    "909001",
+    "909002",
+  ]);
+  expect(
+    persisted.rows.every((row) =>
+      /^[a-f0-9]{64}$/.test(row.normalized_text_sha256),
+    ),
+  ).toBe(true);
+  const reviewed = await listReviewQueue(undefined, undefined, [
+    guideUrlFor(firstPlan),
+    guideUrlFor(secondPlan),
+  ]);
+  expect(reviewed.map((row) => row.id).sort()).toEqual(
+    persisted.rows.map((row) => row.id).sort(),
+  );
+  expect(
+    reviewed.every(
+      (row) => row.decision === null || row.decision === "in_review",
+    ),
+  ).toBe(true);
+  const evidence = await sql().query(
+    `SELECT text FROM sources.fragment f JOIN sources.extraction e ON e.id = f.extraction_id
+    WHERE e.capture_id = ANY($1)`,
+    [persisted.rows.map((row) => row.id)],
+  );
+  expect(JSON.stringify(evidence.rows)).not.toMatch(
+    /fixture@example\.test|Persona Ficticia/i,
+  );
+});
+
+it("shares request start cadence across independent limiter instances using PostgreSQL", async () => {
+  const host = "origin-fixture.example.test";
+  const intervals = new Map([[host, 30]]);
+  const timestamps: number[] = [];
+  const capture = async () => {
+    timestamps.push(performance.now());
+    await sleep(20);
+  };
+  await Promise.all([
+    new PostgresHostRateLimiter(intervals).request(host, 15, capture),
+    new PostgresHostRateLimiter(intervals).request(host, 15, capture),
+  ]);
+  expect(timestamps).toHaveLength(2);
+  expect((timestamps[1] ?? 0) - (timestamps[0] ?? 0)).toBeGreaterThanOrEqual(
+    45,
+  );
+});
+
+it("cancels a request in flight when the budget expires and retries the same page", async () => {
+  const pending = {
+    digest,
+    manifest: parseOriginGuideManifest({ version: 1, plans: [outsidePlan] }),
+  };
+  let interrupted = false;
+  const deps: ConnectorFetchOptions = {
+    files: localFileStore(filesRoot),
+    rateLimiter: new HostRateLimiter({ sleep: async () => {} }),
+    robotsCache: new RobotsCache(),
+    lookupAddresses: async () => ["1.1.1.1"],
+    fetchFn: async (target, init) => {
+      if (new URL(String(target)).pathname === "/robots.txt")
+        return new Response("User-agent: *\nAllow: /\n");
+      if (interrupted)
+        return new Response(fakeGuide("909003"), {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      try {
+        await sleep(10_000, undefined, { signal: init?.signal ?? undefined });
+        throw new Error("Request outlived its budget");
+      } finally {
+        interrupted = init?.signal?.aborted === true;
+      }
+    },
+  };
+  expect(
+    await executeOriginGuideBatch(
+      pending,
+      { ...options, budgetSeconds: 2 },
+      deps,
+    ),
+  ).toMatchObject({ budgetExhausted: true });
+  expect(interrupted).toBe(true);
+  expect(
+    await executeOriginGuideBatch(
+      pending,
+      { ...options, maxJobs: 2, retryFailed: true },
+      deps,
+    ),
+  ).toMatchObject({
+    counts: { enqueuedFetch: 1 },
+    drain: { completed: 2, failed: 0 },
+    budgetExhausted: false,
+  });
+});

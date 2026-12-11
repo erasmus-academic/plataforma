@@ -5,6 +5,7 @@ export default defineConfig({
     main: "src/main.ts",
     "uam-pilot-batch": "src/commands/uam-pilot-batch.ts",
     "urjc-pilot-batch": "src/commands/urjc-pilot-batch.ts",
+    "origin-guide-batch": "src/commands/origin-guide-batch.ts",
   },
   format: ["esm"],
   platform: "node",
@@ -12,8 +13,8 @@ export default defineConfig({
   outDir: "dist",
   clean: true,
   splitting: false,
-  // Workspace packages ship TypeScript sources, so they must be bundled.
-  noExternal: [/^@ea\//],
+  // The runtime image ships these bundles without node_modules.
+  noExternal: [/^@ea\//, "zod"],
   // Bundled CommonJS dependencies (pg) call require() for Node built-ins,
   // which an ES module does not define: provide it.
   banner: {

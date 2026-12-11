@@ -198,12 +198,14 @@ export type EnqueueResult =
 export async function enqueue<P extends JobPayload>(
   job: JobDefinition<P>,
   payload: P,
+  options: { priority?: number } = {},
 ): Promise<EnqueueResult> {
   const data = job.schema.parse(payload);
   assertIdOnlyPayload(data);
   const instance = await getBoss();
   await ensureQueue(instance, job as JobDefinition<JobPayload>);
   const jobId = await instance.send(job.name, data, {
+    ...(options.priority === undefined ? {} : { priority: options.priority }),
     singletonKey: idempotencyKeyFor(job.name, data),
   });
   return jobId
@@ -241,6 +243,8 @@ export type DrainResult = { completed: number; failed: number };
 export type DrainOptions = {
   /** Stops after this many attempts, even if work remains. */
   maxJobs?: number;
+  /** Restricts a scoped drain to jobs enqueued with this exact priority. */
+  priority?: number;
   /** Lets a shutdown stop the loop between jobs. */
   signal?: AbortSignal;
   onJobDone?: (event: {
@@ -262,7 +266,7 @@ export async function drain(
   handlers: readonly JobHandler[],
   options: DrainOptions = {},
 ): Promise<DrainResult> {
-  const { maxJobs = 1000, signal, onJobDone } = options;
+  const { maxJobs = 1000, priority, signal, onJobDone } = options;
   const instance = await getBoss();
   for (const handler of handlers) await ensureQueue(instance, handler.job);
 
@@ -274,6 +278,8 @@ export async function drain(
       if (signal?.aborted) return result;
       const [fetched] = await instance.fetch<JobPayload>(handler.job.name, {
         batchSize: 1,
+        minPriority: priority,
+        maxPriority: priority,
       });
       if (!fetched) continue;
       foundWork = true;

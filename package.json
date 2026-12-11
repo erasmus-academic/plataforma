@@ -31,6 +31,7 @@
     "jobs:value-indicators": "pnpm --filter @ea/worker run jobs:value-indicators",
     "sources:uam-batch": "pnpm --filter @ea/worker run sources:uam-batch",
     "sources:urjc-batch": "pnpm --filter @ea/worker run sources:urjc-batch",
+    "sources:origin-batch": "pnpm --filter @ea/worker run sources:origin-batch",
     "eval:engine": "pnpm --filter @ea/worker run eval:engine",
     "seed:demo": "pnpm --filter @ea/worker run seed:demo"
   },
