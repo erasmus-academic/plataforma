@@ -1,0 +1,267 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { buildUrjcGuideUrl } from "./urjc.ts";
+import {
+  buildUrjcInventoryListing,
+  buildUrjcSharedGuideManifest,
+  parseUrjcDegreeDetail,
+  parseUrjcDegreeDirectory,
+  parseUrjcPortalPlans,
+  reconcileUrjcPlans,
+  type UrjcPlanCandidate,
+} from "./urjc-inventory.ts";
+
+const academicYear = "2026-27";
+const degree = parseUrjcDegreeDirectory(
+  `
+  <div class="itemFullText">
+    <div class="accordion-body" id="ciencias">
+      <h2>Ciencias</h2><ul>
+        <li><a href="/estudios/grado/111-ciencia-ficticia">Ciencia ficticia</a></li>
+        <li><a href="https://adscrito.test/grado">Grado adscrito ficticio</a></li>
+      </ul>
+    </div>
+    <a href="/images/oferta.pdf">Consulta nuestra oferta académica 2026/2027</a>
+  </div>
+`,
+  "degree",
+);
+const doubleDegree = parseUrjcDegreeDirectory(
+  `
+  <div class="itemFullText">
+    <div class="accordion-body" id="ciencias">
+      <h2>Ciencias</h2><ul><li><a href="/estudios/doble-grado/210-doble-ficticio">Ciencia ficticia + Otra</a></li></ul>
+    </div>
+  </div>
+`,
+  "double_degree",
+);
+const degreeUrl = "https://www.urjc.es/estudios/grado/111-ciencia-ficticia";
+const doubleUrl = "https://www.urjc.es/estudios/doble-grado/210-doble-ficticio";
+const detail = parseUrjcDegreeDetail(
+  `
+  <div class="itemFullText">
+    <p>Centro responsable: Facultad Ficticia<br>Campus de impartición: Campus Ficticio<br>Idioma: Inglés<br>Coordinador: Docente Ficticio</p>
+    <div id="itinerario" class="accordion-body">
+      <iframe src="https://servicios.urjc.es/listadoprofesorado/itinerario-formativo/ciencia-ficticia/presencial/2200"></iframe>
+      <iframe src="https://externo.test/listadoprofesorado/itinerario-formativo/otra/presencial/9999"></iframe>
+    </div>
+  </div>
+`,
+  degreeUrl,
+);
+const doubleDetail = parseUrjcDegreeDetail(
+  `
+  <div class="itemFullText">
+    <iframe src="https://servicios.urjc.es/listadoprofesorado/itinerario-formativo/doble-ficticio/presencial/2400"></iframe>
+    <a href="https://externo.test/guia">Guías Docentes</a>
+  </div>
+`,
+  doubleUrl,
+);
+const portalHtml = `
+  <select id="txtCursoAcademico"><option selected value="2026-27">2026-27</option></select>
+  <select id="txtTitulacion">
+    <option value="2200">GRADO EN CIENCIA FICTICIA</option>
+    <option value="2201">GRADO EN CIENCIA FICTICIA (INGLÉS)</option>
+    <option value="2202">GRADO EN CIENCIA FICTICIA (Extinguido)</option>
+    <option value="2203">GRADO EN OTRO ESTUDIO</option>
+    <option value="6800">MÁSTER EN CIENCIA FICTICIA</option>
+  </select>
+`;
+const portal = parseUrjcPortalPlans(portalHtml, academicYear);
+const details = new Map([
+  [degreeUrl, detail],
+  [doubleUrl, doubleDetail],
+]);
+const census = reconcileUrjcPlans(
+  [...degree.entries, ...doubleDegree.entries],
+  details,
+  portal,
+);
+
+function listing(
+  candidate: UrjcPlanCandidate,
+  finalized: boolean,
+  title = "Materia ficticia",
+) {
+  const { planCode } = candidate;
+  const code = "2200010";
+  return buildUrjcInventoryListing(candidate, academicYear, {
+    outcome: "ok",
+    totalListed: 1,
+    finalizedCount: finalized ? 1 : 0,
+    guides: [
+      {
+        academicYear,
+        planCode,
+        code,
+        title,
+        finalized,
+        status: finalized ? "Finalizada" : "Desconocido",
+        guideUrl: buildUrjcGuideUrl({
+          planCode,
+          academicYear,
+          subjectCode: code,
+        }),
+      },
+    ],
+  });
+}
+
+describe("URJC origin inventory", () => {
+  it("preserves official degree and double-degree evidence, modality, and portal variants without staff", () => {
+    expect(
+      degree.entries.map(({ type, external }) => [type, external]),
+    ).toEqual([
+      ["degree", false],
+      ["degree", true],
+    ]);
+    expect(degree.offer[0]?.quote).toContain("2026/2027");
+    expect(detail.academicQuotes.map(({ quote }) => quote)).toEqual([
+      "Centro responsable: Facultad Ficticia",
+      "Campus de impartición: Campus Ficticio",
+      "Idioma: Inglés",
+    ]);
+    expect(detail.plans).toHaveLength(1);
+    expect(detail.plans[0]).toMatchObject({
+      code: "2200",
+      variant: "presencial",
+      evidence: { url: `${degreeUrl}#itinerario` },
+    });
+    expect(doubleDetail.guideLinks).toEqual([
+      { url: "https://externo.test/guia", quote: "Guías Docentes" },
+    ]);
+    expect(
+      census.candidates.map(({ planCode, relation }) => [planCode, relation]),
+    ).toEqual([
+      ["2200", "official_itinerary"],
+      ["2400", "official_itinerary"],
+      ["2201", "portal_variant"],
+    ]);
+    expect(census.incidents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: "portal externo pendiente de evaluación",
+        }),
+        expect.objectContaining({
+          planCode: "2202",
+          reason: "Extinguido en FU-01",
+        }),
+        expect.objectContaining({
+          planCode: "2203",
+          reason: "plan del portal sin cruce inequívoco",
+        }),
+      ]),
+    );
+    expect(() => parseUrjcPortalPlans(portalHtml, "2025-26")).toThrow("year");
+  });
+
+  it("shares only a uniquely identified published URL with the double degree", () => {
+    const [ordinary, combined, variant] = census.candidates;
+    if (!ordinary || !combined || !variant)
+      throw new Error("Synthetic plans missing");
+    const single = listing(ordinary, true);
+    const pair = listing(combined, false);
+    const double = new Map([[combined.planCode, pair.subjects]]);
+    const unique = buildUrjcSharedGuideManifest(
+      [single.listing, pair.listing],
+      double,
+    );
+    expect(unique.plans[1]?.guides).toEqual(single.listing.guides);
+    expect(unique.plans[1]?.incidents).toEqual([]);
+    expect(unique.shared).toMatchObject([
+      {
+        planCode: "2400",
+        code: "2200010",
+        guideUrls: [single.listing.guides[0]?.guideUrl],
+      },
+    ]);
+
+    const anotherEdition = listing(variant, true);
+    const ambiguous = buildUrjcSharedGuideManifest(
+      [single.listing, pair.listing, anotherEdition.listing],
+      double,
+    );
+    expect(ambiguous.plans[1]?.guides).toEqual([]);
+    expect(ambiguous.plans[1]?.incidents).toMatchObject([
+      { code: "2200010", reason: "Desconocido" },
+      {
+        code: "2200010",
+        reason: "varias guías Finalizada comparten el código y título",
+      },
+    ]);
+    expect(ambiguous.shared[0]?.guideUrls).toHaveLength(2);
+
+    const differentTitle = listing(combined, false, "Otra materia ficticia");
+    const mismatch = buildUrjcSharedGuideManifest(
+      [single.listing, differentTitle.listing],
+      new Map([[combined.planCode, differentTitle.subjects]]),
+    );
+    expect(mismatch.shared).toEqual([]);
+    expect(mismatch.plans[1]?.incidents).toHaveLength(1);
+  });
+
+  it("rebuilds the manifest offline from a clean synthetic checkpoint", () => {
+    const root = mkdtempSync(join(tmpdir(), "urjc-inventory-"));
+    try {
+      const save = (path: string, value: unknown) =>
+        writeFileSync(join(root, path), JSON.stringify(value), { mode: 0o600 });
+      mkdirSync(join(root, "details"), { mode: 0o700 });
+      mkdirSync(join(root, "listings"), { mode: 0o700 });
+      save("degree.json", degree);
+      save("double_degree.json", doubleDegree);
+      save("portal-plans.json", { plans: portal });
+      for (const [url, parsed] of details) {
+        const key = createHash("sha256").update(url).digest("hex");
+        save(`details/${key}.json`, { detail: parsed });
+      }
+      for (const candidate of census.candidates.slice(0, 2)) {
+        save(`listings/${candidate.planCode}.json`, {
+          ...listing(candidate, candidate.planCode === "2200"),
+          outcome: "ok",
+        });
+      }
+      const command = fileURLToPath(
+        new URL("./urjc-inventory-command.ts", import.meta.url),
+      );
+      const args = [
+        "--experimental-transform-types",
+        command,
+        "--output-dir",
+        root,
+        "--offline",
+      ];
+      const exec = () =>
+        execFileSync(process.execPath, args, {
+          encoding: "utf8",
+          env: { ...process.env, NODE_NO_WARNINGS: "1" },
+        });
+      expect(JSON.parse(exec())).toMatchObject({
+        entries: 3,
+        details: 2,
+        candidates: 3,
+        plans: 2,
+        shared: 1,
+      });
+      const first = readFileSync(join(root, "manifest.json"), "utf8");
+      exec();
+      expect(readFileSync(join(root, "manifest.json"), "utf8")).toBe(first);
+      const { plans } = JSON.parse(first);
+      expect(plans[1].guides[0].guideUrl).toBe(plans[0].guides[0].guideUrl);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
