@@ -17,9 +17,10 @@ import {
   UAM_CONNECTOR_ID,
   UAM_EPS_OFFER_CONNECTOR_ID,
 } from "@ea/sources";
-import { handlers } from "./handlers.ts";
+import { createHandlers } from "./handlers.ts";
 import { log } from "./log.ts";
 import { parseWorkerArgs } from "./options.ts";
+import { originHostRateLimiter } from "./origin-host-cadence.ts";
 import { createShutdownHandler } from "./shutdown.ts";
 import {
   parseSourceSyncTargets,
@@ -32,6 +33,9 @@ const WATCH_INTERVAL_MS = 5_000;
 
 const reporter = await createErrorReporter(process.env.SENTRY_DSN, "worker");
 const stopping = new AbortController();
+const handlers = createHandlers({
+  sourceFetch: { rateLimiter: originHostRateLimiter },
+});
 
 const jobHandlers = reporter
   ? handlers.map((handler) => ({
@@ -126,7 +130,10 @@ async function run(): Promise<void> {
       }
       for (const target of targets) {
         try {
-          const synced = await syncConfiguredSourceTargets([target], { log });
+          const synced = await syncConfiguredSourceTargets([target], {
+            log,
+            rateLimiter: originHostRateLimiter,
+          });
           syncedSourceTargets.push(...synced);
         } catch (error) {
           reporter?.capture(error);
