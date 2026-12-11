@@ -3,6 +3,7 @@ import { isBarePiiLabel, isInlinePiiLine, normalizePiiLabel } from "./pii.ts";
 import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
+  GuardedHtmlSelector,
   KeyValuePair,
   StructuredDocument,
   StructuredSection,
@@ -63,7 +64,7 @@ export type SelectorMatch = {
 
 export type ParsedHtmlResult = {
   document: StructuredDocument;
-  querySelectorAll: (selector: string) => SelectorMatch[];
+  querySelectorAll: (selector: string | GuardedHtmlSelector) => SelectorMatch[];
 };
 
 function normalizeEncodingLabel(
@@ -284,13 +285,13 @@ function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
   return dropped;
 }
 
-function buildElementSelector(el: HTMLElement): string {
+function buildElementSelector(el: HTMLElement, useIds = true): string {
   const parts: string[] = [];
   let current: HTMLElement | null = el;
   while (current?.tagName) {
     const tag = current.tagName.toLowerCase();
     const id = current.getAttribute("id")?.trim();
-    if (id) {
+    if (useIds && id) {
       parts.unshift(`${tag}#${id}`);
       break;
     }
@@ -598,6 +599,22 @@ export function parseHtmlDocument(
       },
       querySelectorAll: () => [],
     };
+  }
+
+  // Redacting a heading can make unrelated blocks appear adjacent. Preserve
+  // the original anchors, never the text, and require the node to survive.
+  const anchors = new Map<GuardedHtmlSelector, WeakMap<HTMLElement, string>>();
+  for (const rule of Object.values(profile.fields).flat()) {
+    const selector = rule?.selector;
+    if (!selector || typeof selector === "string") continue;
+    const original = new WeakMap<HTMLElement, string>();
+    for (const node of scopedRoot.querySelectorAll(selector.css)) {
+      if (selector.accepts(node)) {
+        // Original IDs can themselves contain personal data.
+        original.set(node, buildElementSelector(node, false));
+      }
+    }
+    anchors.set(selector, original);
   }
 
   // Strip technical non-PII noise selectors.
@@ -950,9 +967,22 @@ export function parseHtmlDocument(
       droppedPiiTableColumnsCount,
       droppedPiiInlineZonesCount,
     },
-    querySelectorAll: (selector: string): SelectorMatch[] => {
+    querySelectorAll: (
+      selector: string | GuardedHtmlSelector,
+    ): SelectorMatch[] => {
       const matches: SelectorMatch[] = [];
-      for (const node of scopedRoot.querySelectorAll(selector)) {
+      const css = typeof selector === "string" ? selector : selector.css;
+      for (const node of scopedRoot.querySelectorAll(css)) {
+        const anchor =
+          typeof selector === "string"
+            ? buildElementSelector(node)
+            : anchors.get(selector)?.get(node);
+        if (
+          !anchor ||
+          (typeof selector !== "string" && !selector.accepts(node))
+        ) {
+          continue;
+        }
         const lines = extractInlineLinesFromElement(
           node,
           profile.excludeLinePatterns,
@@ -961,7 +991,7 @@ export function parseHtmlDocument(
         if (!text) continue;
         matches.push({
           text,
-          selector: buildElementSelector(node),
+          selector: anchor,
           section: null,
         });
       }

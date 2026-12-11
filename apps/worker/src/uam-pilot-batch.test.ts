@@ -398,6 +398,19 @@ describe("uam-pilot-batch guards and planners", () => {
         refresh: false,
       }).action,
     ).toBe("already_captured_and_extracted");
+    if (!ready.extraction) throw new Error("Missing synthetic extraction");
+    expect(
+      planGuideAction(
+        {
+          ...ready,
+          extraction: {
+            ...ready.extraction,
+            extractorVersion: "rules@1.0.0+uam-sigma-html@1.3.0",
+          },
+        },
+        { retryFailed: false, retryUnavailable: false, refresh: false },
+      ).action,
+    ).toBe("enqueue_extract");
     expect(
       planGuideAction(ready, {
         retryFailed: false,

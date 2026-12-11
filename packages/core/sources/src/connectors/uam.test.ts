@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { parse } from "node-html-parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { extractDocument } from "../extraction/extractor.ts";
 import { computeFingerprints } from "../normalizer.ts";
@@ -488,6 +489,74 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     expect(fp1.fileSha256).not.toBe(fp2.fileSha256);
     expect(fp1.normalizedTextSha256).toBe(fp2.normalizedTextSha256);
     expect(fp1.normalizerVersion).toBe(UAM_NORMALIZER_VERSION);
+  });
+
+  describe("SIGMA unit lists inside the contents paragraph", () => {
+    const unit =
+      "<h3>UNIDAD 1: Grafos</h3><ul><li>Árboles y <em>ciclos</em>.</li></ul>";
+    const section = "<h3><strong>1.13. Contenidos del programa</strong></h3>";
+    const extract = async (body: string) => {
+      const html = `<html><body>
+        <div id="pillen">${section}<p>${unit.replace("Grafos", "English")}</p></div>
+        <div id="pilles"><h2>12345 - Curso sintético</h2>
+          <div><h3>1.6. Número de créditos ECTS</h3><p>6.0</p></div>
+          <div><h3>1.11. Coordinador/a</h3><p>Dato reservado</p></div>
+          <div>${body}</div>
+          <div><h3>1.14. Referencias</h3><p>${unit.replace("Grafos", "Bibliografía")}</p></div>
+        </div></body></html>`;
+      const output = await extractDocument(
+        { bytes: Buffer.from(html, "latin1") },
+        uamExtractionProfile,
+      );
+      return { html, output };
+    };
+
+    it("cites the complete paragraph, without following units in another section", async () => {
+      const { html, output } = await extract(
+        `${section}<p>${unit}<h3>UNIDAD 2: Caminos</h3><ul><li>Pesos.</li><li>Costes.</li></ul></p>`,
+      );
+      const text =
+        "UNIDAD 1: Grafos\nÁrboles y ciclos.\nUNIDAD 2: Caminos\nPesos.\nCostes.";
+      expect(output.fields.contents).toBe(text);
+      const fragments = output.fragments.filter((f) => f.field === "contents");
+      expect(fragments).toHaveLength(1);
+      const locator = fragments[0]?.locator;
+      expect(fragments[0]?.text).toBe(text);
+      expect(locator).toMatchObject({ startOffset: 0, endOffset: text.length });
+      const node = parse(html).querySelector(locator?.selector ?? "missing");
+      expect(node?.tagName).toBe("P");
+      expect(node?.text).toBe(text.replaceAll("\n", ""));
+      expect(JSON.stringify(output)).not.toMatch(/English|reservado/);
+      expect(JSON.stringify(output.fragments)).not.toContain("Bibliografía");
+      expect(
+        output.document.sections.some((s) => s.heading === "1.14. Referencias"),
+      ).toBe(true);
+    });
+
+    it.each([
+      `<h3>1.12. Objetivos</h3><p>${unit}</p>`,
+      `${section}<p lang="en">${unit}</p>`,
+      `${section}<h3>1.14. Referencias</h3><p>${unit}</p>`,
+      `${section}<h3>1.11. Coordinador/a</h3><p>${unit}</p>`,
+      `${section}<p><h3>Excepciones</h3><ul><li>Otros casos</li></ul></p>`,
+      `${section}<p>${unit}<h3>1.14. Referencias</h3><ul><li>Otro</li></ul></p>`,
+      `${section}<p>${unit}<h3>Profesorado</h3><ul><li>Dato reservado</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3></p>`,
+      `${section}<div class="coordinador">Dato reservado</div><p>${unit}</p>`,
+      `${section}<p>${unit}<h3>UNIDAD 2: Otro</h3><ul><li>1.14. Bibliografía</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li><h3>Excepciones</h3>Otra sección</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li>Dato <a href="/paginas-blancas">reservado</a></li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li>Dato contacto@example.test</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li lang="en">English</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li>java.lang.RuntimeException: fallo</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li>&mdash;</li></ul></p>`,
+      `${section}<p><h3>UNIDAD 1: Grafos</h3><ul><li>Profesor: Dato reservado</li></ul></p>`,
+    ])("abstains outside an unambiguous unit list (%#)", async (body) => {
+      const { output } = await extract(body);
+      expect(output.fields.contents).toBeNull();
+      expect(output.qualityReport.reasons).toContain("missing:contents");
+      expect(output.fragments.some((f) => f.field === "contents")).toBe(false);
+    });
   });
 
   it("extracts and normalizes live-shaped UAM SIGMA Bootstrap #pilles/#accordiones guides strictly from the Spanish tab (FU-02)", async () => {
