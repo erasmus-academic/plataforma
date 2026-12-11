@@ -319,6 +319,22 @@ pnpm test:integration \
 
 El ensayo cubre reanudar el inventario UAM desde un checkpoint, reconstruir dos veces el mismo manifiesto URJC, importar por páginas, recuperar una captura interrumpida antes de extraerla y cotejar la cobertura persistida. La segunda ejecución permite comprobar la ausencia de descargas y capturas duplicadas.
 
+## Comprobación de destinos de la EPS de la UAM (I1-11)
+
+Antes de contrastar una guía con la [oferta de movilidad de la EPS](https://www.uam.es/eps/internacional/salientes-erasmus), comprueba el curso de la hoja de FU-11 y conserva la fila, la titulación, el código Erasmus y el centro. Un mismo código puede aparecer en varias hojas con facultades distintas. El número de filas tampoco equivale al número de universidades ni acredita que sus plazas sean acumulables.
+
+| Fuente | Unidad de captura | Comprobación antes de usarla |
+| --- | --- | --- |
+| [Brno FIT](https://www.fit.vut.cz/study/courses/.en?year=2027&type=Bc&eng=1) · FU-03 | Una URL por ficha | En el listado de grado en inglés de 2027/28 hay tres códigos con dos URL cada uno. Conserva ambas hasta comparar sus ediciones. La celda de centro del convenio está vacía en `GCID!C33`. |
+| [Bergen](https://www.uib.no/en/studies/courses?subject=2) · FU-05 | Ficha y semestre cuando conste | El índice temático solo identifica candidatas. Conserva el curso sin determinar si falta evidencia de semestre. Una respuesta 200 sin descripción requiere revisión. |
+| [Pázmány ITK](https://itk.ppke.hu/en/courses-in-english) · FU-06 | Un PDF por catálogo | Cuenta las fichas privadas por extracción y código. Verifica sus citas por página. No crees una captura por asignatura ni publiques el catálogo. La edición 2026/27 no acredita docencia en 2027/28. |
+| [AGH](https://sylabusy.agh.edu.pl/en/1/2/22/1/4/63/147) · FU-07 | Una URL por documento del plan | Distingue el ciclo de la cohorte del semestre de docencia. La lengua de una optativa se comprueba en su ficha, incluso si el grupo exige elegir una en inglés. |
+| [Milán](https://onlineservices.polimi.it/manifesti/manifesti/controller/ManifestoPublic.do?evn_default=EVENTO&aa=2026&k_cf=225&k_corso_la=358&lang=EN&tipoCorso=ALL_TIPO_CORSO&semestre=ALL_SEMESTRI) · FU-09 | Una ficha detallada por clase | El mismo código puede tener varias clases. Conserva los CFU exactos. El parámetro `lang=EN` corresponde a la interfaz. Comprueba programa y campus antes de vincular a `GII` o `GITT`. |
+
+Para repetir la comprobación, sigue las [condiciones de cada fuente](../docs/DECISIONES.md) y la receta de Bergen de abajo. Usa un único lector por servidor entre descubrimiento, captura y reintentos. Para cada URL coteja el emisor y el conector en `listSourceSummaries` antes de encolar. Si ya hay una captura descargada sin extracción, encola solo `sources.extract` para su identificador. Ante una reserva o bloqueo interrumpe el acceso y registra la incidencia.
+
+Comprueba la huella de cada original disponible, la extracción vigente y sus fragmentos, y coteja el identificador de captura con `listReviewQueue` en la misma base de datos. Separa las fichas con dudas de código, idioma, vigencia o privacidad. La revisión académica en pruebas sigue requiriendo sesión de equipo con 2FA. Aplica la retención D18 también a los almacenes locales.
+
 ## Primer conjunto de destino University of Bergen (`N BERGEN01`, I1-11 · FU-05)
 
 El enlace con la oferta piloto aprobada de la UAM EPS (`FU-11`, hoja `GCID` 2027/28, fila `26`) corresponde a `N BERGEN01` · `University of Bergen` · `Department of Informatics` (`2` plazas de grado, `10` meses). Las guías públicas de `www.uib.no/en/studies/courses` disponibles a 10/12/2026 corresponden al curso `2026-27` (`2026H` otoño 2026 y `2027V` primavera 2027); `2027H` (inicio 2027/28) devuelve en `www.uib.no` el aviso oficial *«No course description available»*. No se extrapola ninguna guía `2026-27` como `2027-28`, ni se presupone reconocimiento ni elegibilidad de asignaturas de máster para grado.
