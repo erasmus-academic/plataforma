@@ -93,7 +93,7 @@ afterAll(async () => {
 
 describe("student academic context and UserResource authorization through real route handlers (I2-08)", () => {
   it("enforces owner-only UserResource access, rejects tampered IDs, team without consent, and supports self-deletion", async () => {
-    // 1. Seed two synthetic institutions, degrees, plan/cohort and origin courses.
+    // 1. Seed two synthetic institutions, degrees, plan/cohort and a foreign origin course.
     const instA = await requireSavedId(
       saveEntry(
         "institution",
@@ -146,15 +146,6 @@ describe("student academic context and UserResource authorization through real r
         teamActor,
       ),
     );
-    const courseA1 = await resolveCourse(
-      {
-        institutionId: instA,
-        code: "CTX-101",
-        title: "Algoritmos Ficticios",
-      },
-      teamActor,
-    );
-
     const instB = await requireSavedId(
       saveEntry(
         "institution",
@@ -252,7 +243,6 @@ describe("student academic context and UserResource authorization through real r
         academicYear: "2026-27",
         period: "S1",
         languages: ["Inglés", "inglés"],
-        originCourseIds: [courseA1.id],
       }),
     );
     expect(createRes.status).toBe(201);
@@ -275,7 +265,7 @@ describe("student academic context and UserResource authorization through real r
     expect(createdBody.context.userId).toBe(studentA.userId);
     expect(createdBody.context.studyPlanId).toBe(planA);
     expect(createdBody.context.languages).toEqual(["Inglés"]);
-    expect(createdBody.context.originCourseIds).toEqual([courseA1.id]);
+    expect(createdBody.context.originCourseIds).toEqual([]);
 
     const contextIdA = createdBody.context.id;
 
@@ -442,7 +432,6 @@ describe("student academic context and UserResource authorization through real r
         academicYear: "2027-28",
         period: "anual",
         languages: ["Inglés", "Francés"],
-        originCourseIds: [courseA1.id],
       }),
       { params: Promise.resolve({ contextId: contextIdA }) },
     );
@@ -500,7 +489,7 @@ describe("student academic context and UserResource authorization through real r
     ]);
   });
 
-  it("enforces degree/plan accreditation, preserves unavailable prior selections, blocks concurrent overwrites (409), and restricts PATCH by owner (M6-13)", async () => {
+  it("applies the same accreditation on PUT and PATCH while preserving prior selections and protecting concurrent edits", async () => {
     const suffix = randomUUID().slice(0, 8);
     const guideProfile: ConnectorExtractionProfile = {
       profileId: `synthetic-ctx-patch-${suffix}`,
@@ -714,6 +703,24 @@ describe("student academic context and UserResource authorization through real r
       teamActor,
     );
 
+    const cohort1B = await requireSavedId(
+      saveEntry(
+        "planCohort",
+        null,
+        {
+          studyPlanId: plan1B,
+          academicYear: "2026-27",
+          ...source,
+        },
+        teamActor,
+      ),
+    );
+    // This course legitimately belongs to both degrees.
+    await associatePlanCourse(
+      { studyPlanId: plan2, courseId: accreditedCourse.id },
+      teamActor,
+    );
+
     const owner = await signUpVerified();
     const otherStudent = await signUpVerified();
     const teamUser = await signUpVerified();
@@ -730,24 +737,43 @@ describe("student academic context and UserResource authorization through real r
       [teamUser.userId],
     );
 
-    // Create owner's profile with studyPlanId = plan1A and one legacy unavailable course.
-    const createdRes = await putOwnRoute(
-      makeRequest("/api/estudiante/contexto", "PUT", headersOwner, {
-        institutionId: inst,
-        degreeId: deg1,
-        studyPlanId: plan1A,
-        academicYear: "2026-27",
-        period: "S1",
-        languages: ["Inglés"],
-        originCourseIds: [legacyUnavailable.id],
-      }),
-    );
+    const profile = {
+      institutionId: inst,
+      degreeId: deg1,
+      studyPlanId: plan1A,
+      academicYear: "2026-27",
+      period: "S1",
+      languages: ["Inglés"],
+    };
+    const put = (data: unknown) =>
+      putOwnRoute(
+        makeRequest("/api/estudiante/contexto", "PUT", headersOwner, data),
+      );
+
+    for (const id of [
+      otherPlanCourse.id,
+      otherDegreeCourse.id,
+      unpublishedPlanCourse.id,
+      legacyUnavailable.id,
+    ]) {
+      const badCreation = await put({ ...profile, originCourseIds: [id] });
+      expect(badCreation.status).toBe(400);
+      expect(await badCreation.json()).toEqual({ error: "reference" });
+    }
+
+    const createdRes = await put(profile);
     expect(createdRes.status).toBe(201);
     const created = (await createdRes.json()) as {
       context: { id: string; updatedAt: string };
     };
     const contextId = created.context.id;
     const initialUpdatedAt = created.context.updatedAt;
+
+    // Simulate a selection persisted before plan accreditation was required.
+    await sql().query(
+      "UPDATE mobility.student_context SET origin_course_ids = $1 WHERE id = $2",
+      [[legacyUnavailable.id], contextId],
+    );
 
     // 1. Visitor -> 401; foreign student & team -> 403 on PATCH.
     expect(
@@ -812,6 +838,14 @@ describe("student academic context and UserResource authorization through real r
       otherDegreeCourse.id,
       unpublishedPlanCourse.id,
     ]) {
+      const badEdit = await put({
+        ...profile,
+        originCourseIds: [legacyUnavailable.id, forbiddenCourseId],
+        expectedUpdatedAt: initialUpdatedAt,
+      });
+      expect(badEdit.status).toBe(400);
+      expect(await badEdit.json()).toEqual({ error: "reference" });
+
       const badRes = await patchOwnRoute(
         makeRequest("/api/estudiante/contexto", "PATCH", headersOwner, {
           originCourseIds: [legacyUnavailable.id, forbiddenCourseId],
@@ -908,17 +942,132 @@ describe("student academic context and UserResource authorization through real r
       accreditedCourse.id,
     ]);
 
+    // A degree-wide selection accepts courses in either current plan.
+    const withoutPlan = await put({
+      ...profile,
+      studyPlanId: null,
+      originCourseIds: [
+        legacyUnavailable.id,
+        accreditedCourse.id,
+        otherPlanCourse.id,
+      ],
+      expectedUpdatedAt: updatedProfile.context.updatedAt,
+    });
+    expect(withoutPlan.status).toBe(200);
+    const union = (await withoutPlan.json()).context;
+    expect(union.studyPlanId).toBeNull();
+
+    // Selecting a cohort resolves its plan before validation. Existing courses,
+    // including the one outside the new scope, survive profile edits.
+    const cohortProfile = {
+      ...profile,
+      studyPlanId: null,
+      planCohortId: cohort1B,
+    };
+    const invalidCohortAddition = await put({
+      ...cohortProfile,
+      originCourseIds: [...union.originCourseIds, otherDegreeCourse.id],
+      expectedUpdatedAt: union.updatedAt,
+    });
+    expect(invalidCohortAddition.status).toBe(400);
+    expect(await invalidCohortAddition.json()).toEqual({ error: "reference" });
+    const changedPlan = await put({
+      ...cohortProfile,
+      originCourseIds: union.originCourseIds,
+      expectedUpdatedAt: union.updatedAt,
+    });
+    expect(changedPlan.status).toBe(200);
+    const narrowed = (await changedPlan.json()).context;
+    expect(narrowed.studyPlanId).toBe(plan1B);
+    expect(narrowed.originCourseIds).toEqual(union.originCourseIds);
+
+    const changeDegree = {
+      ...profile,
+      degreeId: deg2,
+      studyPlanId: plan2,
+      originCourseIds: [...narrowed.originCourseIds, otherDegreeCourse.id],
+      expectedUpdatedAt: narrowed.updatedAt,
+    };
+    const [first, second] = await Promise.all([
+      put(changeDegree),
+      put(changeDegree),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const changed = (await (first.ok ? first : second).json()).context;
+    expect(changed.originCourseIds).toEqual(changeDegree.originCourseIds);
+
+    const nextInstitution = await requireSavedId(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `NEXT-${suffix}`,
+          name: "Universidad de cambio",
+          country: "ES",
+          website: "https://next.example.test",
+          ...source,
+        },
+        teamActor,
+      ),
+    );
+    const nextDegree = await requireSavedId(
+      saveEntry(
+        "degree",
+        null,
+        {
+          institutionId: nextInstitution,
+          name: "Grado de cambio",
+          level: "Grado",
+          ...source,
+        },
+        teamActor,
+      ),
+    );
+    const universityChange = {
+      ...profile,
+      institutionId: nextInstitution,
+      degreeId: nextDegree,
+      studyPlanId: null,
+      expectedUpdatedAt: changed.updatedAt,
+    };
+    const carryToOtherInstitution = await put({
+      ...universityChange,
+      originCourseIds: [accreditedCourse.id],
+    });
+    expect(carryToOtherInstitution.status).toBe(400);
+    expect(await carryToOtherInstitution.json()).toEqual({
+      error: "reference",
+    });
+
     // 7. Explicitly removing the unavailable course with fresh expectedUpdatedAt succeeds.
     const removeUnavailable = await patchOwnRoute(
       makeRequest("/api/estudiante/contexto", "PATCH", headersOwner, {
         originCourseIds: [accreditedCourse.id],
-        expectedUpdatedAt: updatedProfile.context.updatedAt,
+        expectedUpdatedAt: changed.updatedAt,
       }),
     );
     expect(removeUnavailable.status).toBe(200);
     const cleaned = (await removeUnavailable.json()) as {
-      context: { originCourseIds: string[] };
+      context: { originCourseIds: string[]; updatedAt: string };
     };
     expect(cleaned.context.originCourseIds).toEqual([accreditedCourse.id]);
+    const reAdd = await put({
+      degreeId: deg2,
+      institutionId: inst,
+      studyPlanId: plan2,
+      period: "S1",
+      originCourseIds: [legacyUnavailable.id, accreditedCourse.id],
+      expectedUpdatedAt: cleaned.context.updatedAt,
+    });
+    expect(reAdd.status).toBe(400);
+    expect(await reAdd.json()).toEqual({ error: "reference" });
+
+    const moved = await put({
+      ...universityChange,
+      expectedUpdatedAt: cleaned.context.updatedAt,
+      originCourseIds: [],
+    });
+    expect(moved.status).toBe(200);
+    expect((await moved.json()).context.originCourseIds).toEqual([]);
   });
 });
