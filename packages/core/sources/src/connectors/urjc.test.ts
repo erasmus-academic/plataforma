@@ -74,6 +74,110 @@ function buildFictitiousUrjcPdf(signatureTimestamp: string, hash: string) {
 }
 
 describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, FU-01)", () => {
+  const extractSyntheticGuide = ([firstPage, ...otherPages]: [
+    string[],
+    ...string[][],
+  ]) =>
+    extractDocument(
+      {
+        bytes: buildSyntheticPdf({
+          pages: [
+            [
+              "GUÍA DOCENTE",
+              "VERIFICACIÓN FICTICIA",
+              "GRADO FICTICIO",
+              "I.-Identificación de la asignatura",
+              "Código: 99000001",
+              "Créditos: 6 ECTS",
+              ...firstPage,
+            ],
+            ...otherPages,
+          ],
+        }),
+      },
+      urjcExtractionProfile,
+    );
+
+  it("removes a tutor value across pages and retains the following topic", async () => {
+    const output = await extractSyntheticGuide([
+      ["IV.-Contenidos", "Tema anterior.", "Tutor:", "Página 1 de 2"],
+      ["MARCADOR DOCENTE FICTICIO", "Tema siguiente."],
+    ]);
+
+    expect(JSON.stringify(output)).not.toContain("MARCADOR DOCENTE FICTICIO");
+    expect(output.fields.contents).toBe("Tema anterior.\n\nTema siguiente.");
+    expect(
+      output.fragments.find((fragment) => fragment.text === "Tema siguiente.")
+        ?.locator.page,
+    ).toBe(2);
+    expect(output.pii.breakdown.inlineZones).toBe(1);
+    expect(output.qualityReport.needsReview).toBe(false);
+  });
+
+  it("keeps the first academic line below a new heading after a tutor label", async () => {
+    const output = await extractSyntheticGuide([
+      ["Tutorías:"],
+      ["IV.-Contenidos", "Tema siguiente."],
+    ]);
+
+    expect(output.fields.contents).toBe("Tema siguiente.");
+  });
+
+  it("retains a conditional language citation and abstains from asserting languages", async () => {
+    const output = await extractSyntheticGuide([
+      ["Idioma: Inglés si procede", "IV.-Contenidos", "Tema ficticio."],
+    ]);
+
+    expect(output.fields.languages).toEqual([]);
+    expect(output.qualityReport.reasons).toContain(
+      "doubtful:languages:conditional_language",
+    );
+    expect(output.qualityReport.needsReview).toBe(true);
+    expect(output.fragments).toContainEqual(
+      expect.objectContaining({
+        field: "languages",
+        text: "Inglés si procede",
+      }),
+    );
+  });
+
+  it("treats a standalone No procede as missing content", async () => {
+    const output = await extractSyntheticGuide([
+      [
+        "Idioma: Español",
+        "IV.-Contenidos",
+        "No procede.",
+        "V.-Orientación",
+        "Orientación ficticia.",
+      ],
+    ]);
+
+    expect(output.fields.contents).toBeNull();
+    expect(output.fragments.some(({ field }) => field === "contents")).toBe(
+      false,
+    );
+    expect(output.qualityReport.reasons).toContain(
+      "doubtful:contents:placeholder",
+    );
+    expect(output.qualityReport.needsReview).toBe(true);
+  });
+
+  it("retains unconditional languages and academic prose containing No procede", async () => {
+    const output = await extractSyntheticGuide([
+      [
+        "Idioma: Español y Francés",
+        "IV.-Contenidos",
+        "Tema ficticio: cuándo no procede un cálculo.",
+      ],
+    ]);
+
+    expect(output.fields.languages).toEqual(["Español", "Francés"]);
+    expect(output.fields.contents).toBe(
+      "Tema ficticio: cuándo no procede un cálculo.",
+    );
+    expect(output.qualityReport.needsReview).toBe(false);
+  });
+
   it("parses URJC subject XML and mostrarGuias status HTML cleanly", () => {
     const xml = `<?xml version="1.0" encoding="ISO-8859-1"?>
       <asignaturas>

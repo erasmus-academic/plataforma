@@ -350,6 +350,7 @@ export type PilotBatchConnectorSpec = {
   sourceKind: SourceKind;
   extractorVersion: string;
   normalizerVersion: string;
+  retainedCaptureNormalizerVersions?: readonly string[];
   minIntervalSeconds: number;
   legalNoticeUrl: string;
   criticalFields: readonly string[];
@@ -814,7 +815,14 @@ export async function inspectOneGuide(
     ) {
       capIssues.push("normalized_text_hash_invalid");
     }
-    if (latestDownloaded.normalizerVersion !== spec.normalizerVersion) {
+    const storedNormalizer = latestDownloaded.normalizerVersion;
+    if (
+      storedNormalizer !== spec.normalizerVersion &&
+      !(
+        storedNormalizer &&
+        spec.retainedCaptureNormalizerVersions?.includes(storedNormalizer)
+      )
+    ) {
       capIssues.push(
         `normalizer_version_mismatch:${String(latestDownloaded.normalizerVersion)}`,
       );

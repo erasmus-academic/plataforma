@@ -491,7 +491,11 @@ export async function extractDocument(
         continue;
       }
       const langs = parseLanguagesList(combined);
-      if (isConditionalOrUnstructuredLanguage(combined, langs)) {
+      if (
+        isConditionalOrUnstructuredLanguage(combined, langs) ||
+        (profile.conditionalLanguagePattern &&
+          matchesRegex(combined, profile.conditionalLanguagePattern))
+      ) {
         doubtfulFields.push({
           field: "languages",
           reason: "conditional_language",

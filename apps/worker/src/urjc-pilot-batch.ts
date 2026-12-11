@@ -103,6 +103,7 @@ export const URJC_BATCH_SPEC: PilotBatchConnectorSpec = {
   sourceKind: "pdf",
   extractorVersion: EXPECTED_URJC_EXTRACTOR_VERSION,
   normalizerVersion: URJC_NORMALIZER_VERSION,
+  retainedCaptureNormalizerVersions: ["urjc-guias-pdf-norm@1.1.0"],
   minIntervalSeconds: URJC_MIN_INTERVAL_SECONDS,
   legalNoticeUrl: URJC_LEGAL_NOTICE_URL,
   criticalFields: urjcExtractionProfile.criticalFields ?? [
