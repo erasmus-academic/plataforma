@@ -1,0 +1,437 @@
+import { type HTMLElement, parse } from "node-html-parser";
+import { decodeHtmlBytes } from "../extraction/html-parser.ts";
+import {
+  type PoliteHttpRequestInput,
+  politeHttpRequest,
+} from "../http-polite.ts";
+import { HostRateLimiter } from "../rate-limiter.ts";
+import { RobotsCache } from "../robots.ts";
+import {
+  buildUamListingUrl,
+  parseUamListingHtml,
+  toSigmaAcademicYear,
+  UAM_CONNECTOR_ID,
+  UAM_DEFAULT_BASE_URL,
+  UAM_MIN_INTERVAL_SECONDS,
+} from "./uam.ts";
+import { collectUamAdmissions } from "./uam-admissions.ts";
+
+const DIRECTORY_URL = "https://www.uam.es/uam/todos-grados";
+const sigmaBase = new URL(UAM_DEFAULT_BASE_URL);
+const allowedHosts = [new URL(DIRECTORY_URL).hostname, sigmaBase.hostname];
+const programLabel =
+  /(?:Doble Grado en |Grado en |Programa Internacional de (?:Doble|Múltiple) Titulación |Programa Académico de ).+?(?=Idioma:|Duración:|$)/i;
+const permittedCode = /^\d{1,8}$/;
+const courseCode = /^[a-z0-9_-]{3,20}$/i;
+
+type Evidence = { url: string; quote: string };
+type Program = Evidence & {
+  directory: Evidence;
+  type: "degree" | "double" | "international" | "integrated";
+  affiliated: boolean;
+};
+type Link = Evidence & { centerCode: string; planCode: string };
+type Card = {
+  plans: Link[];
+  academicLinks: Evidence[];
+  officialTitle: string | null;
+  failure?: string;
+};
+type Guide = Pick<
+  ReturnType<typeof parseUamListingHtml>["guides"][number],
+  | "code"
+  | "title"
+  | "guideUrl"
+  | "courseYear"
+  | "credits"
+  | "period"
+  | "language"
+>;
+type Plan = {
+  connectorId: typeof UAM_CONNECTOR_ID;
+  academicYear: string;
+  centerCode: string;
+  planCode: string;
+  listingUrl: string;
+  expectedCount: number | null;
+  evidence: Evidence;
+  guides: Guide[];
+  incidents: { code: string; reason: string; evidence: Evidence }[];
+};
+export type UamInventory = {
+  version: 1;
+  academicYear: string;
+  programs: Program[];
+  cards: Record<string, Card>;
+  supplemental: Record<string, Card>;
+  plans: Plan[];
+  admissions?: Awaited<ReturnType<typeof collectUamAdmissions>>;
+};
+
+function squeeze(text: string): string {
+  return text.replace(/\s+/gu, " ").trim();
+}
+
+function academicText(text: string): string {
+  const cleaned = squeeze(text);
+  return cleaned.length <= 280 &&
+    !/@|paginas-blancas|tel[eé]fono/i.test(cleaned)
+    ? cleaned
+    : "";
+}
+
+function httpsUrl(value: string, origin: string): URL | null {
+  try {
+    const url = new URL(value, origin);
+    if (url.protocol !== "https:" || url.port || url.username || url.password)
+      return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function relatedLinks(root: HTMLElement, origin: string): Evidence[] {
+  return root.querySelectorAll("a[href], iframe[src]").flatMap((element) => {
+    const value = element.getAttribute("href") ?? element.getAttribute("src");
+    const quote = academicText(
+      element.text || element.getAttribute("title") || "",
+    );
+    const url = value && httpsUrl(value, origin);
+    return url && quote ? [{ url: url.href, quote }] : [];
+  });
+}
+
+export function parseUamDirectoryHtml(
+  html: string,
+  url = DIRECTORY_URL,
+): Program[] {
+  const programs = new Map<string, Program>();
+  const root = parse(html);
+  for (const link of relatedLinks(root.querySelector("main") ?? root, url)) {
+    const quote = programLabel.exec(link.quote)?.[0]?.trim();
+    if (
+      !quote ||
+      !/^(?:Ciencias|Artes|Ingenier[ií]a|Doble Grado en |Grado en |Programa )/i.test(
+        link.quote,
+      )
+    )
+      continue;
+    const type = /^Doble Grado/i.test(quote)
+      ? "double"
+      : /^Grado/i.test(quote)
+        ? "degree"
+        : /^Programa Internacional/i.test(quote)
+          ? "international"
+          : "integrated";
+    programs.set(link.url + quote, {
+      ...link,
+      quote,
+      type,
+      directory: { url, quote },
+      affiliated: /centro adscrito/i.test(quote),
+    });
+  }
+  return [...programs.values()];
+}
+
+export function parseUamPlanLinksHtml(html: string, url: string): Card {
+  const root = parse(html);
+  const plans = new Map<string, Link>();
+  const academicLinks: Evidence[] = [];
+  for (const link of relatedLinks(root.querySelector("main") ?? root, url)) {
+    const dest = new URL(link.url);
+    const isSigma = dest.origin === sigmaBase.origin;
+    if (
+      !isSigma &&
+      /gu[ií]as docentes|plan(?:es)? de estudio|horarios|centro adscrito/i.test(
+        link.quote,
+      )
+    ) {
+      academicLinks.push(link);
+      continue;
+    }
+    if (
+      !isSigma ||
+      !/^\/doa\/consultaPublica\/look(?:\[conpub\]|%5bconpub%5d)BuscarPubGuiaDocAs$/i.test(
+        dest.pathname,
+      ) ||
+      dest.searchParams.get("entradaPublica") !== "true" ||
+      dest.searchParams.get("idiomaPais") !== "es.ES"
+    )
+      continue;
+    const centerCode = dest.searchParams.get("_centro") ?? "";
+    const planCode = dest.searchParams.get("_planEstudio") ?? "";
+    if (!permittedCode.test(centerCode) || !permittedCode.test(planCode))
+      continue;
+    plans.set(`${centerCode}/${planCode}`, { ...link, centerCode, planCode });
+  }
+  return {
+    plans: [...plans.values()],
+    academicLinks,
+    officialTitle:
+      academicText(root.querySelector("main h1")?.text ?? "") || null,
+  };
+}
+
+function listedCodes(html: string): Map<string, number> | null {
+  const root = parse(html);
+  for (const table of root.querySelectorAll("table")) {
+    if (table.parentNode?.closest("table")) continue;
+    const rows = table
+      .querySelectorAll("tr")
+      .filter((row) => row.closest("table") === table);
+    const header = rows
+      .map((row) =>
+        row.querySelectorAll("th").filter((cell) => cell.closest("tr") === row),
+      )
+      .find((cells) => cells.length > 0);
+    const column =
+      header?.findIndex((cell) =>
+        /c[oó]digo|^cod\.?$/i.test(squeeze(cell.text)),
+      ) ?? -1;
+    if (column < 0) continue;
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const cells = row
+        .querySelectorAll("td")
+        .filter((cell) => cell.closest("tr") === row);
+      const raw = squeeze(cells[column]?.text ?? "");
+      if (courseCode.test(raw)) counts.set(raw, (counts.get(raw) ?? 0) + 1);
+    }
+    return counts;
+  }
+  return null;
+}
+
+export function parseUamPlanListing(
+  html: string,
+  input: Omit<Plan, "expectedCount" | "guides" | "incidents" | "connectorId">,
+): Plan {
+  const rows = listedCodes(html);
+  const { guides: parsed } = parseUamListingHtml(html, {
+    academicYear: input.academicYear,
+    planCode: input.planCode,
+  });
+  const plan: Plan = {
+    ...input,
+    connectorId: UAM_CONNECTOR_ID,
+    expectedCount: rows?.size ?? null,
+    guides: [],
+    incidents: [],
+  };
+  const incident = (code: string, reason: string) => {
+    plan.incidents.push({
+      code,
+      reason,
+      evidence: { url: input.listingUrl, quote: code },
+    });
+  };
+  for (const guide of parsed) {
+    const form = guide.formFields;
+    if ((rows?.get(guide.code) ?? 0) > 1) {
+      incident(guide.code, "duplicate_listing_code");
+    } else if (!form._centroDesc || !form._estudioDesc || !form._numGrupos) {
+      incident(guide.code, "no_canonical_guide");
+    } else if (
+      form._centroDesc !== input.centerCode ||
+      form._codigoPlan !== input.planCode ||
+      form._anoAcademico !== toSigmaAcademicYear(input.academicYear) ||
+      form._codAsignatura !== guide.code ||
+      form.idiomaPais !== "es.ES" ||
+      form.entradaPublica !== "true"
+    ) {
+      incident(guide.code, "scope_mismatch");
+    } else {
+      const { code, title, guideUrl, courseYear, credits, period, language } =
+        guide;
+      plan.guides.push({
+        code,
+        title,
+        guideUrl,
+        courseYear,
+        credits,
+        period,
+        language,
+      });
+    }
+  }
+  const parsedCodes = new Set(parsed.map((guide) => guide.code));
+  for (const code of rows?.keys() ?? []) {
+    if (!parsedCodes.has(code)) incident(code, "no_canonical_guide");
+  }
+  if (rows === null) {
+    plan.incidents.push({
+      code: input.planCode,
+      reason: "listing_denominator_unverified",
+      evidence: input.evidence,
+    });
+  }
+  return plan;
+}
+
+export async function collectUamInventory(input: {
+  academicYear: string;
+  existing?: UamInventory;
+  catalogOnly?: boolean;
+  admissionsUrl?: string;
+  request?: typeof politeHttpRequest;
+  persist: (state: UamInventory) => void;
+}): Promise<UamInventory> {
+  const state: UamInventory = input.existing ?? {
+    version: 1,
+    academicYear: input.academicYear,
+    programs: [],
+    cards: {},
+    supplemental: {},
+    plans: [],
+  };
+  if (state.version !== 1 || state.academicYear !== input.academicYear)
+    throw new Error("Inventory checkpoint is for another academic year");
+  const rateLimiter = new HostRateLimiter();
+  const robotsCache = new RobotsCache();
+  if (
+    input.admissionsUrl &&
+    state.admissions?.evidence.url !== input.admissionsUrl
+  ) {
+    state.admissions = await collectUamAdmissions(
+      input.admissionsUrl,
+      state.academicYear,
+      {
+        rateLimiter,
+        robotsCache,
+      },
+    );
+    input.persist(state);
+  }
+  const request = input.request ?? politeHttpRequest;
+  const fetchDocument = async (
+    url: string,
+    encoding: "utf-8" | "iso-8859-1",
+  ): Promise<{ html: string; url: string } | { failure: string }> => {
+    const fetchFn: typeof fetch = (resource, options) => {
+      const target = new URL(
+        resource instanceof Request ? resource.url : resource,
+      );
+      if (
+        target.protocol !== "https:" ||
+        !allowedHosts.includes(target.hostname)
+      ) {
+        return Promise.reject(
+          new Error("UAM inventory redirected to another source"),
+        );
+      }
+      return fetch(resource, options);
+    };
+    const options: PoliteHttpRequestInput = {
+      url,
+      rateLimiter,
+      robotsCache,
+      fetchFn,
+      minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS,
+    };
+    const response = await request(options);
+    return response.outcome === "ok"
+      ? {
+          html: decodeHtmlBytes(response.bytes, response.contentType, encoding),
+          url: response.finalUrl,
+        }
+      : { failure: response.errorCode };
+  };
+  if (state.programs.length === 0) {
+    const directory = await fetchDocument(DIRECTORY_URL, "utf-8");
+    if ("failure" in directory)
+      throw new Error("Cannot read the UAM directory");
+    state.programs = parseUamDirectoryHtml(directory.html, directory.url);
+    if (state.programs.length === 0)
+      throw new Error("UAM directory has no recognizable programs");
+    input.persist(state);
+  }
+  const readCard = async (url: string): Promise<Card> => {
+    const document = await fetchDocument(url, "utf-8");
+    return "failure" in document
+      ? {
+          plans: [],
+          academicLinks: [],
+          officialTitle: null,
+          failure: document.failure,
+        }
+      : parseUamPlanLinksHtml(document.html, document.url);
+  };
+  const sites = new Map<string, Evidence>();
+  for (const program of state.programs) {
+    if (!allowedHosts.includes(new URL(program.url).hostname)) continue;
+    if (!Object.hasOwn(state.cards, program.url)) {
+      state.cards[program.url] = await readCard(program.url);
+      input.persist(state);
+    }
+    for (const link of state.cards[program.url]?.academicLinks ?? []) {
+      if (
+        new URL(link.url).hostname === allowedHosts[0] &&
+        /gu[ií]as docentes/i.test(link.quote)
+      ) {
+        sites.set(link.url, link);
+      }
+    }
+  }
+  for (const url of sites.keys()) {
+    if (Object.hasOwn(state.supplemental, url)) continue;
+    state.supplemental[url] = await readCard(url);
+    input.persist(state);
+  }
+  if (input.catalogOnly) return state;
+  const targets = new Map<string, Link & { evidence: Evidence }>();
+  for (const program of state.programs) {
+    for (const link of state.cards[program.url]?.plans ?? []) {
+      targets.set(`${link.centerCode}/${link.planCode}`, {
+        ...link,
+        evidence: { url: program.url, quote: program.quote },
+      });
+    }
+  }
+  for (const [url, page] of Object.entries(state.supplemental)) {
+    for (const link of page.plans) {
+      const key = `${link.centerCode}/${link.planCode}`;
+      if (!targets.has(key))
+        targets.set(key, { ...link, evidence: { url, quote: link.quote } });
+    }
+  }
+  const completed = new Set(
+    state.plans.map((plan) => `${plan.centerCode}/${plan.planCode}`),
+  );
+  for (const [key, link] of targets) {
+    if (completed.has(key)) continue;
+    const listingUrl = buildUamListingUrl({
+      academicYear: state.academicYear,
+      centreCode: link.centerCode,
+      planCode: link.planCode,
+    });
+    const doc = await fetchDocument(listingUrl, "iso-8859-1");
+    const scope = {
+      academicYear: state.academicYear,
+      centerCode: link.centerCode,
+      planCode: link.planCode,
+      listingUrl,
+      evidence: link.evidence,
+    };
+    const plan: Plan =
+      "failure" in doc
+        ? {
+            ...scope,
+            connectorId: UAM_CONNECTOR_ID,
+            expectedCount: null,
+            guides: [],
+            incidents: [
+              {
+                code: link.planCode,
+                reason: doc.failure,
+                evidence: link.evidence,
+              },
+            ],
+          }
+        : parseUamPlanListing(doc.html, scope);
+    state.plans.push(plan);
+    input.persist(state);
+  }
+  return state;
+}
