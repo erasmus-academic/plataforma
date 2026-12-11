@@ -71,7 +71,10 @@ export class CaptureReviewConflictError extends Error {
 
 export function latestCaptureReviewQuery(executor: Executor) {
   return executor
-    .select({ decision: captureReview.decision })
+    .select({
+      decision: captureReview.decision,
+      decidedAt: captureReview.decidedAt,
+    })
     .from(captureReview)
     .where(eq(captureReview.captureId, capture.id))
     .orderBy(desc(captureReview.decidedAt), desc(captureReview.id))

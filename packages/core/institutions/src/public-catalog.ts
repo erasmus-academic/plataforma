@@ -8,8 +8,11 @@ const institutionFields = { id: institution.id, name: institution.name };
 const degreeFields = { id: degree.id, name: degree.name };
 
 /** Includes every version since plan-course membership is version-specific. */
-export function listStudyPlanLabels(institutionId?: string) {
-  return getDb()
+export function listStudyPlanLabels(
+  institutionId?: string,
+  db: Db | DbTransaction = getDb(),
+) {
+  return db
     .select({
       id: studyPlan.id,
       code: studyPlan.code,

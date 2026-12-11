@@ -1317,7 +1317,7 @@ export async function inspectBatchGuides(input: {
   const urls = input.guides.map((guide) => guide.guideUrl);
   const [summaries, reviewQueue] = await Promise.all([
     listSourceSummaries(urls),
-    listReviewQueue(urls),
+    listReviewQueue(undefined, undefined, urls),
   ]);
   const summaryByUrl = new Map(summaries.map((row) => [row.source.url, row]));
   const reviewQueueIds = new Set(reviewQueue.map((row) => row.id));

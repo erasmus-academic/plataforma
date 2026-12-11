@@ -244,7 +244,7 @@ it("imports bounded pages, excludes concurrent sessions and resumes extraction w
       /^[a-f0-9]{64}$/.test(row.normalized_text_sha256),
     ),
   ).toBe(true);
-  const reviewed = await listReviewQueue([
+  const reviewed = await listReviewQueue(undefined, undefined, [
     guideUrlFor(firstPlan),
     guideUrlFor(secondPlan),
   ]);

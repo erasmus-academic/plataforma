@@ -152,8 +152,11 @@ export async function listEditionHistory(
   return rows.map(({ edition }) => edition);
 }
 
-export async function listPlanCourses(studyPlanId: string) {
-  return getDb()
+export async function listPlanCourses(
+  studyPlanId: string,
+  db: Db | DbTransaction = getDb(),
+) {
+  return db
     .select({ association: planCourse, course })
     .from(planCourse)
     .innerJoin(course, eq(planCourse.courseId, course.id))
@@ -335,12 +338,13 @@ export async function listCurrentAnalysisEditions(
     institutionId: string;
     academicYear?: string;
     courseIds?: readonly string[];
+    studyPlanIds?: readonly string[];
   },
   executor: Db | DbTransaction = getDb(),
 ): Promise<AnalysisCourseEdition[]> {
   const uniqueCourseIds =
     filter.courseIds !== undefined ? [...new Set(filter.courseIds)] : undefined;
-  if (uniqueCourseIds !== undefined && uniqueCourseIds.length === 0) {
+  if (uniqueCourseIds?.length === 0 || filter.studyPlanIds?.length === 0) {
     return [];
   }
 
@@ -363,6 +367,21 @@ export async function listCurrentAnalysisEditions(
           : undefined,
         uniqueCourseIds
           ? inArray(courseEdition.courseId, uniqueCourseIds)
+          : undefined,
+        filter.studyPlanIds
+          ? exists(
+              executor
+                .select({ id: planCourse.id })
+                .from(planCourse)
+                .where(
+                  and(
+                    eq(planCourse.courseId, course.id),
+                    inArray(planCourse.studyPlanId, [
+                      ...new Set(filter.studyPlanIds),
+                    ]),
+                  ),
+                ),
+            )
           : undefined,
       ),
     )

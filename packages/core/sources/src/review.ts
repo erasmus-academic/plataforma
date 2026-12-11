@@ -1,4 +1,4 @@
-import { getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { FileNotFoundError, type FileStore, getFileStore } from "@ea/files";
 import {
   and,
@@ -61,8 +61,8 @@ export function listSourceSummaries(urls?: readonly string[]) {
     .orderBy(asc(source.url), asc(source.id));
 }
 
-function latestExtractedFields() {
-  return getDb()
+function latestExtractedFields(db: Db | DbTransaction = getDb()) {
+  return db
     .select({ id: extraction.id, fields: extraction.extractedFields })
     .from(extraction)
     .where(eq(extraction.captureId, capture.id))
@@ -71,10 +71,13 @@ function latestExtractedFields() {
     .as("latest_extraction");
 }
 
-export function listReviewQueue(sourceUrls?: readonly string[]) {
-  const db = getDb();
+export function listReviewQueue(
+  db: Db | DbTransaction = getDb(),
+  captureIds?: readonly string[],
+  sourceUrls?: readonly string[],
+) {
   const review = latestCaptureReviewQuery(db);
-  const latest = latestExtractedFields();
+  const latest = latestExtractedFields(db);
   return db
     .select({
       id: capture.id,
@@ -93,6 +96,7 @@ export function listReviewQueue(sourceUrls?: readonly string[]) {
         eq(capture.status, "downloaded"),
         sourceUrls ? inArray(source.url, sourceUrls) : undefined,
         or(isNull(review.decision), eq(review.decision, "in_review")),
+        captureIds ? inArray(capture.id, captureIds) : undefined,
       ),
     )
     .orderBy(asc(capture.capturedAt), asc(capture.id));

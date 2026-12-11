@@ -254,7 +254,7 @@ node dist/origin-guide-batch.js run --manifest "$MANIFEST" --limit 15 --max-jobs
 - Una captura válida pendiente de extracción encola solo `sources.extract`. Usa `--retry-failed` en una nueva pasada para fallos transitorios. Registra como incidencias las guías no disponibles o con reserva, con seguimiento en el inventario privado.
 - Las URLs idénticas se capturan una vez. Una asociación compartida debe referenciar la misma URL y código que figuran en el plan de origen de esa guía dentro del manifiesto. Si el mismo código aparece en varias URLs, el equipo coteja huellas y citas antes de reutilizar una edición o registrar la discrepancia.
 
-Con el [verificador versionado de cobertura](https://github.com/erasmust/plataforma/pull/239) disponible en el checkout, prepara un JSON privado de vínculos a los UUID del entorno (`institutions` por conector y `plans` por centro, plan, curso y listado). Si un plan está pendiente de curar, omite su vínculo. El informe contrasta la captura, la extracción, el estado de revisión y las ediciones persistidas con el manifiesto de entrada.
+Para el [verificador de cobertura](../scripts/origin-plan-coverage.ts), prepara un JSON privado de vínculos a los UUID del entorno (`institutions` por conector y `plans` por centro, plan, curso y listado). Si un plan está pendiente de curar, omite su vínculo. El informe contrasta la captura, la extracción, el estado de revisión y las ediciones persistidas con el manifiesto de entrada.
 
 ```bash
 umask 077
