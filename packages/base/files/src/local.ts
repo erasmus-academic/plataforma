@@ -54,9 +54,17 @@ async function captureEntries(directory: string) {
   }
 }
 
-async function isExpiredCaptureFile(path: string, cutoff: Date) {
-  const file = await lstat(path, { throwIfNoEntry: false });
-  return file?.isFile() && file.mtimeMs <= cutoff.getTime();
+async function isExpiredCaptureFile(
+  path: string,
+  cutoff: Date,
+): Promise<boolean> {
+  try {
+    const file = await lstat(path);
+    return file.isFile() && file.mtimeMs <= cutoff.getTime();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 async function* captureFiles(root: string) {
