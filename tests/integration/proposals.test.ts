@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
   publishCourseEdition,
@@ -284,6 +285,19 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
           teamActor,
         ),
       );
+      const studyPlanId = await requireSavedId(
+        saveEntry(
+          "studyPlan",
+          null,
+          {
+            degreeId,
+            code: `PROP-${suffix}`,
+            validFrom: "2026-09-01",
+            ...sourceMeta,
+          },
+          teamActor,
+        ),
+      );
       const dest1Id = await requireSavedId(
         saveEntry(
           "institution",
@@ -328,6 +342,10 @@ describe("proposal draft, immutable version and PDF export services (I2-10)", ()
         sourceUrl: `https://orig-v1.example.test/guia-${suffix}`,
         capturedAt: new Date(Date.now() - 2 * dayMs),
       });
+      await associatePlanCourse(
+        { studyPlanId, courseId: originEdV1.courseId },
+        teamActor,
+      );
       const destEdV1 = await seedPublishedEdition({
         institutionId: dest1Id,
         code: `INF-${suffix}`,

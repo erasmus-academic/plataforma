@@ -9,13 +9,17 @@ import {
   CaptureNotExtractableError,
   type ConnectorExtractionProfile,
   extractCapture,
+  extractCaptureWithConnector,
   getLatestCaptureReview,
   getLatestExtractionForCapture,
   listFragmentsForExtraction,
   registerSource,
   sha256Hex,
+  URJC_CONNECTOR_ID,
+  urjcExtractionProfile,
 } from "@ea/sources";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildSyntheticPdf } from "../../packages/core/sources/src/extraction/test-pdf.ts";
 import { closeSql, sql } from "./helpers.ts";
 
 let filesDir = "";
@@ -81,6 +85,90 @@ async function insertDownloadedCapture(params: {
 }
 
 describe("capture extraction, PII stripping and quality review (I1-06)", () => {
+  it("re-extracts a retained URJC PDF into a new revision and records only a review request", async () => {
+    const store = localFileStore(filesDir);
+    const src = await registerSource({
+      institutionId: randomUUID(),
+      url: `https://ficticia-${randomUUID()}.example.test/guides/pdf`,
+      kind: "pdf",
+      connector: URJC_CONNECTOR_ID,
+    });
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "GUÍA DOCENTE",
+          "TFG FICTICIO",
+          "GRADO FICTICIO",
+          "I.-Identificación de la asignatura",
+          "Código: 99000001",
+          "Créditos: 6 ECTS",
+          "Idioma: Inglés si procede",
+          "Tutorías:",
+        ],
+        ["NOMBRE DOCENTE FICTICIO", "IV.-Contenidos", "No procede."],
+      ],
+    });
+    const captureId = await insertDownloadedCapture({
+      sourceId: src.id,
+      sourceUrl: src.url,
+      bytes,
+      contentType: "application/pdf",
+      store,
+    });
+    const previousProfile = {
+      ...urjcExtractionProfile,
+      version: "1.1.0",
+      pii: {
+        ...urjcExtractionProfile.pii,
+        continueInlineAcrossPages: false,
+      },
+      placeholderPatterns: [],
+    };
+    delete previousProfile.conditionalLanguagePattern;
+    const previous = await extractCapture({
+      captureId,
+      profile: previousProfile,
+      files: store,
+    });
+    const result = await extractCaptureWithConnector(captureId, {
+      files: store,
+    });
+
+    expect(result.extraction.id).not.toBe(previous.extraction.id);
+    expect(result.extraction.extractorVersion).toMatch(
+      /urjc-guias-pdf@1\.2\.0$/,
+    );
+    expect(result.extraction.extractedFields).toMatchObject({
+      languages: [],
+      contents: null,
+    });
+    expect(result.extraction.qualityReport.reasons).toEqual(
+      expect.arrayContaining([
+        "doubtful:languages:conditional_language",
+        "doubtful:contents:placeholder",
+      ]),
+    );
+    expect(result.review).toMatchObject({
+      decision: "in_review",
+      decidedBy: null,
+    });
+    expect(JSON.stringify(result.fragments)).not.toContain(
+      "NOMBRE DOCENTE FICTICIO",
+    );
+    expect(await listFragmentsForExtraction(previous.extraction.id)).toEqual(
+      previous.fragments,
+    );
+    expect(await store.get(fileKeyOf(bytes, "captures"))).toEqual(bytes);
+
+    const retry = await extractCaptureWithConnector(captureId, {
+      files: store,
+    });
+    expect(retry).toMatchObject({
+      reused: true,
+      extraction: { id: result.extraction.id },
+    });
+  });
+
   it("persists extraction and PII-free fragments, records PII count and audits without PII", async () => {
     const store = localFileStore(filesDir);
     const src = await registerSource({

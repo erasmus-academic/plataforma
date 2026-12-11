@@ -578,6 +578,10 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     });
     for (const courseId of [origAlgo.courseId, origStats.courseId]) {
       await associatePlanCourse({ studyPlanId, courseId }, teamActorId);
+      await associatePlanCourse(
+        { studyPlanId: otherPlanId, courseId },
+        teamActorId,
+      );
     }
     await associatePlanCourse(
       { studyPlanId: otherPlanId, courseId: outsidePlan.courseId },
@@ -730,22 +734,34 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       makeMembership("student"),
     ]);
 
-    const ctxA = await saveStudentContext(studentA, {
+    const profileA = {
       institutionId: originInstId,
       degreeId,
-      studyPlanId,
+      studyPlanId: otherPlanId,
       academicYear,
       period: "S1",
       languages: ["Inglés"],
-      originCourseIds: [origAlgo.courseId, origStats.courseId],
+      originCourseIds: [
+        origAlgo.courseId,
+        origStats.courseId,
+        outsidePlan.courseId,
+      ],
+    };
+    const previous = await saveStudentContext(studentA, profileA);
+    if (!previous.ok)
+      throw new Error(`Failed to save student A context: ${previous.error}`);
+    const ctxA = await saveStudentContext(studentA, {
+      ...profileA,
+      studyPlanId,
+      expectedUpdatedAt: previous.context.updatedAt.toISOString(),
     });
-    expect(ctxA.ok).toBe(true);
-    if (!ctxA.ok) throw new Error("Failed to save student A context");
-    // A previously stored selection may contain IDs outside the active plan.
+    if (!ctxA.ok)
+      throw new Error(`Failed to change student A plan: ${ctxA.error}`);
+    expect(ctxA.context.originCourseIds).toEqual(profileA.originCourseIds);
+
+    // Historical inconsistent data may also contain an ID from another issuer.
     const historicalSelection = [
-      origAlgo.courseId,
-      origStats.courseId,
-      outsidePlan.courseId,
+      ...ctxA.context.originCourseIds,
       foreign.courseId,
     ];
     await sql().query(
