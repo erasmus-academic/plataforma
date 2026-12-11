@@ -1,9 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
   associatePlanCourse,
   createCourseDraft,
   type FieldFragmentRefs,
+  listEditionSnapshotsByIds,
+  listOriginCatalogCoursesForStudyPlans,
   type Period,
   publishCourseEdition,
   resolveCourse,
@@ -17,14 +19,16 @@ import {
   runDestinationAnalysis,
 } from "@ea/engine";
 import type { ActiveMembership, Actor } from "@ea/identity";
-import { saveEntry, saveRule } from "@ea/institutions";
+import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
-import { saveStudentContext } from "@ea/mobility";
+import { saveStudentContext, saveStudentOriginCourses } from "@ea/mobility";
 import {
   type ConnectorExtractionProfile,
   extractCapture,
+  listFragmentsByIds,
   recordCaptureReview,
+  recordSyntheticCapture,
   registerSource,
 } from "@ea/sources";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -58,7 +62,7 @@ function makeActor(
   userId: string,
   memberships: ActiveMembership[],
   mfaEnabled = false,
-): Actor {
+): Extract<Actor, { kind: "user" }> {
   return { kind: "user", userId, mfaEnabled, memberships };
 }
 
@@ -121,33 +125,21 @@ async function seedPublishedCourse(params: {
     `<p id="contents">${params.contents}</p>`,
     `<p id="outcomes">${params.outcomes}</p>`,
   ].join("\n");
-  const bytes = Buffer.from(html);
-  const captureId = randomUUID();
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-
-  await sql().query(
-    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
-     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
-    [captureId, srcRecord.id, srcRecord.url, `captures/${sha256}`],
-  );
-
+  const { captureId } = await recordSyntheticCapture({
+    sourceId: srcRecord.id,
+    bytes: Buffer.from(html),
+    contentType: "text/html",
+  });
   const extracted = await extractCapture({
     captureId,
     profile: extractionProfile,
-    files: {
-      get: async () => bytes,
-      put: async () => {
-        throw new Error("Unexpected file write");
-      },
-      exists: async () => true,
-    },
   });
 
   await recordCaptureReview({
     captureId,
     decision: "published",
     decidedBy: teamActorId,
-    notes: "Published synthetic fixture for I2-06a",
+    notes: "Published synthetic engine fixture",
   });
 
   const refs: FieldFragmentRefs = {};
@@ -183,6 +175,7 @@ async function seedPublishedCourse(params: {
     editionId: published.edition.id,
     extractionId: extracted.extraction.id,
     contentsFragment,
+    sourceUrl: srcRecord.url,
   };
 }
 
@@ -190,6 +183,255 @@ afterAll(async () => {
   await closeJobs();
   await closeDb();
   await closeSql();
+});
+
+describe("published origin editions from the student selector (I1-17)", () => {
+  it("feeds the real engine the selected plan editions for a degree and a double degree at two synthetic issuers", async () => {
+    const academicYear = "2026-27";
+    const asOf = "2026-10-15";
+    const adapter = new FakeAiAdapter();
+    const aiPort = createAiPort({
+      adapter,
+      config: {
+        aiEnabled: false,
+        monthlyBudgetMicroEur: 0,
+        budgetWarningRatio: 0.8,
+      },
+    });
+
+    function save(kind: EntryKind, fields: object) {
+      return requireSavedId(
+        saveEntry(kind, null, { ...fields, ...sourceMeta }, teamActorId),
+      );
+    }
+
+    function institution(code: string, country: string) {
+      return save("institution", {
+        code: `I1-17-${code}`,
+        name: `Universidad ficticia ${code}`,
+        country,
+        website: sourceMeta.sourceUrl,
+      });
+    }
+
+    function guide(
+      input: Pick<
+        Parameters<typeof seedPublishedCourse>[0],
+        "institutionId" | "code" | "title" | "credits" | "contents"
+      >,
+    ) {
+      return seedPublishedCourse({
+        ...input,
+        academicYear,
+        periodLabel: "S1",
+        periodNormalized: "S1",
+        languageLabel: "Español",
+        outcomes: "Interpretar resultados de un proyecto de análisis de datos.",
+      });
+    }
+
+    const shared = {
+      code: "EST-100",
+      title: "Estadística Aplicada",
+      credits: "4,35 ECTS",
+      contents:
+        "Regresión lineal, intervalos de confianza y contraste de hipótesis.",
+    };
+    const lab = {
+      title: "Laboratorio de datos",
+      contents:
+        "Procesamiento reproducible de datos, validación y visualización.",
+    };
+    const destinationInstitutionId = await institution("Destino", "PT");
+    const destinationStatistics = await guide({
+      ...shared,
+      institutionId: destinationInstitutionId,
+      code: "DST-EST",
+    });
+    const destinationLab = await guide({
+      ...lab,
+      institutionId: destinationInstitutionId,
+      code: "DST-LAB",
+      credits: "2 ECTS",
+    });
+
+    async function seedOrigin(campus: string) {
+      const institutionId = await institution(campus, "ES");
+      const sharedGuide = await guide({ ...shared, institutionId });
+      const plans = [];
+      for (const plan of [
+        {
+          level: "Grado",
+          name: "Grado en Ciencia de Datos",
+          code: "G",
+          credits: "1,1 ECTS",
+          exact: "1.1",
+        },
+        {
+          level: "Doble grado",
+          name: "Doble Grado en Ciencia de Datos e Ingeniería Informática",
+          code: "DG",
+          credits: "2,45 ECTS",
+          exact: "2.45",
+        },
+      ]) {
+        const degreeId = await save("degree", {
+          institutionId,
+          name: plan.name,
+          level: plan.level,
+        });
+        const studyPlanId = await save("studyPlan", {
+          degreeId,
+          code: plan.code,
+          validFrom: "2026-09-01",
+        });
+        const labGuide = await guide({
+          ...lab,
+          institutionId,
+          code: `LAB-${plan.code}`,
+          credits: plan.credits,
+        });
+        for (const course of [sharedGuide, labGuide]) {
+          await associatePlanCourse(
+            { studyPlanId, courseId: course.courseId, yearOfStudy: 1 },
+            teamActorId,
+          );
+        }
+        plans.push({ degreeId, studyPlanId, labGuide, exact: plan.exact });
+      }
+      return { institutionId, sharedGuide, plans };
+    }
+
+    const a = await seedOrigin("A");
+    const b = await seedOrigin("B");
+    for (const [{ institutionId, sharedGuide, plans }, foreign] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      for (const plan of plans) {
+        const { degreeId, studyPlanId, labGuide } = plan;
+        const sibling = plans.find((otherPlan) => otherPlan !== plan);
+        if (!sibling) throw new Error("Missing synthetic sibling plan");
+
+        const courses = await listOriginCatalogCoursesForStudyPlans({
+          institutionId,
+          studyPlanIds: [studyPlanId],
+          academicYear,
+        });
+        expect(courses.map((course) => course.editionId).toSorted()).toEqual(
+          [sharedGuide.editionId, labGuide.editionId].toSorted(),
+        );
+
+        const student = makeActor(`synthetic-i1-17-${randomUUID()}`, [
+          makeMembership("student"),
+        ]);
+        const context = await saveStudentContext(student, {
+          institutionId,
+          degreeId,
+          studyPlanId,
+          academicYear,
+          period: "S1",
+          languages: ["Español"],
+          originCourseIds: [],
+        });
+        if (!context.ok)
+          throw new Error(`Save context failed: ${context.error}`);
+        const selection = {
+          expectedUpdatedAt: context.context.updatedAt.toISOString(),
+          originCourseIds: courses.map((course) => course.courseId),
+        };
+        for (const outside of [sibling.labGuide, foreign.sharedGuide]) {
+          await expect(
+            saveStudentOriginCourses(student, {
+              ...selection,
+              originCourseIds: [...selection.originCourseIds, outside.courseId],
+            }),
+          ).resolves.toEqual({ ok: false, error: "reference" });
+        }
+        await expect(
+          saveStudentOriginCourses(student, selection),
+        ).resolves.toMatchObject({
+          ok: true,
+          context: { originCourseIds: selection.originCourseIds },
+        });
+
+        const request = await requestDestinationAnalysis(
+          student,
+          { destinationInstitutionId, academicYear, asOf },
+          { enqueueJob: false },
+        );
+        if (!request.ok)
+          throw new Error(`Analysis request failed: ${request.error}`);
+        await runDestinationAnalysis(request.analysis.id, {
+          aiPort,
+          asOf,
+          academicYear,
+        });
+        const loaded = await getDestinationAnalysis(
+          student,
+          request.analysis.id,
+        );
+        if (!loaded.ok)
+          throw new Error(`Analysis read failed: ${loaded.error}`);
+        expect(loaded.analysis).toMatchObject({
+          status: "completed",
+          isPartial: true,
+          ruleVerdicts: [
+            {
+              type: "minimum_load",
+              ruleId: null,
+              verdict: "no_se_puede_comprobar",
+            },
+          ],
+        });
+        expect(loaded.analysis.inputEditionIds?.toSorted()).toEqual(
+          [
+            sharedGuide.editionId,
+            labGuide.editionId,
+            destinationStatistics.editionId,
+            destinationLab.editionId,
+          ].toSorted(),
+        );
+        expect(loaded.analysis.blocks).toHaveLength(2);
+        for (const [chosen, exact] of [
+          [sharedGuide, "4.35"],
+          [labGuide, plan.exact],
+        ] as const) {
+          expect(loaded.analysis.blocks).toContainEqual(
+            expect.objectContaining({
+              originCourseEditionIds: [chosen.editionId],
+              originCreditsTotal: exact,
+              creditsSystem: "ECTS",
+              status: "sin_evaluar",
+              claims: [],
+            }),
+          );
+        }
+
+        const [edition] = await listEditionSnapshotsByIds([
+          sharedGuide.editionId,
+        ]);
+        expect(edition).toMatchObject({
+          status: "published",
+          academicYear,
+          institutionId,
+          sourceUrl: sharedGuide.sourceUrl,
+        });
+        const [citation] = await listFragmentsByIds(
+          edition?.fieldFragmentRefs.contents ?? [],
+        );
+        expect(citation).toMatchObject({
+          id: sharedGuide.contentsFragment.id,
+          extractionId: edition?.extractionId,
+          text: shared.contents,
+          locator: { selector: "p#contents" },
+          sourceUrl: edition?.sourceUrl,
+          textFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+      }
+    }
+    expect(adapter.callCount).toBe(0);
+  });
 });
 
 describe("engine analysis core end-to-end (I2-06a)", () => {
