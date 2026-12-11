@@ -267,6 +267,12 @@ describe("uam-pilot-batch guards and planners", () => {
     "Consulte con el coordinador de la asignatura. [dato]",
     "Consulte con el coordinador de la asignatura. Contacto reservado.",
     "Pida al coordinador de la asignatura el\n[dato]",
+    "Consulte con el coordinador de la asignatura. Nombre de la Fuente",
+    "Escriba al coordinador de la asignatura el Dr. Ejemplo",
+    "Pida al coordinador de la asignatura que Juan Ejemplo responda",
+    "Pida al coordinador de la asignatura el dr. Ejemplo",
+    "Revisado por el coordinador de la asignatura y la Dra. Ejemplo",
+    "Consulte al coordinador de la asignatura, en el Dr. Ejemplo",
   ])("keeps a suspicious label alongside academic prose (%s)", (label) => {
     const text = `Pida al coordinador de la asignatura que confirme.\n${label}`;
     expect(detectGuidePiiLeaks([{ id: "f", field: "contents", text }])).toEqual(

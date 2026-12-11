@@ -76,6 +76,36 @@ export type UamBatchDependencies = PilotBatchDependencies;
 
 export const EXPECTED_UAM_EXTRACTOR_VERSION = `${EXTRACTOR_ENGINE_VERSION}+${uamExtractionProfile.profileId}@${uamExtractionProfile.version}`;
 
+// Accept only clear grammatical continuations of a role in academic prose.
+// A capitalized word or an honorific after an article can introduce a person.
+function isAcademicReference(before: string, after: string): boolean {
+  if (/\bal $/.test(before)) {
+    return (
+      /^ que (?:[a-záéíóúñ]{3,}[ae] (?:el|la|los|las) [a-záéíóúñ]{4,}\b|(?:confirme|responda|autorice|revise)\.)/.test(
+        after,
+      ) ||
+      /^ el (?:documento|informe|formulario|trabajo|proyecto|certificado)\b/.test(
+        after,
+      ) ||
+      /^, (?:en|con|junto con) (?:el|la) [a-záéíóúñ]{4,}\b/.test(after)
+    );
+  }
+  if (/\bpor el $/.test(before)) {
+    return /^ y la (?:comisión|dirección|secretaría|coordinación)\b/.test(
+      after,
+    );
+  }
+  if (/\bcon el $/.test(before)) {
+    return /^\. (?:Debido a|Después de|Antes de) (?:la|las|los) [a-záéíóúñ]{4,}\b/.test(
+      after,
+    );
+  }
+  return (
+    /\bEl profesor $/.test(before) &&
+    /^ de prácticas [a-záéíóúñ ]+, en [a-záéíóúñ]+ [a-záéíóúñ]+\b/.test(after)
+  );
+}
+
 function hasCoordinatorLabel(text: string, field: string): boolean {
   if (/(?:^|\n)\s*1\.11(?:\.\d+)?\.?\s*coordinador/i.test(text)) return true;
 
@@ -85,30 +115,12 @@ function hasCoordinatorLabel(text: string, field: string): boolean {
     if (field !== "contents" && field !== "learningOutcomes") return true;
     const before = text.slice(0, match.index);
     const after = text.slice(match.index + match[0].length);
-    if (!/^[Cc]oordinador de la asignatura$/.test(match[0])) return true;
-
-    // Require context on both sides within the same line. Ambiguous roles,
-    // including punctuation introducing a contact, still need review.
     if (
-      /\bal $/.test(before) &&
-      /^(?: (?:que|el) |, (?:en el|junto con la) )\S/.test(after)
+      !/^[Cc]oordinador de la asignatura$/.test(match[0]) ||
+      !isAcademicReference(before, after)
     ) {
-      continue;
+      return true;
     }
-    if (/\bpor el $/.test(before) && /^ y la \S/.test(after)) continue;
-    if (
-      /\bcon el $/.test(before) &&
-      /^\. [A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ (?:a la|de|el|la) /.test(after)
-    ) {
-      continue;
-    }
-    if (
-      /\bEl profesor $/.test(before) &&
-      /^ de prácticas [a-záéíóúñ ]+, en /.test(after)
-    ) {
-      continue;
-    }
-    return true;
   }
   return false;
 }
