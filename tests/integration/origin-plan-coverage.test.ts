@@ -25,6 +25,7 @@ import { closeSql, sql } from "./helpers.ts";
 
 const actor = "synthetic-origin-coverage";
 const connectorId = "uam-sigma-html";
+const urjcConnectorId = "urjc-guias-pdf";
 const academicYear = "2026-27";
 const suffix = randomUUID();
 const baseUrl = `https://coverage.example.test/${suffix}`;
@@ -69,6 +70,7 @@ async function captureGuide(
   plan: string,
   code: string,
   options: {
+    connector?: string;
     extractedCode?: string;
     skipExtraction?: boolean;
     contents?: string;
@@ -79,7 +81,7 @@ async function captureGuide(
     institutionId,
     url: guideUrl,
     kind: "html",
-    connector: connectorId,
+    connector: options.connector ?? connectorId,
   });
   const bytes = Buffer.from(
     `<h1>Guía ficticia ${code}</h1><p>Code: ${options.extractedCode ?? code}</p>` +
@@ -206,7 +208,9 @@ it("reconciles persisted guide stages and keeps shared publication, plan members
     "insert into sources.fetch_attempt (source_id, target_url, host, outcome, duration_ms) values ($1, $2, 'coverage.example.test', 'unavailable', 1)",
     [unavailableSource.id, unavailable.guideUrl],
   );
-  const foreign = await captureGuide(foreignId, "A", "FOREIGN");
+  const foreign = await captureGuide(foreignId, "A", "FOREIGN", {
+    connector: urjcConnectorId,
+  });
   await publish(foreign);
   const extra = await resolveCourse(
     { institutionId, code: "EXTRA", title: "Materia adicional" },
@@ -349,6 +353,25 @@ it("reconciles persisted guide stages and keeps shared publication, plan members
     selectableForYear: 0,
   });
 
+  const urjcInput = {
+    connectorId: urjcConnectorId,
+    institutionId: foreignId,
+    studyPlanId: null,
+    academicYear,
+    planCode: "URJC-TEST",
+    expectedCount: 1,
+    guides: [foreign],
+    incidents: [],
+  };
+  const urjcReport = await reportOriginPlanCoverage(urjcInput);
+  expect(urjcReport.counts).toMatchObject({
+    discovered: 1,
+    extractedCodeMatches: 1,
+    published: 1,
+    associated: 0,
+    selectableForYear: 0,
+  });
+
   const directory = await mkdtemp(join(tmpdir(), "origin-plan-coverage-"));
   try {
     const manifestPath = join(directory, "manifest.json");
@@ -370,13 +393,22 @@ it("reconciles persisted guide stages and keeps shared publication, plan members
             ...scope,
             evidence: { url: baseUrl, quote: "Listado ficticio" },
           },
+          {
+            ...urjcInput,
+            centerCode: null,
+            listingUrl: baseUrl,
+            evidence: { url: baseUrl, quote: "Listado ficticio" },
+          },
         ],
       }),
     );
     await writeFile(
       bindingsPath,
       JSON.stringify({
-        institutions: { [connectorId]: institutionId },
+        institutions: {
+          [connectorId]: institutionId,
+          [urjcConnectorId]: foreignId,
+        },
         plans: [{ ...scope, studyPlanId: planA }],
       }),
     );
@@ -388,7 +420,10 @@ it("reconciles persisted guide stages and keeps shared publication, plan members
     ]);
     expect(JSON.parse(stdout)).toEqual({
       version: 1,
-      plans: [{ centerCode: "TEST", listingUrl: baseUrl, ...report }],
+      plans: [
+        { centerCode: "TEST", listingUrl: baseUrl, ...report },
+        { centerCode: null, listingUrl: baseUrl, ...urjcReport },
+      ],
     });
     expect(stdout).not.toContain("Temario académico ficticio");
     expect(stdout).not.toContain("captures/");

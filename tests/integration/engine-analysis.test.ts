@@ -22,7 +22,11 @@ import type { ActiveMembership, Actor } from "@ea/identity";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
-import { saveStudentContext, saveStudentOriginCourses } from "@ea/mobility";
+import {
+  getStudentContext,
+  saveStudentContext,
+  saveStudentOriginCourses,
+} from "@ea/mobility";
 import {
   type ConnectorExtractionProfile,
   extractCapture,
@@ -632,7 +636,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         "Hypothesis testing, linear regression and Bayesian estimation.",
       outcomes: "Perform statistical inference on datasets.",
     });
-    await seedPublishedCourse({
+    const destSpring = await seedPublishedCourse({
       institutionId: destInstId,
       code: `DS2-${suffix}`,
       title: "Spring Only Seminar",
@@ -738,17 +742,15 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(ctxA.ok).toBe(true);
     if (!ctxA.ok) throw new Error("Failed to save student A context");
     // A previously stored selection may contain IDs outside the active plan.
+    const historicalSelection = [
+      origAlgo.courseId,
+      origStats.courseId,
+      outsidePlan.courseId,
+      foreign.courseId,
+    ];
     await sql().query(
       "update mobility.student_context set origin_course_ids = $1 where id = $2",
-      [
-        [
-          origAlgo.courseId,
-          origStats.courseId,
-          outsidePlan.courseId,
-          foreign.courseId,
-        ],
-        ctxA.context.id,
-      ],
+      [historicalSelection, ctxA.context.id],
     );
 
     const ctxB = await saveStudentContext(studentB, {
@@ -811,15 +813,23 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(loadedPartial.analysis.llmModelVersion).toBeNull();
     expect(loadedPartial.analysis.promptVersion).toBeNull();
     expect(loadedPartial.analysis.disclaimer).toBe(ANALYSIS_DISCLAIMER);
-    expect(loadedPartial.analysis.inputEditionIds).toEqual(
-      expect.arrayContaining([origAlgo.editionId, origStats.editionId]),
+    expect(loadedPartial.analysis.inputEditionIds?.toSorted()).toEqual(
+      [
+        origAlgo.editionId,
+        origStats.editionId,
+        destAlgoPartA.editionId,
+        destAlgoPartB.editionId,
+        destStats.editionId,
+        destSpring.editionId,
+      ].toSorted(),
     );
-    expect(loadedPartial.analysis.inputEditionIds).not.toContain(
-      outsidePlan.editionId,
-    );
-    expect(loadedPartial.analysis.inputEditionIds).not.toContain(
-      foreign.editionId,
-    );
+    await expect(getStudentContext(studentA)).resolves.toMatchObject({
+      ok: true,
+      context: {
+        originCourseIds: historicalSelection,
+        updatedAt: ctxA.context.updatedAt,
+      },
+    });
     expect(loadedPartial.analysis.blocks.length).toBeGreaterThan(0);
     for (const block of loadedPartial.analysis.blocks) {
       expect(block.status).toBe("sin_evaluar");
