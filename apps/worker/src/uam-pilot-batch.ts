@@ -76,13 +76,61 @@ export type UamBatchDependencies = PilotBatchDependencies;
 
 export const EXPECTED_UAM_EXTRACTOR_VERSION = `${EXTRACTOR_ENGINE_VERSION}+${uamExtractionProfile.profileId}@${uamExtractionProfile.version}`;
 
+// Accept only clear grammatical continuations of a role in academic prose.
+// A capitalized word or an honorific after an article can introduce a person.
+function isAcademicReference(before: string, after: string): boolean {
+  if (/\bal $/.test(before)) {
+    return (
+      /^ que (?:[a-záéíóúñ]{3,}[ae] (?:el|la|los|las) [a-záéíóúñ]{4,}\b|(?:confirme|responda|autorice|revise)\.)/.test(
+        after,
+      ) ||
+      /^ el (?:documento|informe|formulario|trabajo|proyecto|certificado)\b/.test(
+        after,
+      ) ||
+      /^, (?:en|con|junto con) (?:el|la) [a-záéíóúñ]{4,}\b/.test(after)
+    );
+  }
+  if (/\bpor el $/.test(before)) {
+    return /^ y la (?:comisión|dirección|secretaría|coordinación)\b/.test(
+      after,
+    );
+  }
+  if (/\bcon el $/.test(before)) {
+    return /^\. (?:Debido a|Después de|Antes de) (?:la|las|los) [a-záéíóúñ]{4,}\b/.test(
+      after,
+    );
+  }
+  return (
+    /\bEl profesor $/.test(before) &&
+    /^ de prácticas [a-záéíóúñ ]+, en [a-záéíóúñ]+ [a-záéíóúñ]+\b/.test(after)
+  );
+}
+
+function hasCoordinatorLabel(text: string, field: string): boolean {
+  if (/(?:^|\n)\s*1\.11(?:\.\d+)?\.?\s*coordinador/i.test(text)) return true;
+
+  // Check each occurrence. A reference in prose must never mask another label.
+  const role = /\bcoordinador(?:\/a|a)?\s+de\s+la\s+asignatura\b/gi;
+  for (const match of text.matchAll(role)) {
+    if (field !== "contents" && field !== "learningOutcomes") return true;
+    const before = text.slice(0, match.index);
+    const after = text.slice(match.index + match[0].length);
+    if (
+      !/^[Cc]oordinador de la asignatura$/.test(match[0]) ||
+      !isAcademicReference(before, after)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const UAM_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
   ...COMMON_PII_LEAK_CHECKS,
   { name: "uam_paginas_blancas", pattern: /paginas-blancas/i },
   {
     name: "uam_section_1_11",
-    pattern:
-      /(?:^|\n)\s*1\.11(?:\.\d+)?\.?\s*coordinador|\bcoordinador(?:\/a|a)?\s+de\s+la\s+asignatura\b/i,
+    pattern: hasCoordinatorLabel,
   },
   {
     name: "uam_english_tab_disclaimer",
