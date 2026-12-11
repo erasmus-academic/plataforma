@@ -36,7 +36,7 @@ export const JONKOPING_CREDIT_SYSTEM = "hp" as const;
  */
 export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
   profileId: JONKOPING_CONNECTOR_ID,
-  version: "1.2.0",
+  version: "1.3.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer"],
@@ -91,9 +91,8 @@ export const jonkopingExtractionProfile: ConnectorExtractionProfile = {
         defaultCreditSystem: JONKOPING_CREDIT_SYSTEM,
       },
     ],
-    period: [
-      { labelPattern: /^(?:valid\s+from|semester|period|study\s+period)$/i },
-    ],
+    // "Valid From" dates the syllabus. Only the edition can establish a teaching term when the syllabus omits one.
+    period: [{ labelPattern: /^(?:semester|period|study\s+period)$/i }],
     languages: [
       {
         labelPattern: /^(?:language\s+of\s+instruction|teaching\s+language)$/i,
