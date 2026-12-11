@@ -92,7 +92,7 @@ describe("UAM inventory", () => {
       incidents: [{ code: "90102", reason: "no_canonical_guide" }],
     });
     expect(JSON.stringify(existing)).not.toContain("Persona Ficticia");
-    expect(request).toHaveBeenCalledTimes(4);
+    expect(request).toHaveBeenCalledTimes(7);
     expect(
       request.mock.calls.every(([call]) => call.minIntervalSeconds === 5),
     ).toBe(true);

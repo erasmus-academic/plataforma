@@ -17,6 +17,11 @@ import {
 import { collectUamAdmissions } from "./uam-admissions.ts";
 
 const DIRECTORY_URL = "https://www.uam.es/uam/todos-grados";
+const FACULTY_GUIDE_INDEXES = [
+  "https://www.uam.es/educacion/estudios/grado/guias-docentes",
+  "https://www.uam.es/eps/estudios/guias-docentes",
+  "https://www.uam.es/medicina/estudios/guias-docentes",
+] as const;
 const sigmaBase = new URL(UAM_DEFAULT_BASE_URL);
 const allowedHosts = [new URL(DIRECTORY_URL).hostname, sigmaBase.hostname];
 const programLabel =
@@ -153,6 +158,7 @@ export function parseUamPlanLinksHtml(html: string, url: string): Card {
     }
     if (
       !isSigma ||
+      /(?:m[aá]ster|doctorado|postgrado|posgrado)/i.test(link.quote) ||
       !/^\/doa\/consultaPublica\/look(?:\[conpub\]|%5bconpub%5d)BuscarPubGuiaDocAs$/i.test(
         dest.pathname,
       ) ||
@@ -358,7 +364,7 @@ export async function collectUamInventory(input: {
         }
       : parseUamPlanLinksHtml(document.html, document.url);
   };
-  const sites = new Map<string, Evidence>();
+  const sites = new Set<string>(FACULTY_GUIDE_INDEXES);
   for (const program of state.programs) {
     if (!allowedHosts.includes(new URL(program.url).hostname)) continue;
     if (!Object.hasOwn(state.cards, program.url)) {
@@ -370,11 +376,11 @@ export async function collectUamInventory(input: {
         new URL(link.url).hostname === allowedHosts[0] &&
         /gu[ií]as docentes/i.test(link.quote)
       ) {
-        sites.set(link.url, link);
+        sites.add(link.url);
       }
     }
   }
-  for (const url of sites.keys()) {
+  for (const url of sites) {
     if (Object.hasOwn(state.supplemental, url)) continue;
     state.supplemental[url] = await readCard(url);
     input.persist(state);
