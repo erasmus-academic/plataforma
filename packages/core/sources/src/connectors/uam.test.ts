@@ -134,6 +134,39 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     ]);
   });
 
+  it("uses the populated Spanish guide panel and keeps conditional language as a citation", async () => {
+    const bytes = Buffer.from(
+      `<html><body>
+        <div id="pilles"><div id="accordiones"><h3>Panel auxiliar</h3></div></div>
+        <div id="pillen"><h2>90999 - Wrong title</h2><h3>1.6. Credits</h3><p>99</p></div>
+        <div id="pilles"><div id="accordiones">
+          <h2>90101 - Asignatura Ficticia</h2>
+          <h3>1.5. Semestre</h3><p>Primer semestre</p>
+          <h3>1.6. Número de créditos ECTS</h3><p>6.0</p>
+          <h3>1.7. Idioma</h3><p>Español o inglés, según grupo</p>
+          <h3>1.13. Contenidos</h3><p>Temario ficticio de ejemplo.</p>
+        </div></div>
+      </body></html>`,
+      "latin1",
+    );
+    const extraction = await extractDocument(
+      { bytes, contentType: "text/html; charset=ISO-8859-1" },
+      uamExtractionProfile,
+    );
+    expect(extraction.fields.code).toBe("90101");
+    expect(extraction.fields.credits?.value).toBe("6.0");
+    expect(extraction.fields.languages).toEqual([]);
+    expect(extraction.qualityReport.reasons).toContain(
+      "doubtful:languages:conditional_language",
+    );
+    expect(extraction.fragments).toContainEqual(
+      expect.objectContaining({
+        field: "languages",
+        text: "Español o inglés, según grupo",
+      }),
+    );
+  });
+
   it("builds and parses canonical listing and guide URLs and normalizes academic years", () => {
     expect(toSigmaAcademicYear("2026-27")).toBe("2026");
     expect(toSigmaAcademicYear("2026")).toBe("2026");

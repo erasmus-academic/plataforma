@@ -145,6 +145,8 @@ export type FieldExtractionRule = {
   sourceUrlParam?: string;
   /** Optional regex applied to the matched text; capturing group 1 is returned if present. */
   valuePattern?: RegExp;
+  /** Matches a connector-specific conditional language statement without assigning languages. */
+  conditionalLanguagePattern?: RegExp;
   /**
    * When true on a single-value field rule (such as a multi-line PDF cover
    * title), collapses internal line breaks on the structured field value while
