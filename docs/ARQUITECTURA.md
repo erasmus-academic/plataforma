@@ -309,6 +309,8 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `@ea/memory` | Mínimo hecho (I2-07, migración `0013`): huella determinista SHA-256 de entradas con versiones de ediciones, normas, modelo de similitud, LLM, prompt y marca parcial (AR-12); tablas `memory.analysis_memory`, `memory.analysis_dependency` e `invalidation_event` con disparadores de inmutabilidad y solo inserción; registro transaccional, consulta de reutilización que bloquea servir un análisis parcial como completo, invalidación idempotente en cascada a `needs_review` y ganchos transaccionales opcionales en `@ea/catalog` y `@ea/institutions` sin dependencias inversas | 2 y 4 |
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 
+**Lotes de origen (I1-17).** `apps/worker` valida los manifiestos privados de FU-01 y FU-02 con sus conectores y usa `pilot-batch-core` para consultar por URL canónica y encolar sobre `sources.fetch` y `sources.extract`. La prioridad permite drenar el lote de forma acotada dentro de pg-boss. PostgreSQL excluye importaciones simultáneas y coordina las peticiones de descubrimiento y captura por host entre los procesos conectados a la misma base. La cobertura se verifica sobre las fuentes, capturas, extracciones y ediciones persistidas, a partir de las asociaciones por plan del manifiesto. Operación en [infra/README.md](../infra/README.md#importar-guías-de-origen-de-varios-planes-i1-17).
+
 ### 12.3 Reglas que comprueba la máquina
 
 - **Límites entre módulos** (dependency-cruiser, `pnpm check:boundaries`, en la CI):
