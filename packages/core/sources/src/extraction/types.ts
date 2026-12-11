@@ -188,6 +188,8 @@ export type ConnectorExtractionProfile = {
   headingSelectors?: string[];
   /** Dynamic noise lines (e.g. per-download signature footers or print dates) stripped before parsing. */
   excludeLinePatterns?: RegExp[];
+  /** Paired running lines anchored by the PDF cover and repeated on every page. */
+  pdfRepeatedMargins?: { coverHeading: RegExp; footer: RegExp };
   /** 1-based PDF page numbers to skip entirely as declared PII directories. */
   piiPages?: number[];
   /** Optional allowlist rules for deterministic XLSX workbook extraction. */
