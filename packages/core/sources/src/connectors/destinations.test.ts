@@ -499,6 +499,31 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
     );
     expect(extracted.qualityReport.needsReview).toBe(false);
     expect(extracted.fields.code).toBe("TDSR22");
+    expect(extracted.fields.period).toBeNull();
+    expect(extracted.qualityReport.missingFields).toEqual(["period"]);
+    expect(extracted.fragments.some((f) => f.field === "period")).toBe(false);
+
+    for (const label of ["Semester", "Study period", "Period"]) {
+      const explicit = await extractDocument(
+        {
+          bytes: utf8(
+            syllabusHtml.replace(
+              "</dl>",
+              `<dt>${label}</dt><dd>Spring 2028</dd></dl>`,
+            ),
+          ),
+          contentType: "text/html; charset=utf-8",
+        },
+        jonkopingExtractionProfile,
+      );
+      expect(explicit.fields.period).toBe("Spring 2028");
+      expect(explicit.qualityReport.missingFields).toEqual([]);
+      expect(
+        explicit.fragments
+          .filter((f) => f.field === "period")
+          .map((f) => f.text),
+      ).toEqual(["Spring 2028"]);
+    }
     expect(extracted.fields.credits).toEqual({
       value: "7.5",
       system: JONKOPING_CREDIT_SYSTEM,
@@ -540,7 +565,7 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
       jonkopingExtractionProfile,
     );
     expect(extracted.qualityReport.needsReview).toBe(false);
-    expect(extracted.qualityReport.missingFields).toEqual([]);
+    expect(extracted.qualityReport.missingFields).toEqual(["period"]);
     expect(extracted.fields.code).toBe("SYNJ14");
     expect(extracted.fields.title).toBe("Distributed Data Engineering");
     expect(extracted.fields.credits).toEqual({
@@ -548,7 +573,8 @@ describe("FU-04 · Jönköping JTH connector (jonkoping-syllabus-html)", () => {
       system: JONKOPING_CREDIT_SYSTEM,
       raw: "15 credits",
     });
-    expect(extracted.fields.period).toBe("Sep 01, 2026");
+    expect(extracted.fields.period).toBeNull();
+    expect(extracted.fragments.some((f) => f.field === "period")).toBe(false);
     expect(extracted.fields.languages).toEqual(["English"]);
     expect(extracted.fields.learningOutcomes).toContain("stream processing");
     expect(extracted.fields.learningOutcomes).toContain("analytical data");
