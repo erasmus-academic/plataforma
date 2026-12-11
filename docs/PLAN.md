@@ -72,7 +72,7 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 
 ## 4. Incremento 1 · Datos
 
-**Objetivo:** tener guías docentes reales de las dos titulaciones piloto y de 3–5 destinos de cada una, con procedencia, versiones y revisión del equipo.
+**Objetivo:** tener guías docentes reales de las dos titulaciones piloto y de 3–5 destinos de cada una, con procedencia, versiones y revisión del equipo. I1-17 amplía las guías de origen a todos los grados y dobles grados UAM y URJC de 2026/27.
 
 **Listo cuando:** en `pruebas` hay guías reales capturadas, extraídas sin datos personales, revisadas y publicadas desde el back-office, y el catálogo público las muestra con su fuente y su fecha.
 
@@ -201,6 +201,14 @@ Cada incremento se cierra observando a usuarios reales (D07, R-01).
 - **Qué:** un conector por fuente aprobada que lista las guías del plan piloto y curso vigente, las captura y aplica su mapa de extracción.
 - **Hecho cuando:** en `pruebas` están capturadas y extraídas todas las asignaturas de los planes piloto, y el informe de calidad está revisado.
 - **Fuera:** otras titulaciones.
+
+### I1-17 · Guías de origen de todos los grados y dobles grados UAM y URJC (#235)
+
+- **Ámbito aprobado:** curso 2026/27 en pruebas, con centros propios y adscritos, planes coexistentes y variantes por campus e idioma documentadas. El inventario identifica también programas conjuntos, enlaces a otros portales y guías ausentes.
+- **Base:** reutilizar el registro de instituciones y planes, el catálogo versionado, los conectores FU-01 y FU-02 y el circuito de revisión. Partir de los directorios oficiales de grados y dobles grados. Acreditar centro, plan, curso y asociaciones con fuente. Una guía compartida puede pertenecer a varios planes.
+- **Ejecución:** inventariar y conciliar los planes, medir una muestra fuera de los pilotos y descargar por lotes reanudables. Compartir la cadencia por servidor en descubrimiento, captura y reintentos. Mantener retención de originales, saneamiento de datos personales, revisión humana y condiciones de cada fuente. Evaluar los nuevos orígenes antes de automatizarlos.
+- **Hecho cuando:** cada entrada del inventario tiene cobertura o incidencia trazable. Por plan se comparan el total oficial y los códigos descubiertos, capturados, extraídos, en revisión y publicados en pruebas. Verificar sobre datos persistidos, incluyendo un grado y un doble grado por universidad cuando haya ediciones disponibles. Tras la revisión, comprobar que el estudiante encuentra las asignaturas de su plan y que el motor recibe las ediciones con sus citas.
+- **Fase posterior:** guías de destino y convenios por titulación, con seguimiento independiente. La ampliación de origen puede empezar sin los listados de plazas.
 
 ### I1-10 · Elección de destinos piloto
 - **Módulos:** ninguno. **Es una decisión de Fernán y Juan.**
