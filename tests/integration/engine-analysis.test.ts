@@ -22,7 +22,11 @@ import type { ActiveMembership, Actor } from "@ea/identity";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
-import { saveStudentContext, saveStudentOriginCourses } from "@ea/mobility";
+import {
+  getStudentContext,
+  saveStudentContext,
+  saveStudentOriginCourses,
+} from "@ea/mobility";
 import {
   type ConnectorExtractionProfile,
   extractCapture,
@@ -535,6 +539,61 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         "Inferencia estadística, regresión lineal y contraste de hipótesis.",
       outcomes: "Aplicar modelos estadísticos.",
     });
+    const otherPlanId = await requireSavedId(
+      saveEntry(
+        "studyPlan",
+        null,
+        {
+          degreeId,
+          code: `OTHER-PLAN-${suffix}`,
+          validFrom: "2026-01-01",
+          ...sourceMeta,
+        },
+        teamActorId,
+      ),
+    );
+    const outsidePlan = await seedPublishedCourse({
+      institutionId: originInstId,
+      code: `OUTSIDE-${suffix}`,
+      title: "Materia de otro plan del mismo grado",
+      academicYear,
+      credits: "6 ECTS",
+      periodLabel: "S1",
+      periodNormalized: "S1",
+      languageLabel: "Español",
+      contents: "Grafos, programación dinámica y análisis de complejidad.",
+      outcomes: "Diseñar algoritmos eficientes.",
+    });
+    const foreign = await seedPublishedCourse({
+      institutionId: otherInstId,
+      code: `ALG-${suffix}`,
+      title: "Materia de otra institución con el mismo código",
+      academicYear,
+      credits: "6 ECTS",
+      periodLabel: "S1",
+      periodNormalized: "S1",
+      languageLabel: "Español",
+      contents: "Grafos, programación dinámica y análisis de complejidad.",
+      outcomes: "Diseñar algoritmos eficientes.",
+    });
+    for (const courseId of [origAlgo.courseId, origStats.courseId]) {
+      await associatePlanCourse({ studyPlanId, courseId }, teamActorId);
+    }
+    await associatePlanCourse(
+      { studyPlanId: otherPlanId, courseId: outsidePlan.courseId },
+      teamActorId,
+    );
+    await expect(
+      associatePlanCourse(
+        { studyPlanId, courseId: foreign.courseId },
+        teamActorId,
+      ),
+    ).rejects.toMatchObject({ reason: "plan_issuer_mismatch" });
+    // Even inconsistent historical membership must not cross issuer boundaries.
+    await sql().query(
+      "insert into catalog.plan_course (study_plan_id, course_id) values ($1, $2)",
+      [studyPlanId, foreign.courseId],
+    );
 
     // Destination offers two 3 ECTS courses forming an N:M (1:2) block = 6 ECTS,
     // one 4.35 ECTS course, and one S2 course excluded by period rule.
@@ -577,7 +636,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         "Hypothesis testing, linear regression and Bayesian estimation.",
       outcomes: "Perform statistical inference on datasets.",
     });
-    await seedPublishedCourse({
+    const destSpring = await seedPublishedCourse({
       institutionId: destInstId,
       code: `DS2-${suffix}`,
       title: "Spring Only Seminar",
@@ -682,6 +741,17 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     });
     expect(ctxA.ok).toBe(true);
     if (!ctxA.ok) throw new Error("Failed to save student A context");
+    // A previously stored selection may contain IDs outside the active plan.
+    const historicalSelection = [
+      origAlgo.courseId,
+      origStats.courseId,
+      outsidePlan.courseId,
+      foreign.courseId,
+    ];
+    await sql().query(
+      "update mobility.student_context set origin_course_ids = $1 where id = $2",
+      [historicalSelection, ctxA.context.id],
+    );
 
     const ctxB = await saveStudentContext(studentB, {
       institutionId: originInstId,
@@ -743,6 +813,23 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(loadedPartial.analysis.llmModelVersion).toBeNull();
     expect(loadedPartial.analysis.promptVersion).toBeNull();
     expect(loadedPartial.analysis.disclaimer).toBe(ANALYSIS_DISCLAIMER);
+    expect(loadedPartial.analysis.inputEditionIds?.toSorted()).toEqual(
+      [
+        origAlgo.editionId,
+        origStats.editionId,
+        destAlgoPartA.editionId,
+        destAlgoPartB.editionId,
+        destStats.editionId,
+        destSpring.editionId,
+      ].toSorted(),
+    );
+    await expect(getStudentContext(studentA)).resolves.toMatchObject({
+      ok: true,
+      context: {
+        originCourseIds: historicalSelection,
+        updatedAt: ctxA.context.updatedAt,
+      },
+    });
     expect(loadedPartial.analysis.blocks.length).toBeGreaterThan(0);
     for (const block of loadedPartial.analysis.blocks) {
       expect(block.status).toBe("sin_evaluar");

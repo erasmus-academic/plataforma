@@ -5,6 +5,7 @@ import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
 import {
   getDegreeCentreId,
+  listCurrentStudyPlanIdsForDegree,
   listInstitutionsByIds,
   listPublishedRulesForInstitution,
   type RuleRecord,
@@ -391,6 +392,14 @@ async function resolveAnalysisAcademicInputs(params: {
   asOf: string;
   executor: Executor;
 }) {
+  const originStudyPlanIds =
+    params.studyPlanId !== null
+      ? [params.studyPlanId]
+      : await listCurrentStudyPlanIdsForDegree(
+          params.originInstitutionId,
+          params.degreeId,
+          params.executor,
+        );
   const [centreId, rawOriginEditions, rawDestEditions, rules] =
     await Promise.all([
       getDegreeCentreId(
@@ -403,6 +412,7 @@ async function resolveAnalysisAcademicInputs(params: {
             {
               institutionId: params.originInstitutionId,
               courseIds: params.originCourseIds,
+              studyPlanIds: originStudyPlanIds,
             },
             params.executor,
           )
