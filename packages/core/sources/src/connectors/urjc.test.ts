@@ -386,6 +386,39 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
     expect(JSON.stringify(output.document)).not.toContain("Fecha firma");
   });
 
+  it.each([
+    { count: 2, header: "PROYECTO FICTICIO" },
+    { count: 3, header: "Docente: marcador sintético" },
+    { count: 3, header: "Docente" },
+  ])(
+    "keeps the footer for $count pages headed by $header and sanitizes teaching labels",
+    async ({ count, header }) => {
+      const footer = "Vicerrectorado de Ejemplos";
+      const pages = Array.from({ length: count }, (_, i) => [
+        header,
+        ...(i === 0
+          ? ["GUÍA DOCENTE", "PROYECTO", "GRADO EN EJEMPLOS"]
+          : [
+              header === "Docente" ? "marcador sintético" : "Introducción.",
+              "IV.-Contenido",
+              "Métodos.",
+            ]),
+        footer,
+      ]);
+      const result = await extractDocument(
+        { bytes: buildSyntheticPdf({ pages }) },
+        urjcExtractionProfile,
+      );
+      expect(result.fields.contents).toContain(`Métodos.\n${footer}`);
+      if (header.startsWith("Docente")) {
+        expect(result.pii.breakdown.inlineZones).toBe(count);
+        expect(
+          result.fragments.some((f) => f.text.includes("marcador sintético")),
+        ).toBe(false);
+      }
+    },
+  );
+
   it("removes repeated cover margins from continued sections without dropping matching body lines", async () => {
     const header = "TALLER DE PROYECTOS FICTICIOS";
     const footer = "Vicerrectorado de Ejemplos";
