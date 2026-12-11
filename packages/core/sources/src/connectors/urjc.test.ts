@@ -98,21 +98,24 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
       urjcExtractionProfile,
     );
 
-  it("removes a tutor value across pages and retains the following topic", async () => {
-    const output = await extractSyntheticGuide([
-      ["IV.-Contenidos", "Tema anterior.", "Tutor:", "Página 1 de 2"],
-      ["MARCADOR DOCENTE FICTICIO", "Tema siguiente."],
-    ]);
+  it.each(["MARCADOR DOCENTE FICTICIO", "Nombre:MARCADOR DOCENTE FICTICIO"])(
+    "removes a tutor value across pages and retains the following topic (%s)",
+    async (tutorValue) => {
+      const output = await extractSyntheticGuide([
+        ["IV.-Contenidos", "Tema anterior.", "Tutor:", "Página 1 de 2"],
+        [tutorValue, "Tema siguiente."],
+      ]);
 
-    expect(JSON.stringify(output)).not.toContain("MARCADOR DOCENTE FICTICIO");
-    expect(output.fields.contents).toBe("Tema anterior.\n\nTema siguiente.");
-    expect(
-      output.fragments.find((fragment) => fragment.text === "Tema siguiente.")
-        ?.locator.page,
-    ).toBe(2);
-    expect(output.pii.breakdown.inlineZones).toBe(1);
-    expect(output.qualityReport.needsReview).toBe(false);
-  });
+      expect(JSON.stringify(output)).not.toContain("MARCADOR DOCENTE FICTICIO");
+      expect(output.fields.contents).toBe("Tema anterior.\n\nTema siguiente.");
+      expect(
+        output.fragments.find((fragment) => fragment.text === "Tema siguiente.")
+          ?.locator.page,
+      ).toBe(2);
+      expect(output.pii.breakdown.inlineZones).toBe(1);
+      expect(output.qualityReport.needsReview).toBe(false);
+    },
+  );
 
   it("keeps the first academic line below a new heading after a tutor label", async () => {
     const output = await extractSyntheticGuide([
