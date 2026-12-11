@@ -201,12 +201,10 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       {
         labelPattern:
           /^(?:1\.7\.?\s*)?idioma(?:s)?(?:\s+de\s+impartici[oó]n)?$/i,
-        conditionalLanguagePattern: UAM_CONDITIONAL_LANGUAGE,
       },
       {
         sectionHeadingPattern:
           /^1\.7\.?\s*idioma(?:s)?(?:\s+de\s+impartici[oó]n)?$/i,
-        conditionalLanguagePattern: UAM_CONDITIONAL_LANGUAGE,
       },
     ],
     learningOutcomes: [
@@ -229,6 +227,7 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
   },
+  conditionalLanguagePattern: UAM_CONDITIONAL_LANGUAGE,
   criticalFields: ["code", "title", "credits", "period", "contents"],
 };
 

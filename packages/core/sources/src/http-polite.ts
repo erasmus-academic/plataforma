@@ -214,19 +214,19 @@ export async function resolveRobots(input: {
       return errorEntry();
     }
 
-    await input.rateLimiter.waitForSlot(
-      currentUrl.host.toLowerCase(),
-      input.minIntervalMs,
-    );
-
     let response: Response;
     try {
-      response = await input.fetchFn(currentUrl.href, {
-        method: "GET",
-        headers: { "user-agent": input.userAgent },
-        redirect: "manual",
-        signal: AbortSignal.timeout(input.timeoutMs),
-      });
+      response = await input.rateLimiter.request(
+        currentUrl.host,
+        input.minIntervalMs,
+        () =>
+          input.fetchFn(currentUrl.href, {
+            method: "GET",
+            headers: { "user-agent": input.userAgent },
+            redirect: "manual",
+            signal: AbortSignal.timeout(input.timeoutMs),
+          }),
+      );
     } catch {
       return errorEntry();
     }
@@ -600,11 +600,6 @@ export async function politeHttpRequest(
         );
       }
 
-      await rateLimiter.waitForSlot(
-        currentUrl.host.toLowerCase(),
-        currentIntervalMs,
-      );
-
       const sameOrigin = currentUrl.origin === parsedUrl.origin;
       const headers = buildSafeRequestHeaders({
         userAgent,
@@ -615,13 +610,18 @@ export async function politeHttpRequest(
 
       let hopResponse: Response;
       try {
-        hopResponse = await fetchFn(currentUrl.href, {
-          method: currentMethod,
-          headers,
-          body: currentMethod === "POST" ? currentBody : undefined,
-          redirect: "manual",
-          signal: AbortSignal.timeout(requestTimeoutMs),
-        });
+        hopResponse = await rateLimiter.request(
+          currentUrl.host,
+          currentIntervalMs,
+          () =>
+            fetchFn(currentUrl.href, {
+              method: currentMethod,
+              headers,
+              body: currentMethod === "POST" ? currentBody : undefined,
+              redirect: "manual",
+              signal: AbortSignal.timeout(requestTimeoutMs),
+            }),
+        );
       } catch {
         networkFailed = true;
         break;

@@ -145,8 +145,6 @@ export type FieldExtractionRule = {
   sourceUrlParam?: string;
   /** Optional regex applied to the matched text; capturing group 1 is returned if present. */
   valuePattern?: RegExp;
-  /** Matches a connector-specific conditional language statement without assigning languages. */
-  conditionalLanguagePattern?: RegExp;
   /**
    * When true on a single-value field rule (such as a multi-line PDF cover
    * title), collapses internal line breaks on the structured field value while
@@ -202,6 +200,8 @@ export type ConnectorExtractionProfile = {
   criticalFields?: ExtractedFieldName[];
   /** Values treated as empty/doubtful placeholders (e.g. "NA.", "TBD", "-"). */
   placeholderPatterns?: RegExp[];
+  /** Additional conditional language phrasing specific to this source. */
+  conditionalLanguagePattern?: RegExp;
   /** Whether to also emit clean section-level citable fragments alongside field fragments. */
   includeSectionFragments?: boolean;
   /** Multi-course consultation only. null means a normal single-document extraction. */

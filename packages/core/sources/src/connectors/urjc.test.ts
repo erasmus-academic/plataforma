@@ -74,6 +74,113 @@ function buildFictitiousUrjcPdf(signatureTimestamp: string, hash: string) {
 }
 
 describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, FU-01)", () => {
+  const extractSyntheticGuide = ([firstPage, ...otherPages]: [
+    string[],
+    ...string[][],
+  ]) =>
+    extractDocument(
+      {
+        bytes: buildSyntheticPdf({
+          pages: [
+            [
+              "GUÍA DOCENTE",
+              "VERIFICACIÓN FICTICIA",
+              "GRADO FICTICIO",
+              "I.-Identificación de la asignatura",
+              "Código: 99000001",
+              "Créditos: 6 ECTS",
+              ...firstPage,
+            ],
+            ...otherPages,
+          ],
+        }),
+      },
+      urjcExtractionProfile,
+    );
+
+  it.each(["MARCADOR DOCENTE FICTICIO", "Nombre:MARCADOR DOCENTE FICTICIO"])(
+    "removes a tutor value across pages and retains the following topic (%s)",
+    async (tutorValue) => {
+      const output = await extractSyntheticGuide([
+        ["IV.-Contenidos", "Tema anterior.", "Tutor:", "Página 1 de 2"],
+        [tutorValue, "Tema siguiente."],
+      ]);
+
+      expect(JSON.stringify(output)).not.toContain("MARCADOR DOCENTE FICTICIO");
+      expect(output.fields.contents).toBe("Tema anterior.\n\nTema siguiente.");
+      expect(
+        output.fragments.find((fragment) => fragment.text === "Tema siguiente.")
+          ?.locator.page,
+      ).toBe(2);
+      expect(output.pii.breakdown.inlineZones).toBe(1);
+      expect(output.qualityReport.needsReview).toBe(false);
+    },
+  );
+
+  it("keeps the first academic line below a new heading after a tutor label", async () => {
+    const output = await extractSyntheticGuide([
+      ["Tutorías:"],
+      ["IV.-Contenidos", "Tema siguiente."],
+    ]);
+
+    expect(output.fields.contents).toBe("Tema siguiente.");
+  });
+
+  it("retains a conditional language citation and abstains from asserting languages", async () => {
+    const output = await extractSyntheticGuide([
+      ["Idioma: Inglés si procede", "IV.-Contenidos", "Tema ficticio."],
+    ]);
+
+    expect(output.fields.languages).toEqual([]);
+    expect(output.qualityReport.reasons).toContain(
+      "doubtful:languages:conditional_language",
+    );
+    expect(output.qualityReport.needsReview).toBe(true);
+    expect(output.fragments).toContainEqual(
+      expect.objectContaining({
+        field: "languages",
+        text: "Inglés si procede",
+      }),
+    );
+  });
+
+  it("treats a standalone No procede as missing content", async () => {
+    const output = await extractSyntheticGuide([
+      [
+        "Idioma: Español",
+        "IV.-Contenidos",
+        "No procede.",
+        "V.-Orientación",
+        "Orientación ficticia.",
+      ],
+    ]);
+
+    expect(output.fields.contents).toBeNull();
+    expect(output.fragments.some(({ field }) => field === "contents")).toBe(
+      false,
+    );
+    expect(output.qualityReport.reasons).toContain(
+      "doubtful:contents:placeholder",
+    );
+    expect(output.qualityReport.needsReview).toBe(true);
+  });
+
+  it("retains unconditional languages and academic prose containing No procede", async () => {
+    const output = await extractSyntheticGuide([
+      [
+        "Idioma: Español y Francés",
+        "IV.-Contenidos",
+        "Tema ficticio: cuándo no procede un cálculo.",
+      ],
+    ]);
+
+    expect(output.fields.languages).toEqual(["Español", "Francés"]);
+    expect(output.fields.contents).toBe(
+      "Tema ficticio: cuándo no procede un cálculo.",
+    );
+    expect(output.qualityReport.needsReview).toBe(false);
+  });
+
   it("parses URJC subject XML and mostrarGuias status HTML cleanly", () => {
     const xml = `<?xml version="1.0" encoding="ISO-8859-1"?>
       <asignaturas>
@@ -661,6 +768,87 @@ describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () 
     expect(waited.every((ms) => ms >= URJC_MIN_INTERVAL_SECONDS * 1_000)).toBe(
       true,
     );
+  });
+
+  it("only accepts unambiguous Finalizada statuses for the listed subject code", async () => {
+    routes.clear();
+    requests.length = 0;
+    routes.set("/guiasdocentes/", (_req, _body, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<html>Selector de guías ficticio</html>");
+    });
+    routes.set(
+      "/guiasdocentes/getAsignaturasAlumnoAjax.jsp",
+      (_req, _body, res) => {
+        res.writeHead(200, {
+          "content-type": "application/xml; charset=utf-8",
+        });
+        res.end(`<asignaturas>
+        <asignatura cod="2034010">Materia única</asignatura>
+        <asignatura cod="2034011">Materia homónima</asignatura>
+        <asignatura cod="2034012">Materia homónima</asignatura>
+        <asignatura cod="2034013">Materia negada</asignatura>
+        <asignatura cod="2034014">Materia contradictoria</asignatura>
+        <asignatura cod="2034015">Materia con código ajeno</asignatura>
+        <asignatura cod="2034016">Materia duplicada</asignatura>
+        <asignatura cod="2034017">Materia con dos títulos</asignatura>
+        <asignatura cod="2034017">Otro título para el mismo código</asignatura>
+      </asignaturas>`);
+      },
+    );
+    routes.set("/guiasdocentes/mostrarGuias.jsp", (_req, _body, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<table>
+        <tr><th>Código</th><th>Asignatura</th><th>Estado</th></tr>
+        <tr><td></td><td>Materia única</td><td>Finalizada</td></tr>
+        <tr><td></td><td>Materia homónima</td><td>Finalizada</td></tr>
+        <tr><td>2034013</td><td>Materia negada</td><td>No finalizada</td></tr>
+        <tr><td>2034014</td><td>Materia contradictoria</td><td>Pendiente</td></tr>
+        <tr><td>2034014</td><td>Materia contradictoria</td><td>Finalizada</td></tr>
+        <tr><td>2034020</td><td>Materia con código ajeno</td><td>Finalizada</td></tr>
+        <tr><td></td><td>Materia con código ajeno</td><td>Finalizada</td></tr>
+        <tr><td>2034016</td><td>Materia duplicada</td><td>Finalizada</td></tr>
+        <tr><td>2034016</td><td>Materia duplicada</td><td>FINALIZADA</td></tr>
+        <tr><td>2034017</td><td>Materia con dos títulos</td><td>Finalizada</td></tr>
+      </table>`);
+    });
+
+    const { now, sleep, rateLimiter, robotsCache } = virtualClock();
+    const result = await discoverUrjcGuides({
+      baseUrl,
+      planCode: "2034",
+      academicYear: "2026-27",
+      allowPrivateAddresses: true,
+      onlyFinalized: false,
+      rateLimiter,
+      robotsCache,
+      now,
+      sleep,
+    });
+
+    expect(result.outcome).toBe("ok");
+    expect(result.totalListed).toBe(8);
+    expect(result.finalizedCount).toBe(2);
+    expect(
+      result.guides.map(({ code, status, finalized }) => [
+        code,
+        status,
+        finalized,
+      ]),
+    ).toEqual([
+      ["2034010", "Finalizada", true],
+      ["2034011", "Desconocido", false],
+      ["2034012", "Desconocido", false],
+      ["2034013", "No finalizada", false],
+      ["2034014", "Desconocido", false],
+      ["2034015", "Desconocido", false],
+      ["2034016", "Finalizada", true],
+      ["2034017", "Desconocido", false],
+    ]);
+    expect(result.guides.at(-1)?.conflictingTitles).toEqual([
+      "Materia con dos títulos",
+      "Otro título para el mismo código",
+    ]);
   });
 
   it("stops immediately when robots.txt disallows /guiasdocentes/ or TDM is reserved", async () => {

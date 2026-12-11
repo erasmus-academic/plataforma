@@ -1,5 +1,6 @@
 import { closeDb } from "@ea/db";
 import { closeJobs } from "@ea/jobs";
+import { originHostRateLimiter } from "../origin-host-cadence.ts";
 import {
   executeUrjcPilotBatch,
   renderUrjcBatchSummaryMarkdown,
@@ -26,7 +27,9 @@ import {
 let exitCode = 0;
 try {
   const options = parseUrjcPilotBatchArgs(process.argv.slice(2));
-  const result = await executeUrjcPilotBatch(options);
+  const result = await executeUrjcPilotBatch(options, {
+    rateLimiter: originHostRateLimiter,
+  });
   if (options.format === "markdown") {
     const markdown =
       result.payload.command === "enqueue"

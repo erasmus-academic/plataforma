@@ -41,6 +41,8 @@ export type WorkerHandlerOptions = {
   /** Overrides for deterministic local-server tests; production uses strict defaults. */
   sourceFetch?: ConnectorFetchOptions;
   sourceExtract?: ExtractCaptureWithConnectorOptions;
+  /** Keep captures from a scoped drain and their extractions in the same lane. */
+  sourceExtractPriority?: number;
   /** Optional observer invoked with the PII-free aggregated report (I2-13). */
   onValueIndicatorsReport?: (report: ValueIndicatorsReport) => void;
   /** Optional overrides for deterministic destination analysis tests (I2-06a). */
@@ -101,9 +103,13 @@ export function createHandlers(
         result.storedNewCapture &&
         result.captureId
       ) {
-        const queued = await enqueue(sourceExtractJob, {
-          captureId: result.captureId,
-        });
+        const queued = await enqueue(
+          sourceExtractJob,
+          {
+            captureId: result.captureId,
+          },
+          { priority: options.sourceExtractPriority },
+        );
         extractJobId = queued.enqueued ? queued.jobId : null;
       }
       log("info", "sources.fetch done", {

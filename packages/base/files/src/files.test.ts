@@ -1,7 +1,16 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { azureFileStore, type BlobContainer } from "./azure.ts";
 import { createFileStore } from "./index.ts";
 import { localFileStore } from "./local.ts";
@@ -20,6 +29,11 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 // SHA-256 of "hello" (a published test vector).
 const HELLO_KEY =
   "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, lstat: vi.fn(actual.lstat) };
+});
 
 /** In-memory stand-in for a blob container. */
 function fakeContainer(): BlobContainer & { blobs: Map<string, Uint8Array> } {
@@ -129,6 +143,7 @@ describe("localFileStore", () => {
     dir = await mkdtemp(join(tmpdir(), "ea-files-"));
   });
   afterEach(async () => {
+    vi.mocked(lstat).mockReset();
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -173,6 +188,103 @@ describe("localFileStore", () => {
       { recursive: true },
     );
     await expect(localFileStore(dir).delete(key)).rejects.toThrow();
+  });
+
+  const cutoff = new Date("2020-01-01T00:00:00Z");
+  async function expiredOriginal(store: CaptureFileStore, content: string) {
+    const key = await store.put(bytes(content), { space: "captures" });
+    const hash = key.slice("captures/".length);
+    const path = join(
+      dir,
+      "captures",
+      hash.slice(0, 2),
+      hash.slice(2, 4),
+      hash,
+    );
+    const old = new Date("2019-01-01T00:00:00Z");
+    await utimes(path, old, old);
+    return { key, path };
+  }
+
+  it.each(["before", "during"] as const)(
+    "continues after an original disappears %s reconciliation",
+    async (when) => {
+      const store = localFileStore(dir);
+      const originals = [
+        await expiredOriginal(store, "expired first"),
+        await expiredOriginal(store, "expired second"),
+      ];
+      let disappeared = false;
+      if (when === "before") {
+        const actual =
+          await vi.importActual<typeof import("node:fs/promises")>(
+            "node:fs/promises",
+          );
+        vi.mocked(lstat).mockImplementation(async (path, options) => {
+          if (
+            !disappeared &&
+            originals.some((original) => path === original.path)
+          ) {
+            disappeared = true;
+            await unlink(path);
+          }
+          return actual.lstat(path, options);
+        });
+      }
+      const reconcile = vi.fn(async (key, _temporary, remove) => {
+        if (when === "during" && !disappeared) {
+          const original = originals.find((candidate) => candidate.key === key);
+          if (!original) throw new Error("unexpected original");
+          disappeared = true;
+          await unlink(original.path);
+        }
+        await remove();
+      });
+
+      await store.pruneInterruptedWrites?.(cutoff, reconcile);
+
+      expect(disappeared).toBe(true);
+      expect(reconcile).toHaveBeenCalledTimes(when === "before" ? 1 : 2);
+      for (const { key } of originals)
+        expect(await store.exists(key)).toBe(false);
+    },
+  );
+
+  it("keeps an original whose modification time changes while waiting for reconciliation", async () => {
+    const store = localFileStore(dir);
+    const { key, path } = await expiredOriginal(
+      store,
+      "original recovered after discovery",
+    );
+    const renewed = new Date("2021-01-01T00:00:00Z");
+
+    const reconcile = vi.fn(async (_key, _temporary, remove) => {
+      await utimes(path, renewed, renewed);
+      await remove();
+    });
+    await store.pruneInterruptedWrites?.(cutoff, reconcile);
+
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(await store.exists(key)).toBe(true);
+  });
+
+  it("propagates a filesystem error other than ENOENT while checking an original", async () => {
+    const store = localFileStore(dir);
+    const { path } = await expiredOriginal(store, "unreadable original");
+    const failure = Object.assign(new Error("access denied"), {
+      code: "EACCES",
+    });
+    const actual =
+      await vi.importActual<typeof import("node:fs/promises")>(
+        "node:fs/promises",
+      );
+    vi.mocked(lstat).mockImplementation((target, options) =>
+      target === path ? Promise.reject(failure) : actual.lstat(target, options),
+    );
+
+    await expect(store.pruneInterruptedWrites?.(cutoff, vi.fn())).rejects.toBe(
+      failure,
+    );
   });
 
   it("never rewrites a stored file", async () => {

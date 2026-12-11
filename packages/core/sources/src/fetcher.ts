@@ -512,8 +512,6 @@ async function fetchRegisteredSource(
         );
       }
 
-      await rateLimiter.waitForSlot(hopHost, currentIntervalMs);
-
       const sameOrigin = currentUrl.origin === parsedUrl.origin;
       const headers = buildSafeRequestHeaders({
         userAgent,
@@ -530,13 +528,18 @@ async function fetchRegisteredSource(
 
       let hopResponse: Response;
       try {
-        hopResponse = await fetchFn(currentUrl.href, {
-          method: currentMethod,
-          headers,
-          body: currentMethod === "POST" ? currentBody : undefined,
-          redirect: "manual",
-          signal: AbortSignal.timeout(requestTimeoutMs),
-        });
+        hopResponse = await rateLimiter.request(
+          hopHost,
+          currentIntervalMs,
+          () =>
+            fetchFn(currentUrl.href, {
+              method: currentMethod,
+              headers,
+              body: currentMethod === "POST" ? currentBody : undefined,
+              redirect: "manual",
+              signal: AbortSignal.timeout(requestTimeoutMs),
+            }),
+        );
       } catch {
         networkFailed = true;
         break;

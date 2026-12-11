@@ -55,6 +55,15 @@ export class HostRateLimiter {
     return waitedMs;
   }
 
+  async request<T>(
+    host: string,
+    minIntervalMs: number,
+    send: () => Promise<T>,
+  ) {
+    await this.waitForSlot(host, minIntervalMs);
+    return send();
+  }
+
   reset(): void {
     this.nextAllowedAt.clear();
     this.queues.clear();

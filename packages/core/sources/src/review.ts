@@ -1,6 +1,16 @@
-import { getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { FileNotFoundError, type FileStore, getFileStore } from "@ea/files";
-import { and, asc, count, desc, eq, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import { lockCaptureOriginal } from "./capture-lock.ts";
 import {
   getLatestExtractionForCapture,
@@ -19,11 +29,12 @@ import {
   source,
 } from "./schema.ts";
 
-export function listSourceSummaries() {
+export function listSourceSummaries(urls?: readonly string[]) {
   const db = getDb();
   const totals = db
     .select({ sourceId: capture.sourceId, total: count().as("total") })
     .from(capture)
+    .where(eq(capture.sourceId, source.id))
     .groupBy(capture.sourceId)
     .as("totals");
   const latest = db
@@ -44,13 +55,14 @@ export function listSourceSummaries() {
       captureCount: sql<number>`coalesce(${totals.total}, 0)`.mapWith(Number),
     })
     .from(source)
-    .leftJoin(totals, eq(totals.sourceId, source.id))
+    .leftJoinLateral(totals, sql`true`)
     .leftJoinLateral(latest, sql`true`)
+    .where(urls ? inArray(source.url, urls) : undefined)
     .orderBy(asc(source.url), asc(source.id));
 }
 
-function latestExtractedFields() {
-  return getDb()
+function latestExtractedFields(db: Db | DbTransaction = getDb()) {
+  return db
     .select({ id: extraction.id, fields: extraction.extractedFields })
     .from(extraction)
     .where(eq(extraction.captureId, capture.id))
@@ -59,10 +71,13 @@ function latestExtractedFields() {
     .as("latest_extraction");
 }
 
-export function listReviewQueue() {
-  const db = getDb();
+export function listReviewQueue(
+  db: Db | DbTransaction = getDb(),
+  captureIds?: readonly string[],
+  sourceUrls?: readonly string[],
+) {
   const review = latestCaptureReviewQuery(db);
-  const latest = latestExtractedFields();
+  const latest = latestExtractedFields(db);
   return db
     .select({
       id: capture.id,
@@ -79,7 +94,9 @@ export function listReviewQueue() {
     .where(
       and(
         eq(capture.status, "downloaded"),
+        sourceUrls ? inArray(source.url, sourceUrls) : undefined,
         or(isNull(review.decision), eq(review.decision, "in_review")),
+        captureIds ? inArray(capture.id, captureIds) : undefined,
       ),
     )
     .orderBy(asc(capture.capturedAt), asc(capture.id));

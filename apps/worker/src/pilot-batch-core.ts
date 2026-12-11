@@ -11,6 +11,7 @@ import {
   type ConnectorId,
   getCapturePurge,
   getLatestCaptureReview,
+  getLatestContentCapture,
   getLatestExtractionForCapture,
   type HostRateLimiter,
   listCapturesForSource,
@@ -350,6 +351,7 @@ export type PilotBatchConnectorSpec = {
   sourceKind: SourceKind;
   extractorVersion: string;
   normalizerVersion: string;
+  retainedCaptureNormalizerVersions?: readonly string[];
   minIntervalSeconds: number;
   legalNoticeUrl: string;
   criticalFields: readonly string[];
@@ -694,6 +696,7 @@ export async function inspectOneGuide(
   summaryByUrl: Map<string, SourceSummaryRow>,
   reviewQueueIds: Set<string>,
   attemptsOut: Map<string, { code: string; attempts: FetchAttemptRow[] }>,
+  latestOnly = false,
 ): Promise<GuideInspection> {
   const host = normalizeHost(guide.guideUrl);
   const summary = summaryByUrl.get(guide.guideUrl) ?? null;
@@ -735,16 +738,23 @@ export async function inspectOneGuide(
   }
 
   const policy = checkSourcePolicy(sourceRow, spec, institutionId);
-  const [attempts, captures] = await Promise.all([
-    listFetchAttemptsForSource(sourceRow.id),
-    listCapturesForSource(sourceRow.id),
+  const [attempts, captures, latestContent] = await Promise.all([
+    listFetchAttemptsForSource(
+      sourceRow.id,
+      undefined,
+      latestOnly ? 1 : undefined,
+    ),
+    listCapturesForSource(sourceRow.id, undefined, latestOnly ? 1 : undefined),
+    latestOnly ? getLatestContentCapture(sourceRow.id, guide.guideUrl) : null,
   ]);
   attemptsOut.set(sourceRow.id, { code: guide.code, attempts });
 
   const latestAttempt = attempts[0] ?? null;
   const latestCapture = captures[0] ?? null;
   const latestDownloaded =
-    captures.find((cap) => cap.status === "downloaded") ?? null;
+    latestContent ??
+    captures.find((cap) => cap.status === "downloaded") ??
+    null;
 
   let extractionRow: Awaited<
     ReturnType<typeof getLatestExtractionForCapture>
@@ -814,7 +824,14 @@ export async function inspectOneGuide(
     ) {
       capIssues.push("normalized_text_hash_invalid");
     }
-    if (latestDownloaded.normalizerVersion !== spec.normalizerVersion) {
+    const storedNormalizer = latestDownloaded.normalizerVersion;
+    if (
+      storedNormalizer !== spec.normalizerVersion &&
+      !(
+        storedNormalizer &&
+        spec.retainedCaptureNormalizerVersions?.includes(storedNormalizer)
+      )
+    ) {
       capIssues.push(
         `normalizer_version_mismatch:${String(latestDownloaded.normalizerVersion)}`,
       );
@@ -984,7 +1001,7 @@ export async function inspectOneGuide(
           host: latestAttempt.host,
         }
       : null,
-    captureCount: captures.length,
+    captureCount: latestOnly ? (summary?.captureCount ?? 0) : captures.length,
     latestCapture: latestCapture
       ? {
           id: latestCapture.id,
@@ -1305,9 +1322,10 @@ export async function inspectBatchGuides(input: {
   allPendingInReviewQueue: boolean;
   guides: GuideInspection[];
 }> {
+  const urls = input.guides.map((guide) => guide.guideUrl);
   const [summaries, reviewQueue] = await Promise.all([
-    listSourceSummaries(),
-    listReviewQueue(),
+    listSourceSummaries(urls),
+    listReviewQueue(undefined, undefined, urls),
   ]);
   const summaryByUrl = new Map(summaries.map((row) => [row.source.url, row]));
   const reviewQueueIds = new Set(reviewQueue.map((row) => row.id));
@@ -1458,16 +1476,17 @@ export async function enqueueBatchGuides(input: {
     refresh: boolean;
     allowPrivateAddresses: boolean;
     maxNewFetchesPerRun?: number;
+    signal?: AbortSignal;
+    jobPriority?: number;
   };
 }): Promise<(ManifestGuideRef & EnqueueGuideOutcome)[]> {
-  const [initialSummaries, reviewQueue] = await Promise.all([
-    listSourceSummaries(),
-    listReviewQueue(),
-  ]);
+  const initialSummaries = await listSourceSummaries(
+    input.guides.map((guide) => guide.guideUrl),
+  );
   const summaryByUrl = new Map(
     initialSummaries.map((row) => [row.source.url, row]),
   );
-  const reviewQueueIds = new Set(reviewQueue.map((row) => row.id));
+  const reviewQueueIds = new Set<string>();
   const attemptsScratch = new Map<
     string,
     { code: string; attempts: FetchAttemptRow[] }
@@ -1476,6 +1495,7 @@ export async function enqueueBatchGuides(input: {
   let newFetchBudgetUsed = 0;
 
   for (const guide of input.guides) {
+    if (input.options.signal?.aborted) break;
     let preexisting = false;
     let sourceRow = summaryByUrl.get(guide.guideUrl)?.source ?? null;
 
@@ -1503,8 +1523,7 @@ export async function enqueueBatchGuides(input: {
         const causeCode = (error as { cause?: { code?: string } })?.cause?.code;
         if (causeCode !== "23505") throw error;
         preexisting = true;
-        const fresh = await listSourceSummaries();
-        const found = fresh.find((row) => row.source.url === guide.guideUrl);
+        const [found] = await listSourceSummaries([guide.guideUrl]);
         if (!found) {
           failPilotBatch(
             `Unique conflict registering ${guide.code}, but source was not found on reload`,
@@ -1522,7 +1541,9 @@ export async function enqueueBatchGuides(input: {
       summaryByUrl,
       reviewQueueIds,
       attemptsScratch,
+      true,
     );
+    if (input.options.signal?.aborted) break;
     const { action, retryEligible } = planGuideActionForSpec(
       state,
       {
@@ -1586,7 +1607,11 @@ export async function enqueueBatchGuides(input: {
           `Cannot enqueue extract without captureId for ${guide.code}`,
         );
       }
-      const queued = await enqueue(sourceExtractJob, { captureId });
+      const queued = await enqueue(
+        sourceExtractJob,
+        { captureId },
+        { priority: input.options.jobPriority },
+      );
       results.push({
         ...guide,
         sourceId: sourceRow.id,
@@ -1631,7 +1656,11 @@ export async function enqueueBatchGuides(input: {
       continue;
     }
 
-    const queued = await enqueue(sourceFetchJob, { sourceId: sourceRow.id });
+    const queued = await enqueue(
+      sourceFetchJob,
+      { sourceId: sourceRow.id },
+      { priority: input.options.jobPriority },
+    );
     if (queued.enqueued) {
       newFetchBudgetUsed += 1;
     }

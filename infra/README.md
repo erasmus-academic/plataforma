@@ -203,7 +203,7 @@ El comando `pnpm sources:urjc-batch` (compilado en la imagen del worker como `no
 
 - Solo acepta parámetros académicos acotados (`--academic-year` `AAAA-AA`, `--plan`, `--expected-count`, `--max-new-fetches`, `--institution-id` opcional), nunca URLs ni hosts arbitrarios (ni `gestion3.urjc.es`).
 - Exige el rol de aplicación `ea_app` (y `sslmode=verify-full` fuera de `localhost`), nunca modifica catálogo ni planes (el plan `2034` sigue pendiente de `validFrom` oficial acreditado e `I-03`) y nunca aprueba, publica ni rechaza automáticamente.
-- Respeta `robots.txt`, reservas TDM y el ritmo compartido de `1 petición / 10 s` hacia `servicios.urjc.es` entre descubrimiento, arranque de sesión (`GET /guiasdocentes/`) y descargas `POST pdfGuia.jsp`, con normalización AR-13 (`urjc-guias-pdf-norm@1.1.0`) para evitar capturas duplicadas cuando solo cambia el pie de firma.
+- Respeta `robots.txt`, reservas TDM y el ritmo compartido de `1 petición / 10 s` hacia `servicios.urjc.es` entre descubrimiento, arranque de sesión (`GET /guiasdocentes/`) y descargas `POST pdfGuia.jsp`, con normalización AR-13 (`urjc-guias-pdf-norm@1.2.0`) para evitar capturas duplicadas cuando solo cambia el pie de firma. Las capturas conservadas con la huella de `1.1.0` siguen siendo aptas para extracción desde el original.
 - Es idempotente y reanudable: tras una interrupción con PDF ya capturado sin extraer encola solo `sources.extract` (0 peticiones HTTP a URJC); `verify --offline` funciona tanto con `--manifest` como directamente sobre las fuentes canónicas registradas en PostgreSQL (0 peticiones HTTP a URJC, útil dentro del contenedor de `ea-pruebas-worker`).
 
 ```bash
@@ -226,6 +226,46 @@ az containerapp job start \
 ```
 
 *(Conservar siempre las variables y `secretRef` existentes del job al sobrescribir la plantilla, sin imprimir secretos ni abrir el cortafuegos. Desde una sesión autorizada con `ea_app` también se puede usar `pnpm sources:urjc-batch preflight|enqueue|run|verify` con los mismos argumentos.)*
+
+Para reextraer una captura retenida con el perfil URJC `1.2.0` en un entorno aislado con PostgreSQL local y almacenamiento en disco, ejecuta solo `sources.extract` para su `captureId`. El trabajo usa `extractCaptureWithConnector`, lee los bytes por su clave y guarda una extracción nueva cuando cambia la versión. Los reintentos de la misma versión reutilizan el resultado. La verificación offline contrasta la extracción vigente y la cola. Antes de decidir en el back-office, coteja las citas con las páginas del original y deja en revisión las ambigüedades y las diferencias de código entre el PDF y el listado.
+
+## Importar guías de origen de varios planes (I1-17)
+
+En un checkout limpio usa Node 24 y ejecuta `pnpm install --frozen-lockfile`. Los comandos se ejecutan desde una terminal ordinaria y la captura y extracción son deterministas. Para operar basta el acceso existente a PostgreSQL y al almacenamiento de originales del entorno. Usa `umask 077` al generar los manifiestos y los informes.
+
+Usa el manifiesto JSON privado de los inventarios UAM y URJC, con `version: 1` y `plans`. Cada fila conserva `connectorId`, `academicYear`, `centerCode` (nulo en URJC), `planCode`, `listingUrl`, `expectedCount`, `evidence`, `guides` e `incidents`. Una cifra oficial sin acreditar se representa con `expectedCount: null`. Cada guía aporta `code`, `title` y `guideUrl` canónica, y las de URJC declaran `status: "Finalizada"`. Los planes sin identificador verificado se conservan en el inventario general hasta poder conciliarlos. Guarda manifiestos e informes con acceso privado.
+
+Desde la sesión autorizada que ya puede conectar con PostgreSQL de `pruebas` como `ea_app`, comprueba el manifiesto y encola una página:
+
+```bash
+pnpm sources:origin-batch preflight --manifest "$MANIFEST" --limit 15
+pnpm sources:origin-batch enqueue --manifest "$MANIFEST" --limit 15
+```
+
+`preflight` solo lee el archivo local. `enqueue` consulta y registra las URLs de la página y usa `sources.fetch` y `sources.extract`. Deja el procesamiento al `ea-pruebas-worker` existente, con los secretos y el almacenamiento privado de su configuración habitual. Puedes comprobar su ejecución programada en el historial del job. Usa primero una página de muestra y contrasta sus resultados persistidos antes de encolar otra.
+
+En una sesión con la imagen del worker y su configuración de archivos privados también se puede encolar y procesar directamente:
+
+```bash
+node dist/origin-guide-batch.js run --manifest "$MANIFEST" --limit 15 --max-jobs 40 --budget-seconds 420
+```
+
+- El cursor `nextCursor` pertenece al SHA-256 del archivo. Pásalo en `--cursor` para avanzar. `null` indica que se ha recorrido el manifiesto. Si cambia el archivo, repite `preflight` y empieza de nuevo. La URL canónica y los trabajos por identificador permiten repetir una página.
+- `run` procesa trabajos de I1-17 que estén listos, incluidos los pendientes de páginas anteriores. Los límites son 100 guías por página, 200 intentos de trabajo y 1200 segundos por ejecución. Al agotarse el presupuesto se cancela el HTTP y se dejan los trabajos pendientes en la cola. Una extracción ya iniciada puede terminar. Los contadores de encolado o de drenado describen actividad, y la cobertura se comprueba después en la base de datos.
+- Si el lote estaba en ejecución en la misma base, el segundo comando devuelve código `75`. Repite la misma página al terminar el primero. El worker normal y los CLI de guías comparten el bloqueo de petición y el ritmo por host cuando usan esa base. Los descubrimientos que se ejecuten desde instalaciones con otra base se coordinan en ventanas exclusivas para ese servidor.
+- Una captura válida pendiente de extracción encola solo `sources.extract`. Usa `--retry-failed` en una nueva pasada para fallos transitorios. Registra como incidencias las guías no disponibles o con reserva, con seguimiento en el inventario privado.
+- Las URLs idénticas se capturan una vez. Una asociación compartida debe referenciar la misma URL y código que figuran en el plan de origen de esa guía dentro del manifiesto. Si el mismo código aparece en varias URLs, el equipo coteja huellas y citas antes de reutilizar una edición o registrar la discrepancia.
+
+Para el [verificador de cobertura](../scripts/origin-plan-coverage.ts), prepara un JSON privado de vínculos a los UUID del entorno (`institutions` por conector y `plans` por centro, plan, curso y listado). Si un plan está pendiente de curar, omite su vínculo. El informe contrasta la captura, la extracción, el estado de revisión y las ediciones persistidas con el manifiesto de entrada.
+
+```bash
+umask 077
+node --experimental-transform-types scripts/origin-plan-coverage.ts "$MANIFEST" "$BINDINGS" > "$COVERAGE_REPORT"
+jq '[.plans[] | {connectorId, planCode, officialCountDelta, incidents, rows: [.rows[] | select(.issues | length > 0) | {code, issues}]}]' \
+  "$COVERAGE_REPORT" > "$INCIDENTS_REPORT"
+```
+
+Revisa los resultados en `/equipo/revision` y las asociaciones y ediciones en el catálogo. Las decisiones de publicación y las asociaciones acreditadas se curan con 2FA.
 
 ## Primer conjunto de destino University of Bergen (`N BERGEN01`, I1-11 · FU-05)
 
@@ -329,7 +369,26 @@ Después se ejecuta el ciclo normal del worker (`az containerapp job start --nam
 
 - Cada arranque diario del worker encola `sources.purge_originals`. La fecha de vencimiento es la primera entre 30 días tras publicar o rechazar y 90 días desde la captura. Una captura sin decisión final vence a los 90 días.
 - Los bytes compartidos se conservan mientras alguna captura vigente los referencie. Cuando se eliminan, el worker conserva las filas de captura y registra una marca por captura en `sources.capture_purge` y un evento de auditoría con el identificador de captura y el motivo.
+- En disco local, vincula cada `FILES_LOCAL_DIR` con una única base de datos persistente. El mismo trabajo retira a los 90 días desde su última modificación los originales sin referencias activas y los temporales de escritura que dejó una interrupción. La comprobación se limita al espacio `captures/`. Para mantener D18 en un entorno sin acceso a las fuentes, invoca `purgeOriginals()` desde un proceso programado con el perfil local de esa base y ese directorio. Un worker en modo `--watch` solo drena trabajos existentes.
 - Azure aplica una red de seguridad a los blobs bajo `files/captures/` con más de 120 días desde su creación. El *soft delete* retrasa siete días el borrado definitivo tras la eliminación en Azure, tanto si la inicia el worker como si la inicia la política. [Ciclo de vida de Azure Blob Storage](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-policy-delete).
+
+## Inventario de grados y dobles grados URJC (I1-17, FU-01)
+
+Desde la raíz del repositorio, con las dependencias instaladas, prepara un directorio con permisos `0700`. Reutiliza el mismo directorio al continuar un inventario.
+
+```bash
+install -d -m 700 "$INVENTORY_DIR"
+node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
+  --output-dir "$INVENTORY_DIR" --phase directory --max-details 20
+node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
+  --output-dir "$INVENTORY_DIR" --phase plans --max-plans 10
+node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
+  --output-dir "$INVENTORY_DIR" --offline
+```
+
+`directory` abre los directorios y fichas académicas enlazadas del portal oficial. `plans` comprueba el curso `2026-27`, cruza los planes con el selector de FU-01 y consulta el estado de cada código. `--offline` reconstruye los resultados desde los recibos saneados. Ejecuta las fases con red dentro de la ventana coordinada para URJC. El comando aplica un intervalo de 10 segundos por host y conserva el último inicio de petición para reanudarlo.
+
+`inventory.json` reúne itinerarios, variantes, citas e incidencias y conserva las anclas que localizan la evidencia. `manifest.json` registra el denominador del listado y las guías `Finalizada` acreditadas por código, con URL compatibles con `sources:origin-batch`. `shared-editions.json` conserva la evidencia de la asociación y las URL candidatas para resolver casos ambiguos. Los recibos contienen los campos académicos seleccionados. La descarga de guías y su revisión siguen el circuito de fuentes.
 
 ## Retención y borrado de cuentas (S-07)
 

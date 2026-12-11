@@ -20,6 +20,7 @@ import {
   RobotsCache,
   recordCaptureReview,
   registerSource,
+  sha256Hex,
   sourceExtractJob,
   sourceFetchJob,
   UAM_CONNECTOR_ID,
@@ -786,7 +787,7 @@ describe("URJC plan 2034 pilot batch automation and UAM+URJC coexistence (I1-09,
       files: sharedFiles,
     };
 
-    // Pre-create interrupted capture for 2034101 (downloaded PDF, NOT extracted yet)
+    // Pre-create a retained capture with the previous normalizer for 2034101
     // and pre-reviewed capture for 2034106 (rejected by human team).
     const preUrl101 = buildUrjcGuideUrl({
       baseUrl: urjcServerUrl,
@@ -803,11 +804,25 @@ describe("URJC plan 2034 pilot batch automation and UAM+URJC coexistence (I1-09,
       legalNoticeUrl: URJC_LEGAL_NOTICE_URL,
       allowPrivateAddresses: true,
     });
-    const fetch101 = await fetchRegisteredSourceWithConnector(
-      preSource101.id,
-      preFetchDeps,
+    const previousGuide = activeUrjcSpecs[0];
+    if (!previousGuide) throw new Error("expected synthetic guide for 2034101");
+    const previousBytes = buildLiveShapedUrjcPdf(previousGuide, 0);
+    const previousKey = await sharedFiles.put(previousBytes, {
+      space: "captures",
+    });
+    await sql().query(
+      `INSERT INTO sources.capture
+        (source_id, source_url, status, http_status, content_type, file_sha256,
+         file_size_bytes, file_key, normalized_text_sha256, normalizer_version)
+       VALUES ($1, $2, 'downloaded', 200, 'application/pdf', $3, $4, $5, $3, 'urjc-guias-pdf-norm@1.1.0')`,
+      [
+        preSource101.id,
+        preUrl101,
+        sha256Hex(previousBytes),
+        previousBytes.byteLength,
+        previousKey,
+      ],
     );
-    expect(fetch101.outcome).toBe("downloaded");
 
     const preUrl106 = buildUrjcGuideUrl({
       baseUrl: urjcServerUrl,

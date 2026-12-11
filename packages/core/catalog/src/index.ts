@@ -21,6 +21,10 @@ export {
   storeCourseEditionEmbedding,
 } from "./embeddings.ts";
 export {
+  type OriginPlanCoverageInput,
+  reportOriginPlanCoverage,
+} from "./origin-plan-coverage.ts";
+export {
   type AnalysisCourseEdition,
   type CourseSummaryRecord,
   type EditionFilter,

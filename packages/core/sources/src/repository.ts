@@ -71,7 +71,10 @@ export class CaptureReviewConflictError extends Error {
 
 export function latestCaptureReviewQuery(executor: Executor) {
   return executor
-    .select({ decision: captureReview.decision })
+    .select({
+      decision: captureReview.decision,
+      decidedAt: captureReview.decidedAt,
+    })
     .from(captureReview)
     .where(eq(captureReview.captureId, capture.id))
     .orderBy(desc(captureReview.decidedAt), desc(captureReview.id))
@@ -169,12 +172,14 @@ export async function getLatestContentCapture(
 export async function listCapturesForSource(
   sourceId: string,
   executor: Executor = getDb(),
+  limit?: number,
 ): Promise<CaptureRecord[]> {
-  return executor
+  const query = executor
     .select()
     .from(capture)
     .where(eq(capture.sourceId, sourceId))
     .orderBy(desc(capture.capturedAt), desc(capture.createdAt));
+  return limit === undefined ? query : query.limit(limit);
 }
 
 export async function getCapturePurge(
@@ -215,12 +220,14 @@ export async function getLatestCaptureReview(
 export async function listFetchAttemptsForSource(
   sourceId: string,
   executor: Executor = getDb(),
+  limit?: number,
 ): Promise<FetchAttemptRecord[]> {
-  return executor
+  const query = executor
     .select()
     .from(fetchAttempt)
     .where(eq(fetchAttempt.sourceId, sourceId))
-    .orderBy(desc(fetchAttempt.attemptedAt));
+    .orderBy(desc(fetchAttempt.attemptedAt), desc(fetchAttempt.id));
+  return limit === undefined ? query : query.limit(limit);
 }
 
 /**

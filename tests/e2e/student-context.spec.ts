@@ -186,7 +186,7 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
         name: `Grado Alfa Uno ${suffix}`,
         level: "grado",
       });
-      await save("degree", {
+      const degreeA2Id = await save("degree", {
         institutionId: uniAId,
         centreId: null,
         name: `Grado Alfa Dos ${suffix}`,
@@ -483,6 +483,29 @@ test.describe("student profile onboarding and context UI (I2-08, M6-12)", () => 
       expect(ownData.context.planCohortId).toBe(cohortId);
       expect(ownData.context.languages).toEqual(["Inglés", "Polaco"]);
       expect(ownData.context.originCourseIds).toEqual([course.id]);
+
+      // A degree change in the profile keeps the prior selection as promised.
+      await page.getByRole("button", { name: /Editar Titulación/i }).click();
+      await page
+        .getByRole("radio", { name: new RegExp(`Grado Alfa Dos ${suffix}`) })
+        .click();
+      await page
+        .getByRole("dialog", { name: "Cambiar de titulación" })
+        .getByRole("button", { name: "Cambiar titulación" })
+        .click();
+      await page.getByRole("button", { name: "Ver resumen" }).click();
+      await page.getByRole("button", { name: "Guardar perfil" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Mi perfil", level: 1 }),
+      ).toBeVisible();
+      const changedDegree = await page.request.get("/api/estudiante/contexto");
+      expect(changedDegree.status()).toBe(200);
+      expect((await changedDegree.json()).context).toMatchObject({
+        degreeId: degreeA2Id,
+        studyPlanId: null,
+        planCohortId: null,
+        originCourseIds: [course.id],
+      });
 
       // Negative isolation: a second student cannot access or delete this context.
       const otherBrowserContext = await browser.newContext();

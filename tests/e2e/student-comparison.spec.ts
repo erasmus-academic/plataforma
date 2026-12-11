@@ -835,10 +835,23 @@ test("first-visit Explorer shows provable ECTS, handles stale selection, empty o
       academicYear: "2026-27",
       period: "S1",
       languages: ["Español", "Inglés"],
-      originCourseIds: [scenario.originCourse1Id, scenario.staleOriginCourseId],
+      originCourseIds: [scenario.originCourse1Id],
     },
   });
   expect(staleCtx.status()).toBe(200);
+  const { context: legacyContext } = await staleCtx.json();
+  const sql = new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL });
+  try {
+    await sql.query(
+      "UPDATE mobility.student_context SET origin_course_ids = $1 WHERE id = $2",
+      [
+        [scenario.originCourse1Id, scenario.staleOriginCourseId],
+        legacyContext.id,
+      ],
+    );
+  } finally {
+    await sql.end();
+  }
 
   await page.goto(COMPARISON_PATH);
   const staleReminder = page.getByRole("region", {
