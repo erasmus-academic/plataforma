@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeDb } from "@ea/db";
@@ -25,6 +25,12 @@ const atAge = (days: number, newerByMs = 0) =>
 const originalBytes = (text: string) => new TextEncoder().encode(text);
 let directory: string;
 let files: CaptureFileStore;
+
+function storedPath(key: string) {
+  const [space, hash] = key.split("/");
+  if (!space || !hash) throw new Error("expected a namespaced key");
+  return join(directory, space, hash.slice(0, 2), hash.slice(2, 4), hash);
+}
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "ea-retention-"));
@@ -358,6 +364,81 @@ it("records an absent original and converges after interruption with simultaneou
       metadata: { reason: "retention_expired" },
     })),
   );
+});
+
+it("expires an original left behind by a crash before its capture commits", async () => {
+  const src = await sourceFixture();
+  const text = "synthetic original with uncommitted metadata";
+  const failure = new Error("storage write completed before interruption");
+  let orphanKey: string | undefined;
+  await expect(
+    fetchSource({
+      sourceId: src.id,
+      ...fetchOptions(text, {
+        ...files,
+        async put(bytes, options) {
+          orphanKey = await files.put(bytes, options);
+          throw failure;
+        },
+      }),
+    }),
+  ).rejects.toBe(failure);
+  if (!orphanKey) throw new Error("the synthetic original was not stored");
+  expect(await files.exists(orphanKey)).toBe(true);
+  const { rows } = await sql().query(
+    "SELECT 1 FROM sources.capture WHERE file_key = $1",
+    [orphanKey],
+  );
+  expect(rows).toEqual([]);
+
+  const original = storedPath(orphanKey);
+  const temporary = `${original}.${randomUUID()}.tmp`;
+  const expiredAt = atAge(90);
+  await writeFile(temporary, originalBytes(text));
+  await Promise.all([
+    utimes(original, expiredAt, expiredAt),
+    utimes(temporary, expiredAt, expiredAt),
+  ]);
+  const retained = await seedOriginal("new reference to old bytes", now);
+  await utimes(storedPath(retained.key), expiredAt, expiredAt);
+  const exportKey = await files.put(originalBytes(text), { space: "exports" });
+  await utimes(storedPath(exportKey), expiredAt, expiredAt);
+
+  await purgeOriginals({ files, now: atAge(0, -1000) });
+  expect(await files.exists(orphanKey)).toBe(true);
+  expect((await stat(temporary)).isFile()).toBe(true);
+
+  await purgeOriginals({ files, now });
+  expect(await files.exists(orphanKey)).toBe(false);
+  await expect(stat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await files.exists(retained.key)).toBe(true);
+  expect(await files.exists(exportKey)).toBe(true);
+});
+
+it("keeps an old unregistered file when an interrupted capture is retried concurrently", async () => {
+  const text = "synthetic original retrieved again";
+  const key = await files.put(originalBytes(text), { space: "captures" });
+  const expiredAt = atAge(91);
+  await utimes(storedPath(key), expiredAt, expiredAt);
+  const src = await sourceFixture();
+
+  const [download] = await whileLockHeld(
+    (pause) =>
+      fetchSource({
+        sourceId: src.id,
+        ...fetchOptions(text, {
+          ...files,
+          async put(bytes, options) {
+            const result = await files.put(bytes, options);
+            await pause();
+            return result;
+          },
+        }),
+      }),
+    () => purgeOriginals({ files, now }),
+  );
+  expect(download).toMatchObject({ outcome: "downloaded", fileKey: key });
+  expect(await files.exists(key)).toBe(true);
 });
 
 it("recovers a purged original with no validators and an independent capture, keeping normal deduplication", async () => {

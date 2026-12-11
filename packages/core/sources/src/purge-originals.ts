@@ -6,6 +6,7 @@ import { lockCaptureOriginal } from "./capture-lock.ts";
 import { capture, capturePurge, captureReview } from "./schema.ts";
 
 const REASON = "retention_expired";
+const UNREVIEWED_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 function originalRetentionDeadline(db: Db) {
   const latestReview = db
@@ -35,7 +36,7 @@ export async function purgeOriginals({
   now = new Date(),
 }: {
   db?: Db;
-  files?: Pick<CaptureFileStore, "delete">;
+  files?: Pick<CaptureFileStore, "delete" | "pruneInterruptedWrites">;
   now?: Date;
 } = {}): Promise<{ purgedCaptures: number }> {
   const cutoff = now.toISOString();
@@ -99,6 +100,35 @@ export async function purgeOriginals({
       failures.push(error);
     }
   }
+  // The local store has no lifecycle policy. Reconcile files left behind
+  // by a crash before rename or before the capture transaction committed.
+  await files.pruneInterruptedWrites?.(
+    new Date(now.getTime() - UNREVIEWED_RETENTION_MS),
+    async (key, temporary, removeIfStillExpired) => {
+      try {
+        await db.transaction(
+          async (tx) => {
+            await lockCaptureOriginal(tx, key);
+            if (!temporary) {
+              const [ref] = await tx
+                .select({ id: capture.id })
+                .from(capture)
+                .leftJoin(capturePurge, eq(capturePurge.captureId, capture.id))
+                .where(
+                  and(eq(capture.fileKey, key), isNull(capturePurge.captureId)),
+                )
+                .limit(1);
+              if (ref) return;
+            }
+            await removeIfStillExpired();
+          },
+          { isolationLevel: "read committed" },
+        );
+      } catch (error) {
+        failures.push(error);
+      }
+    },
+  );
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1)
     throw new AggregateError(failures, "original purges failed");
