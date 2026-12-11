@@ -20,6 +20,7 @@ import {
   EXPECTED_URJC_EXTRACTOR_VERSION,
   type GuideInspection,
   planUrjcGuideAction,
+  URJC_BATCH_SPEC,
   UrjcBatchError,
   validateDiscoveredUrjcGuides,
 } from "./urjc-pilot-batch.ts";
@@ -203,6 +204,15 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
         "legal_notice_url_mismatch",
       ]),
     );
+  });
+
+  it("accepts retained originals from both previous URJC normalizers", () => {
+    expect(URJC_BATCH_SPEC.retainedCaptureNormalizerVersions).toEqual([
+      "urjc-guias-pdf-norm@1.1.0",
+      "urjc-guias-pdf-norm@1.2.0",
+    ]);
+    expect(URJC_BATCH_SPEC.normalizerVersion).toBe("urjc-guias-pdf-norm@1.3.0");
+    expect(EXPECTED_URJC_EXTRACTOR_VERSION).toMatch(/urjc-guias-pdf@1\.3\.0$/);
   });
 
   it("detects URJC PII leaks (IX.-Profesorado, PDI URLs, Docentia, emails, phones) and signing footers", () => {
