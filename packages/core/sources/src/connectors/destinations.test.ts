@@ -1306,6 +1306,80 @@ describe("FU-07 & FU-10 · Shared Polish syllabus connector (AGH & Lodz)", () =>
 });
 
 describe("FU-08 · TU Dresden connector (tu-dresden-pdf)", () => {
+  it("extracts alternate column headings and preserves title punctuation, alternatives and page locators", async () => {
+    const bytes = buildSyntheticPdf({
+      author: "Hidden Author",
+      pages: [
+        [
+          "Module name Data Systems: Design and Testing",
+          "Module number SYN-42",
+          "Responsible Prof. Hidden Instructor",
+          "lecturer hidden@example.test",
+          "Qualification Students can compare deterministic schedulers.",
+          "objectives They can justify their choice.",
+          "contents Contents of the module include task queues.",
+          "contents are arranged by topic.",
+          "Forms of teaching The module includes project work.",
+          "and learning The teaching language of the lectures may be German or English.",
+          "Requirements for",
+          "participation Introductory mathematics.",
+        ],
+        [
+          "Conditions for The credit points are earned by examination.",
+          "Credits and grades 6 credit points can be earned.",
+          "Frequency of the The module is offered every winter semester.",
+          "module",
+          "workload",
+          "180 hours",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, tuDresdenExtractionProfile);
+    expect(result.fields.title).toBe("Data Systems: Design and Testing");
+    expect(result.fields.contents).toContain("task queues");
+    expect(result.fields.contents).toContain("contents are arranged");
+    expect(result.fields.contents).not.toContain("project work");
+    expect(result.fields.learningOutcomes).toContain(
+      "deterministic schedulers",
+    );
+    expect(result.fields.languages).toEqual(["German or English"]);
+    expect(result.fields.credits).toMatchObject({ value: "6", system: "CP" });
+    expect(result.fields.period).toContain("winter semester");
+    expect(
+      result.fragments.find((f) => f.field === "credits")?.locator.page,
+    ).toBe(2);
+    expect(result.fragments.find((f) => f.field === "title")?.text).toBe(
+      result.fields.title,
+    );
+    expect(allExtractedText(result)).not.toMatch(/Hidden|example[.]test/);
+  });
+
+  it("keeps plural Contents separate and ignores negated language and prose", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "Module name: Fictional Systems: part two",
+          "Module number: EXAMPLE",
+          "Qualification goals Students describe a system.",
+          "Contents The module covers distributed systems.",
+          "Teaching and learning methods",
+          "The teaching language is not English.",
+          "Credits and grades are discussed in class.",
+          "Frequency of the exercises depends on demand.",
+        ],
+      ],
+    });
+    const { fields } = await extractDocument(
+      { bytes },
+      tuDresdenExtractionProfile,
+    );
+    expect(fields.title).toBe("Fictional Systems: part two");
+    expect(fields.learningOutcomes).toContain("describe a system");
+    expect(fields.contents).toBe("The module covers distributed systems.");
+    expect(fields.languages).toEqual([]);
+    expect(fields.period).toBeNull();
+    expect(fields.credits).toBeNull();
+  });
   it("uses the title columns and discards staff before ECTS in the current Erasmus list", async () => {
     const listPdf = buildSyntheticPdf({
       author: "Hidden Synthetic PDF Author",
