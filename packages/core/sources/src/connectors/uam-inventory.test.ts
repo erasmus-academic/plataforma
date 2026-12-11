@@ -104,6 +104,36 @@ describe("UAM inventory", () => {
       persist,
     });
     expect(request).not.toHaveBeenCalled();
+
+    const savedPlan = existing.plans[0];
+    if (!savedPlan) throw new Error("Missing test plan");
+    savedPlan.guides = [];
+    savedPlan.expectedCount = null;
+    savedPlan.incidents = [
+      { code: "801", reason: "HTTP_503", evidence: savedPlan.evidence },
+    ];
+    const program = existing.cards[programUrl];
+    const affiliate = existing.cards["https://www.uam.es/uam/ensayo"];
+    if (!program || !affiliate) throw new Error("Missing test cards");
+    program.failure = "NETWORK_ERROR";
+    affiliate.failure = "TDM_RESERVED";
+    await collectUamInventory({
+      academicYear: "2026-27",
+      existing,
+      request,
+      persist,
+    });
+    expect(request.mock.calls.map(([call]) => call.url)).toEqual([
+      programUrl,
+      listingUrl,
+    ]);
+    expect(existing.plans).toHaveLength(1);
+    expect(existing.plans[0]?.guides.map((guide) => guide.code)).toEqual([
+      "90101",
+    ]);
+    expect(
+      existing.plans[0]?.incidents.map((incident) => incident.code),
+    ).toEqual(["90102"]);
   });
 
   it("counts admitted affiliates and variants independently of guide coverage", () => {

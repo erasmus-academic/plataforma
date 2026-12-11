@@ -1,6 +1,7 @@
 import { type HTMLElement, parse } from "node-html-parser";
 import { decodeHtmlBytes } from "../extraction/html-parser.ts";
 import {
+  isRetryableStatus,
   type PoliteHttpRequestInput,
   politeHttpRequest,
 } from "../http-polite.ts";
@@ -72,6 +73,14 @@ export type UamInventory = {
   plans: Plan[];
   admissions?: Awaited<ReturnType<typeof collectUamAdmissions>>;
 };
+
+function isTransientFailure(reason: string | undefined): boolean {
+  if (!reason) return false;
+  if (reason === "NETWORK_ERROR" || reason === "ROBOTS_UNAVAILABLE")
+    return true;
+  const status = /^HTTP_(\d{3})$/.exec(reason);
+  return status !== null && isRetryableStatus(Number(status[1]));
+}
 
 function squeeze(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
@@ -367,7 +376,10 @@ export async function collectUamInventory(input: {
   const sites = new Set<string>(FACULTY_GUIDE_INDEXES);
   for (const program of state.programs) {
     if (!allowedHosts.includes(new URL(program.url).hostname)) continue;
-    if (!Object.hasOwn(state.cards, program.url)) {
+    if (
+      !state.cards[program.url] ||
+      isTransientFailure(state.cards[program.url]?.failure)
+    ) {
       state.cards[program.url] = await readCard(program.url);
       input.persist(state);
     }
@@ -381,7 +393,11 @@ export async function collectUamInventory(input: {
     }
   }
   for (const url of sites) {
-    if (Object.hasOwn(state.supplemental, url)) continue;
+    if (
+      state.supplemental[url] &&
+      !isTransientFailure(state.supplemental[url]?.failure)
+    )
+      continue;
     state.supplemental[url] = await readCard(url);
     input.persist(state);
   }
@@ -402,11 +418,21 @@ export async function collectUamInventory(input: {
         targets.set(key, { ...link, evidence: { url, quote: link.quote } });
     }
   }
-  const completed = new Set(
-    state.plans.map((plan) => `${plan.centerCode}/${plan.planCode}`),
+  const previousPlans = new Map(
+    state.plans.map((plan, index) => [
+      `${plan.centerCode}/${plan.planCode}`,
+      index,
+    ]),
   );
   for (const [key, link] of targets) {
-    if (completed.has(key)) continue;
+    const index = previousPlans.get(key);
+    if (
+      index !== undefined &&
+      !state.plans[index]?.incidents.some((incident) =>
+        isTransientFailure(incident.reason),
+      )
+    )
+      continue;
     const listingUrl = buildUamListingUrl({
       academicYear: state.academicYear,
       centreCode: link.centerCode,
@@ -436,7 +462,8 @@ export async function collectUamInventory(input: {
             ],
           }
         : parseUamPlanListing(doc.html, scope);
-    state.plans.push(plan);
+    if (index === undefined) state.plans.push(plan);
+    else state.plans[index] = plan;
     input.persist(state);
   }
   return state;
