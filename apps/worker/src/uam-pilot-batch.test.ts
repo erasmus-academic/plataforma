@@ -238,6 +238,52 @@ describe("uam-pilot-batch guards and planners", () => {
     ]);
   });
 
+  it("distinguishes academic instructions from coordinator labels", () => {
+    const fragments = [
+      "Pida al coordinador de la asignatura que indique el plazo.",
+      "Trabajo revisado por el coordinador de la asignatura y la comisión.",
+      "Envíe al Coordinador de la asignatura el informe.",
+      "Consúltelo con el coordinador de la asignatura. Después de la sesión podrá entregar la memoria.",
+      "El profesor coordinador de la asignatura de prácticas de grado, en su caso, evaluará el trabajo.",
+      "Informe al coordinador de la asignatura, en el plazo indicado.",
+      "Remítalo al coordinador de la asignatura, junto con la memoria.",
+    ].map((text, index) => ({
+      id: String(index),
+      field: index === 0 ? "learningOutcomes" : "contents",
+      text,
+    }));
+    expect(detectGuidePiiLeaks(fragments)).toEqual([]);
+  });
+
+  it.each([
+    "1.11. Coordinador",
+    "1.11.2. Coordinadora de grupo",
+    "Coordinador/a de la asignatura",
+    "Ficha: coordinadora de la asignatura — [dato]",
+    "Diríjase al coordinador de la asignatura: [dato]",
+    "Diríjase al coordinador de la asignatura [dato]",
+    "Informe al coordinador de la asignatura\n[dato]",
+    "El profesor coordinador de la asignatura de prácticas: [dato]",
+    "Consulte con el coordinador de la asignatura. [dato]",
+    "Consulte con el coordinador de la asignatura. Contacto reservado.",
+    "Pida al coordinador de la asignatura el\n[dato]",
+  ])("keeps a suspicious label alongside academic prose (%s)", (label) => {
+    const text = `Pida al coordinador de la asignatura que confirme.\n${label}`;
+    expect(detectGuidePiiLeaks([{ id: "f", field: "contents", text }])).toEqual(
+      [{ fragmentId: "f", field: "contents", rule: "uam_section_1_11" }],
+    );
+  });
+
+  it("keeps independent checks and treats metadata conservatively", () => {
+    const text = "Pida al coordinador de la asignatura que confirme.";
+    expect(
+      detectGuidePiiLeaks([
+        { id: "a", field: "title", text },
+        { id: "b", field: "contents", text: `${text} contacto@example.test` },
+      ]).map((finding) => finding.rule),
+    ).toEqual(["uam_section_1_11", "email"]);
+  });
+
   it("computes cross-guide global host cooldown accurately", () => {
     const now = 100_000;
     const remaining = computeHostCooldownRemainingMs(

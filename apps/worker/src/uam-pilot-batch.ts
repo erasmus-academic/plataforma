@@ -76,13 +76,49 @@ export type UamBatchDependencies = PilotBatchDependencies;
 
 export const EXPECTED_UAM_EXTRACTOR_VERSION = `${EXTRACTOR_ENGINE_VERSION}+${uamExtractionProfile.profileId}@${uamExtractionProfile.version}`;
 
+function hasCoordinatorLabel(text: string, field: string): boolean {
+  if (/(?:^|\n)\s*1\.11(?:\.\d+)?\.?\s*coordinador/i.test(text)) return true;
+
+  // Check each occurrence. A reference in prose must never mask another label.
+  const role = /\bcoordinador(?:\/a|a)?\s+de\s+la\s+asignatura\b/gi;
+  for (const match of text.matchAll(role)) {
+    if (field !== "contents" && field !== "learningOutcomes") return true;
+    const before = text.slice(0, match.index);
+    const after = text.slice(match.index + match[0].length);
+    if (!/^[Cc]oordinador de la asignatura$/.test(match[0])) return true;
+
+    // Require context on both sides within the same line. Ambiguous roles,
+    // including punctuation introducing a contact, still need review.
+    if (
+      /\bal $/.test(before) &&
+      /^(?: (?:que|el) |, (?:en el|junto con la) )\S/.test(after)
+    ) {
+      continue;
+    }
+    if (/\bpor el $/.test(before) && /^ y la \S/.test(after)) continue;
+    if (
+      /\bcon el $/.test(before) &&
+      /^\. [A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ (?:a la|de|el|la) /.test(after)
+    ) {
+      continue;
+    }
+    if (
+      /\bEl profesor $/.test(before) &&
+      /^ de prácticas [a-záéíóúñ ]+, en /.test(after)
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 const UAM_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
   ...COMMON_PII_LEAK_CHECKS,
   { name: "uam_paginas_blancas", pattern: /paginas-blancas/i },
   {
     name: "uam_section_1_11",
-    pattern:
-      /(?:^|\n)\s*1\.11(?:\.\d+)?\.?\s*coordinador|\bcoordinador(?:\/a|a)?\s+de\s+la\s+asignatura\b/i,
+    pattern: hasCoordinatorLabel,
   },
   {
     name: "uam_english_tab_disclaimer",
