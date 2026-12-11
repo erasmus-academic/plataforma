@@ -226,7 +226,7 @@ export function checkUamSourcePolicy(
  * bounded academic scope invariants (never allows English tab or foreign plan).
  */
 export function validateDiscoveredUamGuides(
-  guides: readonly UamDiscoveredGuide[],
+  guides: readonly Omit<UamDiscoveredGuide, "formFields">[],
   scope: {
     academicYear: string;
     centreCode: string;

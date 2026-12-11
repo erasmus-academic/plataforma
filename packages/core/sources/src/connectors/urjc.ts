@@ -19,7 +19,7 @@ export const URJC_CONNECTOR_ID = "urjc-guias-pdf" as const;
 export const URJC_MIN_INTERVAL_SECONDS = 10;
 export const URJC_DEFAULT_BASE_URL = "https://servicios.urjc.es/guiasdocentes";
 export const URJC_LEGAL_NOTICE_URL = "https://www.urjc.es/aviso-legal-urjc";
-export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.1.0";
+export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.2.0";
 
 const URJC_SIGNATURE_LINE_PATTERN =
   /^(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
@@ -42,7 +42,7 @@ const URJC_FOOTER_PAGE_PATTERN =
  */
 export const urjcExtractionProfile: ConnectorExtractionProfile = {
   profileId: URJC_CONNECTOR_ID,
-  version: "1.1.0",
+  version: "1.2.0",
   format: "pdf",
   excludeLinePatterns: [
     URJC_SIGNATURE_LINE_PATTERN,
@@ -55,12 +55,13 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
   ],
   pii: {
+    continueInlineAcrossPages: true,
     sectionHeadingPatterns: [
       /^(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b/i,
       /\bequipo\s+docente\b/i,
     ],
     inlineLabelPatterns: [
-      /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor[ií]as?|nombre\s+y\s+apellidos)$/i,
+      /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor(?:a|[ií]as?)?|nombre\s+y\s+apellidos)$/i,
     ],
     personalUrlPatterns: [
       /https?:\/\/(?:gestion2|servicios|www)\.urjc\.es\/(?:pdi|directorio|profesorado)\/\S+/i,
@@ -132,6 +133,8 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
       { sectionHeadingPattern: /contenidos?/i },
     ],
   },
+  conditionalLanguagePattern: /\bsi\s+procede\b/i,
+  placeholderPatterns: [/^no\s+procede\.?$/i],
   criticalFields: ["code", "title", "credits", "contents"],
 };
 

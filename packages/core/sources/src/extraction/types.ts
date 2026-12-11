@@ -200,6 +200,8 @@ export type ConnectorExtractionProfile = {
   criticalFields?: ExtractedFieldName[];
   /** Values treated as empty/doubtful placeholders (e.g. "NA.", "TBD", "-"). */
   placeholderPatterns?: RegExp[];
+  /** Additional conditional language phrasing specific to this source. */
+  conditionalLanguagePattern?: RegExp;
   /** Whether to also emit clean section-level citable fragments alongside field fragments. */
   includeSectionFragments?: boolean;
   /** Multi-course consultation only. null means a normal single-document extraction. */

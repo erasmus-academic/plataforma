@@ -29,11 +29,12 @@ import {
   source,
 } from "./schema.ts";
 
-export function listSourceSummaries() {
+export function listSourceSummaries(urls?: readonly string[]) {
   const db = getDb();
   const totals = db
     .select({ sourceId: capture.sourceId, total: count().as("total") })
     .from(capture)
+    .where(eq(capture.sourceId, source.id))
     .groupBy(capture.sourceId)
     .as("totals");
   const latest = db
@@ -54,8 +55,9 @@ export function listSourceSummaries() {
       captureCount: sql<number>`coalesce(${totals.total}, 0)`.mapWith(Number),
     })
     .from(source)
-    .leftJoin(totals, eq(totals.sourceId, source.id))
+    .leftJoinLateral(totals, sql`true`)
     .leftJoinLateral(latest, sql`true`)
+    .where(urls ? inArray(source.url, urls) : undefined)
     .orderBy(asc(source.url), asc(source.id));
 }
 
@@ -72,6 +74,7 @@ function latestExtractedFields(db: Db | DbTransaction = getDb()) {
 export function listReviewQueue(
   db: Db | DbTransaction = getDb(),
   captureIds?: readonly string[],
+  sourceUrls?: readonly string[],
 ) {
   const review = latestCaptureReviewQuery(db);
   const latest = latestExtractedFields(db);
@@ -91,6 +94,7 @@ export function listReviewQueue(
     .where(
       and(
         eq(capture.status, "downloaded"),
+        sourceUrls ? inArray(source.url, sourceUrls) : undefined,
         or(isNull(review.decision), eq(review.decision, "in_review")),
         captureIds ? inArray(capture.id, captureIds) : undefined,
       ),
