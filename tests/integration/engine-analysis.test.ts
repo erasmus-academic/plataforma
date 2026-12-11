@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import {
   createCourseDraft,
@@ -24,6 +24,7 @@ import {
   type ConnectorExtractionProfile,
   extractCapture,
   recordCaptureReview,
+  recordSyntheticCapture,
   registerSource,
 } from "@ea/sources";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -57,7 +58,7 @@ function makeActor(
   userId: string,
   memberships: ActiveMembership[],
   mfaEnabled = false,
-): Actor {
+): Extract<Actor, { kind: "user" }> {
   return { kind: "user", userId, mfaEnabled, memberships };
 }
 
@@ -120,33 +121,21 @@ async function seedPublishedCourse(params: {
     `<p id="contents">${params.contents}</p>`,
     `<p id="outcomes">${params.outcomes}</p>`,
   ].join("\n");
-  const bytes = Buffer.from(html);
-  const captureId = randomUUID();
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-
-  await sql().query(
-    `INSERT INTO sources.capture (id, source_id, source_url, status, content_type, file_key, captured_at)
-     VALUES ($1, $2, $3, 'downloaded', 'text/html', $4, now())`,
-    [captureId, srcRecord.id, srcRecord.url, `captures/${sha256}`],
-  );
-
+  const { captureId } = await recordSyntheticCapture({
+    sourceId: srcRecord.id,
+    bytes: Buffer.from(html),
+    contentType: "text/html",
+  });
   const extracted = await extractCapture({
     captureId,
     profile: extractionProfile,
-    files: {
-      get: async () => bytes,
-      put: async () => {
-        throw new Error("Unexpected file write");
-      },
-      exists: async () => true,
-    },
   });
 
   await recordCaptureReview({
     captureId,
     decision: "published",
     decidedBy: teamActorId,
-    notes: "Published synthetic fixture for I2-06a",
+    notes: "Published synthetic engine fixture",
   });
 
   const refs: FieldFragmentRefs = {};
