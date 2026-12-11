@@ -799,6 +799,28 @@ describe("FU-05 · University of Bergen connector (bergen-uib-html)", () => {
   });
 });
 
+it.each([
+  { profile: pazmanyExtractionProfile, heading: "COURSE DESCRIPTION" },
+  { profile: tuDresdenExtractionProfile, heading: "Content" },
+])(
+  "preserves repeated margins in $profile.profileId",
+  async ({ profile, heading }) => {
+    const header = "PROYECTO FICTICIO";
+    const footer = "Vicerrectorado de Ejemplos";
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [header, "GUÍA DOCENTE", "PROYECTO", footer],
+        [header, heading, "Methods.", footer],
+        [header, "Applications.", "Examples.", footer],
+      ],
+    });
+    const result = await extractDocument({ bytes }, profile);
+    expect(result.fields.contents).toBe(
+      `Methods.\n${footer}\n\n${header}\nApplications.\nExamples.\n${footer}`,
+    );
+  },
+);
+
 describe("FU-06 · Pázmány ITK connector (pazmany-itk-pdf)", () => {
   it("drops Author, pages 11-12 and LECTURER; flags 1-4 credit range and NA. description as needsReview; never assumes English", async () => {
     expect(PAZMANY_PII_DIRECTORY_PAGES).toEqual([11, 12]);

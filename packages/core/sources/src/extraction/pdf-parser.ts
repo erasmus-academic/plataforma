@@ -4,6 +4,7 @@ import {
   getMeta,
   type StructuredTextItem,
 } from "unpdf";
+import { isInlinePiiLine } from "./pii.ts";
 import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
@@ -60,6 +61,8 @@ function extractInlineKeyValue(
   return { label, value, page, section, selector: null };
 }
 
+type PositionedLine = { text: string; x: number; y: number };
+
 /**
  * Reconstructs ordered visual lines from PDF text items by grouping items with
  * close Y coordinates (top-to-bottom) and sorting tokens left-to-right.
@@ -67,7 +70,7 @@ function extractInlineKeyValue(
 function reconstructPageLines(
   items: StructuredTextItem[],
   excludeLinePatterns?: RegExp[],
-): string[] {
+): PositionedLine[] {
   const nonEmpty = items.filter((item) => item.str.length > 0);
   if (nonEmpty.length === 0) return [];
 
@@ -98,7 +101,7 @@ function reconstructPageLines(
     }
   }
 
-  const lines: string[] = [];
+  const lines: PositionedLine[] = [];
   for (const bucket of buckets) {
     bucket.items.sort((a, b) => a.x - b.x);
     let line = "";
@@ -121,11 +124,52 @@ function reconstructPageLines(
     }
     const cleaned = normalizeLine(line);
     if (cleaned && !shouldExcludeLine(cleaned, excludeLinePatterns)) {
-      lines.push(cleaned);
+      lines.push({ text: cleaned, x: bucket.items[0]?.x ?? 0, y: bucket.y });
     }
   }
 
   return lines;
+}
+
+function removeRepeatedMargins(
+  pages: PositionedLine[][],
+  profile: ConnectorExtractionProfile,
+) {
+  const rules = profile.pdfRepeatedMargins;
+  const cover = pages[0];
+  const header = cover?.[0];
+  const footer = cover?.at(-1);
+  if (
+    !rules ||
+    pages.length < 3 ||
+    !header ||
+    !footer ||
+    !cover?.[1] ||
+    !rules.coverHeading.test(cover[1].text) ||
+    !rules.footer.test(footer.text) ||
+    matchHeadingLine(header.text, profile.sectionHeadingPatterns) ||
+    shouldExcludeLine(header.text, profile.pii?.sectionHeadingPatterns) ||
+    isInlinePiiLine(header.text, profile.pii?.inlineLabelPatterns)
+  ) {
+    return;
+  }
+
+  // Keep the text in the body, even if it is identical to a running line.
+  const same = (line: PositionedLine | undefined, anchor: PositionedLine) =>
+    line?.text === anchor.text && line.x === anchor.x && line.y === anchor.y;
+  if (
+    !pages.every(
+      (lines) =>
+        same(lines[0], header) &&
+        (same(lines.at(-1), footer) || same(lines.at(-2), footer)),
+    )
+  ) {
+    return;
+  }
+  for (const lines of pages) {
+    lines.splice(same(lines.at(-1), footer) ? -1 : -2, 1);
+    lines.shift();
+  }
 }
 
 /**
@@ -167,6 +211,12 @@ export async function parsePdfDocument(
     let activeHeading: string | null = null;
     let sectionSeq = 0;
 
+    const positioned = pageItems.map((items, i) =>
+      skippedPiiPages.has(i + 1)
+        ? []
+        : reconstructPageLines(items, profile.excludeLinePatterns),
+    );
+    removeRepeatedMargins(positioned, profile);
     for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
       const pageNumber = pageIdx + 1;
       if (skippedPiiPages.has(pageNumber)) {
@@ -174,8 +224,7 @@ export async function parsePdfDocument(
         continue;
       }
 
-      const rawItems = pageItems[pageIdx] ?? [];
-      const lines = reconstructPageLines(rawItems, profile.excludeLinePatterns);
+      const lines = (positioned[pageIdx] ?? []).map((line) => line.text);
       const pageText = lines.join("\n");
       pages.push({ pageNumber, lines, text: pageText });
 

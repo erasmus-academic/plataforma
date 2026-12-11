@@ -125,6 +125,7 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
       placeholderPatterns: [],
     };
     delete previousProfile.conditionalLanguagePattern;
+    delete previousProfile.pdfRepeatedMargins;
     const previous = await extractCapture({
       captureId,
       profile: previousProfile,
@@ -136,7 +137,7 @@ describe("capture extraction, PII stripping and quality review (I1-06)", () => {
 
     expect(result.extraction.id).not.toBe(previous.extraction.id);
     expect(result.extraction.extractorVersion).toMatch(
-      /urjc-guias-pdf@1\.2\.0$/,
+      /urjc-guias-pdf@1\.3\.0$/,
     );
     expect(result.extraction.extractedFields).toMatchObject({
       languages: [],

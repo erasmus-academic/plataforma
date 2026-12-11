@@ -386,6 +386,126 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
     expect(JSON.stringify(output.document)).not.toContain("Fecha firma");
   });
 
+  it.each([
+    { count: 2, header: "PROYECTO FICTICIO" },
+    { count: 3, header: "Docente: marcador sintético" },
+    { count: 3, header: "Docente" },
+  ])(
+    "keeps the footer for $count pages headed by $header and sanitizes teaching labels",
+    async ({ count, header }) => {
+      const footer = "Vicerrectorado de Ejemplos";
+      const pages = Array.from({ length: count }, (_, i) => [
+        header,
+        ...(i === 0
+          ? ["GUÍA DOCENTE", "PROYECTO", "GRADO EN EJEMPLOS"]
+          : [
+              header === "Docente" ? "marcador sintético" : "Introducción.",
+              "IV.-Contenido",
+              "Métodos.",
+            ]),
+        footer,
+      ]);
+      const result = await extractDocument(
+        { bytes: buildSyntheticPdf({ pages }) },
+        urjcExtractionProfile,
+      );
+      expect(result.fields.contents).toContain(`Métodos.\n${footer}`);
+      if (header.startsWith("Docente")) {
+        expect(result.pii.breakdown.inlineZones).toBe(count);
+        expect(
+          result.fragments.some((f) => f.text.includes("marcador sintético")),
+        ).toBe(false);
+      }
+    },
+  );
+
+  it("removes repeated cover margins from continued sections without dropping matching body lines", async () => {
+    const header = "TALLER DE PROYECTOS FICTICIOS";
+    const footer = "Vicerrectorado de Ejemplos";
+    const line = (text: string, y: number) => ({ text, x: 45, y });
+    const page = (...body: string[]) => [
+      line(header, 770),
+      ...body.map((text, i) => line(text, 705 - i * 18)),
+      line(footer, 35),
+    ];
+    const pages = [
+      page("GUÍA DOCENTE", "PROYECTO", "GRADO EN EJEMPLOS"),
+      page("III.-Resultados de aprendizaje", "Comparar modelos."),
+      page("Diseñar pruebas.", "IV.-Contenido", "Métodos.", header, footer),
+      [
+        ...page("Evaluación.", "IX.-Profesorado", "Dato sintético"),
+        line("Anexo", 18),
+      ],
+    ];
+    const extract = () =>
+      extractDocument(
+        { bytes: buildSyntheticPdf({ pages }), contentType: "application/pdf" },
+        urjcExtractionProfile,
+      );
+    const result = await extract();
+    expect(result.fields.title).toBe("PROYECTO");
+    expect(result.fields.learningOutcomes).toBe(
+      "Comparar modelos.\n\nDiseñar pruebas.",
+    );
+    expect(result.fields.contents).toBe(
+      `Métodos.\n${header}\n${footer}\n\nEvaluación.`,
+    );
+    expect(
+      result.fragments.some((f) => f.text.includes("Dato sintético")),
+    ).toBe(false);
+    for (const fragment of result.fragments.filter(
+      (f) => f.field === "contents" || f.field === "learningOutcomes",
+    )) {
+      const { page, section, startOffset, endOffset } = fragment.locator;
+      const part = result.document.sections.find(
+        (s) => s.page === page && s.heading === section,
+      );
+      expect(part?.text.slice(startOffset ?? 0, endOffset ?? 0)).toBe(
+        fragment.text,
+      );
+    }
+
+    const normalize = () =>
+      urjcPdfNormalizer.normalize({
+        bytes: buildSyntheticPdf({ pages }),
+        contentType: "application/pdf",
+        url: "https://example.test/guide.pdf",
+      });
+    const normalized = await normalize();
+    expect(normalized).toContain("Diseñar pruebas.");
+    for (const lines of pages) lines[0] = line("OTRA CABECERA", 770);
+    expect(await normalize()).toBe(normalized);
+    for (const lines of pages) lines[0] = line(header, 770);
+
+    // Identical words alone are insufficient when the position changes.
+    pages[2] = [
+      line(header, 745),
+      line("IV.-Contenido", 705),
+      line(footer, 35),
+    ];
+    expect((await extract()).fields.learningOutcomes).toContain(header);
+
+    // Keep a structural PII heading even when it repeats at the same position.
+    for (const lines of pages) lines[0] = line("IX.-Profesorado", 770);
+    const protectedSection = await extract();
+    expect(protectedSection.fields.learningOutcomes).toBe(
+      `Comparar modelos.\n${footer}`,
+    );
+    for (const lines of pages) lines[0] = line(header, 770);
+
+    // A missing footer and a changing heading are not running matter.
+    pages[2] = [
+      line("Contenido distinto", 770),
+      line("IV.-Contenido", 705),
+      line(footer, 35),
+    ];
+    pages[3] = [line(header, 770), line("Evaluación.", 705)];
+    const changed = await extract();
+    expect(changed.fields.learningOutcomes).toContain("Contenido distinto");
+    expect(changed.fields.contents).toContain(footer);
+    expect(changed.fields.contents).toContain(header);
+  });
+
   it("extracts live-shaped URJC cover-page title and sourceUrl code when the PDF omits code/title labels and strips Vicerrectorado page footers (FU-01)", async () => {
     const buildLiveCoverPdf = (signatureTimestamp: string, hash: string) =>
       buildSyntheticPdf({
