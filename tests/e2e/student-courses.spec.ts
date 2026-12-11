@@ -610,10 +610,14 @@ test.describe("student origin course selector (M6-13, #221)", () => {
           academicYear: "2026-27",
           period: "S1",
           languages: ["Inglés"],
-          originCourseIds: [unavailableCourse.id],
         },
       });
       expect(createRes.status()).toBe(201);
+      const { context: legacyContext } = await createRes.json();
+      await sql.query(
+        "UPDATE mobility.student_context SET origin_course_ids = $1 WHERE id = $2",
+        [[unavailableCourse.id], legacyContext.id],
+      );
 
       await page.goto(COURSES_PATH);
       await expect(
