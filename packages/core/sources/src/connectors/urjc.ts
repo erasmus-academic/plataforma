@@ -197,6 +197,7 @@ export type UrjcDiscoveredGuide = {
   status: string;
   finalized: boolean;
   guideUrl: string;
+  conflictingTitles?: string[];
 };
 
 export type UrjcGuideParams = {
@@ -311,18 +312,30 @@ const ASIGNATURA_XML_PATTERN =
  * entries without carrying any personal data.
  */
 export function parseUrjcSubjectsXml(xmlText: string): UrjcSubjectEntry[] {
-  const seen = new Set<string>();
-  const subjects: UrjcSubjectEntry[] = [];
+  return readUrjcSubjectsXml(xmlText).subjects;
+}
+
+function readUrjcSubjectsXml(xmlText: string): {
+  subjects: UrjcSubjectEntry[];
+  conflictingTitles: Map<string, Set<string>>;
+} {
+  const unique = new Map<string, UrjcSubjectEntry>();
+  const conflictingTitles = new Map<string, Set<string>>();
 
   for (const match of xmlText.matchAll(ASIGNATURA_XML_PATTERN)) {
     const code = normalizeLine(decodeXmlEntities(match[1] ?? match[2] ?? ""));
     const title = normalizeLine(decodeXmlEntities(match[3] ?? ""));
-    if (!code || !title || /^todas$/i.test(code) || seen.has(code)) continue;
-    seen.add(code);
-    subjects.push({ code, title });
+    if (!code || !title || /^todas$/i.test(code)) continue;
+    const known = unique.get(code);
+    if (!known) unique.set(code, { code, title });
+    else if (normalizeLookupKey(known.title) !== normalizeLookupKey(title)) {
+      const titles = conflictingTitles.get(code) ?? new Set([known.title]);
+      titles.add(title);
+      conflictingTitles.set(code, titles);
+    }
   }
 
-  return subjects;
+  return { subjects: [...unique.values()], conflictingTitles };
 }
 
 /**
@@ -422,12 +435,28 @@ export function parseUrjcGuideStatusesHtml(
         code,
         title: titleText,
         status: statusText,
-        finalized: /\bfinalizada\b/i.test(normalizeLookupKey(statusText)),
+        finalized: normalizeLookupKey(statusText) === "finalizada",
       });
     }
   }
 
   return entries;
+}
+
+function indexUrjcStatus(
+  index: Map<string, UrjcGuideStatusEntry | null>,
+  key: string,
+  entry: UrjcGuideStatusEntry,
+): void {
+  const previous = index.get(key);
+  if (previous === undefined) {
+    index.set(key, entry);
+  } else if (
+    previous &&
+    normalizeLookupKey(previous.status) !== normalizeLookupKey(entry.status)
+  ) {
+    index.set(key, null);
+  }
 }
 
 /**
@@ -498,7 +527,7 @@ export async function discoverUrjcGuides(
     xmlResponse.contentType,
     "iso-8859-1",
   );
-  const subjects = parseUrjcSubjectsXml(xmlText);
+  const { subjects, conflictingTitles } = readUrjcSubjectsXml(xmlText);
 
   // 3. Publication status table (`mostrarGuias.jsp`).
   const statusBody = new URLSearchParams({
@@ -532,24 +561,45 @@ export async function discoverUrjcGuides(
     "iso-8859-1",
   );
   const statusEntries = parseUrjcGuideStatusesHtml(statusHtml);
-  const byCode = new Map<string, UrjcGuideStatusEntry>();
-  const byTitle = new Map<string, UrjcGuideStatusEntry>();
+  const byCode = new Map<string, UrjcGuideStatusEntry | null>();
+  const uncodedByTitle = new Map<string, UrjcGuideStatusEntry | null>();
+  const codedTitles = new Set<string>();
   for (const entry of statusEntries) {
-    if (entry.code) byCode.set(entry.code, entry);
-    if (entry.title) byTitle.set(normalizeLookupKey(entry.title), entry);
+    const title = normalizeLookupKey(entry.title);
+    if (entry.code) {
+      indexUrjcStatus(byCode, entry.code, entry);
+      codedTitles.add(title);
+    } else {
+      indexUrjcStatus(uncodedByTitle, title, entry);
+    }
+  }
+  const subjectCountByTitle = new Map<string, number>();
+  for (const subject of subjects) {
+    const title = normalizeLookupKey(subject.title);
+    subjectCountByTitle.set(title, (subjectCountByTitle.get(title) ?? 0) + 1);
   }
 
   const allGuides: UrjcDiscoveredGuide[] = subjects.map((subject) => {
-    const matched =
-      byCode.get(subject.code) ??
-      byTitle.get(normalizeLookupKey(subject.title));
+    const title = normalizeLookupKey(subject.title);
+    let matched = byCode.get(subject.code);
+    // Without a code, the title must identify exactly one subject and cannot
+    // belong to a different coded row in the status table.
+    if (
+      matched === undefined &&
+      subjectCountByTitle.get(title) === 1 &&
+      !codedTitles.has(title)
+    ) {
+      matched = uncodedByTitle.get(title);
+    }
+    const conflicting = conflictingTitles.get(subject.code);
     return {
       code: subject.code,
       title: subject.title,
       academicYear: input.academicYear.trim(),
       planCode: input.planCode.trim(),
-      status: matched?.status ?? "Desconocido",
-      finalized: matched?.finalized ?? false,
+      status: conflicting ? "Desconocido" : (matched?.status ?? "Desconocido"),
+      finalized: !conflicting && (matched?.finalized ?? false),
+      ...(conflicting ? { conflictingTitles: [...conflicting] } : {}),
       guideUrl: buildUrjcGuideUrl({
         baseUrl,
         academicYear: input.academicYear,

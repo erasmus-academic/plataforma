@@ -372,6 +372,24 @@ Después se ejecuta el ciclo normal del worker (`az containerapp job start --nam
 - En disco local, vincula cada `FILES_LOCAL_DIR` con una única base de datos persistente. El mismo trabajo retira a los 90 días desde su última modificación los originales sin referencias activas y los temporales de escritura que dejó una interrupción. La comprobación se limita al espacio `captures/`. Para mantener D18 en un entorno sin acceso a las fuentes, invoca `purgeOriginals()` desde un proceso programado con el perfil local de esa base y ese directorio. Un worker en modo `--watch` solo drena trabajos existentes.
 - Azure aplica una red de seguridad a los blobs bajo `files/captures/` con más de 120 días desde su creación. El *soft delete* retrasa siete días el borrado definitivo tras la eliminación en Azure, tanto si la inicia el worker como si la inicia la política. [Ciclo de vida de Azure Blob Storage](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-policy-delete).
 
+## Inventario de grados y dobles grados URJC (I1-17, FU-01)
+
+Desde la raíz del repositorio, con las dependencias instaladas, prepara un directorio con permisos `0700`. Reutiliza el mismo directorio al continuar un inventario.
+
+```bash
+install -d -m 700 "$INVENTORY_DIR"
+node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
+  --output-dir "$INVENTORY_DIR" --phase directory --max-details 20
+node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
+  --output-dir "$INVENTORY_DIR" --phase plans --max-plans 10
+node --experimental-transform-types packages/core/sources/src/connectors/urjc-inventory-command.ts \
+  --output-dir "$INVENTORY_DIR" --offline
+```
+
+`directory` abre los directorios y fichas académicas enlazadas del portal oficial. `plans` comprueba el curso `2026-27`, cruza los planes con el selector de FU-01 y consulta el estado de cada código. `--offline` reconstruye los resultados desde los recibos saneados. Ejecuta las fases con red dentro de la ventana coordinada para URJC. El comando aplica un intervalo de 10 segundos por host y conserva el último inicio de petición para reanudarlo.
+
+`inventory.json` reúne itinerarios, variantes, citas e incidencias y conserva las anclas que localizan la evidencia. `manifest.json` registra el denominador del listado y las guías `Finalizada` acreditadas por código, con URL compatibles con `sources:origin-batch`. `shared-editions.json` conserva la evidencia de la asociación y las URL candidatas para resolver casos ambiguos. Los recibos contienen los campos académicos seleccionados. La descarga de guías y su revisión siguen el circuito de fuentes.
+
 ## Retención y borrado de cuentas (S-07)
 
 - **Borrado de cuenta a petición:** desde `/cuenta/seguridad`, exigiendo contraseña actual y confirmación explícita. Elimina `identity.user` (y en cascada `session`, `account`, `two_factor` y `membership`) además de los tokens pendientes en `identity.verification`.
