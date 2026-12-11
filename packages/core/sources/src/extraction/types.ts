@@ -1,3 +1,5 @@
+import type { HTMLElement } from "node-html-parser";
+
 export type DocumentFormat = "html" | "pdf" | "xlsx";
 
 export type XlsxExtractionOptions = {
@@ -125,9 +127,15 @@ export type PrivateCourseCard = {
   quality: QualityReport;
 };
 
+/** Optional structural guard. Only nodes accepted before and after redaction qualify. */
+export type GuardedHtmlSelector = {
+  css: string;
+  accepts: (element: HTMLElement) => boolean;
+};
+
 export type FieldExtractionRule = {
   /** CSS selector (HTML only) matched against the scoped document root. */
-  selector?: string;
+  selector?: string | GuardedHtmlSelector;
   /** Matches the heading of a structured section and reads its body text. */
   sectionHeadingPattern?: RegExp;
   /** Matches a key-value pair label or `Label: Value` line. */
