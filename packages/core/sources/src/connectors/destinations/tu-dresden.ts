@@ -17,10 +17,10 @@ export const TU_DRESDEN_MIN_INTERVAL_SECONDS = 5;
 export const TU_DRESDEN_DEFAULT_BASE_URL =
   "https://tu-dresden.de/ing/informatik";
 export const TU_DRESDEN_LEGAL_NOTICE_URL = "https://tu-dresden.de/impressum";
-export const TU_DRESDEN_NORMALIZER_VERSION = "tu-dresden-pdf-norm@1.1.0";
+export const TU_DRESDEN_NORMALIZER_VERSION = "tu-dresden-pdf-norm@1.2.0";
 
 const TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN =
-  /language\s+of\s+instruction[^.]*?\b((?:English|German|GER|ENG)(?:\s*(?:\/|and|or|,)\s*(?:English|German|GER|ENG))*)\b/i;
+  /(?:language\s+of\s+instruction[^.]*?|teaching\s+language(?:\s+of\s+the\s+[a-z\s]{1,60}?)?\s+(?:is|(?:may|can)\s+be)\s+)\b((?:English|German|GER|ENG)(?:\s*(?:\/|and|or|,)\s*(?:English|German|GER|ENG))*)\b/i;
 
 /**
  * Deterministic extraction and PII removal profile for Technische Universität
@@ -38,9 +38,22 @@ const TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN =
  */
 export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
   profileId: TU_DRESDEN_CONNECTOR_ID,
-  version: "1.1.0",
+  version: "1.2.0",
   format: "pdf",
   sectionHeadingPatterns: [
+    // Alternate two-column form. Require the opening words of the value when
+    // the left-hand label is split, to avoid taking prose as a new section.
+    /^Qualification\s+goals(?:\s*:?$|\s*:\s*|\s+)/i,
+    /^Qualification\s+(?=Students\b)/,
+    /^contents\s+(?=Contents of the module\b)/,
+    /^Contents(?:\s*:?$|\s*:\s*|\s+(?=The module\b))/,
+    /^Forms of teaching(?:\s*:?$|\s+(?=The module\b))/,
+    /^Requirements for(?:\s*:?$|\s+(?=[A-Z]))/,
+    /^usability\s+(?=The module\b)/,
+    /^Conditions for\s+(?=The credit points\b)/,
+    /^Credits and grades(?:\s*:?$|\s*:\s*|\s+(?=\d))/,
+    /^Frequency of the\s+(?=The module is offered\b)/,
+    /^Duration of the\s+(?=The module\b)/,
     /^Qualification\s+objectives(?:\s*:?$|\s*:\s*|\s+)/i,
     /^Qualification\s+objec-(?:\s*:?$|\s+)/i,
     /^Content(?:\s*:?$|\s*:\s*|\s+(?=[A-Z]))/,
@@ -85,7 +98,8 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
     title: [
       { labelPattern: /^Module\s+name$/i },
       {
-        labelPattern: /^Module\s+name\s+\S/i,
+        labelPattern: /^Module\s+name\s+[^:\s]/i,
+        matchWholeLine: true,
         valuePattern: /^Module\s+name\s+(.+)$/i,
       },
     ],
@@ -95,7 +109,8 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
         defaultCreditSystem: "CP",
       },
       {
-        sectionHeadingPattern: /^Credit\s+points(?:\s+and(?:\s+grades)?)?\b/i,
+        sectionHeadingPattern:
+          /^(?:Credits and grades|Credit\s+points(?:\s+and(?:\s+grades)?)?)\b/i,
         valuePattern: /^[^\n]+/,
         defaultCreditSystem: "CP",
       },
@@ -106,7 +121,7 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
     ],
     period: [
       { labelPattern: /^(?:Module\s+frequency|Semester|Frequency)$/i },
-      { sectionHeadingPattern: /^Module\s+frequency\b/i },
+      { sectionHeadingPattern: /^(?:Module\s+frequency|Frequency of the)\b/i },
     ],
     languages: [
       {
@@ -114,7 +129,8 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
           /^(?:Language(?:\s+of\s+instruction)?|Teaching\s+language)$/i,
       },
       {
-        sectionHeadingPattern: /^Teaching\s+and(?:\s+learning\s+methods)?\b/i,
+        sectionHeadingPattern:
+          /^(?:Forms of teaching|Teaching\s+and(?:\s+learning\s+methods)?)\b/i,
         valuePattern: TU_DRESDEN_LANGUAGE_SENTENCE_PATTERN,
       },
       {
@@ -123,11 +139,14 @@ export const tuDresdenExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     learningOutcomes: [
-      { sectionHeadingPattern: /^Qualification\s+objec(?:tives|-)?\b/i },
+      {
+        sectionHeadingPattern:
+          /^Qualification(?:$|\s+goals\b|\s+objec(?:tives|-)?\b)/i,
+      },
       { labelPattern: /^Qualification\s+objectives$/i },
     ],
     contents: [
-      { sectionHeadingPattern: /^Content\b/i },
+      { sectionHeadingPattern: /^Contents?\b/i },
       { labelPattern: /^Content$/i },
     ],
   },
