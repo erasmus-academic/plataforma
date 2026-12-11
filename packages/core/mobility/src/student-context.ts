@@ -1,8 +1,5 @@
 import { recordAuditEvent } from "@ea/audit";
-import {
-  verifyCoursesAccreditedForStudyPlans,
-  verifyCoursesBelongToInstitution,
-} from "@ea/catalog";
+import { verifyCoursesAccreditedForStudyPlans } from "@ea/catalog";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
 import {
@@ -96,6 +93,41 @@ function canManageBlankOwnContext(
   now: Date,
 ): boolean {
   return canAuthorizeBlankOwnContext(actor, "student.context.manage", now);
+}
+
+async function validateOriginCourses(
+  selection: Pick<
+    StudentContextRecord,
+    "institutionId" | "degreeId" | "studyPlanId"
+  >,
+  originCourseIds: readonly string[],
+  current: StudentContextRecord | undefined,
+  tx: DbTransaction,
+): Promise<boolean> {
+  // Keep prior choices when editing the profile within the same institution,
+  // even when a plan change or a catalog update makes them unavailable.
+  const priorIds = new Set(
+    current?.institutionId === selection.institutionId
+      ? current.originCourseIds
+      : [],
+  );
+  const addedIds = originCourseIds.filter((id) => !priorIds.has(id));
+  if (addedIds.length === 0) return true;
+
+  const planIds =
+    selection.studyPlanId !== null
+      ? [selection.studyPlanId]
+      : await listCurrentStudyPlanIdsForDegree(
+          selection.institutionId,
+          selection.degreeId,
+          tx,
+        );
+  return verifyCoursesAccreditedForStudyPlans(
+    selection.institutionId,
+    planIds,
+    addedIds,
+    tx,
+  );
 }
 
 /**
@@ -295,26 +327,43 @@ export async function saveStudentContext(
       return { ok: false, error: writeDecision.reason };
     }
 
-    const coursesValid = await verifyCoursesBelongToInstitution(
-      selection.institutionId,
-      parsed.data.originCourseIds,
-      tx,
-    );
-    if (!coursesValid) {
-      return { ok: false, error: "reference" };
-    }
-
     const [current] = await tx
       .select()
       .from(studentContext)
       .where(eq(studentContext.userId, actor.userId))
       .for("update");
 
+    if (current) {
+      const currentDecision = authorize(
+        actor,
+        "student.context.manage",
+        resourceFromRow(current),
+        now,
+      );
+      if (!currentDecision.allowed) {
+        return { ok: false, error: currentDecision.reason };
+      }
+      if (target.contextId !== undefined && target.contextId !== current.id) {
+        return { ok: false, error: "forbidden" };
+      }
+    }
+
     if (parsed.data.expectedUpdatedAt !== undefined) {
       const expectedTime = new Date(parsed.data.expectedUpdatedAt).getTime();
       if (!current || current.updatedAt.getTime() !== expectedTime) {
         return { ok: false, error: "conflict" };
       }
+    }
+
+    if (
+      !(await validateOriginCourses(
+        selection,
+        parsed.data.originCourseIds,
+        current,
+        tx,
+      ))
+    ) {
+      return { ok: false, error: "reference" };
     }
 
     if (current) {
@@ -366,8 +415,9 @@ export async function saveStudentContext(
         createdAt: now,
         updatedAt: now,
       })
+      .onConflictDoNothing({ target: studentContext.userId })
       .returning();
-    if (!created) throw new Error("student_context insert returned no row");
+    if (!created) return { ok: false, error: "conflict" };
 
     await recordAuditEvent(
       {
@@ -497,28 +547,15 @@ export async function saveStudentOriginCourses(
       return { ok: false, error: "conflict" };
     }
 
-    const existingIds = new Set(current.originCourseIds);
-    const addedCourseIds = parsed.data.originCourseIds.filter(
-      (id) => !existingIds.has(id),
-    );
-    if (addedCourseIds.length > 0) {
-      const accreditedPlanIds =
-        current.studyPlanId !== null
-          ? [current.studyPlanId]
-          : await listCurrentStudyPlanIdsForDegree(
-              current.institutionId,
-              current.degreeId,
-              tx,
-            );
-      const valid = await verifyCoursesAccreditedForStudyPlans(
-        current.institutionId,
-        accreditedPlanIds,
-        addedCourseIds,
+    if (
+      !(await validateOriginCourses(
+        current,
+        parsed.data.originCourseIds,
+        current,
         tx,
-      );
-      if (!valid) {
-        return { ok: false, error: "reference" };
-      }
+      ))
+    ) {
+      return { ok: false, error: "reference" };
     }
 
     const nextUpdatedAt =
