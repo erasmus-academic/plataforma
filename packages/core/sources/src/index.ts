@@ -335,6 +335,10 @@ export {
   recoverCaptureOriginal,
 } from "./fetcher.ts";
 export {
+  listGuideCaptureEvidence,
+  listGuideEditionEvidence,
+} from "./guide-coverage.ts";
+export {
   sourceExtractJob,
   sourceFetchJob,
   sourcePurgeOriginalsJob,
