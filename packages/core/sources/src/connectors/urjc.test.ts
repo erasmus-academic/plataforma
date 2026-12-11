@@ -663,6 +663,79 @@ describe("discoverUrjcGuides against a local simulated HTTP server (I1-09)", () 
     );
   });
 
+  it("only accepts unambiguous Finalizada statuses for the listed subject code", async () => {
+    routes.clear();
+    requests.length = 0;
+    routes.set("/guiasdocentes/", (_req, _body, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<html>Selector de guías ficticio</html>");
+    });
+    routes.set(
+      "/guiasdocentes/getAsignaturasAlumnoAjax.jsp",
+      (_req, _body, res) => {
+        res.writeHead(200, {
+          "content-type": "application/xml; charset=utf-8",
+        });
+        res.end(`<asignaturas>
+        <asignatura cod="2034010">Materia única</asignatura>
+        <asignatura cod="2034011">Materia homónima</asignatura>
+        <asignatura cod="2034012">Materia homónima</asignatura>
+        <asignatura cod="2034013">Materia negada</asignatura>
+        <asignatura cod="2034014">Materia contradictoria</asignatura>
+        <asignatura cod="2034015">Materia con código ajeno</asignatura>
+        <asignatura cod="2034016">Materia duplicada</asignatura>
+      </asignaturas>`);
+      },
+    );
+    routes.set("/guiasdocentes/mostrarGuias.jsp", (_req, _body, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<table>
+        <tr><th>Código</th><th>Asignatura</th><th>Estado</th></tr>
+        <tr><td></td><td>Materia única</td><td>Finalizada</td></tr>
+        <tr><td></td><td>Materia homónima</td><td>Finalizada</td></tr>
+        <tr><td>2034013</td><td>Materia negada</td><td>No finalizada</td></tr>
+        <tr><td>2034014</td><td>Materia contradictoria</td><td>Pendiente</td></tr>
+        <tr><td>2034014</td><td>Materia contradictoria</td><td>Finalizada</td></tr>
+        <tr><td>2034020</td><td>Materia con código ajeno</td><td>Finalizada</td></tr>
+        <tr><td></td><td>Materia con código ajeno</td><td>Finalizada</td></tr>
+        <tr><td>2034016</td><td>Materia duplicada</td><td>Finalizada</td></tr>
+        <tr><td>2034016</td><td>Materia duplicada</td><td>FINALIZADA</td></tr>
+      </table>`);
+    });
+
+    const { now, sleep, rateLimiter, robotsCache } = virtualClock();
+    const result = await discoverUrjcGuides({
+      baseUrl,
+      planCode: "2034",
+      academicYear: "2026-27",
+      allowPrivateAddresses: true,
+      onlyFinalized: false,
+      rateLimiter,
+      robotsCache,
+      now,
+      sleep,
+    });
+
+    expect(result.outcome).toBe("ok");
+    expect(result.totalListed).toBe(7);
+    expect(result.finalizedCount).toBe(2);
+    expect(
+      result.guides.map(({ code, status, finalized }) => [
+        code,
+        status,
+        finalized,
+      ]),
+    ).toEqual([
+      ["2034010", "Finalizada", true],
+      ["2034011", "Desconocido", false],
+      ["2034012", "Desconocido", false],
+      ["2034013", "No finalizada", false],
+      ["2034014", "Desconocido", false],
+      ["2034015", "Desconocido", false],
+      ["2034016", "Finalizada", true],
+    ]);
+  });
+
   it("stops immediately when robots.txt disallows /guiasdocentes/ or TDM is reserved", async () => {
     routes.clear();
     requests.length = 0;

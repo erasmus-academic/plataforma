@@ -419,12 +419,28 @@ export function parseUrjcGuideStatusesHtml(
         code,
         title: titleText,
         status: statusText,
-        finalized: /\bfinalizada\b/i.test(normalizeLookupKey(statusText)),
+        finalized: normalizeLookupKey(statusText) === "finalizada",
       });
     }
   }
 
   return entries;
+}
+
+function indexUrjcStatus(
+  index: Map<string, UrjcGuideStatusEntry | null>,
+  key: string,
+  entry: UrjcGuideStatusEntry,
+): void {
+  const previous = index.get(key);
+  if (previous === undefined) {
+    index.set(key, entry);
+  } else if (
+    previous &&
+    normalizeLookupKey(previous.status) !== normalizeLookupKey(entry.status)
+  ) {
+    index.set(key, null);
+  }
 }
 
 /**
@@ -529,17 +545,36 @@ export async function discoverUrjcGuides(
     "iso-8859-1",
   );
   const statusEntries = parseUrjcGuideStatusesHtml(statusHtml);
-  const byCode = new Map<string, UrjcGuideStatusEntry>();
-  const byTitle = new Map<string, UrjcGuideStatusEntry>();
+  const byCode = new Map<string, UrjcGuideStatusEntry | null>();
+  const uncodedByTitle = new Map<string, UrjcGuideStatusEntry | null>();
+  const codedTitles = new Set<string>();
   for (const entry of statusEntries) {
-    if (entry.code) byCode.set(entry.code, entry);
-    if (entry.title) byTitle.set(normalizeLookupKey(entry.title), entry);
+    const title = normalizeLookupKey(entry.title);
+    if (entry.code) {
+      indexUrjcStatus(byCode, entry.code, entry);
+      codedTitles.add(title);
+    } else {
+      indexUrjcStatus(uncodedByTitle, title, entry);
+    }
+  }
+  const subjectCountByTitle = new Map<string, number>();
+  for (const subject of subjects) {
+    const title = normalizeLookupKey(subject.title);
+    subjectCountByTitle.set(title, (subjectCountByTitle.get(title) ?? 0) + 1);
   }
 
   const allGuides: UrjcDiscoveredGuide[] = subjects.map((subject) => {
-    const matched =
-      byCode.get(subject.code) ??
-      byTitle.get(normalizeLookupKey(subject.title));
+    const title = normalizeLookupKey(subject.title);
+    let matched = byCode.get(subject.code);
+    // Without a code, the title must identify exactly one subject and cannot
+    // belong to a different coded row in the status table.
+    if (
+      matched === undefined &&
+      subjectCountByTitle.get(title) === 1 &&
+      !codedTitles.has(title)
+    ) {
+      matched = uncodedByTitle.get(title);
+    }
     return {
       code: subject.code,
       title: subject.title,
