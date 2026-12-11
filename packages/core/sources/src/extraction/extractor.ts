@@ -264,7 +264,10 @@ function findRuleMatches(
     const pairCandidates: CandidateMatch[] = [];
     for (const section of cleanDoc.sections) {
       for (const pair of section.pairs) {
-        if (matchesRegex(pair.label, rule.labelPattern)) {
+        if (
+          !rule.matchWholeLine &&
+          matchesRegex(pair.label, rule.labelPattern)
+        ) {
           const extracted = applyValuePattern(pair.value, rule.valuePattern);
           if (!extracted) continue;
           pairCandidates.push({
@@ -281,7 +284,7 @@ function findRuleMatches(
         if (matchesRegex(line, rule.labelPattern)) {
           const colonIdx = line.indexOf(":");
           let rawVal: string | null = null;
-          if (colonIdx > 0) {
+          if (colonIdx > 0 && !rule.matchWholeLine) {
             rawVal = line.slice(colonIdx + 1).trim();
           } else if (rule.valuePattern) {
             rawVal = line.trim();

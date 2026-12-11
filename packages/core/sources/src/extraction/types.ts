@@ -140,6 +140,8 @@ export type FieldExtractionRule = {
   sectionHeadingPattern?: RegExp;
   /** Matches a key-value pair label or `Label: Value` line. */
   labelPattern?: RegExp;
+  /** Apply valuePattern to the full redacted line, including embedded colons. */
+  matchWholeLine?: boolean;
   /**
    * Query parameter read exclusively from the raw query string of
    * `ExtractionInput.sourceUrl` when the document omits an identifier.
