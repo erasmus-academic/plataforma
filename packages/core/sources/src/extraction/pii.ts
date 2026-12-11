@@ -270,6 +270,10 @@ export function sanitizeDocumentPii(
       }
     }
 
+    // PDF pairs trim the label and value independently of the source line.
+    const removedPairLines = new Set(
+      [...removed].map((line) => line.replace(/\s*:\s*/, ": ")),
+    );
     const cleanPairs: KeyValuePair[] = [];
     for (const pair of section.pairs) {
       const label = normalizePiiLabel(pair.label);
@@ -278,7 +282,7 @@ export function sanitizeDocumentPii(
       if (
         matchesAny(pairLine, rules?.inlineLinePatterns) ||
         isInlinePiiLine(pairLine, rules?.inlineLabelPatterns) ||
-        removed.has(`${label}: ${firstValueLine}`)
+        removedPairLines.has(`${label}: ${firstValueLine}`)
       ) {
         continue;
       }
