@@ -367,6 +367,7 @@ Después se ejecuta el ciclo normal del worker (`az containerapp job start --nam
 
 - Cada arranque diario del worker encola `sources.purge_originals`. La fecha de vencimiento es la primera entre 30 días tras publicar o rechazar y 90 días desde la captura. Una captura sin decisión final vence a los 90 días.
 - Los bytes compartidos se conservan mientras alguna captura vigente los referencie. Cuando se eliminan, el worker conserva las filas de captura y registra una marca por captura en `sources.capture_purge` y un evento de auditoría con el identificador de captura y el motivo.
+- En disco local, vincula cada `FILES_LOCAL_DIR` con una única base de datos persistente. El mismo trabajo retira a los 90 días desde su última modificación los originales sin referencias activas y los temporales de escritura que dejó una interrupción. La comprobación se limita al espacio `captures/`. Para mantener D18 en un entorno sin acceso a las fuentes, invoca `purgeOriginals()` desde un proceso programado con el perfil local de esa base y ese directorio. Un worker en modo `--watch` solo drena trabajos existentes.
 - Azure aplica una red de seguridad a los blobs bajo `files/captures/` con más de 120 días desde su creación. El *soft delete* retrasa siete días el borrado definitivo tras la eliminación en Azure, tanto si la inicia el worker como si la inicia la política. [Ciclo de vida de Azure Blob Storage](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-policy-delete).
 
 ## Retención y borrado de cuentas (S-07)
