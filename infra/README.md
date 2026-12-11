@@ -319,6 +319,23 @@ pnpm test:integration \
 
 El ensayo cubre reanudar el inventario UAM desde un checkpoint, reconstruir dos veces el mismo manifiesto URJC, importar por páginas, recuperar una captura interrumpida antes de extraerla y cotejar la cobertura persistida. La segunda ejecución permite comprobar la ausencia de descargas y capturas duplicadas.
 
+## Cobertura de guías de destino por lote (I1-11)
+
+El operador puede comprobar un inventario privado de FU-03 a FU-10 con el rol de aplicación y la misma base que recibió las capturas. El comando realiza una consulta de lectura. Funciona sin acceso a los portales, sin originales y sin ejecutar el worker.
+
+Prepara un JSON privado de versión 1 por emisor y conector. Incluye `version` numérica, `institutionId` (UUID de la institución en ese entorno), `connectorId` y `guides` (de 1 a 5.000 objetos con `url` HTTPS canónica de la guía y `code` opcional o nulo). Toma el código del inventario oficial. Conserva el orden y las URL de ediciones diferentes aunque compartan código. La consulta rechaza URL duplicadas y orígenes ajenos al conector.
+
+```bash
+umask 077
+pnpm --silent sources:destination-coverage "$INVENTARIO_PRIVADO" > "$INFORME_PRIVADO"
+```
+
+- Cruza `rows[].position` con el inventario empezando en 1. `not_in_scope` agrupa ausencias y discrepancias de emisor, formato o conector. Comprueba el vínculo antes de registrar una fuente. `no_capture` indica una fuente sin captura de esa URL.
+- Cuenta la última captura de la URL y su última extracción. Una captura posterior no disponible deja la anterior fuera del recuento. `queued` incluye descargas pendientes de extracción. Usa `extractedInQueue` para saber cuántas de esas capturas tienen extracción y siguen abiertas.
+- `identity` distingue código coincidente, distinto, ausente en la ficha o sin referencia para comparar. Queda a nulo sin extracción o en catálogos privados. `privateCatalogue` cuenta el documento una vez. `flagged` refleja el control automático de calidad. Ninguno de estos indicadores sustituye la revisión académica.
+
+Para los destinos piloto de la URJC, conserva el semestre y el nivel del listado Erasmus de Dresde, la edición de Jönköping y la cohorte y facultad de Łódź. Las guías públicas por sí solas no acreditan el convenio ni sus plazas. Mantén la oferta en curación manual según I-02. El informe omite identificadores de la base, URL y textos de las guías. Conserva tanto el informe como el inventario fuera del repositorio.
+
 ## Comprobación de destinos de la EPS de la UAM (I1-11)
 
 Antes de contrastar una guía con la [oferta de movilidad de la EPS](https://www.uam.es/eps/internacional/salientes-erasmus), comprueba el curso de la hoja de FU-11 y conserva la fila, la titulación, el código Erasmus y el centro. Un mismo código puede aparecer en varias hojas con facultades distintas. El número de filas tampoco equivale al número de universidades ni acredita que sus plazas sean acumulables.
