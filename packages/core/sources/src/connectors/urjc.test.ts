@@ -35,6 +35,15 @@ describe("English teaching guides (I1-17)", () => {
     [["Nombre y apellidos Private Marker", "Academic prose."]],
     [["Name and surname Private Marker"]],
     [
+      [
+        "Profesores: Synthetic Given (coordinación).",
+        "Synthetic Given; Private Marker",
+        "•",
+        "Next topic.",
+      ],
+    ],
+    [["Lecturers: Synthetic Given", "Private Marker"]],
+    [
       ["First name and surname: Synthetic Given"],
       ["Private Marker", "Further academic text."],
     ],
@@ -167,6 +176,8 @@ describe("English teaching guides (I1-17)", () => {
   });
 
   it.each([
+    "VII.-Profesorado",
+    "VIII.-Teaching staff",
     "Profesorado",
     "Equipo docente",
     "IX. Teaching staff",
@@ -237,6 +248,48 @@ describe("English teaching guides (I1-17)", () => {
     const result = await extractDocument({ bytes }, urjcExtractionProfile);
     expect(result.fields.credits).toBeNull();
     expect(result.qualityReport.needsReview).toBe(true);
+  });
+
+  it("keeps Spanish numbered topics and a line ending in a staff reference before V", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contenidos",
+          "I.-Tema inicial",
+          "II.-Otro tema",
+          "III.-Tema final",
+          "Material facilitado por el",
+          "profesorado.",
+          "Trabajo individual.",
+          "V.-Dedicación",
+          "Horas.",
+          "VII.-Profesorado",
+          "Private Marker",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toContain("I.-Tema inicial");
+    expect(result.fields.contents).toContain("III.-Tema final");
+    expect(result.fields.contents).toContain("Trabajo individual.");
+    expect(result.fields.contents).not.toContain("Horas.");
+    expect(JSON.stringify(result)).not.toContain("Marker");
+  });
+
+  it("strips a signature without an issuer number before forming a fragment", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "Syllabus.",
+          "UNIVERSIDAD REY JUAN CARLOS Fecha firma: 12/12/2026 10:34 | Hash: aabbccdd.",
+          "More text.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toBe("Syllabus.\nMore text.");
+    expect(JSON.stringify(result)).not.toContain("aabbccdd");
   });
 
   it("keeps numbered topics inside IV and their page anchors until the next section", async () => {

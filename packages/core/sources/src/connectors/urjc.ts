@@ -23,11 +23,13 @@ export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.4.0";
 
 const cover = /^(?:gu[ií]a\s+docente|teaching\s+guide)$/i;
 const staffHeading =
-  /^(?:IX(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|tutores|teaching staff|professors?|lecturers?|teachers?|tutors?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
+  /^(?:[IVX]{1,5}(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|tutores|teaching staff|professors?|lecturers?|teachers?|tutors?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
 const nameLabel = /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)$/i;
 const nameWithValue =
   /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)\s+[^:：\s]/i;
 const staffLabel = /^(?:profesorado|equipo docente)$/i;
+const staffList =
+  /^(?:profesores|profesoras|docentes|lecturers|teachers|professors)$/i;
 const outcomesHeading =
   /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias|learning outcomes)/i;
 const contentsHeading =
@@ -42,9 +44,9 @@ function languageComparisonKey(text: string): string {
 }
 
 const URJC_SIGNATURE_LINE_PATTERN =
-  /^(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
+  /^(?:(?:[A-Z0-9]+\s+)?UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?Fecha\s+firma\s*:.*$/i;
 const URJC_SIGNATURE_INLINE_PATTERN =
-  /(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?\bFecha\s+firma\s*:[^\n]*(?:\|\s*Hash\s*:[^\n]*)?/gi;
+  /(?:(?:[A-Z0-9]+\s+)?UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?\bFecha\s+firma\s*:[^\n]*/gi;
 const URJC_HASH_LINE_PATTERN = /^Hash\s*:\s*[0-9a-f]{8,}$/i;
 const URJC_PAGE_NUMBER_PATTERN = /^P[aá]gina\s+\d+\s+de\s+\d+$/i;
 const URJC_FOOTER_PAGE_PATTERN =
@@ -55,7 +57,7 @@ const URJC_FOOTER_PAGE_PATTERN =
  * (`FU-01`, `DOMINIO.md` §5.1).
  *
  * - Strips per-download signature footers (`Fecha firma: ... | Hash: ...`).
- * - Discards the entire `IX.-Profesorado` section plus personal URLs, emails
+ * - Discards staff directories regardless of numbering plus personal URLs, emails
  *   and phone numbers before creating any fragments.
  * - Extracts exact credits (`6` ECTS), code, title, period, language of
  *   instruction, contents (`IV`) and learning outcomes (`III`).
@@ -75,7 +77,7 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     footer: /^Vicerrectorado\s+de\s+.+$/i,
   },
   pdfSignaturePair: {
-    issuer: /^[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS$/i,
+    issuer: /^(?:[A-Z0-9]+\s+)?UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS$/i,
     stamp: /^Fecha\s+firma\s*:\s*[\d /:.-]+\|\s*Hash\s*:\s*[0-9a-f]{8,}\.?$/i,
   },
   sectionHeadingPatterns: [
@@ -91,15 +93,19 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
       !outcomesHeading.test(line) &&
       !contentsHeading.test(line)) ||
     // Inside IV a wrapped prose line is still scrubbed as an inline label.
-    (beforeEnd && contentsHeading.test(heading) && staffLabel.test(line)) ||
-    (/^IV\s*\.?\s*[-–—]\s*Contents\b/i.test(heading) &&
-      /^I{1,2}\s*\.?\s*[-–—]\s+/i.test(line) &&
-      !/^I{1,2}\s*\.?\s*[-–—]\s*(?:profesorado|equipo docente|teaching staff|professors?|lecturers?|subject identification)\s*[:.]?$/i.test(
+    (beforeEnd &&
+      contentsHeading.test(heading) &&
+      staffLabel.test(line.replace(/\.$/, ""))) ||
+    (contentsHeading.test(heading) &&
+      /^I{1,3}\s*\.?\s*[-–—]\s*\S/i.test(line) &&
+      !staffHeading.test(line) &&
+      !outcomesHeading.test(line) &&
+      !/^I\s*\.?\s*[-–—]\s*(?:identificaci[oó]n de la asignatura|subject identification)\b/i.test(
         line,
       )),
   pii: {
     continueInlineAcrossPages: true,
-    pdfNameLabels: [nameLabel, nameWithValue, staffLabel],
+    pdfNameLabels: [nameLabel, nameWithValue, staffLabel, staffList],
     inlineLinePatterns: [nameWithValue],
     sectionHeadingPatterns: [
       /^(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b/i,
@@ -109,6 +115,7 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     inlineLabelPatterns: [
       nameLabel,
       staffLabel,
+      staffList,
       /^(?:teacher|lecturer|professor|subject coordinator|person responsible for the subject)$/i,
       /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor(?:a|[ií]as?)?)$/i,
     ],

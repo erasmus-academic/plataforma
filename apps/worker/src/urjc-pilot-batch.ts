@@ -87,6 +87,9 @@ const URJC_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
             urjcExtractionProfile.pii?.sectionHeadingPatterns?.some((re) =>
               re.test(line.trim()),
             ) ||
+            /^\s*(?:profesores|profesoras|docentes|lecturers|teachers|professors)\s*[:：]/i.test(
+              line,
+            ) ||
             /^\s*(?:(?:first )?name and surname|nombre\s+y\s+apellidos)(?:\s*[:：]|\s+|$)/i.test(
               line,
             ),

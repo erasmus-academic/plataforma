@@ -181,7 +181,7 @@ export function isBarePiiLabel(line: string, patterns?: RegExp[]): boolean {
 
 /** A continuation is only considered directly after an explicit name label. */
 export function isWrappedNamePart(text: string): boolean {
-  return /^(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)(?:[ ,]+(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)){0,9}$/u.test(
+  return /^(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)(?:[ ,;]+(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)){0,9}$/u.test(
     text.trim(),
   );
 }
