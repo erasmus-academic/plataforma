@@ -776,10 +776,22 @@ export async function runDestinationAnalysis(
     db,
   );
   if (!context || context.institutionId !== existing.originInstitutionId) {
-    await db
+    // Another delivery may have finished while this one resolved the context.
+    // Never replace a committed result (including one awaiting review).
+    const [failed] = await db
       .update(analysis)
       .set({ status: "failed" })
-      .where(eq(analysis.id, normalizedId));
+      .where(and(eq(analysis.id, normalizedId), eq(analysis.status, "running")))
+      .returning({ id: analysis.id });
+    if (!failed) {
+      const current = await loadAnalysisDetailById(normalizedId, db);
+      if (
+        current?.status === "completed" ||
+        current?.status === "needs_review"
+      ) {
+        return { analysis: current, reused: false, alreadyCompleted: true };
+      }
+    }
     throw new AnalysisContextMissingError(existing.contextId);
   }
 

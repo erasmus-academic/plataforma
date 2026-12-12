@@ -13,6 +13,7 @@ import {
 import { closeDb } from "@ea/db";
 import {
   ANALYSIS_DISCLAIMER,
+  AnalysisContextMissingError,
   getDestinationAnalysis,
   listDestinationAnalyses,
   requestDestinationAnalysis,
@@ -22,6 +23,7 @@ import type { ActiveMembership, Actor } from "@ea/identity";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
+import * as mobility from "@ea/mobility";
 import {
   getStudentContext,
   saveStudentContext,
@@ -1085,6 +1087,57 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       offRun.analysis.id,
     );
     expect.soft(memoryAfterShutdown?.isPartial).toBe(true);
+
+    // Two internal deliveries can overlap. Let the other one finish between
+    // this delivery's initial read and its observation of a changed context.
+    if (!offRequest.ok) throw new Error("Missing queued analysis");
+    const queuedId = offRequest.analysis.id;
+    const options = { aiPort: disabledPort, asOf, academicYear };
+    const readContext = mobility.getStudentContextByIdForOwner;
+    using contextReads = vi.spyOn(mobility, "getStudentContextByIdForOwner");
+    contextReads.mockImplementationOnce(async (...args) => {
+      const currentContext = await readContext(...args);
+      if (!currentContext) throw new Error("Missing synthetic context");
+      const winner = await runDestinationAnalysis(queuedId, options);
+      expect(winner.alreadyCompleted).toBe(false);
+      expect(winner.analysis.status).toBe("completed");
+      return { ...currentContext, institutionId: destInstId };
+    });
+    await expect
+      .soft(runDestinationAnalysis(queuedId, options))
+      .resolves.toMatchObject({
+        alreadyCompleted: true,
+        reused: false,
+        analysis: { id: queuedId, status: "completed", isPartial: true },
+      });
+    const retained = await getDestinationAnalysis(studentA, queuedId);
+    expect.soft(retained).toMatchObject({
+      ok: true,
+      analysis: {
+        status: "completed",
+        blocks: [expect.anything(), expect.anything()],
+      },
+    });
+    expect((await memory.getAnalysisMemory(queuedId))?.isPartial).toBe(true);
+
+    const orphan = await requestDestinationAnalysis(
+      studentA,
+      { destinationInstitutionId: destInstId, academicYear, asOf },
+      { enqueueJob: false, aiPort: disabledPort },
+    );
+    if (!orphan.ok) throw new Error("Missing queued analysis");
+    contextReads.mockResolvedValueOnce(null);
+    await expect(
+      runDestinationAnalysis(orphan.analysis.id, options),
+    ).rejects.toThrow(AnalysisContextMissingError);
+    expect(
+      await getDestinationAnalysis(studentA, orphan.analysis.id),
+    ).toMatchObject({
+      ok: true,
+      analysis: { status: "failed", blocks: [] },
+    });
+    expect(await memory.getAnalysisMemory(orphan.analysis.id)).toBeNull();
+    expect(disabledAdapter.callCount).toBe(0);
 
     // 5. Negative authorization checks per actor (UserResource).
     using eventReads = vi.spyOn(memory, "listInvalidationEvents");
