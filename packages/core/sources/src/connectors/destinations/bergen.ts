@@ -31,10 +31,15 @@ export const BERGEN_START_SEMESTER_PATTERN = /^(\d{4})([HV])$/;
  */
 export const bergenExtractionProfile: ConnectorExtractionProfile = {
   profileId: BERGEN_CONNECTOR_ID,
-  version: "1.2.0",
+  version: "1.3.0",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer", ".breadcrumb"],
+  conditionalLanguagePattern: /\bif\s+requested\b/i,
+  periodEvidence: {
+    conditionalPattern:
+      /\b(?:irregular(?:ly)?|if|unless|depend(?:s|ing)?|subject\s+to)\b/i,
+  },
   pii: {
     sectionSelectors: [
       "#course-coordinator",

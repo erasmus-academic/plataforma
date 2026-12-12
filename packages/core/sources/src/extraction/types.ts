@@ -237,6 +237,8 @@ export type ConnectorExtractionProfile = {
   placeholderPatterns?: RegExp[];
   /** Additional conditional language phrasing specific to this source. */
   conditionalLanguagePattern?: RegExp;
+  /** Preserve all period declarations and withhold the value if they differ or are conditional. */
+  periodEvidence?: { conditionalPattern: RegExp };
   /** Whether to also emit clean section-level citable fragments alongside field fragments. */
   includeSectionFragments?: boolean;
   /** Multi-course consultation only. null means a normal single-document extraction. */

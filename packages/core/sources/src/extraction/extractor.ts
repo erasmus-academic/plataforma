@@ -212,6 +212,7 @@ function findRuleMatches(
   htmlResult: ParsedHtmlResult | null,
   profile: ConnectorExtractionProfile,
   sourceUrl: string | null,
+  anchorLabeledValues = false,
 ): CandidateMatch[] {
   const candidates: CandidateMatch[] = [];
 
@@ -265,6 +266,8 @@ function findRuleMatches(
   if (rule.labelPattern) {
     const pairCandidates: CandidateMatch[] = [];
     for (const section of cleanDoc.sections) {
+      const pairLines = anchorLabeledValues ? `\n${section.text}\n` : null;
+      let nextPairOffset = 0;
       for (const pair of section.pairs) {
         if (
           !rule.matchWholeLine &&
@@ -272,9 +275,24 @@ function findRuleMatches(
         ) {
           const extracted = applyValuePattern(pair.value, rule.valuePattern);
           if (!extracted) continue;
+          const labelPrefix = `${pair.label}: `;
+          const pairOffset =
+            pairLines?.indexOf(
+              `\n${labelPrefix}${pair.value}\n`,
+              nextPairOffset,
+            ) ?? -1;
+          // The same word can occur in two academic declarations in one section.
+          const valueOffset =
+            pairOffset < 0 ? 0 : pairOffset + labelPrefix.length;
+          if (pairOffset >= 0) nextPairOffset = valueOffset + pair.value.length;
           pairCandidates.push({
             text: extracted,
-            locator: computeLocator(section, extracted, pair.selector),
+            locator: computeLocator(
+              section,
+              extracted,
+              pair.selector,
+              valueOffset,
+            ),
           });
         }
       }
@@ -443,6 +461,8 @@ export async function extractDocument(
     const rules = profile.fields[field];
     if (!rules || rules.length === 0) continue;
 
+    const periodEvidence =
+      field === "period" ? profile.periodEvidence : undefined;
     let matchedRule: FieldExtractionRule | null = null;
     let matches: CandidateMatch[] = [];
     for (const rule of rules) {
@@ -456,6 +476,7 @@ export async function extractDocument(
         htmlResult,
         profile,
         input.sourceUrl ?? null,
+        periodEvidence !== undefined,
       );
       if (found.length > 0) {
         if (!matchedRule) {
@@ -464,7 +485,7 @@ export async function extractDocument(
         } else {
           matches = [...matches, ...found];
         }
-        if (field !== "code") break;
+        if (field !== "code" && !periodEvidence) break;
       }
     }
 
@@ -580,6 +601,33 @@ export async function extractDocument(
       continue;
     }
 
+    if (periodEvidence) {
+      for (const match of matches) {
+        pushFragment(field, match.text, match.locator);
+      }
+      const declarations = matches.filter(
+        (match) => !isPlaceholder(match.text, profile.placeholderPatterns),
+      );
+      const first = declarations[0];
+      if (!first) {
+        doubtfulFields.push({ field, reason: "placeholder" });
+        continue;
+      }
+      const distinct = new Set(
+        declarations.map(({ text }) => text.replace(/\s+/g, " ").toLowerCase()),
+      );
+      const conflict = distinct.size > 1;
+      const conditional = declarations.some(({ text }) =>
+        matchesRegex(text, periodEvidence.conditionalPattern),
+      );
+      if (conflict)
+        doubtfulFields.push({ field, reason: "conflicting_values" });
+      if (conditional)
+        doubtfulFields.push({ field, reason: "conditional_period" });
+      if (!conflict && !conditional) fields.period = first.text;
+      continue;
+    }
+
     if (isMultiPartField(field)) {
       const validMatches = matches.filter(
         (m) => !isPlaceholder(m.text, profile.placeholderPatterns),
@@ -654,6 +702,7 @@ export async function extractDocument(
       criticalSet.has(issue.field) ||
       issue.reason === "multiple_course_codes" ||
       issue.reason === "conditional_language" ||
+      issue.reason === "conditional_period" ||
       issue.reason === "conflicting_values"
     ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);
