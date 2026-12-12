@@ -207,7 +207,14 @@ export function stripInlinePiiLines(
         count++;
       } else if (isInlinePiiLine(line, patterns)) {
         awaitingValue = isBarePiiLabel(line, patterns);
-        if (name) name.active = isInlinePiiLine(line, name.labels);
+        if (name) {
+          name.active = isInlinePiiLine(line, name.labels);
+          // A bare role can also end a wrapped sentence. Keep the possible
+          // name private and surface the loss even for a single removed line.
+          if (name.active && awaitingValue && !/[:：]\s*$/.test(line)) {
+            name.ambiguous = true;
+          }
+        }
         removed.add(line);
         count++;
       } else if (awaitingValue || (name?.active && isWrappedNamePart(line))) {

@@ -75,6 +75,29 @@ describe("English teaching guides (I1-17)", () => {
     },
   );
 
+  it.each(["docentes", "profesores"])(
+    "flags a bare %s that may be part of a wrapped academic phrase",
+    async (label) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "IV.-Contenidos",
+            "Trabajo sobre los objetivos",
+            label,
+            "Marcador Ficticio.",
+            "Tema 2. Actividades.",
+            "V.-Dedicación",
+          ],
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      expect(result.fields.contents).toContain("Tema 2. Actividades.");
+      expect(JSON.stringify(result)).not.toContain("Marcador Ficticio");
+      expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+      expect(result.qualityReport.needsReview).toBe(true);
+    },
+  );
+
   it("flags a possible continuation without copying an uncertain name", async () => {
     const bytes = buildSyntheticPdf({
       pages: [
