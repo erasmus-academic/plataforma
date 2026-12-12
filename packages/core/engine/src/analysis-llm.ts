@@ -5,7 +5,10 @@ import {
   buildPartialModeProposals,
   selectBaseLayerCandidates,
 } from "./analysis-base-layer.ts";
-import { buildDisjointAnalysisBlocks } from "./analysis-blocks.ts";
+import {
+  buildDisjointAnalysisBlocks,
+  resolveBlockMemberships,
+} from "./analysis-blocks.ts";
 import { containsForbiddenAcademicTerm } from "./analysis-citations.ts";
 import {
   ANALYSIS_DISCLAIMER,
@@ -300,19 +303,44 @@ export async function computeDestinationAnalysis(
 
   // Only reference sources of the actual candidates and current rules. Run
   // this in the port's schema so the same guard also applies to cache hits.
-  const evidenceUrls = new Set(rules.map((rule) => rule.sourceUrl));
+  const topCandidateMap = new Map(
+    candidateEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
+  );
+  const ruleUrls = new Set(rules.map((rule) => rule.sourceUrl));
+  const analysisUrls = new Set(ruleUrls);
+  const guideUrls = new Map<string, Set<string>>();
   for (const edition of [...input.originEditions, ...candidateEditions]) {
-    if (edition.sourceUrl) evidenceUrls.add(edition.sourceUrl);
+    const urls = new Set<string>();
+    if (edition.sourceUrl) urls.add(edition.sourceUrl);
     for (const fragment of fragmentsByExtractionId.get(edition.extractionId) ??
       []) {
-      if (fragment.sourceUrl) evidenceUrls.add(fragment.sourceUrl);
+      if (fragment.sourceUrl) urls.add(fragment.sourceUrl);
     }
+    for (const url of urls) analysisUrls.add(url);
+    guideUrls.set(edition.editionId.toLowerCase(), urls);
   }
   const outputSchema = llmAnalysisOutputSchema.transform((output) => {
-    const doubts = output.blocks.flatMap((block) => block.doubts ?? []);
-    for (const doubt of [...doubts, ...output.doubts]) {
-      if (doubt.sourceUrl && !evidenceUrls.has(doubt.sourceUrl)) {
+    for (const doubt of output.doubts) {
+      if (doubt.sourceUrl && !analysisUrls.has(doubt.sourceUrl)) {
         doubt.sourceUrl = null;
+      }
+    }
+    for (const { proposed, originIds, destIds } of resolveBlockMemberships({
+      proposedBlocks: output.blocks,
+      originEditionsById,
+      destinationEditionsById: topCandidateMap,
+    })) {
+      const members =
+        originIds.length && destIds.length ? [...originIds, ...destIds] : [];
+      for (const doubt of proposed.doubts ?? []) {
+        const url = doubt.sourceUrl;
+        if (
+          url &&
+          !ruleUrls.has(url) &&
+          !members.some((id) => guideUrls.get(id)?.has(url))
+        ) {
+          doubt.sourceUrl = null;
+        }
       }
     }
     return output;
@@ -384,10 +412,6 @@ export async function computeDestinationAnalysis(
   }
 
   // Only top-K candidates from the base layer may be judged by the LLM (ADR-020).
-  const topCandidateMap = new Map(
-    candidateEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
-  );
-
   const built = buildDisjointAnalysisBlocks({
     proposedBlocks: aiResult.data.blocks,
     originEditionsById,
