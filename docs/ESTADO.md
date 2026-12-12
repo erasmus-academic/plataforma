@@ -96,6 +96,7 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Q-05 está decidida (Er
 
 ## Últimos cambios
 
+- 12/12/2026 · Estudio de movilidad (PR-14, #272–#278). Con dos ofertas ficticias, el resumen del Explorador conservó la duración y el requisito de idioma de otra oferta. Se documentó cómo reproducirlo y cómo evaluar el recorrido con coordinación.
 - 12/12/2026 · I1-17 (#235, D09). El extractor HTML permite citar por separado el rótulo y el valor de idioma tras eliminar los datos de contacto. Los perfiles actuales conservan su comportamiento.
 - 12/12/2026 · Cerrada la #175 (M6-09 a M6-11). La #268 distingue los análisis «A revisar» en el Explorador, limita los créditos al plan vigente y permite recuperar el total al restaurar la selección con la misma evidencia (D20).
 - 12/12/2026 · I2-06a (#30, D09). El motor detecta afirmaciones administrativas en el texto del modelo, verifica los totales redundantes en ECTS y deja sin evaluar los bloques que exigirían redondear créditos. Las solicitudes pendientes usan `i2-06a.v4`.
@@ -105,4 +106,3 @@ Las que bloquean paquetes están en PLAN.md, apartado 9. Q-05 está decidida (Er
 - 12/12/2026 · I1-11 (#21, D09). Bergen y AGH conservan citas de los periodos, idiomas y condiciones. Los localizadores siguen el HTML original tras retirar los datos personales.
 - 12/12/2026 · I1-17 (#235, D09). El equipo puede vincular la asignatura a varios planes acreditados en una revisión. Se comprueba la procedencia al reutilizar una edición y se marcan para revisión los análisis de la edición sustituida.
 - 12/12/2026 · I2-06a (#30, D09). El motor contrasta las ediciones al guardar un análisis y antes de copiarlo. Registra cada sustitución y conserva las versiones consultadas. Al agotar los reintentos, comunica el fallo sin sobrescribir resultados ya guardados.
-- 12/12/2026 · I2-06a (#30, D09). El motor comprueba el contexto y el interruptor de IA al pedir y ejecutar un análisis. Una entrega tardía conserva el resultado ya confirmado.
