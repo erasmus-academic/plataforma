@@ -1,0 +1,72 @@
+import { createHash } from "node:crypto";
+import type { RuleRecord } from "@ea/institutions";
+import {
+  type AnalysisCreditAmount,
+  type AnalysisCreditConversion,
+  type AnalysisEditionInput,
+  type AnalysisRuleScope,
+  DEFAULT_ANALYSIS_TOP_K,
+} from "./analysis-types.ts";
+import { evaluateLanguageCompatibility } from "./compatibility.ts";
+
+type EvaluationInput = {
+  scope: AnalysisRuleScope;
+  asOf: string;
+  rules: readonly RuleRecord[];
+  destinations: readonly Pick<
+    AnalysisEditionInput,
+    "editionId" | "languages"
+  >[];
+  declared: readonly string[];
+  accredited?: readonly string[];
+  topK?: number;
+  conditions?: Readonly<Record<string, boolean | null>>;
+  referenceLoad?: AnalysisCreditAmount;
+  creditConversions?: readonly AnalysisCreditConversion[];
+};
+
+/** Reuse only equivalent academic results. Neither a profile nor a digest of a
+ * student's language list belongs in memory. Compute the same per-edition
+ * compatibility used for both screening and the final N:M verdicts. */
+export function analysisEvaluationDigest(input: EvaluationInput): string {
+  const language = input.destinations.map((edition) => {
+    const result = evaluateLanguageCompatibility({
+      rules: input.rules,
+      scope: input.scope,
+      asOf: input.asOf,
+      teachingLanguages: edition.languages,
+      declaredLanguages: input.declared,
+      accreditedLanguages: input.accredited,
+    });
+    return {
+      id: edition.editionId,
+      status: result.status,
+      reason: result.reason,
+      verdicts: result.citations.map((v) => [v.ruleId, v.verdict, v.reason]),
+    };
+  });
+  language.sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
+  const load = input.referenceLoad;
+  const { centreId, degreeId, studyPlanId } = input.scope;
+  const evaluation = {
+    scope: [centreId, degreeId, studyPlanId],
+    language,
+    topK: input.topK ?? DEFAULT_ANALYSIS_TOP_K,
+    referenceLoad: load ? [load.amount, load.system] : null,
+    conditions: Object.keys(input.conditions ?? {})
+      .sort()
+      .map((key) => [key, input.conditions?.[key]]),
+    // The evaluator uses the first matching conversion, so order is significant.
+    conversions: (input.creditConversions ?? []).map((c) => [
+      c.fromSystem,
+      c.toSystem,
+      c.numerator,
+      c.denominator,
+      c.sourceUrl,
+      c.sourceQuote,
+    ]),
+  };
+  return createHash("sha256")
+    .update(JSON.stringify(evaluation), "utf8")
+    .digest("hex");
+}

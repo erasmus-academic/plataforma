@@ -24,6 +24,7 @@ import {
 } from "@ea/mobility";
 import { listFragmentsForExtractions } from "@ea/sources";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { analysisEvaluationDigest } from "./analysis-evaluation.ts";
 import { engineAnalyzeDestinationJob } from "./analysis-jobs.ts";
 import {
   computeDestinationAnalysis,
@@ -426,17 +427,15 @@ async function resolveAnalysisAcademicInputs(params: {
     degreeId: params.degreeId,
     studyPlanId: params.studyPlanId,
   };
-  const ruleVersionIds = resolveAnalysisRules(rules, scope, params.asOf).map(
-    (rule) => rule.id,
-  );
+  const active = resolveAnalysisRules(rules, scope, params.asOf);
 
   return {
     scope,
     academicYear,
     originEditions,
     destinationEditions,
-    rules,
-    ruleVersionIds,
+    rules: active,
+    ruleVersionIds: active.map((rule) => rule.id),
   };
 }
 
@@ -516,7 +515,19 @@ export async function requestDestinationAnalysis(
     executor: db,
   });
 
+  const evaluationDigest = analysisEvaluationDigest({
+    scope: academic.scope,
+    asOf,
+    rules: academic.rules,
+    destinations: academic.destinationEditions,
+    declared: context.languages,
+    topK: parsed.data.topK,
+    referenceLoad: parsed.data.referenceLoad,
+    conditions: parsed.data.conditions,
+    creditConversions: parsed.data.creditConversions,
+  });
   const completeFingerprint = computeAnalysisFingerprint({
+    evaluationDigest,
     originInstitutionId: context.institutionId,
     destinationInstitutionId: parsed.data.destinationInstitutionId,
     academicYear: academic.academicYear,
@@ -597,6 +608,7 @@ export async function requestDestinationAnalysis(
         await registerAnalysisMemory(
           {
             analysisId: inserted.id,
+            evaluationDigest,
             originInstitutionId: context.institutionId,
             destinationInstitutionId: parsed.data.destinationInstitutionId,
             academicYear: academic.academicYear,
@@ -754,7 +766,7 @@ export async function runDestinationAnalysis(
     existing.userId,
     db,
   );
-  if (!context) {
+  if (!context || context.institutionId !== existing.originInstitutionId) {
     await db
       .update(analysis)
       .set({ status: "failed" })
@@ -787,7 +799,20 @@ export async function runDestinationAnalysis(
     executor: db,
   });
 
+  const evaluationDigest = analysisEvaluationDigest({
+    scope: academic.scope,
+    asOf,
+    rules: academic.rules,
+    destinations: academic.destinationEditions,
+    declared: context.languages,
+    accredited: options.accreditedLanguages,
+    topK: options.topK,
+    referenceLoad: options.referenceLoad,
+    conditions: options.conditions,
+    creditConversions: options.creditConversions,
+  });
   const completeFingerprint = computeAnalysisFingerprint({
+    evaluationDigest,
     originInstitutionId: existing.originInstitutionId,
     destinationInstitutionId: existing.destinationInstitutionId,
     academicYear: academic.academicYear,
@@ -946,6 +971,7 @@ export async function runDestinationAnalysis(
       await registerAnalysisMemory(
         {
           analysisId: normalizedId,
+          evaluationDigest,
           originInstitutionId: existing.originInstitutionId,
           destinationInstitutionId: existing.destinationInstitutionId,
           academicYear: academic.academicYear,
