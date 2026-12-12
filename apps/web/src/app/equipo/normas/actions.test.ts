@@ -80,7 +80,10 @@ describe("saveInstitutionRule", () => {
 
   it.each([
     [{ kind: "visitor" }, "redirect:/entrar?siguiente=%2Fequipo%2Fnormas"],
-    [{ ...publisher, memberships: [{ ...team, role: "student" }] }, "forbidden"],
+    [
+      { ...publisher, memberships: [{ ...team, role: "student" }] },
+      "forbidden",
+    ],
     [{ ...publisher, memberships: [] }, "forbidden"],
     [
       {
