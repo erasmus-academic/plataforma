@@ -59,6 +59,54 @@ function expectOriginalNode(
 }
 
 describe("Bergen field evidence", () => {
+  it.each([
+    [
+      "the head moves a decoy into the body in only one scripting mode",
+      "<head><noscript><img></noscript></head>",
+      "<dl><dt>Semester</dt><dd>Spring</dd></dl><dl><dt>Other</dt><dd>Autumn</dd></dl>",
+    ],
+    [
+      "HTML recovery drops the declaration node",
+      "<head></head>",
+      "<select><dl><dt>Semester</dt><dd>Spring</dd></dl></select>",
+    ],
+  ])("abstains when %s", async (_reason, head, body) => {
+    const extraction = await extractDocument(
+      {
+        bytes: new TextEncoder().encode(
+          `<html>${head}<body><main><h1>Test</h1>${body}</main></body></html>`,
+        ),
+        contentType: "text/html; charset=utf-8",
+      },
+      bergenExtractionProfile,
+    );
+    expect(extraction.fields.period).toBeNull();
+    expect(extraction.qualityReport.needsReview).toBe(true);
+    expect(extraction.qualityReport.reasons).toContain(
+      "doubtful:period:unlocatable_evidence",
+    );
+    const evidence = evidenceFor(extraction, "period");
+    expect(evidence).toEqual([
+      { text: "Spring", section: "Test", selector: null },
+    ]);
+  });
+
+  it("preserves evidence when noscript does not affect the anchor", async () => {
+    const input = {
+      bytes: new TextEncoder().encode(
+        '<html><head><noscript><meta name="topic" content="course"></noscript></head><body><main><h1>Test</h1><dl><dt>Semester</dt><dd id="claim">Spring</dd></dl></main></body></html>',
+      ),
+      contentType: "text/html; charset=utf-8",
+    };
+    const extraction = await extractDocument(input, bergenExtractionProfile);
+    expect(extraction.fields.period).toBe("Spring");
+    expectOriginalNode(
+      input,
+      evidenceFor(extraction, "period")[0]?.selector,
+      "claim",
+    );
+  });
+
   it("keeps a requested language in review with a literal citation", async () => {
     const extraction = await extractDocument(
       bergenGuide(`

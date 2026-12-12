@@ -188,6 +188,48 @@ describe("Bergen conditional declarations", () => {
     },
   );
 
+  it.each(["", ":", "："])(
+    "cites the qualifying label in the third of four cells with suffix %j",
+    async (suffix) => {
+      const label = `Teaching language (on request)${suffix}`;
+      const earlier = `Earlier note repeats ${label}`;
+      const extraction = await extractBergen(`
+        <table><tr>
+          <td>Notes</td><td>${earlier}</td>
+          <td id="synthetic-label@example.test">${label}</td>
+          <td id="synthetic-value@example.test">Norwegian</td>
+        </tr></table>
+      `);
+
+      expect(extraction.fields.languages).toEqual([]);
+      expect(extraction.qualityReport.reasons).toContain(
+        "doubtful:languages:conditional_language",
+      );
+      const condition = quoteInSection(
+        extraction,
+        "languages",
+        label,
+        `${earlier} | `,
+      );
+      const value = quoteInSection(
+        extraction,
+        "languages",
+        "Norwegian",
+        `${label} | ${label} | `,
+      );
+      expect(condition?.locator.endOffset).toBe(
+        (value?.locator.startOffset ?? -10) - " | ".length,
+      );
+      expect(condition?.locator.selector).toBe(
+        "body > :nth-child(1) > :nth-child(3) > :nth-child(1) > :nth-child(1) > :nth-child(3)",
+      );
+      expect(value?.locator.selector).toBe(
+        "body > :nth-child(1) > :nth-child(3) > :nth-child(1) > :nth-child(1) > :nth-child(4)",
+      );
+      expect(JSON.stringify(extraction)).not.toContain("example.test");
+    },
+  );
+
   it("does not assign an assessment reservation to the teaching period or language", async () => {
     const extraction = await extractBergen(`
       <dl><dt>Teaching semesters</dt><dd>Spring</dd><dt>Teaching language</dt><dd>English</dd></dl>

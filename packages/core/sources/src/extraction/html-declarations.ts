@@ -82,16 +82,24 @@ function labelCitation(
   const { text } = section;
   let end = pair.valueOffset;
   while (end > 0 && /\s/.test(text.charAt(end - 1))) end--;
-  if (/[:：|]/.test(text.charAt(end - 1))) end--;
+  const separator = text.charAt(end - 1);
+  if (/[:：|]/.test(separator)) end--;
   while (end > 0 && /[ \t]/.test(text.charAt(end - 1))) end--;
+  const citationEnd = end;
+  // A pipe separates cells, so a preceding colon belongs to the source label.
+  if (separator === "|" && /[:：]/.test(text.charAt(end - 1))) {
+    end--;
+    while (end > 0 && /[ \t]/.test(text.charAt(end - 1))) end--;
+  }
   const start = end - pair.label.length;
   if (start < 0 || text.slice(start, end) !== pair.label) return null;
   let boundary = start;
   while (boundary > 0 && /[ \t]/.test(text.charAt(boundary - 1))) boundary--;
   if (boundary > 0 && !/[\n|]/.test(text.charAt(boundary - 1))) return null;
+  const literal = text.slice(start, citationEnd);
   return {
-    text: pair.label,
-    locator: locator(section, pair.label, start, pair.labelSelector ?? null),
+    text: literal,
+    locator: locator(section, literal, start, pair.labelSelector ?? null),
   };
 }
 
@@ -143,6 +151,7 @@ export function resolveHtmlDeclarations(
   const labeled: Declaration[] = [];
   const details: Declaration[] = [];
   const conditionalLabels: Citation[] = [];
+  let missingQualifier = false;
   const citedAncestors = new Map<string, Citation>();
   let ancestors: { section: StructuredSection; heading: string }[] = [];
   const { field, conditionalPattern } = options;
@@ -180,6 +189,7 @@ export function resolveHtmlDeclarations(
       if (isCondition(pair.label)) {
         const citation = labelCitation(section, pair);
         if (citation) conditionalLabels.push(citation);
+        if (!citation?.locator?.selector) missingQualifier = true;
       }
     }
     const hasDetail = detailHeading && text && !isWrapped(section, pairs);
@@ -226,7 +236,11 @@ export function resolveHtmlDeclarations(
   if (present.length === 0 && declarations.length > 0)
     reasons.push("placeholder");
   if (keys.size > 1) reasons.push("conflicting_values");
-  if (present.some(({ locator }) => !locator))
+  if (
+    missingQualifier ||
+    present.some(({ locator }) => !locator?.selector) ||
+    [...citedAncestors.values()].some(({ locator }) => !locator?.selector)
+  )
     reasons.push("unlocatable_evidence");
   if (conditional)
     reasons.push(
