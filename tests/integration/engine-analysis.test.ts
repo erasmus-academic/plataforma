@@ -2148,6 +2148,127 @@ it("keeps a future rule inactive until its UTC date and reconciles only authoriz
   }
 });
 
+it("prevents a rule publisher from missing an analysis that is registering its dependencies", async () => {
+  const { options, analysisId, id, fields, input } = await seedRuleTransition();
+  const register = memory.registerAnalysisMemory;
+  const entered = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<void>();
+  using registrations = vi.spyOn(memory, "registerAnalysisMemory");
+  registrations.mockImplementationOnce(async (data, tx) => {
+    if (!tx) throw new Error("Missing registration transaction");
+    const result = await tx.execute("select pg_backend_pid() as pid");
+    entered.resolve(Number(result.rows[0]?.pid));
+    await release.promise;
+    return register(data, tx);
+  });
+  const running = runDestinationAnalysis(analysisId, options);
+  const publisher = async () =>
+    requireSavedId(
+      saveRule(
+        id,
+        {
+          ...fields,
+          validFrom: input.asOf,
+        },
+        teamActorId,
+        {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        },
+      ),
+    );
+  let published: Promise<string> | undefined;
+  try {
+    const pid = await Promise.race([
+      entered.promise,
+      running.then(() => {
+        throw new Error("Expected an open registration transaction");
+      }),
+    ]);
+    published = publisher();
+    await Promise.race([
+      published.then(() => {
+        throw new Error("Publication raced past registration");
+      }),
+      expect
+        .poll(
+          async () => {
+            const { rows } = await sql().query(
+              `select pid from pg_stat_activity where datname = current_database()
+           and wait_event_type = 'Lock' and wait_event = 'advisory'
+           and $1::integer = any(pg_blocking_pids(pid))`,
+              [pid],
+            );
+            return rows.length;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(1),
+    ]);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([running, published]);
+  }
+  expect((await running).analysis.status).toBe("completed");
+  const successor = await published;
+  expect(successor).toBeTruthy();
+  expect((await memory.getAnalysisMemory(analysisId))?.reviewStatus).toBe(
+    "needs_review",
+  );
+  expect(await memory.listInvalidationEvents(analysisId)).toMatchObject([
+    { previousVersionId: id, newVersionId: successor },
+  ]);
+});
+
+it("recomputes a worker hit invalidated by a new rule before persisting a copy", async () => {
+  const { student, peer, input, options, analysisId, id, fields } =
+    await seedRuleTransition();
+  const queued = await requestDestinationAnalysis(peer, input, options);
+  if (!queued.ok || queued.reused)
+    throw new Error("Expected queued peer analysis");
+  expect(
+    (await runDestinationAnalysis(analysisId, options)).analysis.isPartial,
+  ).toBe(false);
+  const lock = institutions.lockAndFindRuleReplacements;
+  using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
+  let successor: string | undefined;
+  check.mockImplementationOnce(async (...args) => {
+    successor = await requireSavedId(
+      saveRule(
+        id,
+        {
+          ...fields,
+          validFrom: input.asOf,
+          sourceQuote: "El idioma requiere acreditación verificable.",
+          params: { evidence: "accredited", match: "any" },
+        },
+        teamActorId,
+        {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        },
+      ),
+    );
+    return lock(...args);
+  });
+  const current = await runDestinationAnalysis(queued.analysis.id, options);
+  expect(current.reused).toBe(false);
+  expect(current.analysis.status).toBe("completed");
+  expect(current.analysis.userId).not.toBe(student.userId);
+  expect(successor).toBeTruthy();
+  expect(
+    (await memory.listAnalysisDependencies(queued.analysis.id))
+      .filter((d) => d.dependencyKind === "rule")
+      .map((d) => d.dependencyId),
+  ).toEqual([successor]);
+  expect((await memory.getAnalysisMemory(analysisId))?.reviewStatus).toBe(
+    "needs_review",
+  );
+  expect(await memory.listInvalidationEvents(queued.analysis.id)).toEqual([]);
+});
+
 it("fences the last dependency write and rolls back an unregistered result", async () => {
   const { suffix, destination, input, profile, destinationFields } =
     await seedSingleAnalysisPair();

@@ -855,6 +855,7 @@ async function finishAnalysisAttempt(
   db: Db,
   now: Date,
   options: RunAnalysisOptions,
+  allowReuse = true,
 ): Promise<RunAnalysisResult> {
   const context = await getStudentContextByIdForOwner(
     existing.contextId,
@@ -921,12 +922,13 @@ async function finishAnalysisAttempt(
 
   const aiPort =
     options.aiPort ?? createAiPort({ adapter: new FakeAiAdapter(), db });
-  const reusable = aiPort.aiEnabled
-    ? await findReusableAnalysis(
-        { fingerprint: completeFingerprint, requireComplete: true },
-        db,
-      )
-    : null;
+  const reusable =
+    allowReuse && aiPort.aiEnabled
+      ? await findReusableAnalysis(
+          { fingerprint: completeFingerprint, requireComplete: true },
+          db,
+        )
+      : null;
 
   let reusedFrom: AnalysisDetailRecord | null = null;
   if (reusable?.reusable && reusable.analysis.analysisId !== normalizedId) {
@@ -1030,6 +1032,21 @@ async function finishAnalysisAttempt(
       };
     }
 
+    const replacements = await lockAndCheckAnalysisEditions(academic, tx);
+    const ruleReplacements = await lockAndFindRuleReplacements(
+      academic.ruleVersionIds,
+      asOf,
+      tx,
+    );
+    if (
+      reusedFrom &&
+      (replacements.length ||
+        ruleReplacements.length ||
+        (await getAnalysisMemory(reusedFrom.id, tx))?.reviewStatus !==
+          "current")
+    )
+      return null;
+
     await persistAnalysisArtifacts(
       tx,
       normalizedId,
@@ -1054,12 +1071,6 @@ async function finishAnalysisAttempt(
       throw new Error("engine.analysis completion update returned no row");
     }
 
-    const replacements = await lockAndCheckAnalysisEditions(academic, tx);
-    const ruleReplacements = await lockAndFindRuleReplacements(
-      academic.ruleVersionIds,
-      asOf,
-      tx,
-    );
     const existingMemory = await getAnalysisMemory(normalizedId, tx);
     if (!existingMemory) {
       const registered = await registerAnalysisMemory(
@@ -1127,6 +1138,18 @@ async function finishAnalysisAttempt(
     };
   });
 
+  // A stale hit has not produced a new analysis. Release all locks before
+  // reading fresh inputs and computing once without another memory lookup.
+  if (!finalResult) {
+    return finishAnalysisAttempt(
+      existing,
+      normalizedId,
+      db,
+      now,
+      options,
+      false,
+    );
+  }
   return {
     analysis: finalResult.analysis,
     reused: reusedFrom !== null && !finalResult.alreadyCompleted,
