@@ -787,6 +787,97 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
   describe("SIGMA original section heading locators", () => {
     const shiftingHead = "<head><noscript><img></noscript></head>";
 
+    describe("HTML5 literal markup", () => {
+      const decoy = "<h2>89998 - Señuelo</h2>";
+      const heading = "<h2>89999 - Grafos</h2>";
+      const guide = (contents: string) =>
+        `<html><body><div id="pilles">${contents}</div></body></html>`;
+
+      it.each(["textarea", "title", "xmp", "noembed", "noframes", "iframe"])(
+        "rejects a coded heading written as %s text and keeps a real heading",
+        async (tag) => {
+          const literal = `<${tag}>${decoy}</${tag}>`;
+          const alone = await extract(guide(literal));
+          expect(alone.fields).toMatchObject({ code: null, title: null });
+          expect(alone.fragments).toEqual([]);
+          expect(alone.qualityReport.needsReview).toBe(true);
+
+          const html = guide(literal + heading);
+          const output = await extract(html);
+          expect(output.fields).toMatchObject({
+            code: "89999",
+            title: "Grafos",
+          });
+          expect(output.qualityReport.reasons).not.toContain(
+            "doubtful:code:multiple_course_codes",
+          );
+          for (const fragment of output.fragments) {
+            const { selector, startOffset, endOffset } = fragment.locator;
+            const repaired = parse(serialize(parseHtml5(html)));
+            const nodes = repaired.querySelectorAll(selector ?? "missing");
+            expect(nodes.map((node) => node.text)).toEqual(["89999 - Grafos"]);
+            expect(nodes[0]?.text.slice(startOffset, endOffset)).toBe(
+              fragment.text,
+            );
+          }
+        },
+      );
+
+      it.each([
+        `<plaintext>${decoy}`,
+        `<script><!--<script></script>${decoy}--></script>`,
+        `<noscript>${decoy}</noscript>`,
+      ])(
+        "keeps the course identity outside a literal or suppressed block (%#)",
+        async (literal) => {
+          const alone = await extract(guide(literal));
+          expect(alone.fields).toMatchObject({ code: null, title: null });
+          const output = await extract(guide(heading + literal));
+          expect(output.fields).toMatchObject({
+            code: "89999",
+            title: "Grafos",
+          });
+          expect(output.fragments.map(({ text }) => text)).toEqual([
+            "89999",
+            "Grafos",
+          ]);
+        },
+      );
+
+      it("filters literal labels, CSS values and headings before selecting fields", async () => {
+        const output = await extract(
+          guide(`<textarea>
+          <dl><dt>Código</dt><dd>89998</dd><dt>Asignatura</dt><dd>Señuelo</dd></dl>
+          <p data-field="code">89997</p><h1>Título de ejemplo</h1>
+          <h3>1.13. Contenidos</h3><p>Texto de ejemplo.</p>
+          </textarea>${heading}<h3>1.13. Contenidos</h3><p>Comparar árboles.</p>`),
+        );
+        expect(output.fields).toMatchObject({
+          code: "89999",
+          title: "Grafos",
+          contents: "Comparar árboles.",
+        });
+        expect(output.fragments.map(({ text }) => text)).toEqual([
+          "89999",
+          "Grafos",
+          "Comparar árboles.",
+        ]);
+      });
+
+      it("filters apparent CSS matches discarded by HTML5 in a select element", async () => {
+        const output = await extract(
+          guide(`<select>${decoy}
+          <p data-field="code">89997</p><h1>Título de ejemplo</h1>
+          </select>${heading}`),
+        );
+        expect(output.fields).toMatchObject({ code: "89999", title: "Grafos" });
+        expect(output.fragments.map(({ text }) => text)).toEqual([
+          "89999",
+          "Grafos",
+        ]);
+      });
+    });
+
     it.each([
       [shiftingHead, "<h2>89999 - Grafos</h2>"],
       [shiftingHead, '<p data-field="code">89999</p><h1>Grafos</h1>'],
@@ -847,6 +938,24 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
         text: "Comparar árboles.",
         locator: { selector: null },
       });
+      expect(output.qualityReport.reasons).toContain(
+        "doubtful:contents:unlocatable_evidence",
+      );
+    });
+    it("flags a language citation without a stable path to its value", async () => {
+      const output = await extract(`<html><body><div id="pilles">
+        <h3>Datos</h3><dl><dt>1.7. Idioma</dt>
+        <noscript></dl></noscript><dd>Inglés</dd></dl>
+        </div></body></html>`);
+      expect(
+        output.fragments.find((f) => f.field === "languages"),
+      ).toMatchObject({
+        text: "Inglés",
+        locator: { selector: null },
+      });
+      expect(output.qualityReport.reasons).toContain(
+        "doubtful:languages:unlocatable_evidence",
+      );
     });
     const outcomeHeading = "1.12.2. Resultados de aprendizaje";
     const coordination = `<div data-section="1.11" id="persona-ficticia"><h3>1.11. Coordinador/a</h3><p>Persona Ficticia</p></div>`;
