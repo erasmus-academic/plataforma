@@ -288,14 +288,17 @@ export function* resolveBlockMemberships(
       destIds.push(id);
     }
 
+    const formsBlock = originIds.length > 0 && destIds.length > 0;
     const invalidCredits =
-      originIds.some(
+      formsBlock &&
+      (originIds.some(
         (id) => !hasRepresentableCredits(input.originEditionsById.get(id)),
       ) ||
-      destIds.some(
-        (id) => !hasRepresentableCredits(input.destinationEditionsById.get(id)),
-      );
-    if (!invalidCredits && originIds.length && destIds.length) {
+        destIds.some(
+          (id) =>
+            !hasRepresentableCredits(input.destinationEditionsById.get(id)),
+        ));
+    if (formsBlock && !invalidCredits) {
       for (const id of originIds) usedOriginIds.add(id);
       for (const id of destIds) usedDestinationIds.add(id);
     }

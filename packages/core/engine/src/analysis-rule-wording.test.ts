@@ -348,6 +348,30 @@ describe.each(["adapter", "seeded cache"])(
       ],
       ["negative difference", "6", "ECTS", "La diferencia es de 6 ECTS."],
       [
+        "extra comparison",
+        "6",
+        "ECTS",
+        "Ambas estudian redes, pero una aventaja a la otra en 6 ECTS.",
+      ],
+      [
+        "unmarked second clause",
+        "6",
+        "ECTS",
+        "Ambas estudian redes y una aventaja a otra en 6 ECTS.",
+      ],
+      [
+        "qualified claim",
+        "6",
+        "ECTS",
+        "El bloque cubre redes aunque pierde peso en 6 ECTS.",
+      ],
+      [
+        "unqualified difference",
+        "6",
+        "ECTS",
+        "Ambas estudian redes y discrepan en 6 ECTS.",
+      ],
+      [
         "mixed statements",
         "6",
         "ECTS",
@@ -466,6 +490,51 @@ describe.each(["adapter", "seeded cache"])(
       });
       expect(store.saveCache).not.toHaveBeenCalled();
     });
+
+    it.each(["missing", "already_used"])(
+      "does not validate credit totals on a proposal with %s origin",
+      async (mode) => {
+        const input = makeInput({ creditsValue: "6" });
+        const unsupported = {
+          ...fixtureValue(scenario.destinationEditions[1]),
+          creditsValue: "6.0000000000000000001",
+        };
+        input.destinationEditions = [destination, unsupported];
+        const good = proposal(fragment.text, "Ambas estudian SQL.");
+        const { outcome } = await analyze(
+          input,
+          {
+            blocks: [
+              good,
+              {
+                ...good,
+                originCourseEditionIds: [
+                  mode === "missing"
+                    ? "99999999-1111-4111-8111-999999999999"
+                    : origin.editionId,
+                ],
+                destinationCourseEditionIds: [unsupported.editionId],
+              },
+            ],
+            doubts: [],
+          },
+          cached,
+        );
+        expect(outcome).toMatchObject({
+          isPartial: false,
+          blocks: [
+            {
+              destinationCourseEditionIds: [destination.editionId],
+              destinationCreditsTotal: "6",
+              status: "recomendada",
+            },
+          ],
+        });
+        expect(outcome.doubts.map(({ code }) => code)).not.toContain(
+          "unsupported_credit_precision",
+        );
+      },
+    );
 
     describe.each(ruleCases)("$dimension rule", (testCase) => {
       it.each(["rationale", "blockDoubt", "analysisDoubt"] as const)(

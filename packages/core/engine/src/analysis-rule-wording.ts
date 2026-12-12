@@ -78,10 +78,29 @@ function matchesEctsTotal(
 
 // A difference can have the same magnitude as a total. Only accept a
 // single topical coverage statement, never a comparison or a second clause.
-const coverageStatement =
-  /^(?:el bloque|amb[ao]s(?: (?:materias|asignaturas|temarios|programas))?|las guias|los (?:dos )?(?:temarios|programas)) (?:cubren?|estudian?|analizan?|tratan?|coinciden en (?:el estudio|el tratamiento) de) [a-z0-9 ,]+$/;
-const comparison =
-  /\b(?:super\w*|difier\w*|difer\w*|exced\w*|aument\w*|disminu\w*|inferior\w*|superior\w*|redu\w*|mas|menos|mayor\w*|menor\w*|origen|destino|sobrepasa\w*|margen|tolerancia|ventaja|deficit|exceso|falta\w*)\b/;
+const coveragePredicate =
+  /^(?:el bloque|amb[ao]s(?: (?:materias|asignaturas|temarios|programas))?|las guias|los (?:dos )?(?:temarios|programas)) (?:cubren?|estudian?|analizan?|tratan?|coinciden en (?:el estudio|el tratamiento) de) /;
+const simpleTopic =
+  /^(?:(?:el|los|la|las) )?[a-z]+(?: [a-z]+)?(?: de [a-z]+(?: [a-z]+)?)?$/;
+
+function isSimpleCoverage(words: string): boolean {
+  const predicate = coveragePredicate.exec(words);
+  if (!predicate) return false;
+  const topics = words.slice(predicate[0].length).split(/ (?:y|e) /);
+  // Only short nominal objects, with an explicit article for a second
+  // topic. Do not infer the meaning of coordination or punctuation.
+  return (
+    topics.length <= 2 &&
+    topics.every(
+      (topic, index) =>
+        (index === 0 || /^(?:el|los|la|las) /.test(topic)) &&
+        simpleTopic.test(topic) &&
+        !/\b(?:pero|aunque|que|si|sin|con|un[oa]?|otra?|origen|destino|margen|tolerancia|ventaja|deficit|exceso|diferencia|mas|menos)\b/.test(
+          topic,
+        ),
+    )
+  );
+}
 
 // Remove a redundant trailing amount only if both disjoint sides attest
 // to that exact ECTS total. All remaining prose still goes through the
@@ -102,8 +121,7 @@ export function omitVerifiedCreditSuffix(
   const topic = rationale.slice(0, suffix.index);
   const words = topic.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
   if (
-    !coverageStatement.test(words) ||
-    comparison.test(words) ||
+    !isSimpleCoverage(words) ||
     !matchesEctsTotal(amount, originIds, origins) ||
     !matchesEctsTotal(amount, destinationIds, destinations)
   )
