@@ -783,6 +783,50 @@ async function seedFirstVisitExplorerScenario() {
   };
 }
 
+test("a saved course outside the current plan cannot contribute credits (#268)", async ({
+  page,
+}) => {
+  const scenario = await seedFirstVisitExplorerScenario();
+  await signUpAndVerify(page, newEmail());
+  const selection = {
+    institutionId: scenario.originInstitutionId,
+    academicYear: "2026-27",
+    period: "S1",
+    languages: ["Español", "Inglés"],
+    originCourseIds: [scenario.originCourse1Id, scenario.originCourse2Id],
+  };
+  const changePlan = async (degreeId: string, studyPlanId: string | null) => {
+    const response = await page.request.put("/api/estudiante/contexto", {
+      data: { ...selection, degreeId, studyPlanId },
+    });
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).context.originCourseIds).toEqual(
+      selection.originCourseIds,
+    );
+    await page.goto(COMPARISON_PATH);
+  };
+  const reminder = page.getByRole("region", {
+    name: "Tu contexto y selección de origen",
+  });
+  await changePlan(scenario.degreeId, scenario.studyPlanId);
+  await expect(reminder).toContainText("10,5 ECTS");
+  for (const plan of [scenario.emptyStudyPlanId, null]) {
+    await changePlan(scenario.emptyDegreeId, plan);
+    await expect(reminder).toContainText("1 asignatura fuera del plan actual");
+    await expect(reminder).not.toContainText("ECTS");
+    await expect(reminder).not.toContainText("sin guía publicada");
+  }
+  await page.goto("/estudiante/asignaturas");
+  await expect(
+    page.getByText("Fuera del plan actual", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/1 sin créditos confirmados/).first(),
+  ).toBeVisible();
+  await changePlan(scenario.degreeId, scenario.studyPlanId);
+  await expect(reminder).toContainText("10,5 ECTS");
+});
+
 test("first-visit Explorer shows provable ECTS, handles stale selection, empty offer, shortcut search, internal scroll, and direct analysis without saving (#223)", async ({
   page,
 }) => {

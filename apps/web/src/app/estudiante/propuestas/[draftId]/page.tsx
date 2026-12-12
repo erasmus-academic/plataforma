@@ -1,12 +1,8 @@
 import {
   listCurrentAnalysisEditions,
   listEditionSnapshotsByIds,
-  listPlanCourses,
 } from "@ea/catalog";
-import {
-  listDestinationAnalyses,
-  selectOneCurrentEditionPerCourse,
-} from "@ea/engine";
+import { listDestinationAnalyses } from "@ea/engine";
 import {
   getDegreeCentreId,
   listInstitutionsByIds,
@@ -24,6 +20,7 @@ import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../../../lib/access";
 import { madridDate } from "../../_home/build-home";
 import { HomeNotice } from "../../_home/home-proposal";
+import { getOriginSelection } from "../../_home/origin-selection";
 import { latestByDestination } from "../../analisis/_motor/list";
 import { draftChecks } from "../_frame/checks";
 import { proposalFrame } from "../_frame/frame";
@@ -90,18 +87,10 @@ export default async function StudentProposalDraftPage({
   ]);
 
   const context = contextResult.ok ? contextResult.context : null;
-  const originCourseIds =
-    context &&
-    context.institutionId === draft.originInstitutionId &&
-    context.originCourseIds.length > 0
-      ? context.originCourseIds
-      : undefined;
-
-  const [originEditions, destinationEditions] = await Promise.all([
-    listCurrentAnalysisEditions({
-      institutionId: draft.originInstitutionId,
-      courseIds: originCourseIds,
-    }),
+  const sameOrigin =
+    context !== null && context.institutionId === draft.originInstitutionId;
+  const [selection, destinationEditions] = await Promise.all([
+    sameOrigin ? getOriginSelection(context) : null,
     listCurrentAnalysisEditions({
       institutionId: draft.destinationInstitutionId,
     }),
@@ -109,32 +98,17 @@ export default async function StudentProposalDraftPage({
 
   // «Comprobaciones» (block 3): the centre's rules in force evaluated on the
   // saved draft, against today's selection and declared languages.
-  const sameOrigin =
-    context !== null && context.institutionId === draft.originInstitutionId;
-  const selected = sameOrigin
-    ? selectOneCurrentEditionPerCourse(originEditions, context.academicYear)
-    : [];
-  const withEdition = new Set(selected.map((e) => e.courseId));
-  const [rules, centreId, destinationSnapshots, planCourses] =
-    await Promise.all([
-      listPublishedRulesForInstitution(draft.originInstitutionId),
-      sameOrigin
-        ? getDegreeCentreId(draft.originInstitutionId, context.degreeId)
-        : Promise.resolve(null),
-      listEditionSnapshotsByIds(
-        draft.blocks.flatMap((b) =>
-          b.destinationItems.flatMap((i) => (i.editionId ? [i.editionId] : [])),
-        ),
+  const [rules, centreId, destinationSnapshots] = await Promise.all([
+    listPublishedRulesForInstitution(draft.originInstitutionId),
+    sameOrigin
+      ? getDegreeCentreId(draft.originInstitutionId, context.degreeId)
+      : Promise.resolve(null),
+    listEditionSnapshotsByIds(
+      draft.blocks.flatMap((b) =>
+        b.destinationItems.flatMap((i) => (i.editionId ? [i.editionId] : [])),
       ),
-      sameOrigin &&
-      context.studyPlanId &&
-      context.originCourseIds.some((id) => !withEdition.has(id))
-        ? listPlanCourses(context.studyPlanId)
-        : Promise.resolve([]),
-    ]);
-  const planTitle = new Map(
-    planCourses.map((r) => [r.course.id, r.course.title]),
-  );
+    ),
+  ]);
   const checks = draftChecks({
     blocks: draft.blocks,
     doubts: draft.doubts,
@@ -153,11 +127,11 @@ export default async function StudentProposalDraftPage({
     ),
     selection: sameOrigin
       ? context.originCourseIds.map((courseId) => {
-          const e = selected.find((x) => x.courseId === courseId);
+          const e = selection?.selected.find((x) => x.courseId === courseId);
           return {
             courseId,
             editionId: e?.editionId ?? null,
-            title: e?.title ?? planTitle.get(courseId) ?? "",
+            title: e?.title ?? selection?.titles.get(courseId) ?? "",
             credits: e?.creditsValue ?? null,
             system: e?.creditsSystem ?? null,
           };
@@ -192,7 +166,9 @@ export default async function StudentProposalDraftPage({
               blocks: draft.blocks,
               doubts: draft.doubts,
             }}
-            originOptions={originEditions.map(itemFromCurrentEdition)}
+            originOptions={(selection?.editions ?? []).map(
+              itemFromCurrentEdition,
+            )}
             destinationOptions={destinationEditions.map(itemFromCurrentEdition)}
             reviewAnalysisIds={reviewAnalysisIds}
             motorHref={motorHref}

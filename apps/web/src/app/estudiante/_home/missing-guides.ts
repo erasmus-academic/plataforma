@@ -8,7 +8,7 @@ import type { StudentHome } from "./types";
  */
 export function missingGuideTitles(home: StudentHome): string[] {
   return (home.origin?.courses ?? [])
-    .filter((c) => c.editionId === null)
+    .filter((c) => c.editionId === null && !c.outsidePlan)
     .map((c) => c.title)
     .filter((title) => title !== "");
 }

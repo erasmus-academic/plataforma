@@ -49,6 +49,7 @@ export type SelectableOriginCourse = {
 };
 
 export type UnavailableSelectedCourse = {
+  outsidePlan?: boolean;
   courseId: string;
   code: string | null;
   title: string | null;

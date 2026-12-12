@@ -1,9 +1,7 @@
-import {
-  listCurrentAnalysisEditions,
-  listEditionSnapshotsByIds,
-} from "@ea/catalog";
+import { listEditionSnapshotsByIds } from "@ea/catalog";
 import {
   getDestinationAnalysis,
+  listOriginAnalysisEditions,
   selectOneCurrentEditionPerCourse,
 } from "@ea/engine";
 import { listInstitutionsByIds } from "@ea/institutions";
@@ -147,10 +145,12 @@ export default async function StudentAnalysisDetailPage({
   const current =
     context && missing.length > 0
       ? selectOneCurrentEditionPerCourse(
-          await listCurrentAnalysisEditions({
-            institutionId: context.institutionId,
-            courseIds: missing,
-          }),
+          (
+            await listOriginAnalysisEditions({
+              ...context,
+              originCourseIds: missing,
+            })
+          ).editions,
           context.academicYear,
         )
       : [];

@@ -1,8 +1,6 @@
-import { listCurrentAnalysisEditions } from "@ea/catalog";
 import {
   listDestinationAnalyses,
   screenDestinationsForStudent,
-  selectOneCurrentEditionPerCourse,
 } from "@ea/engine";
 import { getPublicDegree, listInstitutionsByIds } from "@ea/institutions";
 import { getStudentContext, listDestinationInterests } from "@ea/mobility";
@@ -11,6 +9,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireAccess } from "../../../lib/access";
 import { HomeNotice } from "../_home/home-proposal";
+import { getOriginSelection } from "../_home/origin-selection";
 import { provenTotalsFor } from "../analisis/_motor/proven-totals";
 import {
   explorerContextSummary,
@@ -92,27 +91,18 @@ export default async function StudentExplorerPage({
     .map((i) => i.destinationInstitutionId)
     .filter((id) => !screened.has(id));
 
-  const [extraInstitutions, totals, degree, rawOriginEditions] =
-    await Promise.all([
-      missing.length ? listInstitutionsByIds(missing) : Promise.resolve([]),
-      provenTotalsFor(actor, analyses, context),
-      getPublicDegree(context.institutionId, context.degreeId),
-      context.originCourseIds.length > 0
-        ? listCurrentAnalysisEditions({
-            institutionId: context.institutionId,
-            courseIds: context.originCourseIds,
-          })
-        : Promise.resolve([]),
-    ]);
-  const originEditions = selectOneCurrentEditionPerCourse(
-    rawOriginEditions,
-    context.academicYear,
-  );
+  const [extraInstitutions, totals, degree, selection] = await Promise.all([
+    missing.length ? listInstitutionsByIds(missing) : Promise.resolve([]),
+    provenTotalsFor(actor, analyses, context),
+    getPublicDegree(context.institutionId, context.degreeId),
+    getOriginSelection(context),
+  ]);
   const summary = explorerContextSummary({
     degree: degree?.name ?? null,
     period: context.period,
     originCourseIds: context.originCourseIds,
-    originEditions,
+    originEditions: selection.selected,
+    outsidePlan: selection.outsidePlan,
   });
 
   const query = parseExplorerQuery(params);

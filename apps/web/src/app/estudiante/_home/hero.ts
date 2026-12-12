@@ -46,7 +46,7 @@ export type Headline =
   | { kind: "analizando"; destination: string }
   | { kind: "fallido"; destination: string }
   /** The analysis cannot be compared with today's credits (Motor rule). */
-  | { kind: "sin_comparar"; destination: string }
+  | { kind: "sin_comparar" | "fuera_plan"; destination: string }
   /** A chosen course has no published guide: analysing again won't help. */
   | { kind: "sin_guias"; destination: string; courses: string[] }
   | {
@@ -82,6 +82,8 @@ export function headlineFor(home: StudentHome): Headline {
   if (home.state === "sin_destinos" || !focus) return { kind: "sin_destinos" };
 
   const destination = focus.name;
+  if (home.origin?.courses.some((c) => c.outsidePlan))
+    return { kind: "fuera_plan", destination };
   const analysis = focus.analysis;
   if (!analysis)
     return {

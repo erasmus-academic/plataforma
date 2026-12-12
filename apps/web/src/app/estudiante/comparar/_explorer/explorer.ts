@@ -40,7 +40,7 @@ export type ExplorerAnalysis =
       href: string;
     }
   | {
-      kind: "sin_comparar" | "parcial" | "analizando" | "fallido";
+      kind: "a_revisar" | "sin_comparar" | "parcial" | "analizando" | "fallido";
       href: string;
     }
   | { kind: "sin_analisis" };
@@ -159,6 +159,7 @@ export type ExplorerContextSummary = {
   credits: { total: string; system: string } | null;
   /** Selected courses that currently have no published guide. */
   missingGuides: number;
+  outsidePlan: number;
 };
 
 export type ExplorerView = {
@@ -185,6 +186,7 @@ export function explorerContextSummary(input: {
   degree: string | null;
   period: MobilityPeriod;
   originCourseIds: readonly string[];
+  outsidePlan?: ReadonlySet<string>;
   originEditions: readonly {
     courseId: string;
     creditsValue: string;
@@ -200,6 +202,7 @@ export function explorerContextSummary(input: {
       courseCount: 0,
       credits: null,
       missingGuides: 0,
+      outsidePlan: 0,
     };
   }
 
@@ -217,11 +220,14 @@ export function explorerContextSummary(input: {
         creditsSystem: string;
       } => edition !== undefined,
     );
-  const missingGuides = courseCount - matched.length;
+  const outsidePlan = uniqueCourseIds.filter(
+    (id) => !editionByCourse.has(id) && input.outsidePlan?.has(id),
+  ).length;
+  const missingGuides = courseCount - matched.length - outsidePlan;
 
   let credits: { total: string; system: string } | null = null;
   if (
-    missingGuides === 0 &&
+    matched.length === courseCount &&
     matched.every(
       (e) =>
         e.creditsValue.trim().length > 0 && e.creditsSystem.trim().length > 0,
@@ -249,6 +255,7 @@ export function explorerContextSummary(input: {
     courseCount,
     credits,
     missingGuides,
+    outsidePlan,
   };
 }
 
@@ -405,6 +412,8 @@ export function explorerView(input: ExplorerInput): ExplorerView {
     if (a.status === "queued" || a.status === "running")
       return { kind: "analizando", href };
     if (a.status === "failed") return { kind: "fallido", href };
+    // A proven historical total cannot make a superseded result current.
+    if (a.status === "needs_review") return { kind: "a_revisar", href };
     if (a.isPartial) return { kind: "parcial", href };
     const total = input.totals.get(a.id);
     if (!total) return { kind: "sin_comparar", href };

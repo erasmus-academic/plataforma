@@ -1350,7 +1350,12 @@ it.each(["i2-06a.v3", "i2-06a.v2", "i2-06a.v1"])(
     const student = makeActor(`synthetic-prompt-upgrade-${suffix}`, [
       makeMembership("student"),
     ]);
-    const saved = await saveStudentContext(student, profile, {}, now);
+    const saved = await saveStudentContext(
+      student,
+      profile,
+      {},
+      new Date(now.getTime() - 1),
+    );
     if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
 
     const adapter = new FakeAiAdapter({
@@ -2125,7 +2130,16 @@ async function seedRuleTransition() {
     makeMembership("student"),
   ]);
   for (const owner of [student, peer]) {
-    expect((await saveStudentContext(owner, profile, {}, now)).ok).toBe(true);
+    expect(
+      (
+        await saveStudentContext(
+          owner,
+          profile,
+          {},
+          new Date(now.getTime() - 1),
+        )
+      ).ok,
+    ).toBe(true);
   }
   const fields = {
     ...sourceMeta,
@@ -2180,6 +2194,76 @@ async function seedRuleTransition() {
     analysisId: request.analysis.id,
   };
 }
+
+it("reuses the evidence with a new date after restoring the same selection (D20)", async () => {
+  const { student, peer, input, options, analysisId } =
+    await seedRuleTransition();
+  await runDestinationAnalysis(analysisId, options);
+  const original = await getDestinationAnalysis(
+    student,
+    analysisId,
+    options.now,
+  );
+  const saved = await getStudentContext(student);
+  if (!original.ok || !saved.ok || !saved.context)
+    throw new Error("Missing fixture");
+  const later = (ms: number) => new Date(options.now.getTime() + ms);
+  const empty = await saveStudentOriginCourses(
+    student,
+    {
+      expectedUpdatedAt: saved.context.updatedAt.toISOString(),
+      originCourseIds: [],
+    },
+    {},
+    later(1000),
+  );
+  if (!empty.ok) throw new Error("Cannot clear selection");
+  const restored = await saveStudentOriginCourses(
+    student,
+    {
+      expectedUpdatedAt: empty.context.updatedAt.toISOString(),
+      originCourseIds: saved.context.originCourseIds,
+    },
+    {},
+    later(2000),
+  );
+  if (!restored.ok) throw new Error("Cannot restore selection");
+  const request = () =>
+    requestDestinationAnalysis(student, input, {
+      ...options,
+      now: later(3000),
+    });
+  const refreshed = await request();
+  if (!refreshed.ok || !refreshed.reused)
+    throw new Error("Expected immediate reuse");
+  expect(refreshed.enqueued).toBe(false);
+  expect(refreshed.analysis.id).not.toBe(analysisId);
+  expect(refreshed.analysis.createdAt.getTime()).toBeGreaterThan(
+    restored.context.updatedAt.getTime(),
+  );
+  const detail = await getDestinationAnalysis(
+    student,
+    refreshed.analysis.id,
+    later(3000),
+  );
+  if (!detail.ok) throw new Error("Missing reused detail");
+  expect(detail.analysis.inputEditionIds?.toSorted()).toEqual(
+    original.analysis.inputEditionIds?.toSorted(),
+  );
+  expect(detail.analysis.blocks[0]?.claims.map((c) => c.quotedText)).toEqual(
+    original.analysis.blocks[0]?.claims.map((c) => c.quotedText),
+  );
+  expect(await request()).toMatchObject({
+    reused: true,
+    analysis: { id: refreshed.analysis.id },
+  });
+  expect(
+    await getDestinationAnalysis(student, analysisId, later(3000)),
+  ).toEqual(original);
+  expect(
+    await getDestinationAnalysis(peer, refreshed.analysis.id, later(3000)),
+  ).toEqual({ ok: false, error: "forbidden" });
+});
 
 it.each(["owner", "peer"] as const)(
   "rechecks a %s hit against a concurrent rule replacement before returning or copying it",

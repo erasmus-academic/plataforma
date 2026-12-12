@@ -168,6 +168,39 @@ describe("explorerView (M6-10)", () => {
     expect(rows.find((r) => r.id === "dr")?.analysis.kind).toBe("sin_analisis");
   });
 
+  it.each([true, false])(
+    "keeps the review warning and Motor link without ranking old credits (partial=%s)",
+    (isPartial) => {
+      const view = explorerView(
+        input({
+          analyses: [
+            analysis("a-bo", "bo", { status: "needs_review", isPartial }),
+            analysis("a-dr", "dr", {
+              blocks: [{ status: "recomendada", originCreditsTotal: "3" }],
+            }),
+          ],
+          totals: new Map(
+            ["a-bo", "a-dr"].map((id) => [
+              id,
+              { credits: "30", system: "ECTS" },
+            ]),
+          ),
+          query: parseExplorerQuery({
+            destino: "bo",
+            filtro: "analizados",
+            orden: "recomendados",
+          }),
+        }),
+      );
+      expect(view.rows.map((row) => row.id)).toEqual(["dr", "bo"]);
+      expect(view.detail?.analysis).toEqual({
+        kind: "a_revisar",
+        href: "/estudiante/analisis/a-bo",
+      });
+      expect(view.rows[1]?.analysis).toEqual(view.detail?.analysis);
+    },
+  );
+
   it("searches name, code and country without accents or case", () => {
     const view = explorerView(
       input({ query: parseExplorerQuery({ q: "hungria" }) }),
@@ -380,6 +413,7 @@ describe("explorerContextSummary (#223, D20)", () => {
       courseCount: 2,
       credits: { total: "10.5", system: "ECTS" },
       missingGuides: 0,
+      outsidePlan: 0,
     });
   });
 
@@ -397,6 +431,7 @@ describe("explorerContextSummary (#223, D20)", () => {
       courseCount: 0,
       credits: null,
       missingGuides: 0,
+      outsidePlan: 0,
     });
   });
 
@@ -415,6 +450,25 @@ describe("explorerContextSummary (#223, D20)", () => {
       period: "anual",
       courseCount: 2,
       credits: null,
+      missingGuides: 1,
+      outsidePlan: 0,
+    });
+  });
+
+  it("separates retained courses outside the plan from missing guides without summing a subset", () => {
+    const summary = explorerContextSummary({
+      degree: null,
+      period: "S1",
+      originCourseIds: ["in", "out", "out", "missing"],
+      originEditions: [
+        { courseId: "in", creditsValue: "6", creditsSystem: "ECTS" },
+      ],
+      outsidePlan: new Set(["out"]),
+    });
+    expect(summary).toMatchObject({
+      courseCount: 3,
+      credits: null,
+      outsidePlan: 1,
       missingGuides: 1,
     });
   });

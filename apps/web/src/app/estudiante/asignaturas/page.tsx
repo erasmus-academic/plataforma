@@ -150,8 +150,11 @@ export default async function StudentOriginCoursesPage() {
         courseId: id,
         code: found?.code ?? null,
         title: found?.title ?? null,
-        creditsValue: found?.creditsValue ?? null,
-        creditsSystem: found?.creditsSystem ?? null,
+        // An institution-wide summary identifies a retained choice, but
+        // only the accredited catalogue can contribute credits to this plan.
+        outsidePlan: found?.creditsValue != null,
+        creditsValue: null,
+        creditsSystem: null,
       };
     },
   );

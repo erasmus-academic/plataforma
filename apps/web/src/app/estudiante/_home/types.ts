@@ -18,6 +18,7 @@ export type HomeState =
 export type OriginCourse = {
   courseId: string;
   editionId: string | null;
+  outsidePlan?: boolean;
   code: string;
   title: string;
   credits: Decimal | null;

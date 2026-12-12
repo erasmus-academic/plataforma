@@ -153,8 +153,8 @@ export default async function StudentContextPage() {
         courseId,
         code: summary?.code ?? null,
         title: summary?.title ?? null,
-        creditsValue: summary?.creditsValue ?? null,
-        creditsSystem: summary?.creditsSystem ?? null,
+        creditsValue: null,
+        creditsSystem: null,
         available: false,
       };
     });

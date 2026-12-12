@@ -17,7 +17,7 @@ export type TabMetric =
   /** Its figures cannot be compared with today's credits (Motor rule). */
   | { kind: "sin_comparar" }
   /** A chosen course has no published guide: no figure, no new analysis. */
-  | { kind: "sin_guias" }
+  | { kind: "sin_guias" | "fuera_plan" }
   | { kind: "sin_analisis" };
 
 export type DestinationTab = {
@@ -78,6 +78,7 @@ export type Balance =
   | { kind: "analizando"; destination: string }
   | { kind: "fallido"; destination: string }
   /** Not compared with today's credits; the Motor still has the analysis. */
+  | { kind: "fuera_plan"; destination: string }
   | { kind: "sin_comparar"; destination: string; engineHref: string }
   | {
       kind: "sin_guias";
@@ -114,12 +115,15 @@ function metricOf(
 
 export function destinationTabs(home: StudentHome): DestinationTab[] {
   const total = home.origin?.creditsTotal ?? "0";
+  const outsidePlan = home.origin?.courses.some((c) => c.outsidePlan);
   return home.destinations.map((d) => ({
     id: d.institutionId,
     name: d.name,
     href: `/estudiante?${new URLSearchParams({ destino: d.institutionId })}`,
     current: d.institutionId === home.focus.destinationId,
-    metric: metricOf(d, total, missingGuideTitles(home).length > 0),
+    metric: outsidePlan
+      ? { kind: "fuera_plan" }
+      : metricOf(d, total, missingGuideTitles(home).length > 0),
   }));
 }
 
@@ -197,6 +201,8 @@ export function balanceFor(home: StudentHome): Balance | null {
     (d) => d.institutionId === home.focus.destinationId,
   );
   if (!focus) return null;
+  if (home.origin?.courses.some((c) => c.outsidePlan))
+    return { kind: "fuera_plan", destination: focus.name };
   const destination = focus.name;
   const a = focus.analysis;
   if (!a)

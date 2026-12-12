@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { balanceFor, destinationTabs } from "./destinations";
 import {
   formatAcademicYear,
   formatCredits,
@@ -177,6 +178,20 @@ describe("headlineFor", () => {
         }),
       ),
     ).toEqual({ kind: "sin_comparar", destination: "Bolonia" });
+  });
+
+  it("points back to the selection when a choice is outside the plan", () => {
+    const model = home();
+    if (!model.origin?.courses[0]) throw new Error("Missing course");
+    model.origin.courses[0] = {
+      ...model.origin.courses[0],
+      outsidePlan: true,
+      editionId: null,
+      credits: null,
+    };
+    expect(headlineFor(model).kind).toBe("fuera_plan");
+    expect(balanceFor(model)).toMatchObject({ kind: "fuera_plan" });
+    expect(destinationTabs(model)[0]?.metric).toEqual({ kind: "fuera_plan" });
   });
 
   it("names the missing guide instead of asking for an analysis that would not help", () => {
