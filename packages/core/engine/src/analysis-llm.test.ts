@@ -1,6 +1,6 @@
 import { type AiPort, createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import type { RuleRecord } from "@ea/institutions";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computeDestinationAnalysis } from "./analysis-llm.ts";
 import {
   ANALYSIS_DISCLAIMER,
@@ -176,6 +176,173 @@ function makeRules(): RuleRecord[] {
 }
 
 describe("analysis-llm (FakeAiAdapter & partial fallback on AI off / budget / error)", () => {
+  it("only sends current sourced rules in scope and keeps cached results isolated", async () => {
+    const adapter = new FakeAiAdapter({
+      onGenerateStructured: () => ({ blocks: [], doubts: [] }),
+    });
+    const aiPort = createAiPort({
+      adapter,
+      config: {
+        aiEnabled: true,
+        monthlyBudgetMicroEur: 1_000_000,
+        budgetWarningRatio: 0.8,
+      },
+      store: createTestStore(),
+    });
+    const period = makeRules().find((rule) => rule.type === "period");
+    if (!period) throw new Error("Missing period rule");
+    const derive = (id: string, changes: Partial<RuleRecord>): RuleRecord => ({
+      ...period,
+      id,
+      sourceQuote: `Evidence for ${id}.`,
+      ...changes,
+    });
+    const today = "2026-10-01";
+    const active = derive("active-plan", {
+      studyPlanId: "plan-a",
+      validFrom: today,
+      validUntil: today,
+    });
+    const general = derive("institution-wide", { degreeId: null });
+    const previous = derive("old-version", {});
+    const excluded = [
+      derive("different-plan", { studyPlanId: "plan-b" }),
+      derive("different-degree", { degreeId: "other-degree" }),
+      derive("different-centre", { centreId: "other-centre" }),
+      derive("different-institution", { institutionId: INST_DEST }),
+      derive("future-version", {
+        previousId: active.id,
+        validFrom: "2026-10-02",
+      }),
+      derive("draft-version", { previousId: active.id, status: "draft" }),
+      previous,
+      derive("expired-successor", {
+        previousId: previous.id,
+        validUntil: "2026-09-30",
+      }),
+      derive("missing-evidence", { sourceQuote: "" }),
+      derive("private-link", {
+        sourceUrl: "https://example.test/guide?email=fixture%40example.test",
+      }),
+      derive("bad-parameters", { params: { system: "ECTS", tolerance: "0" } }),
+    ];
+    const input = {
+      aiPort,
+      originEditions: [makeOriginEdition()],
+      destinationEditions: [makeDestinationEdition()],
+      fragments: makeFragments(),
+      asOf: today,
+      scope: {
+        institutionId: INST_ORIG,
+        degreeId: DEGREE_ORIG,
+        centreId: null,
+        studyPlanId: "plan-a",
+      },
+      mobilityPeriod: "S1" as const,
+      studentLanguages: ["Inglés"],
+      rules: [active, general, ...excluded],
+    };
+    await computeDestinationAnalysis(input);
+    const payload = adapter.structuredCalls[0]?.prompt.userPayload;
+    for (const rule of [active, general]) {
+      expect(payload).toContain(rule.sourceQuote);
+    }
+    for (const rule of excluded) {
+      expect(payload).not.toContain(rule.id);
+      if (rule.sourceQuote) expect(payload).not.toContain(rule.sourceQuote);
+    }
+    await computeDestinationAnalysis({
+      ...input,
+      rules: [...input.rules].reverse(),
+    });
+    expect(adapter.structuredCalls).toHaveLength(1);
+    await computeDestinationAnalysis({
+      ...input,
+      scope: { ...input.scope, studyPlanId: "plan-b" },
+    });
+    expect(adapter.structuredCalls).toHaveLength(2);
+    expect(adapter.structuredCalls[1]?.prompt.userPayload).toContain(
+      "different-plan",
+    );
+    expect(adapter.structuredCalls[1]?.prompt.userPayload).not.toContain(
+      active.id,
+    );
+  });
+
+  it("drops unrelated links from doubts before caching, including rules outside the current plan", async () => {
+    const guide = makeDestinationEdition();
+    const unrelated = "https://example.test/another-guide";
+    const [rule] = makeRules();
+    if (!rule) throw new Error("Missing test rule");
+    const foreign = { ...rule, studyPlanId: "another-plan" };
+    const doubt = { code: "detail", message: "Consultar el temario." };
+    const store = createTestStore();
+    const cache = vi.spyOn(store, "saveCache");
+    const adapter = new FakeAiAdapter({
+      onGenerateStructured: () => ({
+        blocks: [
+          {
+            originCourseEditionIds: [ORIG_ED_1],
+            destinationCourseEditionIds: [DEST_ED_1],
+            proposedStatus: "sin_evaluar",
+            claims: [],
+            doubts: [{ ...doubt, sourceUrl: unrelated }],
+          },
+        ],
+        doubts: [
+          { ...doubt, sourceUrl: foreign.sourceUrl },
+          { ...doubt, sourceUrl: guide.sourceUrl },
+        ],
+      }),
+    });
+    const input = {
+      aiPort: createAiPort({
+        adapter,
+        store,
+        config: {
+          aiEnabled: true,
+          monthlyBudgetMicroEur: 1_000_000,
+          budgetWarningRatio: 0.8,
+        },
+      }),
+      originEditions: [makeOriginEdition()],
+      destinationEditions: [guide],
+      fragments: makeFragments(),
+      rules: [foreign],
+      asOf: "2026-10-01",
+      scope: {
+        institutionId: INST_ORIG,
+        centreId: null,
+        degreeId: DEGREE_ORIG,
+        studyPlanId: null,
+      },
+      mobilityPeriod: "S1" as const,
+      studentLanguages: ["Inglés"],
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      const result = await computeDestinationAnalysis(input);
+      expect(result.isPartial).toBe(false);
+      expect(result.doubts).toContainEqual({
+        ...doubt,
+        blockIndex: null,
+        sourceUrl: guide.sourceUrl,
+      });
+      expect(result.doubts).toContainEqual({
+        ...doubt,
+        blockIndex: null,
+        sourceUrl: null,
+      });
+      expect(JSON.stringify(result)).not.toContain(unrelated);
+      expect(JSON.stringify(result)).not.toContain(foreign.sourceUrl);
+    }
+    expect(cache).toHaveBeenCalledOnce();
+    expect(JSON.stringify(cache.mock.calls[0]?.[1])).not.toContain(unrelated);
+    expect(JSON.stringify(cache.mock.calls[0]?.[1])).not.toContain(
+      foreign.sourceUrl,
+    );
+    expect(adapter.structuredCalls).toHaveLength(1);
+  });
+
   it("completes with verified literal citations and recommended status using FakeAiAdapter", async () => {
     const adapter = new FakeAiAdapter({
       onGenerateStructured: () => ({

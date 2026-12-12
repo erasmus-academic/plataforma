@@ -35,6 +35,23 @@ function makeFragments(): Map<string, AnalysisFragmentInput> {
 }
 
 describe("analysis-citations (literal citation verification and wording guard)", () => {
+  it("keeps literal evidence by ID without copying an unsafe link from a stored fragment", () => {
+    const fragments = makeFragments();
+    const fragment = fragments.get(FRAG_1_ID);
+    if (!fragment) throw new Error("Missing fragment");
+    fragment.sourceUrl =
+      "https://example.test/guide?email=fixture%40example.test";
+    const claim = {
+      fragmentId: FRAG_1_ID,
+      quotedText: "Relational databases",
+      rationale: "El temario incluye bases de datos relacionales.",
+    };
+    expect(verifyLiteralCitations([claim], fragments)).toEqual({
+      verified: [{ ...claim, sourceUrl: null }],
+      discarded: [],
+    });
+  });
+
   it("keeps claims whose quotedText appears verbatim in the referenced fragment", () => {
     const result = verifyLiteralCitations(
       [

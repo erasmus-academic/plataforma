@@ -1,3 +1,4 @@
+import { scanForPii } from "@ea/ai-port";
 import { z } from "zod";
 import {
   analysisBlockStatuses,
@@ -86,6 +87,139 @@ export type ParsedRequestAnalysisInput = z.output<
   typeof requestAnalysisInputSchema
 >;
 
+const outputPrivacyError =
+  "Personal data is forbidden in analysis model output";
+
+const maxPercentDecodingPasses = 3;
+const percentEscape = /%[0-9a-f]{2}/i;
+const literalPercent = /%(?![0-9a-f]{2})/gi;
+
+function inspectPercentDecoded(
+  value: string,
+  isSafe: (candidate: string) => boolean,
+): boolean {
+  let candidate = value;
+  for (let pass = 0; percentEscape.test(candidate); pass += 1) {
+    if (pass === maxPercentDecodingPasses || !isSafe(candidate)) return false;
+    try {
+      // Keep literal percent signs in prose and those already decoded from %25.
+      candidate = decodeURIComponent(candidate.replace(literalPercent, "%25"));
+    } catch {
+      return false;
+    }
+  }
+  return isSafe(candidate);
+}
+
+function hasNoOutputPii(value: string): boolean {
+  return inspectPercentDecoded(value, safeDecodedText);
+}
+
+// Check each form field before interpreting its contents as another query.
+// Punctuation such as "/" or ";" is legal inside the outer key. Decoding the
+// entire query first could even turn an encoded character into a separator.
+function safeFormFields(fields: URLSearchParams, depth = 0): boolean {
+  for (const [name, entry] of fields) {
+    if (
+      !inspectPercentDecoded(
+        name,
+        (key) =>
+          scanForPii(key).length === 0 &&
+          inspectPercentDecoded(
+            entry,
+            (item) => scanForPii({ [key]: item }).length === 0,
+          ),
+      )
+    ) {
+      return false;
+    }
+    // URLSearchParams decoded this field once, keeping the encoded
+    // delimiters of the inner query intact. Inspect that structure too.
+    // Plain equations do not introduce new encoding layers. Visit all
+    // assignments in one pass so a long chain cannot exhaust the limit.
+    if (!/[?&%]/.test(entry)) {
+      if (!safeAssignments(entry)) return false;
+      continue;
+    }
+    const query = entry.slice(entry.indexOf("?") + 1);
+    if (/[^=\s]=/.test(query)) {
+      if (depth >= maxPercentDecodingPasses) return false;
+      if (!safeFormFields(new URLSearchParams(query), depth + 1)) return false;
+    }
+  }
+  return true;
+}
+
+function safeEmbeddedFields(part: string): boolean {
+  if (!part.includes("=")) return true;
+  if (!safeFormFields(new URLSearchParams(part))) return false;
+  return safeAssignments(part);
+}
+
+function safeAssignments(part: string): boolean {
+  if (!part.includes("=")) return true;
+  // An embedded form can start immediately after another "=".
+  const pieces = part.replaceAll("+", " ").split("=");
+  for (const [i, key] of pieces.entries()) {
+    if (i === pieces.length - 1) break;
+    if (scanForPii({ [key]: pieces[i + 1] }).length > 0) return false;
+  }
+  return true;
+}
+
+function safeDecodedText(value: string): boolean {
+  if (scanForPii(value).length > 0) return false;
+  if (!value.includes("=")) return true;
+  for (const token of value.split(/\s+/)) {
+    const start = token.indexOf("?");
+    if (
+      start >= 0 &&
+      !safeFormFields(new URLSearchParams(token.slice(start + 1)))
+    )
+      return false;
+  }
+  // Inspect nested queries and fragments, then also look for path fields
+  // before URL parsing can normalize them away.
+  return value
+    .split(/[?&#]/)
+    .every(
+      (part) =>
+        safeEmbeddedFields(part) &&
+        (!/[;/]/.test(part) || part.split(/[;/]/).every(safeEmbeddedFields)),
+    );
+}
+
+/** Checks HTTP(S) format and output privacy for an analysis source link. */
+export function isSafeAnalysisSourceUrl(value: string): boolean {
+  if (
+    value.length > 2048 ||
+    /[\s\\]/.test(value) ||
+    value.search(literalPercent) !== -1
+  ) {
+    return false;
+  }
+  const [, authority] = /^https?:\/\/([^/?#]+)/i.exec(value) ?? [];
+  if (!authority || authority.includes("@")) return false;
+
+  const url = URL.parse(value);
+  if (!url || !safeFormFields(url.searchParams)) return false;
+
+  return inspectPercentDecoded(
+    value,
+    (candidate) =>
+      ![...candidate].some(
+        (character) => character < " " || character === "\u007f",
+      ) &&
+      !/\/\/[^/?#\s]*@/.test(candidate) &&
+      safeDecodedText(candidate),
+  );
+}
+
+const llmDoubtSourceUrlSchema = z
+  .string()
+  .trim()
+  .refine(isSafeAnalysisSourceUrl, outputPrivacyError);
+
 /**
  * Closed Zod schema for structured LLM analysis responses via `@ea/ai-port`.
  * Every claim MUST supply a UUID `fragmentId`, a verbatim `quotedText`, and a
@@ -94,16 +228,35 @@ export type ParsedRequestAnalysisInput = z.output<
 export const llmAnalysisClaimSchema = z
   .object({
     fragmentId: uuid,
-    quotedText: z.string().min(1).max(2000),
-    rationale: z.string().trim().min(1).max(1000),
+    quotedText: z
+      .string()
+      .min(1)
+      .max(2000)
+      .refine(hasNoOutputPii, outputPrivacyError),
+    rationale: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .refine(hasNoOutputPii, outputPrivacyError),
   })
   .strict();
 
 export const llmAnalysisDoubtSchema = z
   .object({
-    code: z.string().trim().min(1).max(80),
-    message: z.string().trim().min(1).max(1000),
-    sourceUrl: httpUrlSchema.nullable().optional(),
+    code: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .refine(hasNoOutputPii, outputPrivacyError),
+    message: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .refine(hasNoOutputPii, outputPrivacyError),
+    sourceUrl: llmDoubtSourceUrlSchema.nullable().optional(),
   })
   .strict();
 
