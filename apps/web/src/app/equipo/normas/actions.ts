@@ -1,6 +1,7 @@
 "use server";
 
 import { type SaveResult, saveRule } from "@ea/institutions";
+import { markRuleVersionPublished } from "@ea/memory";
 import { redirect } from "next/navigation";
 import { requireAccess } from "../../../lib/access";
 
@@ -23,6 +24,19 @@ export async function saveInstitutionRule(
     previousId,
     { ...Object.fromEntries(data), params },
     actor.userId,
+    {
+      async onRuleVersionPublished(
+        { previousRuleId, newRuleId, validFrom, actorUserId },
+        tx,
+      ) {
+        const publishedOn = new Date().toISOString().slice(0, 10);
+        if (validFrom > publishedOn) return;
+        await markRuleVersionPublished(
+          { previousRuleId, newRuleId, actorUserId },
+          tx,
+        );
+      },
+    },
   );
   if (!result.ok) return result;
   redirect("/equipo/normas?guardado=1");
