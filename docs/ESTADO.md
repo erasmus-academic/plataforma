@@ -78,6 +78,8 @@ Todo el trabajo está en [PLAN.md](PLAN.md), con una issue por paquete en GitHub
 
 La [#175](https://github.com/erasmust/plataforma/issues/175) se cerró el 12/12/2026. El Motor, el Explorador y Mis propuestas están en `main`, junto con el perfil (M6-12) y el selector de asignaturas (M6-13). Fernán y Juan elegirán el siguiente paquete en [PLAN.md](PLAN.md). Queda pendiente la comprobación de Juan en `pruebas` ([#10](https://github.com/erasmust/plataforma/issues/10)).
 
+**Propuestas pendientes de decisión (PR-14).** Revisar primero el caso de dos ofertas del mismo destino (#272) y sus condiciones (#273). Valorar después el orden de preferencias (#274), las sustituciones (#275) y los avisos de trámite (#276) en un piloto universitario gratuito (#278). La comparación de gastos (#277) se estudiaría aparte. Ninguna propuesta cambia el plan vigente.
+
 **Incorporación de Juan:**
 1. Aceptar la invitación a `erasmus-academic` (propietario).
 2. Clonar el repositorio y seguir la [guía de arranque local](../CONTRIBUTING.md#cómo-arrancar).
