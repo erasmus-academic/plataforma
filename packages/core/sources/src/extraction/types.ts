@@ -174,6 +174,8 @@ export type PiiProfileRules = {
   sectionHeadingPatterns?: RegExp[];
   /** Table column header patterns (HTML) whose column cells must be discarded as PII. */
   tableColumnPatterns?: RegExp[];
+  /** Explicit name fields in HTML, including wrapped values and TD headers. */
+  htmlNameLabels?: RegExp[];
   /** Inline label patterns (key-value pairs or `Label: value` lines) containing personal names. */
   inlineLabelPatterns?: RegExp[];
   /** Single-line inline PII patterns (e.g. space-delimited `LECTURER <Name>`) dropped without consuming the next line. */
@@ -190,6 +192,8 @@ export type ConnectorExtractionProfile = {
   format: DocumentFormat;
   /** Fallback text encoding for HTML when neither headers nor meta charset declare one. */
   defaultEncoding?: "utf-8" | "iso-8859-1" | "windows-1252";
+  /** Allow compacting embedded image data before applying the HTML parser limit. */
+  compactInlineImages?: boolean;
   /** Optional CSS selector scoping HTML extraction (e.g. active language tab). */
   rootSelector?: string;
   /** Non-PII structural noise selectors (nav, breadcrumbs, footers) stripped before parsing. */

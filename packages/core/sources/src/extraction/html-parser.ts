@@ -51,6 +51,7 @@ const NOISE_TAGS = ["script", "style", "noscript", "template", "svg", "iframe"];
 const AUTHOR_METADATA = new Set(["author", "dc.creator", "article:author"]);
 
 export const MAX_HTML_BYTES = 5 * 1024 * 1024;
+const MAX_INLINE_IMAGE_DOCUMENT_BYTES = 8 * 1024 * 1024;
 export const MAX_HTML_DEPTH = 128;
 
 const CHARSET_FROM_HEADER = /charset\s*=\s*["']?([a-z0-9._-]+)["']?/i;
@@ -262,6 +263,37 @@ function stripPiiDlChildren(
   return dropped;
 }
 
+// A name label can be a heading between two academic paragraphs. Remove the
+// field before reading heading ranges, including surnames wrapped in extra P's.
+function stripHtmlNames(root: HTMLElement, patterns?: RegExp[]): number {
+  if (!patterns?.length) return 0;
+  let dropped = 0;
+  for (const label of root.querySelectorAll("h1,h2,h3,h4,h5,h6,p")) {
+    const text = normalizeLine(label.text);
+    if (!isInlinePiiLine(text, patterns)) continue;
+    let node = label.nextElementSibling;
+    let awaitingValue = isBarePiiLabel(text, patterns);
+    if (awaitingValue && node?.tagName !== "P") continue;
+    label.remove();
+    dropped++;
+    while (node?.tagName === "P") {
+      const line = normalizeLine(node.text);
+      if (
+        !awaitingValue &&
+        !/^(?:\p{Lu}[\p{L}'’-]*|de|del|la|las|los)(?:\s+(?:\p{Lu}[\p{L}'’-]*|de|del|la|las|los)){0,7}$/u.test(
+          line,
+        )
+      )
+        break;
+      const next = node.nextElementSibling;
+      node.remove();
+      node = next;
+      if (line) awaitingValue = false;
+    }
+  }
+  return dropped;
+}
+
 function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
   if (!patterns?.length) return 0;
   let dropped = 0;
@@ -445,15 +477,36 @@ function formatRow(values: string[]): string {
 function stripPiiTableColumns(
   root: HTMLElement,
   columnPatterns?: RegExp[],
+  nameLabels?: RegExp[],
 ): number {
   if (!columnPatterns || columnPatterns.length === 0) return 0;
   let droppedCount = 0;
 
   for (const table of root.querySelectorAll("table")) {
     const rows = tableRows(table);
+    // A first-cell name in a TD-only table can be either a column heading
+    // or the key of a single record. Do not retain ambiguous personal values.
+    const first = rows[0];
+    if (
+      first &&
+      rows.length > 1 &&
+      rowCells(first).every((cell) => cell.tagName === "TD") &&
+      matchesAny(normalizeLine(rowCells(first)[0]?.text ?? ""), nameLabels)
+    ) {
+      table.remove();
+      droppedCount++;
+      continue;
+    }
     const headers = rows.filter((row) => row.parentNode?.tagName === "THEAD");
-    const firstHeader = rows.find((row) =>
-      rowCells(row).some((cell) => cell.tagName === "TH"),
+    const firstHeader = rows.find((row, i) =>
+      rowCells(row).some(
+        (cell, j) =>
+          cell.tagName === "TH" ||
+          (i === 0 &&
+            j > 0 &&
+            rows.length > 1 &&
+            matchesAny(normalizeLine(cell.text), nameLabels)),
+      ),
     );
     const headerRows = new Set(
       headers.length ? headers : firstHeader ? [firstHeader] : [],
@@ -551,11 +604,31 @@ export function parseHtmlDocument(
   profile: ConnectorExtractionProfile,
   contentType?: string | null,
 ): ParsedHtmlResult {
-  if (bytes.byteLength > MAX_HTML_BYTES) {
+  // Keep the original capture intact. Latin-1 maps bytes one-to-one, including
+  // for UTF-8 documents. Only omit the payload, never the node or its alt text.
+  let input = bytes;
+  if (
+    profile.compactInlineImages &&
+    bytes.byteLength > MAX_HTML_BYTES &&
+    bytes.byteLength <= MAX_INLINE_IMAGE_DOCUMENT_BYTES
+  ) {
+    const compact = Buffer.from(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength,
+    )
+      .toString("latin1")
+      .replace(
+        /(<img\s+(?:(?:alt|class|height|width)\s*=\s*(?:"[^"<>]{0,512}"|'[^'<>]{0,512}')\s+){0,4}src\s*=\s*(["'])data:image\/(?:jpeg|png);base64,)[a-z0-9+/]+={0,2}\2/gi,
+        "$1$2",
+      );
+    input = Buffer.from(compact, "latin1");
+  }
+  if (input.byteLength > MAX_HTML_BYTES) {
     throw new RangeError("HTML extraction byte limit exceeded");
   }
   const html = decodeHtmlBytes(
-    bytes,
+    input,
     contentType,
     profile.defaultEncoding ?? "utf-8",
   );
@@ -645,7 +718,9 @@ export function parseHtmlDocument(
   const droppedPiiTableColumnsCount = stripPiiTableColumns(
     scopedRoot,
     profile.pii?.tableColumnPatterns,
+    profile.pii?.htmlNameLabels,
   );
+  const droppedNames = stripHtmlNames(scopedRoot, profile.pii?.htmlNameLabels);
   droppedPiiSectionsCount += stripPiiHeadings(
     scopedRoot,
     profile.pii?.sectionHeadingPatterns,
@@ -654,6 +729,7 @@ export function parseHtmlDocument(
   const inlinePatterns = profile.pii?.inlineLabelPatterns;
   const inlineLinePatterns = profile.pii?.inlineLinePatterns;
   const droppedPiiInlineZonesCount =
+    droppedNames +
     stripPiiLabeledGroups(scopedRoot, inlinePatterns) +
     stripPiiInlineText(
       scopedRoot,
