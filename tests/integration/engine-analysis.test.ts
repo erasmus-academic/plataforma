@@ -10,7 +10,7 @@ import {
   publishCourseEdition,
   resolveCourse,
 } from "@ea/catalog";
-import { closeDb } from "@ea/db";
+import { closeDb, getDb } from "@ea/db";
 import {
   ANALYSIS_DISCLAIMER,
   AnalysisContextMissingError,
@@ -95,7 +95,7 @@ async function requireSavedId(
   return res.id;
 }
 
-async function seedPublishedCourse(params: {
+async function seedCourseDraft(params: {
   institutionId: string;
   code: string;
   title: string;
@@ -168,7 +168,6 @@ async function seedPublishedCourse(params: {
     teamActorId,
   );
 
-  const published = await publishCourseEdition(draft.id, teamActorId);
   const contentsFragment = extracted.fragments.find(
     (f) => f.field === "contents",
   );
@@ -178,11 +177,19 @@ async function seedPublishedCourse(params: {
 
   return {
     courseId: course.id,
-    editionId: published.edition.id,
+    draftId: draft.id,
     extractionId: extracted.extraction.id,
     contentsFragment,
     sourceUrl: srcRecord.url,
   };
+}
+
+async function seedPublishedCourse(
+  params: Parameters<typeof seedCourseDraft>[0],
+) {
+  const { draftId, ...course } = await seedCourseDraft(params);
+  const published = await publishCourseEdition(draftId, teamActorId);
+  return { ...course, editionId: published.edition.id };
 }
 
 afterAll(async () => {
@@ -1232,12 +1239,10 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
   });
 });
 
-it("uses the current declared language in request and worker memory reuse", async () => {
+async function seedSingleAnalysisPair() {
   const suffix = randomUUID().slice(0, 8);
   const academicYear = "2026-27";
   const asOf = "2026-10-15";
-  const now = new Date(`${asOf}T12:00:00Z`);
-  const afterEdit = new Date(now.getTime() + 1_000);
 
   async function seedInstitution(prefix: string, country: string) {
     return requireSavedId(
@@ -1299,23 +1304,48 @@ it("uses the current declared language in request and worker memory reuse", asyn
     code: `ORG-${suffix}`,
     languageLabel: "Español",
   });
-  const destination = await seedPublishedCourse({
+  const destinationFields = {
     ...courseFields,
     institutionId: destinationInstitutionId,
     code: `DST-${suffix}`,
     languageLabel: "Inglés",
-  });
+  };
+  const destination = await seedPublishedCourse(destinationFields);
   await associatePlanCourse(
     { studyPlanId, courseId: origin.courseId },
     teamActorId,
   );
+  return {
+    suffix,
+    origin,
+    destination,
+    destinationFields,
+    input: { destinationInstitutionId, academicYear, asOf },
+    profile: {
+      institutionId: originInstitutionId,
+      degreeId,
+      studyPlanId,
+      academicYear,
+      period: "S1",
+      languages: ["Inglés"],
+      originCourseIds: [origin.courseId],
+    },
+  };
+}
+
+it("uses the current declared language in request and worker memory reuse", async () => {
+  const { suffix, origin, destination, input, profile } =
+    await seedSingleAnalysisPair();
+  const { academicYear, asOf } = input;
+  const now = new Date(`${asOf}T12:00:00Z`);
+  const afterEdit = new Date(now.getTime() + 1_000);
   const ruleId = await requireSavedId(
     saveRule(
       null,
       {
-        institutionId: originInstitutionId,
+        institutionId: profile.institutionId,
         centreId: null,
-        degreeId,
+        degreeId: profile.degreeId,
         studyPlanId: null,
         type: "language",
         status: "published",
@@ -1333,15 +1363,6 @@ it("uses the current declared language in request and worker memory reuse", asyn
   const student = makeActor(`synthetic-memory-${suffix}`, [
     makeMembership("student"),
   ]);
-  const profile = {
-    institutionId: originInstitutionId,
-    degreeId,
-    studyPlanId,
-    academicYear,
-    period: "S1",
-    languages: ["Inglés"],
-    originCourseIds: [origin.courseId],
-  };
   const saved = await saveStudentContext(student, profile, {}, now);
   if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
 
@@ -1377,7 +1398,6 @@ it("uses the current declared language in request and worker memory reuse", asyn
       budgetWarningRatio: 0.8,
     },
   });
-  const input = { destinationInstitutionId, academicYear, asOf };
   const workerOptions = { aiPort, now: afterEdit, academicYear, asOf };
   const original = await requestDestinationAnalysis(student, input, {
     aiPort,
@@ -1526,4 +1546,142 @@ it("uses the current declared language in request and worker memory reuse", asyn
   expect(worked.analysis.doubts.map((doubt) => doubt.code)).toContain(
     "no_eligible_candidates",
   );
+});
+
+it("keeps an in-flight analysis for review when its edition is superseded", async () => {
+  const { suffix, origin, destination, destinationFields, input, profile } =
+    await seedSingleAnalysisPair();
+  const { academicYear, asOf } = input;
+  const now = new Date(`${asOf}T12:00:00Z`);
+  const student = makeActor(`synthetic-supersession-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const saved = await saveStudentContext(student, profile, {}, now);
+  if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
+
+  const successor = await seedCourseDraft({
+    ...destinationFields,
+    credits: "7 ECTS",
+  });
+  const controlPrompt = "edition-supersession-control";
+  const overlapPrompt = "edition-supersession-overlap";
+  const entered = Promise.withResolvers<string>();
+  const release = Promise.withResolvers<void>();
+  const claim = {
+    fragmentId: destination.contentsFragment.id,
+    quotedText: destinationFields.contents,
+    rationale: "Coinciden los contenidos de recorrido de grafos.",
+  };
+  const adapter = new FakeAiAdapter({
+    async onGenerateStructured({ prompt, schemaVersion }) {
+      if (schemaVersion === overlapPrompt) {
+        entered.resolve(prompt.userPayload);
+        await release.promise;
+      }
+      return {
+        blocks: [
+          {
+            originCourseEditionIds: [origin.editionId],
+            destinationCourseEditionIds: [destination.editionId],
+            proposedStatus: "recomendada",
+            claims: [claim],
+          },
+        ],
+      };
+    },
+  });
+  const aiPort = createAiPort({
+    adapter,
+    config: {
+      aiEnabled: true,
+      monthlyBudgetMicroEur: 1_000_000,
+      budgetWarningRatio: 0.8,
+    },
+  });
+  const workerOptions = { aiPort, now, academicYear, asOf };
+
+  async function queueAnalysis(promptVersion: string) {
+    const requested = await requestDestinationAnalysis(student, input, {
+      aiPort,
+      now,
+      enqueueJob: false,
+      promptVersion,
+    });
+    if (!requested.ok || requested.reused) {
+      throw new Error(`Expected a fresh analysis for ${promptVersion}`);
+    }
+    expect(requested.analysis.status).toBe("queued");
+    return requested.analysis.id;
+  }
+
+  const controlId = await queueAnalysis(controlPrompt);
+  await runDestinationAnalysis(controlId, workerOptions);
+  expect(await memory.getAnalysisMemory(controlId)).toMatchObject({
+    reviewStatus: "current",
+    isPartial: false,
+  });
+
+  const overlapId = await queueAnalysis(overlapPrompt);
+  const running = runDestinationAnalysis(overlapId, workerOptions);
+  const change = {
+    kind: "course_edition_superseded",
+    previousVersionId: destination.editionId,
+    newVersionId: successor.draftId,
+  };
+
+  try {
+    const payload = await Promise.race([
+      entered.promise,
+      running.then(() => {
+        throw new Error(
+          "The in-flight analysis never reached the fake adapter",
+        );
+      }),
+    ]);
+    expect(payload).toContain(destination.editionId);
+    expect(payload).not.toContain(successor.draftId);
+    expect(await memory.getAnalysisMemory(overlapId)).toBeNull();
+
+    const published = await getDb().transaction(async (tx) => {
+      // Fail and release the adapter if inference holds a catalog write lock.
+      await tx.execute("set local lock_timeout = '5s'");
+      return publishCourseEdition(successor.draftId, teamActorId, tx, {
+        onEditionSuperseded: async (event, publicationTx) => {
+          await memory.markCourseEditionSuperseded(event, publicationTx);
+        },
+      });
+    });
+    expect(published).toMatchObject({
+      changed: true,
+      edition: {
+        id: successor.draftId,
+        supersedesEditionId: destination.editionId,
+      },
+    });
+    const control = await getDestinationAnalysis(student, controlId, now);
+    expect(control).toMatchObject({
+      ok: true,
+      analysis: { status: "needs_review", changes: [change] },
+    });
+  } finally {
+    release.resolve();
+    await running;
+  }
+
+  const result = await getDestinationAnalysis(student, overlapId, now);
+  if (!result.ok) throw new Error(`Analysis read failed: ${result.error}`);
+  expect(adapter.structuredCalls).toHaveLength(2);
+  expect(result.analysis).toMatchObject({
+    isPartial: false,
+    inputEditionIds: [origin.editionId, destination.editionId].sort(),
+    blocks: [
+      { destinationCourseEditionIds: [destination.editionId], claims: [claim] },
+    ],
+  });
+  expect.soft(await memory.getAnalysisMemory(overlapId)).toMatchObject({
+    reviewStatus: "needs_review",
+    needsReviewReason: change.kind,
+  });
+  expect.soft(result.analysis.status).toBe("needs_review");
+  expect.soft(result.analysis.changes).toMatchObject([change]);
 });
