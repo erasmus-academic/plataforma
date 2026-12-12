@@ -217,6 +217,8 @@ Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (B
 
 #### University of Bergen y Pázmány Péter Catholic University (ITK)
 
+**Lectura de las fichas de Bergen (12/12/2026).** La declaración de un semestre puede llevar una salvedad de docencia irregular en otro apartado. El idioma puede depender de una petición o de condiciones indicadas en el rótulo. Se conservan las citas de la condición y el valor. Una condición pendiente impide dar la docencia por confirmada. Dos listas con las mismas estaciones en distinto orden son compatibles.
+
 | Aspecto | University of Bergen (UiB) | Pázmány Péter Catholic University · ITK |
 | --- | --- | --- |
 | Servidor | `www.uib.no/en/studies/courses` (Drupal 11) | `itk.ppke.hu/en/courses-in-english` y `/storage/tinymce/uploads/Course-Catalogue-2026-2027_final.pdf` |
@@ -233,6 +235,8 @@ Las comprobaciones se hicieron el 30/11/2026, en dos tandas: de 20:23 a 20:33 (B
 | **Recomendación** | **Se puede conectar** (pendiente de aprobación), con estas condiciones:<br>- 1 petición cada 10 s (aplicando por prudencia el `Crawl-delay: 10` declarado para Scrapy);<br>- usar peticiones condicionales (`ETag` / `Last-Modified`);<br>- descartar `Course Coordinator` y `Contact information`;<br>- no republicar | **Se puede conectar** (pendiente de aprobación), con estas condiciones:<br>- 1 petición cada 5 s (son solo 2 peticiones por actualización) con `ETag` / `Last-Modified`;<br>- descartar el metadato `Author`, las páginas 11–12 y la línea `LECTURER` de cada ficha;<br>- pasar a «en revisión» las fichas con créditos en rango (`1-4`) o descripción `NA.`;<br>- no asumir docencia en inglés sin constancia en las asignaturas con título en húngaro o nivel `BSC / MSC`;<br>- no republicar |
 
 #### AGH Kraków y Technische Universität Dresden
+
+En las fichas HTML de AGH, un campo docente vacío puede preceder a `Period`. Se conserva el periodo con su propia cita aunque se retire el bloque docente. Un número de semestre dentro del plan requiere cotejo con el ciclo de la cohorte para situarlo en el calendario.
 
 **Contraste de Dresde del 11/12/2026.** La [lista de intercambio de invierno de 2026/27](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/internationales/2026-2027-WiSe-Erasmusmodule-Bachelor.pdf) incluye filas «Bachelor, Master» y «Master». Hay que leer el nivel de cada fila y separar el idioma de la ficha del de docencia. La [ficha de visualización](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/modulbeschreibungen/inf-25/en/INF-25-Ma-FVC-FDV.pdf) usa «contents» y «Credits and grades». La [ficha de bases de datos](https://tu-dresden.de/ing/informatik/ressourcen/dateien/studium/modulbeschreibungen/inf-25/en/INF-25-Ba-W-DBDI.pdf) se titula «Database Systems: Design and Implementation». FU-08 1.2.0 conserva el título completo y las alternativas de idioma cuando dependen del grupo. La versión alemana sigue siendo la vinculante.
 

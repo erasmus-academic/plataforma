@@ -193,12 +193,16 @@ export function stripInlinePiiLines(
   linePatterns?: RegExp[],
   awaitingValue = false,
   name?: { labels: RegExp[]; active: boolean; ambiguous: boolean },
+  keptOrigins?: { lineIndex: number; column: number }[],
 ) {
   const kept: string[] = [];
   const removed = new Set<string>();
   let count = 0;
-  for (const rawLine of lines) {
+  for (const [lineIndex, rawLine] of lines.entries()) {
+    let nextColumn = 0;
     for (const line of rawLine.split("\n")) {
+      const column = nextColumn;
+      nextColumn += line.length + 1;
       if (!line.trim()) continue;
       if (matchesAny(line, linePatterns)) {
         awaitingValue = false;
@@ -224,10 +228,35 @@ export function stripInlinePiiLines(
       } else {
         if (name) name.active = false;
         kept.push(line);
+        keptOrigins?.push({ lineIndex, column });
       }
     }
   }
   return { kept, removed, count, awaitingValue };
+}
+
+type CleanLine = { text: string; offset: number };
+
+function redactedValueOffset(
+  anchor: NonNullable<KeyValuePair["htmlValueAnchor"]>,
+  rawLine: string | undefined,
+  cleanLines: Map<string, CleanLine>,
+  rules?: PiiProfileRules,
+): number | undefined {
+  if (!rawLine || anchor.column < 0 || anchor.column >= rawLine.length)
+    return undefined;
+  const lineStart =
+    anchor.column === 0 ? 0 : rawLine.lastIndexOf("\n", anchor.column - 1) + 1;
+  const cleanLine = cleanLines.get(`${anchor.lineIndex}:${lineStart}`);
+  if (!cleanLine) return undefined;
+  const lineEnd = rawLine.indexOf("\n", anchor.column);
+  const end = lineEnd < 0 ? rawLine.length : lineEnd;
+  if (cleanLine.text === rawLine.slice(lineStart, end)) {
+    return cleanLine.offset + anchor.column - lineStart;
+  }
+  const suffix = scrubPiiText(rawLine.slice(anchor.column, end), rules).text;
+  if (!suffix || !cleanLine.text.endsWith(suffix)) return undefined;
+  return cleanLine.offset + cleanLine.text.length - suffix.length;
 }
 
 export type SanitizedDocumentResult = {
@@ -277,21 +306,34 @@ export function sanitizeDocumentPii(
         : { text: "", breakdown: emptyPiiBreakdown() };
     addPiiBreakdown(breakdown, cleanHeading.breakdown);
 
+    const anchors: NonNullable<KeyValuePair["htmlValueAnchor"]>[] | undefined =
+      section.pairs.some((pair) => pair.htmlValueAnchor) ? [] : undefined;
     const { kept, removed, count, awaitingValue } = stripInlinePiiLines(
       section.lines,
       rules?.inlineLabelPatterns,
       rules?.inlineLinePatterns,
       pendingPersonalValue && !section.headingOnPage,
       name,
+      anchors,
     );
     pendingPersonalValue = !!rules?.continueInlineAcrossPages && awaitingValue;
     breakdown.inlineZones += count;
     const cleanLines: string[] = [];
-    for (const line of kept) {
+    const cleanSourceLines = new Map<string, CleanLine>();
+    let cleanOffset = 0;
+    for (const [index, line] of kept.entries()) {
       const scrubbed = scrubPiiText(line, rules);
       addPiiBreakdown(breakdown, scrubbed.breakdown);
       if (scrubbed.text.length > 0) {
+        const origin = anchors?.[index];
+        if (origin) {
+          cleanSourceLines.set(`${origin.lineIndex}:${origin.column}`, {
+            text: scrubbed.text,
+            offset: cleanOffset,
+          });
+        }
         cleanLines.push(scrubbed.text);
+        cleanOffset += scrubbed.text.length + 1;
       }
     }
 
@@ -300,7 +342,8 @@ export function sanitizeDocumentPii(
       [...removed].map((line) => line.replace(/\s*:\s*/, ": ")),
     );
     const cleanPairs: KeyValuePair[] = [];
-    for (const pair of section.pairs) {
+    const text = cleanLines.join("\n");
+    for (const { htmlValueAnchor, ...pair } of section.pairs) {
       const label = normalizePiiLabel(pair.label);
       const firstValueLine = pair.value.split("\n", 1)[0];
       const pairLine = `${label}: ${pair.value}`;
@@ -320,16 +363,26 @@ export function sanitizeDocumentPii(
       const scrubbedVal = scrubPiiText(safeValueLines.join("\n"), rules);
       // Avoid double-counting pattern removals that were already counted in `section.lines`.
       if (safeLabel && scrubbedVal.text) {
+        const offset =
+          htmlValueAnchor &&
+          redactedValueOffset(
+            htmlValueAnchor,
+            section.lines[htmlValueAnchor.lineIndex],
+            cleanSourceLines,
+            rules,
+          );
+        const verified =
+          offset !== undefined && text.startsWith(scrubbedVal.text, offset);
         cleanPairs.push({
           ...pair,
           label: safeLabel,
           section: cleanHeading.text || null,
           value: scrubbedVal.text,
+          ...(verified ? { valueOffset: offset } : {}),
         });
       }
     }
 
-    const text = cleanLines.join("\n");
     if (cleanHeading.text || text.length > 0) {
       cleanSections.push({
         ...section,

@@ -1,5 +1,10 @@
 import type { ContentNormalizer } from "../normalizer.ts";
 import { parseExactCredits } from "./credits.ts";
+import {
+  isConditionalOrUnstructuredLanguage,
+  parseLanguagesList,
+  resolveHtmlDeclarations,
+} from "./html-declarations.ts";
 import { type ParsedHtmlResult, parseHtmlDocument } from "./html-parser.ts";
 import { parsePdfDocument } from "./pdf-parser.ts";
 import {
@@ -274,7 +279,12 @@ function findRuleMatches(
           if (!extracted) continue;
           pairCandidates.push({
             text: extracted,
-            locator: computeLocator(section, extracted, pair.selector),
+            locator: computeLocator(
+              section,
+              extracted,
+              pair.selector,
+              pair.valueOffset,
+            ),
           });
         }
       }
@@ -325,17 +335,6 @@ function findRuleMatches(
   return candidates;
 }
 
-const CONDITIONAL_LANGUAGE_PATTERN =
-  /(?:\b(?:19|20)\d{2}\b|:|\b(?:except|unless|depends|upon\s+request|if\s+needed|semester|spring|autumn|fall|winter|summer|only\s+in|will\s+be)\b)/i;
-
-function isConditionalOrUnstructuredLanguage(
-  raw: string,
-  parsedParts: readonly string[],
-): boolean {
-  if (CONDITIONAL_LANGUAGE_PATTERN.test(raw)) return true;
-  return parsedParts.some((part) => part.split(/\s+/).length > 3);
-}
-
 function creditKey({ value, system }: ExtractedCredits) {
   const [whole, fraction = ""] = value.split(".");
   return [
@@ -343,23 +342,6 @@ function creditKey({ value, system }: ExtractedCredits) {
     whole?.replace(/^0+(?=\d)/, ""),
     fraction.replace(/0+$/, ""),
   ].join(".");
-}
-
-function parseLanguagesList(raw: string): string[] {
-  const parts = raw
-    .split(/(?:,|;|\/|\||\band\b|\by\b)/i)
-    .map((part) => normalizeLine(part))
-    .filter((part) => part.length > 0);
-  const seen = new Set<string>();
-  const unique: string[] = [];
-  for (const part of parts) {
-    const key = part.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      unique.push(part);
-    }
-  }
-  return unique;
 }
 
 function isMultiPartField(field: ExtractedFieldName): boolean {
@@ -443,6 +425,34 @@ export async function extractDocument(
     const rules = profile.fields[field];
     if (!rules || rules.length === 0) continue;
 
+    const periodEvidence =
+      field === "period" ? profile.periodEvidence : undefined;
+    const languageEvidence =
+      field === "languages" && profile.collectLanguageEvidence;
+    if (
+      htmlResult &&
+      ((field === "period" && periodEvidence) ||
+        (field === "languages" && languageEvidence))
+    ) {
+      const result = resolveHtmlDeclarations(cleanDoc, rules, {
+        field,
+        comparisonKey: periodEvidence?.comparisonKey,
+        conditionalPattern: languageEvidence
+          ? profile.conditionalLanguagePattern
+          : periodEvidence?.conditionalPattern,
+        isPlaceholder: (value) =>
+          isPlaceholder(value, profile.placeholderPatterns),
+      });
+      for (const { text, locator } of result.citations) {
+        if (locator) pushFragment(field, text, locator);
+      }
+      for (const reason of result.reasons)
+        doubtfulFields.push({ field, reason });
+      if (field === "period") fields.period = result.value;
+      else if (result.value)
+        fields.languages = parseLanguagesList(result.value);
+      continue;
+    }
     let matchedRule: FieldExtractionRule | null = null;
     let matches: CandidateMatch[] = [];
     for (const rule of rules) {
@@ -654,6 +664,8 @@ export async function extractDocument(
       criticalSet.has(issue.field) ||
       issue.reason === "multiple_course_codes" ||
       issue.reason === "conditional_language" ||
+      issue.reason === "conditional_period" ||
+      issue.reason === "unlocatable_evidence" ||
       issue.reason === "conflicting_values"
     ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);

@@ -1,4 +1,5 @@
 import { parse } from "node-html-parser";
+import { declarationTextKey } from "../../extraction/html-declarations.ts";
 import { decodeHtmlBytes } from "../../extraction/html-parser.ts";
 import { scrubPiiText } from "../../extraction/pii.ts";
 import { normalizeLine } from "../../extraction/text.ts";
@@ -20,6 +21,25 @@ export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.2.0";
 /** UiB semester code format: `YYYYH` (Høst / Autumn) or `YYYYV` (Vår / Spring). */
 export const BERGEN_START_SEMESTER_PATTERN = /^(\d{4})([HV])$/;
 
+const SEASON_NAMES = new Set(["spring", "summer", "autumn", "fall", "winter"]);
+const LANGUAGE_RESERVATION = /\b(?:if\s+requested|(?:on|upon)\s+request)\b/i;
+
+function bergenPeriodComparisonKey(text: string): string {
+  const literal = declarationTextKey(text);
+  const seasons = literal
+    .replace(/\.$/, "")
+    .replace(/\band\b/g, " ")
+    .split(/[\s,;/&]+/)
+    .filter(Boolean);
+  if (
+    seasons.length > 0 &&
+    seasons.every((season) => SEASON_NAMES.has(season))
+  ) {
+    return JSON.stringify([...new Set(seasons)].sort());
+  }
+  return literal;
+}
+
 /**
  * Deterministic extraction and PII removal profile for University of Bergen
  * (`www.uib.no/en/studies/courses`) HTML course pages (`FU-05`, `DOMINIO.md` §5.2).
@@ -31,10 +51,17 @@ export const BERGEN_START_SEMESTER_PATTERN = /^(\d{4})([HV])$/;
  */
 export const bergenExtractionProfile: ConnectorExtractionProfile = {
   profileId: BERGEN_CONNECTOR_ID,
-  version: "1.2.0",
+  version: "1.4.1",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer", ".breadcrumb"],
+  conditionalLanguagePattern: LANGUAGE_RESERVATION,
+  collectLanguageEvidence: true,
+  periodEvidence: {
+    conditionalPattern:
+      /\b(?:irregular(?:ly)?|if|when|unless|depend(?:s|ing)?|subject\s+to|not|never|no|without|unavailable|cancell?ed)\b/i,
+    comparisonKey: bergenPeriodComparisonKey,
+  },
   pii: {
     sectionSelectors: [
       "#course-coordinator",
@@ -88,7 +115,7 @@ export const bergenExtractionProfile: ConnectorExtractionProfile = {
     period: [
       {
         labelPattern:
-          /^(?:semester\s+of\s+instruction|teaching\s+semesters?|semester)$/i,
+          /^(?:semester\s+of\s+instruction|teaching\s+semesters?|semester)(?:\s*\([^)]*\))?$/i,
       },
       {
         sectionHeadingPattern:
@@ -97,7 +124,10 @@ export const bergenExtractionProfile: ConnectorExtractionProfile = {
     ],
     languages: [
       {
-        labelPattern: /^(?:teaching\s+language|language\s+of\s+instruction)$/i,
+        labelPattern: new RegExp(
+          `^(?:teaching\\s+language|language\\s+of\\s+instruction)(?:\\s*\\([^)]*${LANGUAGE_RESERVATION.source}[^)]*\\)|\\s+${LANGUAGE_RESERVATION.source})?$`,
+          "i",
+        ),
       },
       {
         sectionHeadingPattern:

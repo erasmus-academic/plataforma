@@ -22,10 +22,16 @@ export type FragmentField = ExtractedFieldName | "section";
 
 export type KeyValuePair = {
   label: string;
+  /** Path of the original term, which may be separate from its value. */
+  labelSelector?: string | null;
   value: string;
   page: number | null;
   section: string | null;
   selector: string | null;
+  /** Position in the parser's section lines before text redaction. */
+  htmlValueAnchor?: { lineIndex: number; column: number };
+  /** Position of the value in the redacted section text, when verified. */
+  valueOffset?: number;
 };
 
 export type StructuredPage = {
@@ -237,6 +243,13 @@ export type ConnectorExtractionProfile = {
   placeholderPatterns?: RegExp[];
   /** Additional conditional language phrasing specific to this source. */
   conditionalLanguagePattern?: RegExp;
+  /** Read and compare all HTML period declarations with original structural anchors. */
+  periodEvidence?: {
+    conditionalPattern?: RegExp;
+    comparisonKey?: (text: string) => string;
+  };
+  /** Read and compare all HTML language declarations with original structural anchors. */
+  collectLanguageEvidence?: boolean;
   /** Whether to also emit clean section-level citable fragments alongside field fragments. */
   includeSectionFragments?: boolean;
   /** Multi-course consultation only. null means a normal single-document extraction. */

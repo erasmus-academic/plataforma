@@ -366,6 +366,8 @@ Para los destinos piloto de la URJC, conserva el semestre y el nivel del listado
 
 ## Comprobación de destinos de la EPS de la UAM (I1-11)
 
+Para revisar una nueva extracción de Bergen o AGH, conserva la captura original y coteja los fragmentos de periodo e idioma con la página completa. Ambos perfiles de extracción están en `1.4.1`. Los normalizadores son `1.2.0` para Bergen y `1.3.0` para AGH. La versión de normalización registrada en cada captura se mantiene. Comprueba también las declaraciones en el encabezado, en la etiqueta y en el resto del documento. Un valor vacío con citas puede indicar una condición o discrepancia que el equipo debe resolver. Si el selector falta, revisa el apartado y el intervalo citado antes de usar el dato.
+
 Antes de contrastar una guía con la [oferta de movilidad de la EPS](https://www.uam.es/eps/internacional/salientes-erasmus), comprueba el curso de la hoja de FU-11 y conserva la fila, la titulación, el código Erasmus y el centro. Un mismo código puede aparecer en varias hojas con facultades distintas. El número de filas tampoco equivale al número de universidades ni acredita que sus plazas sean acumulables.
 
 | Fuente | Unidad de captura | Comprobación antes de usarla |
