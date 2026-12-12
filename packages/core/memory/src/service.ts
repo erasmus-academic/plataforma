@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notExists } from "drizzle-orm";
 import { computeAnalysisFingerprint } from "./fingerprint.ts";
 import {
   analysisDependency,
@@ -263,6 +263,51 @@ export async function listAnalysisDependencies(
       asc(analysisDependency.dependencyId),
     );
   return rows;
+}
+
+/** Rule dependencies with no recorded replacement, including partial results. */
+export async function listUnreplacedRuleDependencies(
+  analysisIds: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+) {
+  if (!analysisIds.length) return [];
+  return executor
+    .select({
+      analysisId: analysisMemory.analysisId,
+      ruleId: analysisDependency.dependencyId,
+    })
+    .from(analysisDependency)
+    .innerJoin(
+      analysisMemory,
+      eq(analysisDependency.analysisMemoryId, analysisMemory.id),
+    )
+    .where(
+      and(
+        inArray(analysisMemory.analysisId, [
+          ...new Set(analysisIds.map(parseAnalysisId)),
+        ]),
+        eq(analysisDependency.dependencyKind, "rule"),
+        notExists(
+          executor
+            .select({ id: invalidationEvent.id })
+            .from(invalidationEvent)
+            .where(
+              and(
+                eq(
+                  invalidationEvent.analysisMemoryId,
+                  analysisDependency.analysisMemoryId,
+                ),
+                eq(invalidationEvent.triggerKind, "rule_version_published"),
+                eq(
+                  invalidationEvent.previousVersionId,
+                  analysisDependency.dependencyId,
+                ),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(analysisDependency.dependencyId), asc(analysisMemory.id));
 }
 
 /**

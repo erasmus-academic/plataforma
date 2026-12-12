@@ -21,6 +21,7 @@ import {
   runDestinationAnalysis,
 } from "@ea/engine";
 import type { ActiveMembership, Actor } from "@ea/identity";
+import * as institutions from "@ea/institutions";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
@@ -1952,6 +1953,199 @@ it("keeps an in-flight analysis for review when its rule is superseded", async (
       .filter(({ dependencyKind }) => dependencyKind === "rule")
       .map(({ dependencyId }) => dependencyId),
   ).toEqual([ruleV1Id]);
+});
+
+async function seedRuleTransition() {
+  const { suffix, profile, input, destinationFields, destination, origin } =
+    await seedSingleAnalysisPair();
+  const now = new Date(`${input.asOf}T12:00:00Z`);
+  const student = makeActor(`synthetic-rule-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const peer = makeActor(`synthetic-peer-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  for (const owner of [student, peer]) {
+    expect((await saveStudentContext(owner, profile, {}, now)).ok).toBe(true);
+  }
+  const fields = {
+    ...sourceMeta,
+    type: "language",
+    params: { evidence: "declared_or_accredited", match: "any" },
+    validFrom: "2026-01-01",
+    status: "published",
+    institutionId: profile.institutionId,
+    degreeId: profile.degreeId,
+    studyPlanId: profile.studyPlanId,
+  };
+  const id = await requireSavedId(saveRule(null, fields, teamActorId));
+  const options = {
+    now,
+    asOf: input.asOf,
+    enqueueJob: false,
+    aiPort: createAiPort({
+      adapter: new FakeAiAdapter({
+        onGenerateStructured: async () => ({
+          blocks: [
+            {
+              originCourseEditionIds: [origin.editionId],
+              destinationCourseEditionIds: [destination.editionId],
+              proposedStatus: "recomendada",
+              claims: [
+                {
+                  fragmentId: destination.contentsFragment.id,
+                  quotedText: destinationFields.contents,
+                  rationale: "Coinciden los ejercicios de grafos.",
+                },
+              ],
+            },
+          ],
+        }),
+      }),
+      config: {
+        aiEnabled: true,
+        monthlyBudgetMicroEur: 1_000_000,
+        budgetWarningRatio: 0.8,
+      },
+    }),
+  };
+  const request = await requestDestinationAnalysis(student, input, options);
+  if (!request.ok || request.reused) throw new Error("Missing fresh analysis");
+  return {
+    student,
+    peer,
+    input,
+    options,
+    id,
+    fields,
+    analysisId: request.analysis.id,
+  };
+}
+
+it.each(["owner", "peer"] as const)(
+  "rechecks a %s hit against a concurrent rule replacement before returning or copying it",
+  async (who) => {
+    const { student, peer, input, options, id, fields, analysisId } =
+      await seedRuleTransition();
+    expect(
+      (await runDestinationAnalysis(analysisId, options)).analysis.isPartial,
+    ).toBe(false);
+    const originalCheck = institutions.lockAndFindRuleReplacements;
+    using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
+    check.mockImplementationOnce(async (...args) => {
+      // The dependency fence must also work if the optional invalidation hook
+      // has not yet been consumed.
+      await requireSavedId(
+        saveRule(id, { ...fields, validFrom: input.asOf }, teamActorId),
+      );
+      return originalCheck(...args);
+    });
+    const result = await requestDestinationAnalysis(
+      who === "owner" ? student : peer,
+      input,
+      options,
+    );
+    expect(check).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      ok: true,
+      reused: false,
+      analysis: { status: "queued" },
+    });
+  },
+);
+
+it("keeps a future rule inactive until its UTC date and reconciles only authorized analysis reads", async () => {
+  const { student, peer, input, options, id, fields, analysisId } =
+    await seedRuleTransition();
+  const tomorrow = "2026-10-16";
+  const then = new Date(`${tomorrow}T00:00:00Z`);
+  const successor = await requireSavedId(
+    saveRule(
+      id,
+      {
+        ...fields,
+        validFrom: tomorrow,
+        validUntil: tomorrow,
+      },
+      teamActorId,
+    ),
+  );
+  const independentlyUsed = await requireSavedId(
+    saveRule(
+      null,
+      {
+        ...fields,
+        studyPlanId: null,
+      },
+      teamActorId,
+    ),
+  );
+  const late = new Date("2026-10-17T00:00:00Z");
+  const completed = await runDestinationAnalysis(analysisId, options);
+  expect(completed.analysis.status).toBe("completed");
+  const mine = await requestDestinationAnalysis(student, input, options);
+  expect(mine).toMatchObject({
+    ok: true,
+    reused: true,
+    analysis: { id: analysisId },
+  });
+  const copy = await requestDestinationAnalysis(peer, input, options);
+  if (!copy.ok || !copy.reused)
+    throw new Error("Expected an isolated reusable copy");
+  const cloneId = copy.analysis.id;
+  expect(cloneId).not.toBe(analysisId);
+  expect(
+    await getDestinationAnalysis(
+      student,
+      analysisId,
+      new Date(then.getTime() - 1),
+    ),
+  ).toMatchObject({
+    ok: true,
+    analysis: { status: "completed", changes: [] },
+  });
+  expect(await getDestinationAnalysis(peer, analysisId, then)).toEqual({
+    ok: false,
+    error: "forbidden",
+  });
+  expect(
+    await listDestinationAnalyses(peer, { ownerUserId: student.userId }, then),
+  ).toEqual({ ok: false, error: "forbidden" });
+  expect(await memory.listInvalidationEvents(analysisId)).toHaveLength(0);
+  expect(await listDestinationAnalyses(student, {}, then)).toMatchObject({
+    ok: true,
+    analyses: [{ id: analysisId, status: "needs_review" }],
+  });
+  expect((await memory.getAnalysisMemory(cloneId))?.reviewStatus).toBe(
+    "current",
+  );
+  const change = {
+    kind: "rule_version_published",
+    previousVersionId: id,
+    newVersionId: successor,
+  };
+  for (const [actor, target] of [
+    [student, analysisId],
+    [peer, cloneId],
+  ] as const) {
+    // Expiring the successor cannot revive the superseded version.
+    const reloaded = await Promise.all(
+      [0, 1].map(() => getDestinationAnalysis(actor, target, late)),
+    );
+    for (const detail of reloaded)
+      expect(detail).toMatchObject({
+        ok: true,
+        analysis: { status: "needs_review", changes: [change] },
+      });
+    const used = await memory.listAnalysisDependencies(target);
+    expect(
+      used
+        .filter((d) => d.dependencyKind === "rule")
+        .map((d) => d.dependencyId)
+        .sort(),
+    ).toEqual([id, independentlyUsed].sort());
+    expect(await memory.listInvalidationEvents(target)).toHaveLength(1);
+  }
 });
 
 it("fences the last dependency write and rolls back an unregistered result", async () => {

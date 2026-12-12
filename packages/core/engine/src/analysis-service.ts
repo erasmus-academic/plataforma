@@ -14,6 +14,7 @@ import { type Actor, authorize, type UserResource } from "@ea/identity";
 import {
   getDegreeCentreId,
   listCurrentStudyPlanIdsForDegree,
+  listEffectiveRuleReplacements,
   listInstitutionsByIds,
   listPublishedRulesForInstitution,
   lockAndFindRuleReplacements,
@@ -25,6 +26,7 @@ import {
   getAnalysisMemory,
   listAnalysisDependencies,
   listInvalidationEvents,
+  listUnreplacedRuleDependencies,
   markCourseEditionSuperseded,
   markRuleVersionPublished,
   registerAnalysisMemory,
@@ -1133,6 +1135,34 @@ async function finishAnalysisAttempt(
 }
 
 /**
+ * A successor published in advance can take effect without another write.
+ * Reconcile only the dependencies of authorized results, never a user's
+ * current, potentially different programme. The system records discovery
+ * of the change, without attributing publication to the student.
+ */
+async function reconcileEffectiveRules(
+  rows: (typeof analysis.$inferSelect)[],
+  now: Date,
+  executor: Executor,
+) {
+  const dependencies = await listUnreplacedRuleDependencies(
+    rows.filter((row) => row.status === "completed").map((row) => row.id),
+    executor,
+  );
+  if (!dependencies.length) return;
+  const replacements = await listEffectiveRuleReplacements(
+    dependencies.map((d) => d.ruleId),
+    now.toISOString().slice(0, 10),
+    executor,
+  );
+  const byRule = new Map(replacements.map((r) => [r.previousRuleId, r]));
+  for (const { ruleId, analysisId } of dependencies) {
+    const change = byRule.get(ruleId);
+    if (change) await markRuleVersionPublished(change, executor, analysisId);
+  }
+}
+
+/**
  * Reads a single destination analysis after authorizing `student.analysis.manage`
  * against a `UserResource` built strictly from the PostgreSQL row.
  * Denies nonexistent or foreign `analysisId` with `forbidden` without leaking existence.
@@ -1171,6 +1201,7 @@ export async function getDestinationAnalysis(
     return { ok: false, error: decision.reason };
   }
 
+  await reconcileEffectiveRules([row], now, executor);
   const [hydrated, memoryRecord, events, dependencies] = await Promise.all([
     hydrateAnalysisDetail(row, executor),
     getAnalysisMemory(row.id, executor),
@@ -1281,6 +1312,7 @@ export async function listDestinationAnalyses(
     authorizedRows.push(row);
   }
 
+  await reconcileEffectiveRules(authorizedRows, now, executor);
   const details = await Promise.all(
     authorizedRows.map(async (row) => {
       const [detail, memoryRecord] = await Promise.all([

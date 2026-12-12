@@ -17,6 +17,7 @@ export {
   getAnalysisMemory,
   listAnalysisDependencies,
   listInvalidationEvents,
+  listUnreplacedRuleDependencies,
   registerAnalysisMemory,
 } from "./service.ts";
 export {
