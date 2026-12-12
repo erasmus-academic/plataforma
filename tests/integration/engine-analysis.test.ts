@@ -1753,6 +1753,207 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
   expect(await memory.listInvalidationEvents(overlapId)).toHaveLength(2);
 });
 
+it("keeps an in-flight analysis for review when its rule is superseded", async () => {
+  const { suffix, origin, destination, input, profile, destinationFields } =
+    await seedSingleAnalysisPair();
+  const { academicYear, asOf } = input;
+  const now = new Date(`${asOf}T12:00:00Z`);
+  const student = makeActor(`synthetic-rule-supersession-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const saved = await saveStudentContext(student, profile, {}, now);
+  if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
+
+  const ruleV1Quote =
+    "El idioma de docencia debe constar como declarado o acreditado.";
+  const ruleV1Id = await requireSavedId(
+    saveRule(
+      null,
+      {
+        institutionId: profile.institutionId,
+        centreId: null,
+        degreeId: profile.degreeId,
+        studyPlanId: null,
+        type: "language",
+        status: "published",
+        params: { evidence: "declared_or_accredited", match: "any" },
+        validFrom: "2026-01-01",
+        validUntil: null,
+        ...sourceMeta,
+        sourceQuote: ruleV1Quote,
+      },
+      teamActorId,
+    ),
+  );
+
+  const overlapPrompt = "rule-supersession-overlap";
+  const entered = Promise.withResolvers<string>();
+  const release = Promise.withResolvers<void>();
+  const claim = {
+    fragmentId: destination.contentsFragment.id,
+    quotedText: destinationFields.contents,
+    rationale: "Coinciden los contenidos de recorrido de grafos.",
+  };
+  const adapter = new FakeAiAdapter({
+    async onGenerateStructured({ prompt, schemaVersion }) {
+      if (schemaVersion === overlapPrompt) {
+        entered.resolve(prompt.userPayload);
+        await release.promise;
+      }
+      return {
+        blocks: [
+          {
+            originCourseEditionIds: [origin.editionId],
+            destinationCourseEditionIds: [destination.editionId],
+            proposedStatus: "recomendada",
+            claims: [claim],
+          },
+        ],
+      };
+    },
+  });
+  const aiPort = createAiPort({
+    adapter,
+    config: {
+      aiEnabled: true,
+      monthlyBudgetMicroEur: 1_000_000,
+      budgetWarningRatio: 0.8,
+    },
+  });
+  const workerOptions = { aiPort, now, academicYear, asOf };
+
+  async function queueAnalysis(promptVersion: string) {
+    const requested = await requestDestinationAnalysis(student, input, {
+      aiPort,
+      now,
+      enqueueJob: false,
+      promptVersion,
+    });
+    if (!requested.ok || requested.reused) {
+      throw new Error(`Expected a fresh analysis for ${promptVersion}`);
+    }
+    expect(requested.analysis.status).toBe("queued");
+    return requested.analysis.id;
+  }
+
+  const controlId = await queueAnalysis("rule-supersession-control");
+  const control = await runDestinationAnalysis(controlId, workerOptions);
+  expect(control.analysis).toMatchObject({
+    status: "completed",
+    isPartial: false,
+  });
+  expect(await memory.getAnalysisMemory(controlId)).toMatchObject({
+    reviewStatus: "current",
+  });
+
+  const overlapId = await queueAnalysis(overlapPrompt);
+  const running = runDestinationAnalysis(overlapId, workerOptions);
+  let ruleV2Id: string;
+  try {
+    const payload = await Promise.race([
+      entered.promise,
+      running.then(() => {
+        throw new Error(
+          "The in-flight analysis never reached the fake adapter",
+        );
+      }),
+    ]);
+    expect(payload).toContain(`ruleId: ${ruleV1Id}`);
+    expect(payload).toContain(ruleV1Quote);
+    expect(await memory.getAnalysisMemory(overlapId)).toBeNull();
+
+    ruleV2Id = await requireSavedId(
+      saveRule(
+        ruleV1Id,
+        {
+          type: "language",
+          status: "published",
+          params: { evidence: "accredited", match: "any" },
+          validFrom: "2026-10-01",
+          validUntil: null,
+          ...sourceMeta,
+          sourceQuote: "El idioma de docencia debe constar como acreditado.",
+        },
+        teamActorId,
+        {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        },
+      ),
+    );
+    expect(await memory.getAnalysisMemory(controlId)).toMatchObject({
+      reviewStatus: "needs_review",
+      needsReviewReason: "rule_version_published",
+    });
+  } finally {
+    release.resolve();
+    await running;
+  }
+
+  const change = {
+    triggerKind: "rule_version_published",
+    previousVersionId: ruleV1Id,
+    newVersionId: ruleV2Id,
+  };
+  expect(await memory.listInvalidationEvents(controlId)).toMatchObject([
+    change,
+  ]);
+
+  // Check late registration before replaying the publication event.
+  expect(await memory.getAnalysisMemory(overlapId)).toMatchObject({
+    reviewStatus: "needs_review",
+    needsReviewReason: change.triggerKind,
+  });
+  const changes = await memory.listInvalidationEvents(overlapId);
+  expect(changes).toMatchObject([change]);
+
+  const event = {
+    previousRuleId: ruleV1Id,
+    newRuleId: ruleV2Id,
+    actorUserId: teamActorId,
+  };
+  await memory.markRuleVersionPublished(event);
+  await memory.markRuleVersionPublished(event);
+  expect(await memory.listInvalidationEvents(overlapId)).toEqual(changes);
+
+  const result = await getDestinationAnalysis(student, overlapId, now);
+  expect(result).toMatchObject({
+    ok: true,
+    analysis: {
+      status: "needs_review",
+      isPartial: false,
+      changes: [
+        {
+          kind: change.triggerKind,
+          previousVersionId: ruleV1Id,
+          newVersionId: ruleV2Id,
+        },
+      ],
+      blocks: [
+        {
+          claims: [claim],
+          ruleVerdicts: expect.arrayContaining([
+            expect.objectContaining({
+              ruleId: ruleV1Id,
+              type: "language",
+              verdict: "cumple",
+              sourceUrl: sourceMeta.sourceUrl,
+              sourceQuote: ruleV1Quote,
+            }),
+          ]),
+        },
+      ],
+    },
+  });
+  const dependencies = await memory.listAnalysisDependencies(overlapId);
+  expect(
+    dependencies
+      .filter(({ dependencyKind }) => dependencyKind === "rule")
+      .map(({ dependencyId }) => dependencyId),
+  ).toEqual([ruleV1Id]);
+});
+
 it("fences the last dependency write and rolls back an unregistered result", async () => {
   const { suffix, destination, input, profile, destinationFields } =
     await seedSingleAnalysisPair();
