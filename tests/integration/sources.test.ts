@@ -730,6 +730,12 @@ describe("respectful source fetcher against a local simulated server (I1-05)", (
     expect(second.captureId).toBe(first.captureId);
     expect(second.fileSha256).not.toBe(first.fileSha256);
     expect(second.normalizedTextSha256).toBe(first.normalizedTextSha256);
+    expect(second.fileKey).toBeNull();
+    expect(second.retainedOriginal).toEqual({
+      fileKey: first.fileKey,
+      fileSha256: first.fileSha256,
+      normalizerVersion: first.normalizerVersion,
+    });
     expect(await store.exists(`captures/${second.fileSha256}`)).toBe(false);
     expect(await listCapturesForSource(src.id)).toHaveLength(1);
   });

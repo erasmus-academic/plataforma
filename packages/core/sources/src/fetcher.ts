@@ -123,10 +123,18 @@ export type FetchSourceResult = {
   storedNewCapture: boolean;
   httpStatus: number | null;
   attempts: number;
+  /** Null if the received bytes were discarded after text deduplication. */
   fileKey: string | null;
+  /** Fingerprints of the received body, or of the reused original on a 304. */
   fileSha256: string | null;
   normalizedTextSha256: string | null;
   normalizerVersion: string | null;
+  /** On unchanged text, the original that the captureId still references. */
+  retainedOriginal?: {
+    fileKey: string | null;
+    fileSha256: string | null;
+    normalizerVersion: string | null;
+  };
 };
 
 function emptyResult(
@@ -1059,10 +1067,16 @@ async function fetchRegisteredSource(
         storedNewCapture: false,
         httpStatus: response.status,
         attempts: attempt,
-        fileKey: latest.fileKey,
-        fileSha256: latest.fileSha256,
-        normalizedTextSha256: latest.normalizedTextSha256,
-        normalizerVersion: latest.normalizerVersion,
+        fileKey:
+          latest.fileSha256 === fingerprints.fileSha256 ? latest.fileKey : null,
+        fileSha256: fingerprints.fileSha256,
+        normalizedTextSha256: fingerprints.normalizedTextSha256,
+        normalizerVersion: fingerprints.normalizerVersion,
+        retainedOriginal: {
+          fileKey: latest.fileKey,
+          fileSha256: latest.fileSha256,
+          normalizerVersion: latest.normalizerVersion,
+        },
       };
     }
 

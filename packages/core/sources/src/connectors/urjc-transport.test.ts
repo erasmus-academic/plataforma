@@ -690,7 +690,7 @@ it("keeps bootstrap within the registered source scope when the guide URL is ove
   );
 });
 
-it("returns the captured key, file hash and normalizer version for unchanged text", async () => {
+it("distinguishes discarded download bytes from the retained original for unchanged text", async () => {
   const signed = (stamp: string) =>
     Buffer.from(
       buildSyntheticPdf({
@@ -727,10 +727,24 @@ it("returns the captured key, file hash and normalizer version for unchanged tex
   expect(second).toMatchObject({
     outcome: "unchanged",
     captureId: first.captureId,
+    fileKey: null,
+    fileSha256: fileKeyOf(bytes, "captures").slice("captures/".length),
+    normalizedTextSha256: first.normalizedTextSha256,
+    normalizerVersion: URJC_NORMALIZER_VERSION,
+    retainedOriginal: {
+      fileKey: firstKey,
+      fileSha256: first.fileSha256,
+      normalizerVersion: storedVersion,
+    },
+  });
+  bytes = signed("01");
+  expect(await fetchUrjcGuide(transport.src, options)).toMatchObject({
+    outcome: "unchanged",
+    captureId: first.captureId,
     fileKey: firstKey,
     fileSha256: first.fileSha256,
-    normalizedTextSha256: first.normalizedTextSha256,
-    normalizerVersion: storedVersion,
+    normalizerVersion: URJC_NORMALIZER_VERSION,
+    retainedOriginal: second.retainedOriginal,
   });
   expect(transport.put).toHaveBeenCalledOnce();
 });
