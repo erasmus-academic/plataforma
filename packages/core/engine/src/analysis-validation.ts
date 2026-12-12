@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { scanForPii } from "@ea/ai-port";
 import { z } from "zod";
 import {
   analysisBlockStatuses,
@@ -86,6 +88,32 @@ export type ParsedRequestAnalysisInput = z.output<
   typeof requestAnalysisInputSchema
 >;
 
+const outputPrivacyError =
+  "Personal data is forbidden in analysis model output";
+
+function hasNoOutputPii(value: string): boolean {
+  if (scanForPii(value).length > 0) return false;
+
+  // Decode for scanning only. Invalid UTF-8 bytes must not hide valid escapes.
+  const decoded = value.replace(/(?:%[0-9a-f]{2})+/gi, (escaped) =>
+    Buffer.from(escaped.replaceAll("%", ""), "hex").toString("utf8"),
+  );
+  return decoded === value || scanForPii(decoded).length === 0;
+}
+
+const llmDoubtSourceUrlSchema = httpUrlSchema.pipe(
+  z.string().refine((value) => {
+    const url = new URL(value);
+    if (url.username || url.password || !hasNoOutputPii(value)) return false;
+
+    // URLSearchParams also decodes form-encoded spaces in query names and values.
+    for (const [name, parameter] of url.searchParams) {
+      if (!hasNoOutputPii(name) || !hasNoOutputPii(parameter)) return false;
+    }
+    return true;
+  }, outputPrivacyError),
+);
+
 /**
  * Closed Zod schema for structured LLM analysis responses via `@ea/ai-port`.
  * Every claim MUST supply a UUID `fragmentId`, a verbatim `quotedText`, and a
@@ -94,16 +122,35 @@ export type ParsedRequestAnalysisInput = z.output<
 export const llmAnalysisClaimSchema = z
   .object({
     fragmentId: uuid,
-    quotedText: z.string().min(1).max(2000),
-    rationale: z.string().trim().min(1).max(1000),
+    quotedText: z
+      .string()
+      .min(1)
+      .max(2000)
+      .refine(hasNoOutputPii, outputPrivacyError),
+    rationale: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .refine(hasNoOutputPii, outputPrivacyError),
   })
   .strict();
 
 export const llmAnalysisDoubtSchema = z
   .object({
-    code: z.string().trim().min(1).max(80),
-    message: z.string().trim().min(1).max(1000),
-    sourceUrl: httpUrlSchema.nullable().optional(),
+    code: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .refine(hasNoOutputPii, outputPrivacyError),
+    message: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .refine(hasNoOutputPii, outputPrivacyError),
+    sourceUrl: llmDoubtSourceUrlSchema.nullable().optional(),
   })
   .strict();
 
