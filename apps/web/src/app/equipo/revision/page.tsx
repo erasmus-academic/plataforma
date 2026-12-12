@@ -1,5 +1,5 @@
 import { authorize, GLOBAL_RESOURCE } from "@ea/identity";
-import { listPublicInstitutions, listStudyPlanLabels } from "@ea/institutions";
+import { listEntries, listPublicInstitutions } from "@ea/institutions";
 import {
   getReviewDetail,
   getReviewOriginalStatus,
@@ -30,6 +30,61 @@ export async function generateMetadata() {
   return { title: t("title") };
 }
 
+async function listPlansForReview(institutionId: string) {
+  const [centres, degrees, plans] = await Promise.all([
+    listEntries("centre"),
+    listEntries("degree"),
+    listEntries("studyPlan"),
+  ]);
+  const centreNames = new Map(
+    centres
+      .filter((centre) => centre.institutionId === institutionId)
+      .map(({ id, name }) => [id, name]),
+  );
+  const degreeById = new Map(
+    degrees
+      .filter((degree) => degree.institutionId === institutionId)
+      .map((degree) => [degree.id, degree]),
+  );
+
+  return plans
+    .flatMap(
+      ({
+        id,
+        degreeId,
+        code,
+        validFrom,
+        validUntil,
+        sourceUrl,
+        sourceQuote,
+      }) => {
+        const degree = degreeId ? degreeById.get(degreeId) : undefined;
+        if (!degree?.name || !code || !validFrom) return [];
+        return [
+          {
+            id,
+            code,
+            degreeName: degree.name,
+            centreName: centreNames.get(degree.centreId ?? "") ?? null,
+            validFrom,
+            validUntil: validUntil ?? null,
+            sourceUrl: publicSourceLink(sourceUrl ?? null),
+            sourceQuote: sourceQuote ?? null,
+          },
+        ];
+      },
+    )
+    .sort(
+      (a, b) =>
+        a.degreeName.localeCompare(b.degreeName, "es") ||
+        a.code.localeCompare(b.code, "es") ||
+        a.validFrom.localeCompare(b.validFrom) ||
+        (a.centreName ?? "").localeCompare(b.centreName ?? "", "es") ||
+        (a.validUntil ?? "").localeCompare(b.validUntil ?? "") ||
+        a.id.localeCompare(b.id),
+    );
+}
+
 async function SelectedCapture({
   captureId,
   detail,
@@ -48,8 +103,8 @@ async function SelectedCapture({
   const reviewable = decision === "pending" || decision === "in_review";
   const [original, plans, t, common, format] = await Promise.all([
     getReviewOriginalStatus(captureId),
-    canPublish && reviewable && detail.extraction && !catalogue
-      ? listStudyPlanLabels(detail.institutionId)
+    canPublish && reviewable && detail.extraction && !catalogue && !detail.card
+      ? listPlansForReview(detail.institutionId)
       : [],
     getTranslations("ReviewQueue"),
     getTranslations("ReviewCommon"),
@@ -151,14 +206,7 @@ async function SelectedCapture({
               <PublishReviewForm
                 captureId={captureId}
                 extractionId={detail.extraction.id}
-                plans={plans.map(({ id, code, degreeName, validFrom }) => ({
-                  id,
-                  label: t("planOption", {
-                    code,
-                    degree: degreeName,
-                    date: validFrom,
-                  }),
-                }))}
+                plans={plans}
               />
             ) : (
               <p className="text-sm text-muted-foreground">

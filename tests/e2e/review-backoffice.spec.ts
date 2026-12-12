@@ -9,6 +9,7 @@ import { privateCatalogueFixture } from "../fixtures/private-course-cards.ts";
 import {
   removedEmail,
   seedReviewBackoffice,
+  seedReviewPlanVariants,
 } from "../fixtures/review-backoffice.ts";
 import {
   activateMfa,
@@ -79,6 +80,9 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   page,
 }) => {
   const fixture = await seedReviewBackoffice(getFileStore()).finally(closeDb);
+  const variants = await seedReviewPlanVariants(fixture.institutionId).finally(
+    closeDb,
+  );
   const email = newEmail();
   await signUpAndVerify(page, email);
   await grantTeamRole({ email });
@@ -170,6 +174,42 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   const plans = page.getByRole("group", {
     name: "Planes de estudios (opcional)",
   });
+  const variantName = ({ centreName, validUntil }: typeof variants.north) =>
+    `${variants.degreeName} · ${variants.code} · ${centreName} · Vigencia del ${variants.validFrom} al ${validUntil}`;
+  for (const variant of [
+    variants.north,
+    variants.south,
+    variants.northRevision,
+  ]) {
+    const name = variantName(variant);
+    const checkbox = plans.getByRole("checkbox", { name, exact: true });
+    await expect(checkbox).toHaveValue(variant.id);
+    await expect(checkbox).not.toBeChecked();
+    const evidence = plans.getByRole("link", {
+      name: `Ficha oficial del plan (nueva pestaña) ${name}`,
+      exact: true,
+    });
+    await expect(evidence).toHaveAttribute("href", variant.sourceUrl);
+    await expect(evidence).toHaveAttribute("target", "_blank");
+    await expect(
+      plans.getByText(variant.sourceQuote, { exact: true }),
+    ).toBeVisible();
+  }
+  const north = plans.getByRole("checkbox", {
+    name: variantName(variants.north),
+    exact: true,
+  });
+  await north.press("Space");
+  await expect(north).toBeChecked();
+  await expect(
+    plans.getByRole("checkbox", {
+      name: variantName(variants.south),
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  await north.press("Space");
+  await expect(north).not.toBeChecked();
+
   const primaryPlan = plans.getByRole("checkbox", { name: /PLAN-REV/ });
   const sharedPlan = plans.getByRole("checkbox", { name: /PLAN-COMPARTIDO/ });
   const otherPlan = plans.getByRole("checkbox", { name: /PLAN-OTRO/ });

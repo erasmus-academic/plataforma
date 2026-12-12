@@ -84,7 +84,16 @@ export function PublishReviewForm({
 }: {
   captureId: string;
   extractionId: string;
-  plans: { id: string; label: string }[];
+  plans: {
+    id: string;
+    code: string;
+    degreeName: string;
+    centreName: string | null;
+    validFrom: string;
+    validUntil: string | null;
+    sourceUrl: string | null;
+    sourceQuote: string | null;
+  }[];
 }) {
   const t = useTranslations("ReviewQueue");
   const errors = useTranslations("ReviewErrors");
@@ -93,9 +102,19 @@ export function PublishReviewForm({
     null,
   );
   const labelCounts = new Map<string, number>();
-  for (const { label } of plans) {
+  const planOptions = plans.map((plan) => {
+    const { code, degreeName, centreName, validFrom, validUntil } = plan;
+    const label = t("planOption", {
+      code,
+      degree: degreeName,
+      centre: centreName ?? t("planCentreUnknown"),
+      validity: validUntil
+        ? t("planValidityRange", { from: validFrom, until: validUntil })
+        : t("planValidityFrom", { from: validFrom }),
+    });
     labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
-  }
+    return { ...plan, label };
+  });
   return (
     <form
       action={action}
@@ -144,21 +163,50 @@ export function PublishReviewForm({
           </select>
         </div>
         <fieldset
-          className="space-y-2 sm:col-span-2"
+          className="min-w-0 space-y-2 sm:col-span-2"
           aria-describedby="review-plans-help"
         >
           <legend className="text-sm font-medium">{t("plans")}</legend>
           <p id="review-plans-help" className="text-sm text-muted-foreground">
             {t(plans.length ? "plansHelp" : "noPlans")}
           </p>
-          {plans.map(({ id, label }) => (
-            <label key={id} className="flex items-start gap-2 text-sm">
-              <input type="checkbox" name="studyPlanId" value={id} />
-              {(labelCounts.get(label) ?? 0) > 1
-                ? t("planOptionWithId", { label, id })
-                : label}
-            </label>
-          ))}
+          {plans.length > 0 && (
+            <ul className="divide-y text-sm">
+              {planOptions.map(({ id, label, sourceUrl, sourceQuote }) => {
+                const labelId = `review-plan-label-${id}`;
+                const evidenceId = `review-plan-evidence-${id}`;
+                return (
+                  <li key={id} className="space-y-1 py-2">
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" name="studyPlanId" value={id} />
+                      <span id={labelId} className="min-w-0 break-words">
+                        {(labelCounts.get(label) ?? 0) > 1
+                          ? t("planOptionWithId", { label, id })
+                          : label}
+                      </span>
+                    </label>
+                    {sourceUrl && (
+                      <a
+                        id={evidenceId}
+                        href={sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-labelledby={`${evidenceId} ${labelId}`}
+                        className="underline"
+                      >
+                        {t("planEvidence")}
+                      </a>
+                    )}
+                    {sourceQuote && (
+                      <p className="break-words text-muted-foreground">
+                        <q>{sourceQuote}</q>
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </fieldset>
       </div>
       <Button type="submit" disabled={pending}>
