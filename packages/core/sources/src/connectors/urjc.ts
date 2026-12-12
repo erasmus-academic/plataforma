@@ -23,7 +23,7 @@ export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.4.0";
 
 const cover = /^(?:gu[ií]a\s+docente|teaching\s+guide)$/i;
 const staffHeading =
-  /^(?:[IVX]{1,5}(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|tutores|teaching staff|professors?|lecturers?|teachers?|tutors?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
+  /^(?:[IVX]{1,5}(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|tutores|teaching staff|professors?|lecturers?|teachers?|tutors?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers|faculty(?: members| directory| contacts| information)?)\s*[:.]?)$/i;
 const nameLabel = /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)$/i;
 const nameWithValue =
   /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)\s+[^:：\s]/i;
@@ -104,8 +104,10 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
           )))) ||
     (contentsHeading.test(heading) &&
       /^I{1,3}\s*\.?\s*[-–—]\s*\S/i.test(line) &&
+      // Only a complete academic heading can override a directory match.
+      // Capitalization does not distinguish an academic title from a list.
       (!staffHeading.test(line) ||
-        /^I{1,3}\s*\.?\s*[-–—]\s*[Ff]aculty\s+\p{Ll}/u.test(line)) &&
+        /^I{1,3}\s*\.?\s*[-–—]\s*faculty governance\.?$/i.test(line)) &&
       !outcomesHeading.test(line) &&
       !/^I\s*\.?\s*[-–—]\s*(?:identificaci[oó]n de la asignatura|subject identification)\b/i.test(
         line,

@@ -178,6 +178,8 @@ describe("English teaching guides (I1-17)", () => {
   it.each([
     "VII.-Profesorado",
     "VIII.-Teaching staff",
+    "Faculty members",
+    "Faculty directory",
     "Profesorado",
     "Equipo docente",
     "IX. Teaching staff",
@@ -304,6 +306,37 @@ describe("English teaching guides (I1-17)", () => {
       expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
     },
   );
+
+  it.each([
+    "II.- Faculty members",
+    "II.- Faculty directory",
+    "II.- Faculty contacts",
+    "II.- Faculty information",
+    "II.- Faculty members and roles",
+    "II.- Faculty governance: teaching staff",
+  ])("does not treat %s as an academic topic", async (label) => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "First topic.",
+          label,
+          "Private Marker",
+          "V.-Student workload",
+          "Hours.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    const normalized = await urjcPdfNormalizer.normalize({
+      bytes,
+      url: "https://example.test/guide",
+      contentType: "application/pdf",
+    });
+    expect(result.fields.contents).toBe("First topic.");
+    expect(JSON.stringify([result, normalized])).not.toContain("Marker");
+    expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+  });
 
   it("keeps a numbered academic topic about faculty governance", async () => {
     const bytes = buildSyntheticPdf({
