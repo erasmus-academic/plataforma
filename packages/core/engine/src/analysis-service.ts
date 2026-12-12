@@ -630,12 +630,14 @@ export async function requestDestinationAnalysis(
           return null;
         if (
           existingDetail.userId === actor.userId &&
-          existingDetail.contextId === context.id
+          existingDetail.contextId === context.id &&
+          context.updatedAt < existingDetail.createdAt
         )
           return existingDetail;
 
-        // Cross-student reuse (H-07) copies only academic artifacts under
-        // the calling student's ownership.
+        // D20 needs a result dated after the saved selection, even when
+        // restoring that selection yields the same fingerprint. As for
+        // cross-student reuse (H-07), copy only the academic artifacts.
         const [inserted] = await tx
           .insert(analysis)
           .values({
