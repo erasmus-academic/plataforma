@@ -113,7 +113,7 @@ function isSimpleCoverage(words: string, evidence: readonly string[]): boolean {
 // to that exact ECTS total. All remaining prose still goes through the
 // standard guard. Never edit quotedText or infer a unit conversion.
 export function omitVerifiedCreditSuffixes(
-  claims: { rationale: string }[],
+  claims: readonly { rationale: string }[],
   originIds: readonly string[],
   destinationIds: readonly string[],
   origins: ReadonlyMap<string, AnalysisEditionInput>,
