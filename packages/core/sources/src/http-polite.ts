@@ -209,7 +209,7 @@ type RobotsTdmVeto = {
   url: URL;
 };
 
-export async function resolveRobots(input: {
+type RobotsResolutionInput = {
   origin: string;
   minIntervalMs: number;
   userAgent: string;
@@ -223,9 +223,88 @@ export async function resolveRobots(input: {
   blockedHosts?: readonly string[];
   lookupAddresses?: DnsLookupFn;
   now: () => number;
-}): Promise<CachedRobotsEntry | RobotsTdmVeto> {
+};
+
+type RobotsCacheHop = {
+  url: string;
+  reservedStatus: number | null;
+};
+
+const robotsCacheProvenance = new WeakMap<
+  CachedRobotsEntry,
+  { origin: string; userAgent: string; hops: readonly RobotsCacheHop[] }
+>();
+
+async function canFetchRobotsUrl(
+  url: URL,
+  input: RobotsResolutionInput,
+): Promise<boolean> {
+  if (
+    input.requestPolicy &&
+    (url.origin !== input.origin ||
+      (url.pathname !== "/robots.txt" &&
+        !input.requestPolicy.allowsTarget(url)))
+  ) {
+    return false;
+  }
+  try {
+    await assertSafeFetchTarget(url, input);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function reuseRobotsEntry(
+  entry: CachedRobotsEntry,
+  input: RobotsResolutionInput,
+): Promise<CachedRobotsEntry | RobotsTdmVeto | null> {
+  const provenance = robotsCacheProvenance.get(entry);
+  if (
+    !provenance ||
+    provenance.origin !== input.origin ||
+    provenance.userAgent !== input.userAgent
+  ) {
+    return null;
+  }
+
+  for (const [index, hop] of provenance.hops.entries()) {
+    if (index > input.maxRedirects) return null;
+    const url = new URL(hop.url);
+    if (!(await canFetchRobotsUrl(url, input))) return null;
+    if (
+      input.requestPolicy?.prioritizeTdmHeader &&
+      hop.reservedStatus !== null
+    ) {
+      return { status: "reserved", httpStatus: hop.reservedStatus, url };
+    }
+  }
+  return entry;
+}
+
+export async function resolveRobots(
+  input: RobotsResolutionInput,
+): Promise<CachedRobotsEntry | RobotsTdmVeto> {
   const cached = input.robotsCache.get(input.origin);
-  if (cached) return cached;
+  if (cached) {
+    const reusable = await reuseRobotsEntry(cached, input);
+    if (reusable && input.robotsCache.get(input.origin) === cached) {
+      return reusable;
+    }
+  }
+
+  // A refused route may still be reusable by another consumer of this origin.
+  // Leave the cached entry in place until a fresh request can replace it.
+  const hops: RobotsCacheHop[] = [];
+  const cacheEntry = (entry: CachedRobotsEntry) => {
+    robotsCacheProvenance.set(entry, {
+      origin: input.origin,
+      userAgent: input.userAgent,
+      hops,
+    });
+    input.robotsCache.set(input.origin, entry);
+    return entry;
+  };
 
   const checkedAt = new Date(input.now());
   const errorEntry = (): CachedRobotsEntry => ({
@@ -238,22 +317,8 @@ export async function resolveRobots(input: {
   let currentUrl = new URL(`${input.origin}/robots.txt`);
 
   for (let hop = 0; hop <= input.maxRedirects; hop++) {
-    if (
-      input.requestPolicy &&
-      (currentUrl.origin !== input.origin ||
-        (currentUrl.pathname !== "/robots.txt" &&
-          !input.requestPolicy.allowsTarget(currentUrl)))
-    ) {
-      return errorEntry();
-    }
-    try {
-      await assertSafeFetchTarget(currentUrl, {
-        allowPrivateAddresses: input.allowPrivateAddresses,
-        blockedHosts: input.blockedHosts,
-        lookupAddresses: input.lookupAddresses,
-      });
-    } catch {
-      // Do not cache transient/SSRF errors for 24 h.
+    if (!(await canFetchRobotsUrl(currentUrl, input))) {
+      // Do not cache transient or unsafe resolutions for the full TTL.
       return errorEntry();
     }
 
@@ -274,14 +339,15 @@ export async function resolveRobots(input: {
       return errorEntry();
     }
 
-    if (
-      input.requestPolicy?.prioritizeTdmHeader &&
-      hasTdmReservationHeader(response.headers)
-    ) {
+    const reservedStatus = hasTdmReservationHeader(response.headers)
+      ? response.status
+      : null;
+    hops.push({ url: currentUrl.href, reservedStatus });
+    if (input.requestPolicy?.prioritizeTdmHeader && reservedStatus !== null) {
       await cancelBodyQuietly(response);
       return {
         status: "reserved",
-        httpStatus: response.status,
+        httpStatus: reservedStatus,
         url: currentUrl,
       };
     }
@@ -308,8 +374,7 @@ export async function resolveRobots(input: {
         rawRules: null,
         checkedAt,
       };
-      input.robotsCache.set(input.origin, entry);
-      return entry;
+      return cacheEntry(entry);
     }
 
     if (response.status === 404 || response.status === 410) {
@@ -320,8 +385,7 @@ export async function resolveRobots(input: {
         rawRules: null,
         checkedAt,
       };
-      input.robotsCache.set(input.origin, entry);
-      return entry;
+      return cacheEntry(entry);
     }
 
     // Fail closed on 429, unexpected 4xx, 5xx or non-200 2xx; never cache 24 h.
@@ -352,8 +416,7 @@ export async function resolveRobots(input: {
         rawRules: null,
         checkedAt,
       };
-      input.robotsCache.set(input.origin, entry);
-      return entry;
+      return cacheEntry(entry);
     }
 
     const entry: CachedRobotsEntry = {
@@ -362,8 +425,7 @@ export async function resolveRobots(input: {
       rawRules: body,
       checkedAt,
     };
-    input.robotsCache.set(input.origin, entry);
-    return entry;
+    return cacheEntry(entry);
   }
 
   return errorEntry();

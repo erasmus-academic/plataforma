@@ -757,3 +757,212 @@ it("retains redirect behavior for polite requests without a connector HTTP polic
     ),
   ).toBe(false);
 });
+
+describe("FU-01 robots cache policy", () => {
+  const robotsRules = "User-agent: *\nAllow: /\n";
+  const publicUrl = `${baseUrl}/index`;
+  const externalRobots = "https://foreign.example.test/robots-policy";
+  const offPortalRobots = "https://guides.example.test/robots-policy";
+  const onPortalRobots = `${baseUrl}/robots-policy`;
+
+  function cacheSetup(robots: () => Response) {
+    return setup(
+      canonicalUrl,
+      (url) =>
+        [externalRobots, offPortalRobots, onPortalRobots].includes(url)
+          ? new Response(robotsRules)
+          : new Response(guidePdf),
+      robots,
+    );
+  }
+
+  function fetchScoped(transport: ReturnType<typeof setup>) {
+    return fetchUrjcGuide(transport.src, {
+      ...transport.options,
+      sessionCookie: "JSESSIONID=SYNTHETIC",
+    });
+  }
+
+  function fetchGeneric(transport: ReturnType<typeof setup>) {
+    return politeHttpRequest({ ...transport.options, url: publicUrl });
+  }
+
+  function calls(transport: ReturnType<typeof setup>): string[] {
+    return transport.fetchFn.mock.calls.map(([url]) => String(url));
+  }
+
+  describe.each([
+    {
+      name: "a TDM header",
+      robots: () =>
+        new Response(robotsRules, { headers: { "tdm-reservation": "1" } }),
+      reason: "TDM_RESERVED",
+      outcome: "reserved",
+      genericHops: [robotsUrl, publicUrl],
+    },
+    {
+      name: "a same-origin redirect outside the portal",
+      robots: () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: offPortalRobots },
+        }),
+      reason: "ROBOTS_UNAVAILABLE",
+      outcome: "failed",
+      genericHops: [robotsUrl, offPortalRobots, publicUrl],
+    },
+    {
+      name: "a cross-origin redirect",
+      robots: () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: externalRobots },
+        }),
+      reason: "ROBOTS_UNAVAILABLE",
+      outcome: "failed",
+      genericHops: [robotsUrl, externalRobots, publicUrl],
+    },
+  ])("$name", ({ robots, outcome, reason, genericHops }) => {
+    it.each(["cold", "warmed by a generic request"])(
+      "enforces the FU-01 policy with a cache that is %s",
+      async (cacheState) => {
+        const transport = cacheSetup(robots);
+        if (cacheState !== "cold") {
+          expect(await fetchGeneric(transport)).toMatchObject({
+            outcome: "ok",
+          });
+          expect(calls(transport)).toEqual(genericHops);
+          transport.fetchFn.mockClear();
+        }
+
+        expect(await fetchScoped(transport)).toMatchObject({
+          outcome,
+          fileKey: null,
+        });
+        expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ errorCode: reason }),
+        );
+        expect(transport.put).not.toHaveBeenCalled();
+        expect(calls(transport)).toEqual(
+          cacheState === "cold" || outcome === "failed" ? [robotsUrl] : [],
+        );
+
+        if (cacheState !== "cold") {
+          // A scoped refusal must not evict the usable generic entry.
+          transport.fetchFn.mockClear();
+          expect(await fetchGeneric(transport)).toMatchObject({
+            outcome: "ok",
+          });
+          expect(calls(transport)).toEqual([publicUrl]);
+        }
+      },
+    );
+
+    it("keeps the generic result when FU-01 requests robots first", async () => {
+      const transport = cacheSetup(robots);
+      expect(await fetchScoped(transport)).toMatchObject({ outcome });
+      expect(calls(transport)).toEqual([robotsUrl]);
+
+      transport.fetchFn.mockClear();
+      expect(await fetchGeneric(transport)).toMatchObject({ outcome: "ok" });
+      expect(calls(transport)).toEqual(genericHops);
+      expect(transport.put).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["generic first", "FU-01 first"])(
+    "reuses a verified in-scope route with compatible policies, %s",
+    async (first) => {
+      const transport = cacheSetup(
+        () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: onPortalRobots },
+          }),
+      );
+      if (first === "generic first") {
+        expect(await fetchGeneric(transport)).toMatchObject({ outcome: "ok" });
+      } else {
+        expect(await fetchScoped(transport)).toMatchObject({
+          outcome: "downloaded",
+        });
+      }
+
+      transport.fetchFn.mockClear();
+      expect(await fetchScoped(transport)).toMatchObject({
+        outcome: "downloaded",
+      });
+      expect(await fetchGeneric(transport)).toMatchObject({ outcome: "ok" });
+      expect(calls(transport)).toEqual([endpointUrl, publicUrl]);
+    },
+  );
+
+  it("rechecks an existing origin entry with no request provenance", async () => {
+    const transport = cacheSetup(
+      () => new Response(robotsRules, { headers: { "tdm-reservation": "1" } }),
+    );
+    transport.options.robotsCache.set(new URL(baseUrl).origin, {
+      status: "missing",
+      rawRules: null,
+      parsed: null,
+      checkedAt: new Date(transport.options.now()),
+    });
+
+    expect(await fetchScoped(transport)).toMatchObject({ outcome: "reserved" });
+    expect(calls(transport)).toEqual([robotsUrl]);
+    expect(transport.put).not.toHaveBeenCalled();
+  });
+
+  it("honors the current redirect limit when robots was cached through a hop", async () => {
+    const transport = cacheSetup(
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: onPortalRobots },
+        }),
+    );
+    expect(await fetchGeneric(transport)).toMatchObject({ outcome: "ok" });
+
+    transport.fetchFn.mockClear();
+    expect(
+      await politeHttpRequest({
+        ...transport.options,
+        maxRedirects: 0,
+        url: publicUrl,
+      }),
+    ).toMatchObject({ outcome: "failed", errorCode: "ROBOTS_UNAVAILABLE" });
+    expect(calls(transport)).toEqual([robotsUrl]);
+  });
+
+  it.each(["host blocklist", "DNS resolution"])(
+    "honors the current %s on a cached robots redirect",
+    async (guard) => {
+      const transport = cacheSetup(
+        () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: externalRobots },
+          }),
+      );
+      expect(await fetchGeneric(transport)).toMatchObject({ outcome: "ok" });
+
+      transport.fetchFn.mockClear();
+      expect(
+        await politeHttpRequest({
+          ...transport.options,
+          ...(guard === "host blocklist"
+            ? { blockedHosts: ["foreign.example.test"] }
+            : {
+                lookupAddresses: async (host) => [
+                  host === "foreign.example.test"
+                    ? "127.0.0.1"
+                    : "93.184.216.34",
+                ],
+              }),
+          url: publicUrl,
+        }),
+      ).toMatchObject({ outcome: "failed", errorCode: "ROBOTS_UNAVAILABLE" });
+      expect(calls(transport)).toEqual([robotsUrl]);
+    },
+  );
+});
