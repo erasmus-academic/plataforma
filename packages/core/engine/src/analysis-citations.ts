@@ -10,6 +10,10 @@ import { isSafeAnalysisSourceUrl } from "./analysis-validation.ts";
 const FORBIDDEN_ACADEMIC_TERM_RE =
   /\b(?:aprobad[oa]s?|convalidad[oa]s?|reconocid[oa]s?)\b/i;
 
+// Symbols, list numbering and invisible fillers alone cannot identify a topic.
+// Keep short names (R, π) and all scripts without changing the literal.
+const HAS_TEXT = /(?!\p{Default_Ignorable_Code_Point})\p{L}/u;
+
 /**
  * Checks whether a text contains prohibited academic endorsement wording
  * ("aprobado", "convalidado", "reconocido" and gender/number inflections).
@@ -25,7 +29,7 @@ export function containsForbiddenAcademicTerm(text: string): boolean {
  * fragments participating in the analysis (ARQUITECTURA invariant 6, I2-06a).
  *
  * Strict rules:
- * 1. `quotedText` must be non-empty after trimming.
+ * 1. The quote and its explanation must each contain a non-ignorable letter.
  * 2. `fragmentId` must exist in `fragmentsById` (never fabricated or outside
  *    the analysis editions).
  * 3. `fragment.text.includes(quotedText)` must hold literally (verbatim
@@ -49,7 +53,7 @@ export function verifyLiteralCitations(
     const trimmedQuote = quotedText.trim();
     const rationale = claim.rationale.trim();
 
-    if (trimmedQuote.length === 0) {
+    if (!HAS_TEXT.test(quotedText)) {
       discarded.push({
         fragmentId,
         quotedText,
@@ -58,7 +62,7 @@ export function verifyLiteralCitations(
       continue;
     }
 
-    if (rationale.length === 0) {
+    if (!HAS_TEXT.test(rationale)) {
       discarded.push({
         fragmentId,
         quotedText: trimmedQuote,

@@ -1340,6 +1340,162 @@ async function seedSingleAnalysisPair() {
   };
 }
 
+it.each(["i2-06a.v2", "i2-06a.v1"])(
+  "runs a queued %s analysis with the current default prompt and keeps the historical result",
+  async (legacyPromptVersion) => {
+    const { suffix, origin, destination, input, profile } =
+      await seedSingleAnalysisPair();
+    const { academicYear, asOf } = input;
+    const now = new Date(`${asOf}T12:00:00Z`);
+    const student = makeActor(`synthetic-prompt-upgrade-${suffix}`, [
+      makeMembership("student"),
+    ]);
+    const saved = await saveStudentContext(student, profile, {}, now);
+    if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
+
+    const adapter = new FakeAiAdapter({
+      onGenerateStructured: () => ({
+        blocks: [
+          {
+            originCourseEditionIds: [origin.editionId],
+            destinationCourseEditionIds: [destination.editionId],
+            proposedStatus: "recomendada",
+            claims: [origin.contentsFragment, destination.contentsFragment].map(
+              (fragment) => ({
+                fragmentId: fragment.id,
+                quotedText: fragment.text,
+                rationale: "Coinciden los contenidos de recorrido de grafos.",
+              }),
+            ),
+          },
+        ],
+      }),
+    });
+    const aiPort = createAiPort({
+      adapter,
+      config: {
+        aiEnabled: true,
+        monthlyBudgetMicroEur: 1_000_000,
+        budgetWarningRatio: 0.8,
+      },
+    });
+    const requestOptions = { aiPort, now };
+    const workerOptions = { aiPort, now, academicYear, asOf };
+    const queued = await requestDestinationAnalysis(student, input, {
+      ...requestOptions,
+      promptVersion: legacyPromptVersion,
+    });
+    if (!queued.ok || !queued.jobId) throw new Error("Missing queued job");
+    expect(queued).toMatchObject({
+      reused: false,
+      enqueued: true,
+      analysis: { status: "queued", promptVersion: legacyPromptVersion },
+    });
+
+    // Complete a matching analysis under the old prompt before dispatching the job.
+    const historical = await requestDestinationAnalysis(student, input, {
+      ...requestOptions,
+      enqueueJob: false,
+      promptVersion: legacyPromptVersion,
+    });
+    if (!historical.ok || historical.reused)
+      throw new Error("Expected a fresh historical analysis");
+    const historicalId = historical.analysis.id;
+    const legacy = await runDestinationAnalysis(historicalId, {
+      ...workerOptions,
+      promptVersion: legacyPromptVersion,
+    });
+    expect(legacy.analysis).toMatchObject({
+      status: "completed",
+      isPartial: false,
+      promptVersion: legacyPromptVersion,
+    });
+    expect(legacy.analysis.blocks).toHaveLength(1);
+    expect(adapter.structuredCalls).toMatchObject([
+      { schemaVersion: legacyPromptVersion },
+    ]);
+    const legacyMemory = await memory.getAnalysisMemory(historicalId);
+    expect(legacyMemory).toMatchObject({
+      inputFingerprint: queued.analysis.inputFingerprint,
+      reviewStatus: "current",
+      isPartial: false,
+    });
+    const legacyDetail = await getDestinationAnalysis(
+      student,
+      historicalId,
+      now,
+    );
+    expect(legacyDetail.ok).toBe(true);
+
+    const handlers = createHandlers({ engineAnalysis: workerOptions }).filter(
+      (handler) => handler.job.name === "engine.analyze_destination",
+    );
+    const completedJobIds: string[] = [];
+    const drained = await drain(handlers, {
+      maxJobs: 10,
+      onJobDone(event) {
+        if (event.outcome === "completed") completedJobIds.push(event.jobId);
+      },
+    });
+    expect(drained.failed).toBe(0);
+    expect(completedJobIds).toContain(queued.jobId);
+
+    const worked = await getDestinationAnalysis(
+      student,
+      queued.analysis.id,
+      now,
+    );
+    expect(worked).toMatchObject({
+      ok: true,
+      analysis: {
+        status: "completed",
+        isPartial: false,
+        promptVersion: "i2-06a.v3",
+        // The row identifies the original request, including its legacy prompt.
+        inputFingerprint: queued.analysis.inputFingerprint,
+      },
+    });
+    // The eligibility key, on the other hand, must match a fresh v3 request.
+    // Bypass reuse for this control without dispatching another job.
+    const fresh = await requestDestinationAnalysis(student, input, {
+      now,
+      enqueueJob: false,
+      aiPort: { aiEnabled: false },
+    });
+    if (!fresh.ok || fresh.reused) throw new Error("Missing fresh v3 request");
+    expect(fresh.analysis.promptVersion).toBe("i2-06a.v3");
+    expect(fresh.analysis.inputFingerprint).not.toBe(
+      queued.analysis.inputFingerprint,
+    );
+    expect(await memory.getAnalysisMemory(queued.analysis.id)).toMatchObject({
+      inputFingerprint: fresh.analysis.inputFingerprint,
+      isPartial: false,
+      reviewStatus: "current",
+    });
+    expect(adapter.structuredCalls).toMatchObject([
+      { schemaVersion: legacyPromptVersion },
+      { schemaVersion: "i2-06a.v3" },
+    ]);
+
+    const repeated = await requestDestinationAnalysis(
+      student,
+      input,
+      requestOptions,
+    );
+    expect(repeated).toMatchObject({
+      ok: true,
+      reused: true,
+      enqueued: false,
+      analysis: { id: queued.analysis.id, promptVersion: "i2-06a.v3" },
+    });
+    expect(adapter.structuredCalls).toHaveLength(2);
+    expect(await getDestinationAnalysis(student, historicalId, now)).toEqual(
+      legacyDetail,
+    );
+    expect(await memory.getAnalysisMemory(historicalId)).toEqual(legacyMemory);
+  },
+);
+
 it("uses the current declared language in request and worker memory reuse", async () => {
   const { suffix, origin, destination, input, profile } =
     await seedSingleAnalysisPair();

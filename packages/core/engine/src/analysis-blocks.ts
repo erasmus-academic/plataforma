@@ -247,26 +247,16 @@ function dedupeNormalizedIds(ids: readonly string[]): string[] {
   return result;
 }
 
-/**
- * Builds disjoint N:M analysis blocks guaranteeing:
- * 1. Zero double-counting: no origin or destination course edition appears in
- *    more than one block.
- * 2. Exact decimal credit sums (BigInt) without implicit unit conversion.
- * 3. Literal citation verification scoped strictly to the fragments belonging
- *    to the block's editions.
- * 4. Institutional rules (`block_credits`, `period`, `language` at block level;
- *    `minimum_load` at proposal level) evaluated strictly via `@ea/institutions`.
- * 5. Honest block statuses (`recomendada`, `condicional`, `sin_evaluar`) with
- *    mandatory abstention when no verified citation exists or AI is off.
- */
-export function buildDisjointAnalysisBlocks(
-  input: BuildDisjointBlocksInput,
-): BuildDisjointBlocksResult {
+// Use the very same surviving editions before caching and when persisting a
+// block. Invalid pairs cannot consume editions from a later valid proposal.
+export function* resolveBlockMemberships(
+  input: Pick<
+    BuildDisjointBlocksInput,
+    "originEditionsById" | "destinationEditionsById" | "proposedBlocks"
+  >,
+) {
   const usedOriginIds = new Set<string>();
   const usedDestinationIds = new Set<string>();
-  const blocks: AnalysisBlockDraft[] = [];
-  const analysisDoubts: AnalysisDoubtDraft[] = [];
-  const discardedClaims: DiscardedClaim[] = [];
 
   for (const proposed of input.proposedBlocks) {
     const rawOriginIds = dedupeNormalizedIds(proposed.originCourseEditionIds);
@@ -295,6 +285,39 @@ export function buildDisjointAnalysisBlocks(
       destIds.push(id);
     }
 
+    if (originIds.length && destIds.length) {
+      for (const id of originIds) usedOriginIds.add(id);
+      for (const id of destIds) usedDestinationIds.add(id);
+    }
+    yield { proposed, originIds, destIds, droppedDuplicate };
+  }
+}
+
+/**
+ * Builds disjoint N:M analysis blocks guaranteeing:
+ * 1. Zero double-counting: no origin or destination course edition appears in
+ *    more than one block.
+ * 2. Exact decimal credit sums (BigInt) without implicit unit conversion.
+ * 3. Literal citation verification scoped strictly to the fragments belonging
+ *    to the block's editions.
+ * 4. Institutional rules (`block_credits`, `period`, `language` at block level;
+ *    `minimum_load` at proposal level) evaluated strictly via `@ea/institutions`.
+ * 5. Honest block statuses (`recomendada`, `condicional`, `sin_evaluar`) with
+ *    mandatory abstention when no verified citation exists or AI is off.
+ */
+export function buildDisjointAnalysisBlocks(
+  input: BuildDisjointBlocksInput,
+): BuildDisjointBlocksResult {
+  const blocks: AnalysisBlockDraft[] = [];
+  const analysisDoubts: AnalysisDoubtDraft[] = [];
+  const discardedClaims: DiscardedClaim[] = [];
+
+  for (const {
+    proposed,
+    originIds,
+    destIds,
+    droppedDuplicate,
+  } of resolveBlockMemberships(input)) {
     if (droppedDuplicate) {
       analysisDoubts.push({
         blockIndex: null,
@@ -308,9 +331,6 @@ export function buildDisjointAnalysisBlocks(
     if (originIds.length === 0 || destIds.length === 0) {
       continue;
     }
-
-    for (const id of originIds) usedOriginIds.add(id);
-    for (const id of destIds) usedDestinationIds.add(id);
 
     const blockIndex = blocks.length;
     const originEditions = originIds
@@ -336,14 +356,29 @@ export function buildDisjointAnalysisBlocks(
       }
     }
 
-    let verifiedClaims: VerifiedClaim[] = [];
+    const verifiedClaims: VerifiedClaim[] = [];
     if (!input.isPartial) {
       const verification = verifyLiteralCitations(
         proposed.claims,
         blockFragmentsById,
       );
-      verifiedClaims = verification.verified;
       discardedClaims.push(...verification.discarded);
+      // Administrative facts are checked separately by the rule engine.
+      // Even an exact quote of the semester cannot establish subject overlap.
+      for (const claim of verification.verified) {
+        const field = blockFragmentsById.get(
+          claim.fragmentId.toLowerCase(),
+        )?.field;
+        if (field === "contents" || field === "learningOutcomes") {
+          verifiedClaims.push(claim);
+        } else {
+          discardedClaims.push({
+            fragmentId: claim.fragmentId,
+            quotedText: claim.quotedText,
+            reason: "non_thematic_fragment",
+          });
+        }
+      }
     }
 
     if (originCredits.mixedSystems || destCredits.mixedSystems) {
@@ -468,7 +503,7 @@ export function buildDisjointAnalysisBlocks(
         blockIndex,
         code: "no_verified_citation",
         message:
-          "No se pudo verificar ninguna cita literal en los fragmentos de la guía; el bloque se abstiene como sin evaluar.",
+          "El bloque queda sin evaluar porque falta una cita literal verificable del temario o de los resultados de aprendizaje.",
         sourceUrl: null,
       });
     }
