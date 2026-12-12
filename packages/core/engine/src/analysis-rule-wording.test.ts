@@ -54,6 +54,16 @@ describe("model prose, identifiers and source literals", () => {
     "Se cursa en otoño.",
     "Se oferta en primavera.",
     "Se estudia durante el segundo cuatrimestre.",
+    "La docencia tiene lugar de febrero a junio.",
+    "El módulo se desarrolla entre enero y marzo.",
+    "Classes take place from February to June.",
+    "Se imparte íntegramente en polaco.",
+    "El curso se imparte exclusivamente en danés.",
+    "This subject is taught entirely in Swedish.",
+    "El destino computa seis unidades académicas.",
+    "Ambas suman seis unidades de crédito.",
+    "The module provides six academic units.",
+    "Se estudia la tolerancia a fallos. El idioma encaja.",
   ])("reserves rule assertions for local evaluation (%s)", (text) => {
     expect(
       llmAnalysisClaimSchema.safeParse({
@@ -88,6 +98,14 @@ describe("model prose, identifiers and source literals", () => {
     "Comparar las prácticas de enseñanza en infantil.",
     "Se estudia el inglés como lengua extranjera.",
     "El periodo de oscilación es una magnitud física.",
+    "The language matches the grammar defined by the parser.",
+    "Los dos temarios cubren tolerancia a fallos. La cita confirma esa correspondencia.",
+    "Ambos cubren la misma carga eléctrica y explican por qué se cumple la ley de Gauss.",
+    "Se analizan la complejidad y los términos de la gramática formal.",
+    "The parser reads a formal language. Both descriptions confirm this.",
+    "Los temarios técnicos coinciden. Confirmar con coordinación el idioma.",
+    "Ambas cubren la Revolución de Octubre y la Revolución de Febrero.",
+    "Both courses may cover advanced topics in formal methods.",
     "Consultar el periodo.",
     "Confirmar con coordinación el idioma de las sesiones prácticas.",
   ])("allows topical uses and neutral checks (%s)", (message) => {
@@ -256,6 +274,35 @@ describe.each(["adapter", "seeded cache"])(
   "analysis wording from %s",
   (source) => {
     const cached = source === "seeded cache";
+
+    it.each([
+      "La docencia tiene lugar de febrero a junio.",
+      "Se imparte íntegramente en polaco.",
+      "El destino computa seis unidades académicas.",
+    ])(
+      "refuses alternative administrative wording before retention (%s)",
+      async (text) => {
+        const { outcome, store } = await analyze(
+          makeInput({
+            periodNormalized: "desconocido",
+            periodRaw: null,
+            languages: [],
+            creditsValue: "8",
+          }),
+          {
+            blocks: [proposal(fragment.text, text)],
+            doubts: [],
+          },
+          cached,
+        );
+        expect(outcome).toMatchObject({
+          isPartial: true,
+          partialReason: "invalid_output",
+        });
+        expect(JSON.stringify(outcome)).not.toContain(text);
+        expect(store.saveCache).not.toHaveBeenCalled();
+      },
+    );
 
     it("keeps a thematic rationale after checking and dropping a redundant exact total", async () => {
       const input = makeInput({ creditsValue: "6" });

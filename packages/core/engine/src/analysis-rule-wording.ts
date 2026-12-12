@@ -11,13 +11,20 @@ const subjectDelivery =
 
 const administrativeTerms = [
   /\b(?:(?:\d+|un|one) (?:credit|credito)|credit requirement|requisito de (?:credito|idioma))\b/,
+  /\b(?:unidades? (?:academicas?|de credito)|unidad (?:academica|de credito)|(?:academic|credit) units?)\b/,
   /\b(?:e *c *t *s|creditos|credits|credit hours?|credit load|carga (?:lectiva|minima|academica)|minimum (?:course )?load)\b/,
   /\b(?:semestres?|cuatrimestres?|trimestres?|semesters?|terms? (?:one|two|[12])|(?:first|second|spring|autumn|fall|winter|summer) term|academic (?:term|year)|curso academico)\b/,
   /\b(?:idioma|lengua) (?:vehicular|de (?:imparticion|docencia|ensenanza|instruccion))\b/,
-  /\b(?:teaching language|language of (?:instruction|teaching|tuition|delivery)|medium of instruction|taught in|delivered in|offered in)\b/,
-  /\b(?:imparten?|impartid[ao]s?|impartiran?|docencia|se (?:cursan?|ofrecen?|ofertan?|dictan?|dan?)) en\b/,
+  /\b(?:teaching language|language of (?:instruction|teaching|tuition|delivery)|medium of instruction)\b/,
+  /\b(?:taught|delivered|offered)(?: [a-z]+){0,4} in\b/,
+  /\b(?:imparten?|impartid[ao]s?|impartiran?|docencia|se (?:cursan?|ofrecen?|ofertan?|dictan?|dan?))(?: [a-z]+){0,4} en\b/,
   /\b(?:idioma|lengua|docencia|language|periodo|period) (?:(?:de la asignatura|del curso|del destino|of the course) )?(?:es|sera|is|will be|en|otono|primavera|anual|autumn|spring|fall|[12])\b/,
 ];
+
+const teachingContext =
+  /\b(?:docencia|clases?|asignaturas?|curs[oa]s?|modulos?|materias?|calendario|horario|movilidad|destino|se imparte|classes|course|subject|module|taught|teaching|mobility|schedule)\b/;
+const calendarDate =
+  /\b(?:de|desde|hasta|entre|en|a|del|durante|comienza|termina|in|from|through|until|to|during|starts|ends|this|next) (?:\d{1,2} (?:de )?)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|otono|primavera|january|february|march|april|may|june|july|august|september|october|november|december|autumn|spring|fall)\b/;
 
 const ruleSubject =
   /\b(?:periodos?|idiomas?|lenguas?|calendario|carga|tolerancia|margen|requisito linguistico|period|language|semester|workload|tolerance)\b/;
@@ -36,7 +43,17 @@ export function isThematicWording(text: string): boolean {
     .replace(/[^\p{L}\d]+/gu, " ")
     .trim();
   if (administrativeTerms.some((pattern) => pattern.test(words))) return false;
-  if (ruleSubject.test(words) && ruleAssertion.test(words)) return false;
+  // An assertion must refer to a rule term in its own sentence. Keep
+  // compound technical concepts distinct from the administrative terms.
+  for (const sentence of normalized.split(/[.!?;。！？]/u)) {
+    const clause = sentence.replace(/[^\p{L}\d]+/gu, " ").trim();
+    if (teachingContext.test(clause) && calendarDate.test(clause)) return false;
+    const wording = clause.replace(
+      /\b(?:tolerancia a (?:fallos|errores)|fault tolerance|carga (?:electrica|electrostatica)|electric charge|periodo de oscilacion|period of oscillation|(?:formal|programming|natural) language|language matches (?:the )?grammar)\b/g,
+      " ",
+    );
+    if (ruleSubject.test(wording) && ruleAssertion.test(wording)) return false;
+  }
   for (const match of words.matchAll(subjectDelivery)) {
     if (deliveryLanguage.test(words.slice(match.index + match[0].length)))
       return false;
