@@ -167,9 +167,17 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   await publishLink.click();
   await page.getByLabel("Curso académico").fill("2026-27");
   await page.getByLabel("Periodo normalizado").selectOption("S1");
-  await page
-    .getByLabel("Plan de estudios (opcional)")
-    .selectOption(fixture.planId);
+  const plans = page.getByRole("group", {
+    name: "Planes de estudios (opcional)",
+  });
+  const primaryPlan = plans.getByRole("checkbox", { name: /PLAN-REV/ });
+  const sharedPlan = plans.getByRole("checkbox", { name: /PLAN-COMPARTIDO/ });
+  const otherPlan = plans.getByRole("checkbox", { name: /PLAN-OTRO/ });
+  await expect(primaryPlan).not.toBeChecked();
+  await expect(sharedPlan).not.toBeChecked();
+  await expect(otherPlan).not.toBeChecked();
+  await primaryPlan.check();
+  await sharedPlan.check();
   await page.getByRole("button", { name: "Publicar", exact: true }).click();
   await expect(
     page
@@ -210,6 +218,20 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
     "0",
     "1",
     "1",
+  ]);
+  await expect(counts("Por plan de estudios", /PLAN-COMPARTIDO/)).toHaveText([
+    "1",
+    "1",
+    "0",
+    "0",
+    "1",
+  ]);
+  await expect(counts("Por plan de estudios", /PLAN-OTRO/)).toHaveText([
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
   ]);
   await checkAxe(page);
   await page.setViewportSize({ width: 390, height: 844 });

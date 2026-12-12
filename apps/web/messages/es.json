@@ -764,9 +764,11 @@
     "period": "Periodo normalizado",
     "choosePeriod": "Selecciona un periodo",
     "periodOption": "{value, select, S1 {Primer semestre} S2 {Segundo semestre} anual {Anual} other {No consta}}",
-    "plan": "Plan de estudios (opcional)",
-    "noPlan": "Sin asociar a un plan",
+    "plans": "Planes de estudios (opcional)",
+    "plansHelp": "Marca solo los planes cuya asociación con la asignatura hayas comprobado en la fuente oficial. Puedes publicar sin marcar ninguno.",
+    "noPlans": "No hay planes registrados para esta institución. Puedes publicar sin añadir asociaciones.",
     "planOption": "{degree} · {code} · {date}",
+    "planOptionWithId": "{label} · ID {id}",
     "publish": "Publicar",
     "publicationNeedsExtraction": "La publicación requiere una extracción con citas.",
     "noteSaved": "Nota guardada.",
@@ -787,7 +789,7 @@
   "ReviewErrors": {
     "invalid": "Comprueba los datos del formulario. El curso debe tener el formato AAAA-AA y corresponder a dos años consecutivos.",
     "stale": "La captura o su extracción ha cambiado. Recarga la página para ver su estado actual.",
-    "plan": "El plan no está disponible para esta asignatura.",
+    "plan": "Alguno de los planes seleccionados no está disponible para esta asignatura.",
     "older": "La captura es anterior a la edición vigente.",
     "evidence": "La extracción no aporta una guía pública válida o citas suficientes para publicar."
   },

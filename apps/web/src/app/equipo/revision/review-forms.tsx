@@ -92,6 +92,10 @@ export function PublishReviewForm({
     publishReview.bind(null, captureId, extractionId),
     null,
   );
+  const labelCounts = new Map<string, number>();
+  for (const { label } of plans) {
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
   return (
     <form
       action={action}
@@ -139,17 +143,23 @@ export function PublishReviewForm({
             ))}
           </select>
         </div>
-        <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="review-plan">{t("plan")}</Label>
-          <select id="review-plan" name="studyPlanId" className={controlClass}>
-            <option value="">{t("noPlan")}</option>
-            {plans.map(({ id, label }) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <fieldset
+          className="space-y-2 sm:col-span-2"
+          aria-describedby="review-plans-help"
+        >
+          <legend className="text-sm font-medium">{t("plans")}</legend>
+          <p id="review-plans-help" className="text-sm text-muted-foreground">
+            {t(plans.length ? "plansHelp" : "noPlans")}
+          </p>
+          {plans.map(({ id, label }) => (
+            <label key={id} className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="studyPlanId" value={id} />
+              {(labelCounts.get(label) ?? 0) > 1
+                ? t("planOptionWithId", { label, id })
+                : label}
+            </label>
+          ))}
+        </fieldset>
       </div>
       <Button type="submit" disabled={pending}>
         {t(pending ? "saving" : "publish")}

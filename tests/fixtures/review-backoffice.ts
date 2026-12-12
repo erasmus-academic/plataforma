@@ -60,6 +60,16 @@ export async function seedReviewBackoffice(files: FileStore) {
     code: "PLAN-REV",
     validFrom: "2026-09-01",
   });
+  const sharedPlanId = await save("studyPlan", {
+    degreeId,
+    code: "PLAN-COMPARTIDO",
+    validFrom: "2026-09-01",
+  });
+  const otherPlanId = await save("studyPlan", {
+    degreeId,
+    code: "PLAN-OTRO",
+    validFrom: "2026-09-01",
+  });
   const source = await registerSource({
     institutionId,
     url: `https://example.test/backoffice/${institutionId}`,
@@ -162,6 +172,8 @@ export async function seedReviewBackoffice(files: FileStore) {
       degreeId,
       degreeName,
       planId,
+      sharedPlanId,
+      otherPlanId,
       source,
       rejected,
       published,

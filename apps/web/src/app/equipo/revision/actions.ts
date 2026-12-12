@@ -64,16 +64,26 @@ export async function publishReview(
   data: FormData,
 ): Promise<ReviewFormError> {
   const actor = await requireAccess("team.catalog.publish", path);
-  const academicYear = data.get("academicYear");
-  const period = data.get("period");
-  const studyPlanId = data.get("studyPlanId");
+  if (!(data instanceof FormData)) return { error: "invalid" };
+  const academicYears = data.getAll("academicYear");
+  const periods = data.getAll("period");
+  const studyPlanIds = data.getAll("studyPlanId");
+  const [academicYear] = academicYears;
+  const [period] = periods;
 
   if (
     !isCaptureId(captureId) ||
     !isCaptureId(extractionId) ||
+    academicYears.length !== 1 ||
+    periods.length !== 1 ||
     typeof academicYear !== "string" ||
     typeof period !== "string" ||
-    (studyPlanId !== "" && !isCaptureId(studyPlanId))
+    !studyPlanIds.every(isCaptureId) ||
+    [...data.keys()].some(
+      (key) =>
+        !["academicYear", "period", "studyPlanId"].includes(key) &&
+        !key.startsWith("$ACTION_"),
+    )
   ) {
     return { error: "invalid" };
   }
@@ -85,7 +95,7 @@ export async function publishReview(
         extractionId,
         academicYear,
         periodNormalized: period as Period,
-        studyPlanId: studyPlanId || undefined,
+        studyPlanIds,
       },
       actor.userId,
     );
