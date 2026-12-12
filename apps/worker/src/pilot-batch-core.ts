@@ -19,11 +19,13 @@ import {
   listFragmentsForExtraction,
   listReviewQueue,
   listSourceSummaries,
+  RAW_BYTES_NORMALIZER_VERSION,
   type RobotsCache,
   registerSource,
   type SourceKind,
   sourceExtractJob,
   sourceFetchJob,
+  URJC_CONNECTOR_ID,
 } from "@ea/sources";
 import { createHandlers } from "./handlers.ts";
 
@@ -624,6 +626,58 @@ function isRetryableFetchFailure(
   return (
     (attempt?.outcome === "failed" || attempt?.outcome === "retryable_error") &&
     attempt.errorCode !== "INVALID_GUIDE_PDF"
+  );
+}
+
+/**
+ * An operator may request one new fetch for a bad response. A different
+ * attempt, a usable original or any review makes that request stale.
+ */
+export function canRecoverGuideAttempt(
+  state: GuideInspection,
+  connector: ConnectorId,
+  attemptId: string,
+): boolean {
+  const { lastAttempt, capture, latestCapture, review } = state;
+  if (
+    !state.registered ||
+    !state.sourceId ||
+    !state.policy.ok ||
+    state.extraction ||
+    lastAttempt?.id !== attemptId ||
+    lastAttempt.httpStatus === null ||
+    lastAttempt.httpStatus < 200 ||
+    lastAttempt.httpStatus >= 300
+  )
+    return false;
+  const invalidPdf =
+    connector === URJC_CONNECTOR_ID &&
+    lastAttempt.outcome === "failed" &&
+    lastAttempt.errorCode === "INVALID_GUIDE_PDF" &&
+    lastAttempt.captureId === null;
+  if (!capture) {
+    return invalidPdf && !latestCapture && state.captureCount === 0 && !review;
+  }
+  return (
+    state.captureCount === 1 &&
+    latestCapture?.id === capture.captureId &&
+    latestCapture.status === "downloaded" &&
+    capture.status === "downloaded" &&
+    capture.httpStatus !== null &&
+    capture.httpStatus >= 200 &&
+    capture.httpStatus < 300 &&
+    !capture.originalPurged &&
+    capture.normalizerVersion === RAW_BYTES_NORMALIZER_VERSION &&
+    capture.fileSha256 !== null &&
+    SHA256_HEX_PATTERN.test(capture.fileSha256) &&
+    capture.fileKey === `captures/${capture.fileSha256}` &&
+    capture.normalizedTextSha256 === capture.fileSha256 &&
+    review?.latestDecision === "pending" &&
+    review.decidedAt === null &&
+    (invalidPdf ||
+      (lastAttempt.outcome === "downloaded" &&
+        lastAttempt.errorCode === null &&
+        lastAttempt.captureId === capture.captureId))
   );
 }
 
@@ -1488,11 +1542,22 @@ export async function enqueueBatchGuides(input: {
     retryUnavailable: boolean;
     refresh: boolean;
     allowPrivateAddresses: boolean;
+    recoverAttemptId?: string;
     maxNewFetchesPerRun?: number;
     signal?: AbortSignal;
     jobPriority?: number;
   };
 }): Promise<(ManifestGuideRef & EnqueueGuideOutcome)[]> {
+  const { recoverAttemptId } = input.options;
+  if (
+    recoverAttemptId !== undefined &&
+    (input.guides.length !== 1 ||
+      input.options.refresh ||
+      input.options.retryFailed ||
+      input.options.retryUnavailable)
+  ) {
+    failPilotBatch("Directed recovery must be the only action on one guide");
+  }
   const initialSummaries = await listSourceSummaries(
     input.guides.map((guide) => guide.guideUrl),
   );
@@ -1515,6 +1580,9 @@ export async function enqueueBatchGuides(input: {
     if (sourceRow) {
       preexisting = true;
     } else {
+      if (recoverAttemptId !== undefined) {
+        failPilotBatch("Directed recovery requires a registered source");
+      }
       try {
         sourceRow = await registerSource({
           institutionId: input.institutionId,
@@ -1557,12 +1625,18 @@ export async function enqueueBatchGuides(input: {
       true,
     );
     if (input.options.signal?.aborted) break;
+    if (
+      recoverAttemptId !== undefined &&
+      !canRecoverGuideAttempt(state, input.spec.connectorId, recoverAttemptId)
+    ) {
+      failPilotBatch("Attempt is no longer eligible for directed recovery");
+    }
     const { action, retryEligible } = planGuideActionForSpec(
       state,
       {
         retryFailed: input.options.retryFailed,
         retryUnavailable: input.options.retryUnavailable,
-        refresh: input.options.refresh,
+        refresh: input.options.refresh || recoverAttemptId !== undefined,
       },
       input.spec,
     );
