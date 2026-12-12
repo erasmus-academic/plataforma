@@ -74,6 +74,34 @@ const preflight = {
 const digest = "a".repeat(64);
 
 describe("I1-17 origin guide manifest", () => {
+  it("only accepts explicit recovery for one canonical guide and one attempt, before opening the database", async () => {
+    const enqueue = {
+      ...preflight,
+      command: "enqueue",
+      recoverAttemptId: "11111111-1111-4111-8111-111111111111",
+    } as const;
+    const single = parseOriginGuideManifest({ version: 1, plans: [urjc] });
+    for (const options of [
+      { ...enqueue, command: "preflight" as const },
+      { ...enqueue, command: "run" as const },
+      { ...enqueue, cursor: `${digest}:0` },
+      { ...enqueue, retryFailed: true },
+      { ...enqueue, recoverAttemptId: "" },
+      { ...enqueue, recoverAttemptId: "wrong" },
+    ]) {
+      await expect(
+        executeOriginGuideBatch({ manifest: single, digest }, options),
+      ).rejects.toThrow("--recover-attempt");
+    }
+    const manifest = parseOriginGuideManifest({
+      version: 1,
+      plans: [urjc, uam],
+    });
+    await expect(
+      executeOriginGuideBatch({ manifest, digest }, enqueue),
+    ).rejects.toThrow("--recover-attempt");
+  });
+
   it("keeps plan associations and incidents while only paging unique canonical sources", async () => {
     const shared = {
       ...uam,

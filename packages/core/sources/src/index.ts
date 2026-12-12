@@ -154,6 +154,7 @@ export {
   type ExtractCaptureWithConnectorOptions,
   type ExtractCaptureWithConnectorResult,
   extractCaptureWithConnector,
+  fetchOriginGuideIfPending,
   fetchRegisteredSourceWithConnector,
   getOfferConnector,
   getSourceConnector,

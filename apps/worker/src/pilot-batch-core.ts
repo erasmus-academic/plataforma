@@ -1,13 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import type { DbTransaction } from "@ea/db";
 import type { FileStore } from "@ea/files";
 import {
   listInstitutionsByIds,
   listPublicInstitutions,
 } from "@ea/institutions";
-import { drain, enqueue, getJobInfo } from "@ea/jobs";
+import { enqueue, getJobInfo } from "@ea/jobs";
 import {
-  type ConnectorFetchOptions,
   type ConnectorId,
   getCapturePurge,
   getLatestCaptureReview,
@@ -19,13 +19,14 @@ import {
   listFragmentsForExtraction,
   listReviewQueue,
   listSourceSummaries,
+  RAW_BYTES_NORMALIZER_VERSION,
   type RobotsCache,
   registerSource,
   type SourceKind,
   sourceExtractJob,
   sourceFetchJob,
+  URJC_CONNECTOR_ID,
 } from "@ea/sources";
-import { createHandlers } from "./handlers.ts";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const CAPTURE_FILE_KEY_PATTERN = /^captures\/[0-9a-f]{64}$/;
@@ -617,13 +618,65 @@ export function computeHostCooldownRemainingMs(
   return Math.max(0, latestMs + effectiveMinSeconds * 1000 - nowMs);
 }
 
-function isRetryableFetchFailure(
+export function isRetryableFetchFailure(
   attempt: GuideInspection["lastAttempt"],
 ): boolean {
   // An HTTP 200 without a guide needs investigation or an explicit refresh.
   return (
     (attempt?.outcome === "failed" || attempt?.outcome === "retryable_error") &&
     attempt.errorCode !== "INVALID_GUIDE_PDF"
+  );
+}
+
+/**
+ * An operator may request one new fetch for a bad response. A different
+ * attempt, a usable original or any review makes that request stale.
+ */
+export function canRecoverGuideAttempt(
+  state: GuideInspection,
+  connector: ConnectorId,
+  attemptId: string,
+): boolean {
+  const { lastAttempt, capture, latestCapture, review } = state;
+  if (
+    !state.registered ||
+    !state.sourceId ||
+    !state.policy.ok ||
+    state.extraction ||
+    lastAttempt?.id !== attemptId.toLowerCase() ||
+    lastAttempt.httpStatus === null ||
+    lastAttempt.httpStatus < 200 ||
+    lastAttempt.httpStatus >= 300
+  )
+    return false;
+  const invalidPdf =
+    connector === URJC_CONNECTOR_ID &&
+    lastAttempt.outcome === "failed" &&
+    lastAttempt.errorCode === "INVALID_GUIDE_PDF" &&
+    lastAttempt.captureId === null;
+  if (!capture) {
+    return invalidPdf && !latestCapture && state.captureCount === 0 && !review;
+  }
+  return (
+    state.captureCount === 1 &&
+    latestCapture?.id === capture.captureId &&
+    latestCapture.status === "downloaded" &&
+    capture.status === "downloaded" &&
+    capture.httpStatus !== null &&
+    capture.httpStatus >= 200 &&
+    capture.httpStatus < 300 &&
+    !capture.originalPurged &&
+    capture.normalizerVersion === RAW_BYTES_NORMALIZER_VERSION &&
+    capture.fileSha256 !== null &&
+    SHA256_HEX_PATTERN.test(capture.fileSha256) &&
+    capture.fileKey === `captures/${capture.fileSha256}` &&
+    capture.normalizedTextSha256 === capture.fileSha256 &&
+    review?.latestDecision === "pending" &&
+    review.decidedAt === null &&
+    (invalidPdf ||
+      (lastAttempt.outcome === "downloaded" &&
+        lastAttempt.errorCode === null &&
+        lastAttempt.captureId === capture.captureId))
   );
 }
 
@@ -710,6 +763,7 @@ export async function inspectOneGuide(
   reviewQueueIds: Set<string>,
   attemptsOut: Map<string, { code: string; attempts: FetchAttemptRow[] }>,
   latestOnly = false,
+  tx?: DbTransaction,
 ): Promise<GuideInspection> {
   const host = normalizeHost(guide.guideUrl);
   const summary = summaryByUrl.get(guide.guideUrl) ?? null;
@@ -752,13 +806,11 @@ export async function inspectOneGuide(
 
   const policy = checkSourcePolicy(sourceRow, spec, institutionId);
   const [attempts, captures, latestContent] = await Promise.all([
-    listFetchAttemptsForSource(
-      sourceRow.id,
-      undefined,
-      latestOnly ? 1 : undefined,
-    ),
-    listCapturesForSource(sourceRow.id, undefined, latestOnly ? 1 : undefined),
-    latestOnly ? getLatestContentCapture(sourceRow.id, guide.guideUrl) : null,
+    listFetchAttemptsForSource(sourceRow.id, tx, latestOnly ? 1 : undefined),
+    listCapturesForSource(sourceRow.id, tx, latestOnly ? 1 : undefined),
+    latestOnly
+      ? getLatestContentCapture(sourceRow.id, guide.guideUrl, tx)
+      : null,
   ]);
   attemptsOut.set(sourceRow.id, { code: guide.code, attempts });
 
@@ -779,12 +831,12 @@ export async function inspectOneGuide(
 
   if (latestDownloaded) {
     [extractionRow, latestReview, purgeRow] = await Promise.all([
-      getLatestExtractionForCapture(latestDownloaded.id),
-      getLatestCaptureReview(latestDownloaded.id),
-      getCapturePurge(latestDownloaded.id),
+      getLatestExtractionForCapture(latestDownloaded.id, tx),
+      getLatestCaptureReview(latestDownloaded.id, tx),
+      getCapturePurge(latestDownloaded.id, tx),
     ]);
     if (extractionRow) {
-      fragments = await listFragmentsForExtraction(extractionRow.id);
+      fragments = await listFragmentsForExtraction(extractionRow.id, tx);
     }
   }
 
@@ -1488,11 +1540,22 @@ export async function enqueueBatchGuides(input: {
     retryUnavailable: boolean;
     refresh: boolean;
     allowPrivateAddresses: boolean;
+    recoverAttemptId?: string;
     maxNewFetchesPerRun?: number;
     signal?: AbortSignal;
     jobPriority?: number;
   };
 }): Promise<(ManifestGuideRef & EnqueueGuideOutcome)[]> {
+  const { recoverAttemptId } = input.options;
+  if (
+    recoverAttemptId !== undefined &&
+    (input.guides.length !== 1 ||
+      input.options.refresh ||
+      input.options.retryFailed ||
+      input.options.retryUnavailable)
+  ) {
+    failPilotBatch("Directed recovery must be the only action on one guide");
+  }
   const initialSummaries = await listSourceSummaries(
     input.guides.map((guide) => guide.guideUrl),
   );
@@ -1515,6 +1578,9 @@ export async function enqueueBatchGuides(input: {
     if (sourceRow) {
       preexisting = true;
     } else {
+      if (recoverAttemptId !== undefined) {
+        failPilotBatch("Directed recovery requires a registered source");
+      }
       try {
         sourceRow = await registerSource({
           institutionId: input.institutionId,
@@ -1557,12 +1623,18 @@ export async function enqueueBatchGuides(input: {
       true,
     );
     if (input.options.signal?.aborted) break;
+    if (
+      recoverAttemptId !== undefined &&
+      !canRecoverGuideAttempt(state, input.spec.connectorId, recoverAttemptId)
+    ) {
+      failPilotBatch("Attempt is no longer eligible for directed recovery");
+    }
     const { action, retryEligible } = planGuideActionForSpec(
       state,
       {
         retryFailed: input.options.retryFailed,
         retryUnavailable: input.options.retryUnavailable,
-        refresh: input.options.refresh,
+        refresh: input.options.refresh || recoverAttemptId !== undefined,
       },
       input.spec,
     );
@@ -1620,9 +1692,25 @@ export async function enqueueBatchGuides(input: {
           `Cannot enqueue extract without captureId for ${guide.code}`,
         );
       }
+      // Reconciliation can run between the download commit and the fetch
+      // job's retry. Only a directed download uses the fetch job UUID as its
+      // attempt ID. Keep its checks even if this enqueue wins the singleton.
+      const attempt = state.lastAttempt;
+      const owner =
+        !state.extraction &&
+        attempt?.outcome === "downloaded" &&
+        attempt.captureId === captureId
+          ? await getJobInfo(sourceFetchJob, attempt.id)
+          : null;
       const queued = await enqueue(
         sourceExtractJob,
-        { captureId },
+        owner
+          ? {
+              captureId,
+              recoverySourceId: sourceRow.id,
+              recoveryAttemptId: owner.id,
+            }
+          : { captureId },
         { priority: input.options.jobPriority },
       );
       results.push({
@@ -1671,7 +1759,10 @@ export async function enqueueBatchGuides(input: {
 
     const queued = await enqueue(
       sourceFetchJob,
-      { sourceId: sourceRow.id },
+      {
+        sourceId: sourceRow.id,
+        ...(recoverAttemptId === undefined ? {} : { recoverAttemptId }),
+      },
       { priority: input.options.jobPriority },
     );
     if (queued.enqueued) {
@@ -1698,128 +1789,6 @@ export async function enqueueBatchGuides(input: {
   }
 
   return results;
-}
-
-export async function runBatchDrainWithRecovery(input: {
-  spec: PilotBatchConnectorSpec;
-  institutionId: string;
-  discoveredGuides: ManifestGuideRef[];
-  initialRefs: ManifestGuideRef[];
-  listingUrl: string;
-  expectedCount?: number;
-  recoveryPasses: number;
-  allowPrivateAddresses: boolean;
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
-  deps: PilotBatchDependencies;
-}): Promise<{
-  drainPasses: BatchDrainPass[];
-  latestRefs: ManifestGuideRef[];
-}> {
-  const sourceFetchOptions: ConnectorFetchOptions = {
-    ...(input.deps.rateLimiter ? { rateLimiter: input.deps.rateLimiter } : {}),
-    ...(input.deps.robotsCache ? { robotsCache: input.deps.robotsCache } : {}),
-    now: input.now,
-    sleep: input.sleep,
-    allowPrivateAddresses: input.allowPrivateAddresses,
-    ...(input.deps.fetchFn ? { fetchFn: input.deps.fetchFn } : {}),
-    ...(input.deps.files ? { files: input.deps.files } : {}),
-    ...(input.deps.fetchMaxAttempts !== undefined
-      ? { maxAttempts: input.deps.fetchMaxAttempts }
-      : {}),
-    ...(input.deps.fetchBaseBackoffMs !== undefined
-      ? { baseBackoffMs: input.deps.fetchBaseBackoffMs }
-      : {}),
-    ...(input.deps.fetchRequestTimeoutMs !== undefined
-      ? { requestTimeoutMs: input.deps.fetchRequestTimeoutMs }
-      : {}),
-  };
-
-  const batchHandlers = createHandlers({
-    sourceFetch: sourceFetchOptions,
-    ...(input.deps.files ? { sourceExtract: { files: input.deps.files } } : {}),
-  }).filter(
-    (h) =>
-      h.job.name === sourceFetchJob.name ||
-      h.job.name === sourceExtractJob.name,
-  );
-
-  const drainPasses: BatchDrainPass[] = [];
-  const initialDrain = await drain(batchHandlers);
-  drainPasses.push({
-    pass: 1,
-    reason: "initial",
-    retriedCodes: [],
-    completed: initialDrain.completed,
-    failed: initialDrain.failed,
-  });
-
-  let latestRefs: ManifestGuideRef[] = input.initialRefs;
-  for (let pass = 1; pass <= input.recoveryPasses; pass++) {
-    const midVerify = await inspectBatchGuides({
-      spec: input.spec,
-      institutionId: input.institutionId,
-      guides: latestRefs,
-      expectedCount: input.expectedCount,
-      listingUrl: input.listingUrl,
-      includeJobInfo: false,
-    });
-
-    const transientGuides = midVerify.guides.filter(
-      (g) =>
-        g.batchStatus === "absent" &&
-        g.policy.ok &&
-        isRetryableFetchFailure(g.lastAttempt),
-    );
-    const missingExtractionGuides = midVerify.guides.filter(
-      (g) =>
-        g.batchStatus === "extraction_invalid" &&
-        g.policy.ok &&
-        g.checks.captureOk &&
-        !g.extraction,
-    );
-
-    const retrySet = new Set([
-      ...transientGuides.map((g) => g.code),
-      ...missingExtractionGuides.map((g) => g.code),
-    ]);
-    if (retrySet.size === 0) break;
-
-    if (transientGuides.length > 0) {
-      await input.sleep(
-        input.deps.recoveryBackoffMs ?? DEFAULT_RECOVERY_BACKOFF_MS,
-      );
-    }
-
-    const subsetRefs = input.discoveredGuides.filter((g) =>
-      retrySet.has(g.code),
-    );
-    const retried = await enqueueBatchGuides({
-      spec: input.spec,
-      guides: subsetRefs,
-      institutionId: input.institutionId,
-      options: {
-        retryFailed: true,
-        retryUnavailable: false,
-        refresh: false,
-        allowPrivateAddresses: input.allowPrivateAddresses,
-      },
-    });
-
-    const retriedByCode = new Map(retried.map((r) => [r.code, r]));
-    latestRefs = latestRefs.map((ref) => retriedByCode.get(ref.code) ?? ref);
-
-    const recoveryDrain = await drain(batchHandlers);
-    drainPasses.push({
-      pass: pass + 1,
-      reason: "transient_recovery",
-      retriedCodes: [...retrySet].sort(),
-      completed: recoveryDrain.completed,
-      failed: recoveryDrain.failed,
-    });
-  }
-
-  return { drainPasses, latestRefs };
 }
 
 export function writeOptionalBatchOutputs(input: {

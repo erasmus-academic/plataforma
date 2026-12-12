@@ -29,8 +29,10 @@ import {
   source,
 } from "./schema.ts";
 
-export function listSourceSummaries(urls?: readonly string[]) {
-  const db = getDb();
+export function listSourceSummaries(
+  urls?: readonly string[],
+  db: Db | DbTransaction = getDb(),
+) {
   const totals = db
     .select({ sourceId: capture.sourceId, total: count().as("total") })
     .from(capture)

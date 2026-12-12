@@ -1,6 +1,7 @@
-import { type Db, getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import type { FileStore } from "@ea/files";
 import { eq } from "drizzle-orm";
+import { lockCaptureOriginal } from "../capture-lock.ts";
 import { EXTRACTOR_ENGINE_VERSION } from "../extraction/extractor.ts";
 import {
   type ExtractionRecord,
@@ -9,13 +10,15 @@ import {
   getLatestExtractionForCapture,
   listFragmentsForExtraction,
 } from "../extraction/service.ts";
-import type { FetchSourceResult } from "../fetcher.ts";
+import { type FetchSourceResult, recoveryJobId } from "../fetcher.ts";
 import {
   CaptureNotFoundError,
   type CaptureReviewRecord,
   getLatestCaptureReview,
+  getLatestContentCapture,
   getSourceById,
   SourceNotFoundError,
+  type SourceRecord,
 } from "../repository.ts";
 import { capture, source } from "../schema.ts";
 import {
@@ -137,6 +140,87 @@ export async function fetchRegisteredSourceWithConnector(
   if (!src) throw new SourceNotFoundError();
   const connector = requireSourceConnector(src.connector);
   return connector.fetch(src, { ...options, db });
+}
+
+type OriginGuideRecoveryOptions = ConnectorFetchOptions & {
+  /** Revalidate and extract this capture under the recovery locks. */
+  extractPendingCaptureId?: string;
+};
+
+/**
+ * For an operator-selected recovery only. Serialize with source changes and
+ * the original's review, purge and extraction. A stale queued job is a no-op.
+ */
+export async function fetchOriginGuideIfPending(
+  sourceId: string,
+  jobId: string,
+  inspect: (
+    src: SourceRecord,
+    tx: DbTransaction,
+  ) => Promise<"fetch" | { resumeCaptureId: string } | false>,
+  options: OriginGuideRecoveryOptions = {},
+): Promise<
+  | FetchSourceResult
+  | { outcome: "resume_extraction"; captureId: string; storedNewCapture: false }
+  | {
+      outcome: "extracted";
+      captureId: string;
+      storedNewCapture: false;
+      result: ExtractCaptureWithConnectorResult;
+    }
+  | null
+> {
+  const { extractPendingCaptureId, ...fetchOptions } = options;
+  const db = fetchOptions.db ?? getDb();
+  return db.transaction(async (tx) => {
+    const [src] = await tx
+      .select()
+      .from(source)
+      .where(eq(source.id, sourceId))
+      .for("update");
+    if (
+      !src ||
+      (src.connector !== UAM_CONNECTOR_ID &&
+        src.connector !== URJC_CONNECTOR_ID)
+    )
+      return null;
+    const previous = await getLatestContentCapture(sourceId, src.url, tx);
+    if (previous?.fileKey) await lockCaptureOriginal(tx, previous.fileKey);
+    const action = await inspect(src, tx);
+    if (!action) return null;
+    if (action !== "fetch") {
+      if (!previous?.fileKey || previous.id !== action.resumeCaptureId)
+        return null;
+      if (extractPendingCaptureId !== undefined) {
+        if (previous.id !== extractPendingCaptureId) return null;
+        // The extraction service's inner transaction is a savepoint on tx.
+        // Both outer locks cover the original read and the persisted result.
+        const result = await extractCaptureWithConnector(previous.id, {
+          db: tx,
+          files: fetchOptions.files,
+        });
+        return {
+          outcome: "extracted",
+          captureId: previous.id,
+          storedNewCapture: false,
+          result,
+        };
+      }
+      return {
+        outcome: "resume_extraction",
+        captureId: previous.id,
+        storedNewCapture: false,
+      };
+    }
+    if (extractPendingCaptureId !== undefined) return null;
+    return requireSourceConnector(src.connector).fetch(src, {
+      ...fetchOptions,
+      [recoveryJobId]: jobId,
+      db: tx,
+      maxAttempts: 1,
+      targetUrl: src.url,
+    });
+  });
 }
 
 export type ExtractCaptureWithConnectorOptions = {

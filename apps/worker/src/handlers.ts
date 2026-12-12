@@ -24,6 +24,7 @@ import {
 import {
   type ConnectorFetchOptions,
   type ExtractCaptureWithConnectorOptions,
+  type ExtractCaptureWithConnectorResult,
   extractCaptureWithConnector,
   fetchRegisteredSourceWithConnector,
   purgeOriginals,
@@ -32,6 +33,7 @@ import {
   sourcePurgeOriginalsJob,
 } from "@ea/sources";
 import { log } from "./log.ts";
+import { recoverOriginGuide } from "./origin-guide-recovery.ts";
 
 export class FilesCheckError extends Error {
   override name = "FilesCheckError";
@@ -93,20 +95,40 @@ export function createHandlers(
     // Respectful source capture using the source's registered connector (I1-09).
     // Chains `sources.extract` with identifier-only payload when a new capture is stored.
     handleJob(sourceFetchJob, async (payload, context) => {
-      const result = await fetchRegisteredSourceWithConnector(
-        payload.sourceId,
-        options.sourceFetch,
-      );
+      const result = payload.recoverAttemptId
+        ? await recoverOriginGuide(payload.sourceId, {
+            kind: "fetch",
+            attemptId: payload.recoverAttemptId,
+            jobId: context.jobId,
+            options: options.sourceFetch,
+          })
+        : await fetchRegisteredSourceWithConnector(
+            payload.sourceId,
+            options.sourceFetch,
+          );
+      if (!result) {
+        log("info", "sources.fetch stale recovery skipped", {
+          jobId: context.jobId,
+          sourceId: payload.sourceId,
+        });
+        return;
+      }
       let extractJobId: string | null = null;
       if (
-        result.outcome === "downloaded" &&
-        result.storedNewCapture &&
+        ((result.outcome === "downloaded" && result.storedNewCapture) ||
+          result.outcome === "resume_extraction") &&
         result.captureId
       ) {
         const queued = await enqueue(
           sourceExtractJob,
           {
             captureId: result.captureId,
+            ...(payload.recoverAttemptId
+              ? {
+                  recoverySourceId: payload.sourceId,
+                  recoveryAttemptId: context.jobId,
+                }
+              : {}),
           },
           { priority: options.sourceExtractPriority },
         );
@@ -124,14 +146,34 @@ export function createHandlers(
     }),
     // Deterministic, idempotent extraction and PII removal for one capture (I1-06 / I1-09).
     handleJob(sourceExtractJob, async (payload, context) => {
-      const result = await extractCaptureWithConnector(
-        payload.captureId,
-        options.sourceExtract,
-      );
+      const { captureId, recoverySourceId, recoveryAttemptId } = payload;
+      let result: ExtractCaptureWithConnectorResult | null;
+      if (recoverySourceId && recoveryAttemptId) {
+        // The committed download is the only attempt this job can resume.
+        const recovery = await recoverOriginGuide(recoverySourceId, {
+          kind: "extract",
+          attemptId: recoveryAttemptId,
+          captureId,
+          options: options.sourceExtract,
+        });
+        result = recovery?.outcome === "extracted" ? recovery.result : null;
+      } else {
+        result = await extractCaptureWithConnector(
+          captureId,
+          options.sourceExtract,
+        );
+      }
+      if (!result) {
+        log("info", "sources.extract stale recovery skipped", {
+          jobId: context.jobId,
+          captureId,
+        });
+        return;
+      }
       log("info", "sources.extract done", {
         jobId: context.jobId,
         attempt: context.attempt,
-        captureId: payload.captureId,
+        captureId,
         extractionId: result.extraction.id,
         connectorId: result.connectorId,
         fragmentCount: result.fragments.length,

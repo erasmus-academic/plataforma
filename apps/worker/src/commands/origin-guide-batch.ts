@@ -37,6 +37,7 @@ try {
       "max-jobs": { type: "string", default: "40" },
       "budget-seconds": { type: "string", default: "420" },
       "retry-failed": { type: "boolean", default: false },
+      "recover-attempt": { type: "string" },
     },
   });
   const [command] = positionals;
@@ -61,6 +62,7 @@ try {
       1200,
     ),
     retryFailed: values["retry-failed"],
+    recoverAttemptId: values["recover-attempt"],
     signal: stopping.signal,
   });
   process.stdout.write(`${JSON.stringify(result)}\n`);

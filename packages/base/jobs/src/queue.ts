@@ -34,6 +34,8 @@ export type JobDefinition<P extends JobPayload> = {
   name: string;
   schema: z.ZodType<P>;
   retry: RetryPolicy;
+  /** A guard identifier may narrow execution without creating a second lane. */
+  singletonField?: string;
 };
 
 const QUEUE_NAME = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$/;
@@ -42,9 +44,15 @@ export function defineJob<P extends JobPayload>(
   name: string,
   schema: z.ZodType<P>,
   retry: Partial<RetryPolicy> = {},
+  singletonField?: keyof P & string,
 ): JobDefinition<P> {
   if (!QUEUE_NAME.test(name)) throw new Error(`invalid job name: ${name}`);
-  return { name, schema, retry: { ...DEFAULT_RETRY, ...retry } };
+  return {
+    name,
+    schema,
+    retry: { ...DEFAULT_RETRY, ...retry },
+    singletonField,
+  };
 }
 
 export type JobContext = {
@@ -202,11 +210,20 @@ export async function enqueue<P extends JobPayload>(
 ): Promise<EnqueueResult> {
   const data = job.schema.parse(payload);
   assertIdOnlyPayload(data);
+  const field = job.singletonField;
+  let identity: JobPayload = data;
+  if (field) {
+    const value = data[field];
+    if (value === undefined || value === null) {
+      throw new Error("Missing required singleton identifier");
+    }
+    identity = { [field]: value };
+  }
   const instance = await getBoss();
   await ensureQueue(instance, job as JobDefinition<JobPayload>);
   const jobId = await instance.send(job.name, data, {
     ...(options.priority === undefined ? {} : { priority: options.priority }),
-    singletonKey: idempotencyKeyFor(job.name, data),
+    singletonKey: idempotencyKeyFor(job.name, identity),
   });
   return jobId
     ? { enqueued: true, jobId }

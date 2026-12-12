@@ -7,6 +7,7 @@ import {
   sourceFetchJob,
   UAM_CONNECTOR_ID,
 } from "@ea/sources";
+import { z } from "zod";
 import { createHandlers } from "./handlers.ts";
 import {
   type OriginGuideManifest,
@@ -67,6 +68,7 @@ export type OriginGuideBatchOptions = {
   maxJobs: number;
   budgetSeconds: number;
   retryFailed?: boolean;
+  recoverAttemptId?: string;
   signal?: AbortSignal;
 };
 
@@ -76,6 +78,18 @@ export async function executeOriginGuideBatch(
   sourceFetch: ConnectorFetchOptions = {},
 ) {
   const entries = validateOriginGuidePlans(input.manifest);
+  if (
+    options.recoverAttemptId !== undefined &&
+    (options.command !== "enqueue" ||
+      options.retryFailed ||
+      options.cursor !== undefined ||
+      entries.length !== 1 ||
+      !z.uuid().safeParse(options.recoverAttemptId).success)
+  ) {
+    failPilotBatch(
+      "--recover-attempt requires enqueue, one canonical guide and one attempt UUID, without a cursor or --retry-failed",
+    );
+  }
   const cursor = options.cursor
     ? /^([a-f0-9]{64}):(\d{1,8})$/.exec(options.cursor)
     : null;
@@ -146,6 +160,7 @@ export async function executeOriginGuideBatch(
             allowPrivateAddresses: false,
             refresh: false,
             retryFailed: options.retryFailed ?? false,
+            recoverAttemptId: options.recoverAttemptId?.toLowerCase(),
             retryUnavailable: false,
             jobPriority: BATCH_PRIORITY,
             signal,

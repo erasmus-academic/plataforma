@@ -71,8 +71,12 @@ export {
   type SleepFn,
 };
 
+/** Internal link from a directed fetch job to its successful download. */
+export const recoveryJobId = Symbol("recoveryJobId");
+
 export type FetchSourceInput = {
   sourceId: string;
+  [recoveryJobId]?: string;
   /** Optional canonical URL within the source (defaults to `source.url`). */
   targetUrl?: string;
   /**
@@ -1086,6 +1090,12 @@ async function fetchRegisteredSource(
     const lastModified = response.headers.get("last-modified");
 
     const created = await db.transaction(async (tx) => {
+      // Take the source FK lock before the original, in recovery lock order.
+      await tx
+        .select({ id: source.id })
+        .from(source)
+        .where(eq(source.id, src.id))
+        .for("key share");
       await lockCaptureOriginal(tx, fileKey);
       const storedKey = await files.put(bytes, { space: "captures" });
       if (storedKey !== fileKey)
@@ -1111,6 +1121,9 @@ async function fetchRegisteredSource(
       if (!row) throw new Error("capture insert returned no row");
 
       await tx.insert(fetchAttempt).values({
+        // The queue's database-generated UUID identifies this successful
+        // attempt even if the worker exits before it can enqueue extraction.
+        id: input[recoveryJobId],
         sourceId: src.id,
         targetUrl: attemptUrl(currentUrl),
         host: finalHost,

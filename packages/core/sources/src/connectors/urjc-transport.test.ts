@@ -13,7 +13,7 @@ import {
   type SourceRecord,
 } from "../repository.ts";
 import { RobotsCache } from "../robots.ts";
-import { capture, fetchAttempt } from "../schema.ts";
+import { capture, fetchAttempt, source } from "../schema.ts";
 import {
   buildUrjcGuideUrl,
   discoverUrjcGuides,
@@ -101,6 +101,18 @@ function setup(
   const captures = vi.fn();
   const sourceUpdates = vi.fn();
   const executor = {
+    select: (columns: unknown) => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          for: async (strength: string) => {
+            expect(columns).toEqual({ id: source.id });
+            expect(table).toBe(source);
+            expect(strength).toBe("key share");
+            return [{ id: src.id }];
+          },
+        }),
+      }),
+    }),
     insert: vi.fn((table: unknown) => ({
       values:
         table === capture

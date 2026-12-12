@@ -1,5 +1,6 @@
 import {
   buildUrjcGuideUrl,
+  RAW_BYTES_NORMALIZER_VERSION,
   UAM_CONNECTOR_ID,
   URJC_CONNECTOR_ID,
   URJC_LEGAL_NOTICE_URL,
@@ -8,6 +9,7 @@ import {
   type UrjcDiscoveredGuide,
 } from "@ea/sources";
 import { describe, expect, it } from "vitest";
+import { canRecoverGuideAttempt } from "./pilot-batch-core.ts";
 import {
   DEFAULT_URJC_MAX_NEW_FETCHES_PER_RUN,
   MAX_URJC_FETCHES_PER_RUN,
@@ -402,6 +404,110 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
         refresh: false,
       }).action,
     ).toBe("enqueue_fetch");
+  });
+
+  it("binds directed recovery to one failed attempt and excludes vetoes, reviewed or superseded originals", () => {
+    const attemptId = "22222222-2222-4222-8222-222222222222";
+    const captureId = "33333333-3333-4333-8333-333333333333";
+    const at = "2026-12-10T10:00:00.000Z";
+    const attempt = {
+      id: attemptId,
+      attemptedAt: at,
+      outcome: "failed",
+      errorCode: "INVALID_GUIDE_PDF",
+      httpStatus: 200,
+      attemptNumber: 1,
+      durationMs: 42,
+      captureId: null,
+      host: "servicios.urjc.es",
+    };
+    const missing = makeUrjcInspection({
+      attemptCount: 1,
+      lastAttempt: attempt,
+    });
+    const eligible = (state: GuideInspection) =>
+      canRecoverGuideAttempt(state, URJC_CONNECTOR_ID, attemptId);
+    expect(eligible(missing)).toBe(true);
+    expect(canRecoverGuideAttempt(missing, UAM_CONNECTOR_ID, attemptId)).toBe(
+      false,
+    );
+    expect(eligible({ ...missing, captureCount: 1 })).toBe(false);
+    for (const code of ["HTTP_404", "TDM_RESERVED", "BODY_READ_ERROR"]) {
+      expect(
+        eligible({ ...missing, lastAttempt: { ...attempt, errorCode: code } }),
+      ).toBe(false);
+    }
+    const sha = "a".repeat(64);
+    const latest = {
+      id: captureId,
+      status: "downloaded",
+      capturedAt: at,
+      httpStatus: 200,
+    };
+    const raw = {
+      captureId,
+      status: "downloaded",
+      capturedAt: at,
+      httpStatus: 200,
+      contentType: "application/pdf",
+      fileSizeBytes: 0,
+      fileSha256: sha,
+      fileKey: `captures/${sha}`,
+      normalizedTextSha256: sha,
+      normalizerVersion: RAW_BYTES_NORMALIZER_VERSION,
+      originalPurged: false,
+    };
+    const review = {
+      latestDecision: "pending" as const,
+      inReviewQueue: false,
+      decidedAt: null,
+      reviewUrlPath: "/",
+    };
+    const downloaded = {
+      ...attempt,
+      captureId,
+      outcome: "downloaded",
+      errorCode: null,
+    };
+    const state = {
+      ...missing,
+      captureCount: 1,
+      latestCapture: latest,
+      capture: raw,
+      review,
+      lastAttempt: downloaded,
+    };
+    expect(eligible(state)).toBe(true);
+    expect(eligible({ ...state, lastAttempt: attempt })).toBe(true);
+    expect(canRecoverGuideAttempt(state, URJC_CONNECTOR_ID, captureId)).toBe(
+      false,
+    );
+    for (const latestDecision of [
+      "in_review",
+      "published",
+      "rejected",
+    ] as const) {
+      expect(
+        eligible({ ...state, review: { ...review, latestDecision } }),
+      ).toBe(false);
+    }
+    for (const change of [
+      { registered: false },
+      { sourceId: null },
+      { policy: { ok: false, issues: ["robots_disallowed"] } },
+      { review: null },
+      { review: { ...review, decidedAt: at } },
+      { lastAttempt: null },
+      { lastAttempt: { ...downloaded, captureId: attemptId } },
+      { captureCount: 2 },
+      { latestCapture: { ...latest, id: attemptId } },
+      { capture: { ...raw, originalPurged: true } },
+      { capture: { ...raw, normalizerVersion: URJC_NORMALIZER_VERSION } },
+      { capture: { ...raw, normalizedTextSha256: "b".repeat(64) } },
+      { capture: { ...raw, fileKey: null } },
+    ]) {
+      expect(eligible({ ...state, ...change })).toBe(false);
+    }
   });
 
   it("retries transport failures but requires explicit refresh for invalid PDF responses", () => {
