@@ -10,10 +10,12 @@ import {
   type FetchSourceResult,
   fetchSource,
   hasMislabeledTdmReservation,
+  recordFetchFailure,
   recordTdmReservation,
 } from "../fetcher.ts";
 import {
   extractCookieHeader,
+  type HttpRequestPolicy,
   type PoliteHttpOptions,
   politeHttpRequest,
 } from "../http-polite.ts";
@@ -309,6 +311,35 @@ function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
+function withoutPathParameters(path: string): string {
+  return path.replace(/(?:;|%3b)[^/]*/gi, "");
+}
+
+function urjcRequestPolicy(base: URL): HttpRequestPolicy {
+  const official = new URL(URJC_DEFAULT_BASE_URL);
+  const portal =
+    base.hostname.replace(/\.$/, "") === official.hostname ? official : base;
+  const directory = trimTrailingSlash(portal.pathname);
+  return {
+    allowsTarget: (url) => {
+      const path = withoutPathParameters(url.pathname);
+      return (
+        url.origin === portal.origin &&
+        !url.username &&
+        !url.password &&
+        !/%(?:25|2e|2f|5c)/i.test(url.pathname) &&
+        !path.split("/").some((part) => part === "." || part === "..") &&
+        (path === directory || path.startsWith(`${directory}/`))
+      );
+    },
+    attemptUrl: (url) =>
+      url.protocol === "https:" || url.protocol === "http:"
+        ? `${url.origin}${withoutPathParameters(url.pathname)}`
+        : url.protocol,
+    prioritizeTdmHeader: true,
+  };
+}
+
 function decodeXmlEntities(raw: string): string {
   return raw
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
@@ -543,13 +574,15 @@ export async function discoverUrjcGuides(
   input: DiscoverUrjcGuidesInput,
 ): Promise<DiscoverUrjcGuidesResult> {
   const baseUrl = trimTrailingSlash(input.baseUrl ?? URJC_DEFAULT_BASE_URL);
+  const portal = new URL(baseUrl);
   const minIntervalSeconds = Math.max(
     URJC_MIN_INTERVAL_SECONDS,
     input.minIntervalSeconds ?? URJC_MIN_INTERVAL_SECONDS,
   );
-  const sharedOptions: PoliteHttpOptions = {
+  const sharedOptions = {
     ...input,
     minIntervalSeconds,
+    requestPolicy: urjcRequestPolicy(portal),
   };
 
   // 1. Technical session bootstrap.
@@ -567,7 +600,10 @@ export async function discoverUrjcGuides(
       errorCode: landing.errorCode,
     };
   }
-  const cookieHeader = extractCookieHeader(landing.headers);
+  const cookieHeader =
+    new URL(landing.finalUrl).origin === portal.origin
+      ? extractCookieHeader(landing.headers)
+      : null;
   const sessionHeaders: Record<string, string> = cookieHeader
     ? { cookie: cookieHeader }
     : {};
@@ -709,6 +745,7 @@ export async function fetchUrjcGuide(
   options: FetchUrjcGuideOptions = {},
 ): Promise<FetchSourceResult> {
   const targetUrl = options.targetUrl ?? src.url;
+  const requestPolicy = urjcRequestPolicy(new URL(".", src.url));
   const minIntervalSeconds = Math.max(
     URJC_MIN_INTERVAL_SECONDS,
     src.minIntervalSeconds,
@@ -720,13 +757,16 @@ export async function fetchUrjcGuide(
     targetUrl,
     normalizer: urjcPdfNormalizer,
     requireGuidePdf: true,
+    requestPolicy,
     minIntervalSeconds,
   };
 
   // Do not perform session bootstrap when the source is inactive or TDM-reserved;
   // let fetchSource record the policy outcome with zero HTTP traffic.
   const params =
-    src.status === "active" && src.tdmReservation !== "reserved"
+    src.status === "active" &&
+    src.tdmReservation !== "reserved" &&
+    requestPolicy.allowsTarget(new URL(targetUrl))
       ? parseUrjcGuideUrl(targetUrl)
       : null;
 
@@ -739,6 +779,7 @@ export async function fetchUrjcGuide(
     const bootstrap = await politeHttpRequest({
       url: params.directoryUrl,
       method: "GET",
+      requestPolicy,
       minIntervalSeconds,
       fetchFn: options.fetchFn,
       robotsCache: options.robotsCache,
@@ -766,13 +807,33 @@ export async function fetchUrjcGuide(
       return recordTdmReservation(options.db ?? getDb(), {
         sourceId: src.id,
         sourceUrl: targetUrl,
-        requestUrl: params.directoryUrl,
+        requestUrl: requestPolicy.attemptUrl(
+          new URL(bootstrap.finalUrl ?? params.directoryUrl),
+        ),
         httpStatus: bootstrap.httpStatus,
-        attempts: bootstrap.outcome === "ok" ? bootstrap.attempts : 1,
+        attempts: bootstrap.attempts ?? 1,
         durationMs: now() - startedAt,
       });
     }
-    if (bootstrap.outcome === "ok") {
+    if (
+      bootstrap.outcome === "failed" &&
+      ["OUT_OF_SCOPE", "BLOCKED_HOST", "UNSAFE_REDIRECT"].includes(
+        bootstrap.errorCode,
+      )
+    ) {
+      return recordFetchFailure(options.db ?? getDb(), {
+        sourceId: src.id,
+        requestUrl: requestPolicy.attemptUrl(new URL(params.directoryUrl)),
+        httpStatus: bootstrap.httpStatus,
+        attempts: bootstrap.attempts ?? 0,
+        errorCode: bootstrap.errorCode,
+        durationMs: now() - startedAt,
+      });
+    }
+    if (
+      bootstrap.outcome === "ok" &&
+      new URL(bootstrap.finalUrl).origin === new URL(params.endpointUrl).origin
+    ) {
       cookieHeader = extractCookieHeader(bootstrap.headers);
     }
   }

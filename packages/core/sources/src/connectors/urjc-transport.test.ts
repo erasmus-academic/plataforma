@@ -3,9 +3,11 @@ import { fileKeyOf } from "@ea/files";
 import { describe, expect, it, vi } from "vitest";
 import { buildSyntheticPdf } from "../extraction/test-pdf.ts";
 import { type FetchLike, fetchSource } from "../fetcher.ts";
+import { politeHttpRequest } from "../http-polite.ts";
 import { RAW_BYTES_NORMALIZER_VERSION } from "../normalizer.ts";
 import { HostRateLimiter } from "../rate-limiter.ts";
 import {
+  type CaptureRecord,
   getLatestContentCapture,
   getSourceById,
   type SourceRecord,
@@ -14,6 +16,7 @@ import { RobotsCache } from "../robots.ts";
 import { capture, fetchAttempt } from "../schema.ts";
 import {
   buildUrjcGuideUrl,
+  discoverUrjcGuides,
   fetchUrjcGuide,
   URJC_NORMALIZER_VERSION,
 } from "./urjc.ts";
@@ -36,8 +39,54 @@ const guidePdf = Buffer.from(
   buildSyntheticPdf({ pages: [["IV.-Contents", "Synthetic academic text."]] }),
 );
 const reservation = '<html><meta name="tdm-reservation" content="1"></html>';
+const directoryUrl = `${baseUrl}/`;
+const endpointUrl = `${baseUrl}/pdfGuia.jsp`;
+const robotsUrl = "https://guides.example.test/robots.txt";
 
-function setup(url: string, respond: (url: string) => Response) {
+function withXrefStream(): Buffer<ArrayBuffer> {
+  const classic = guidePdf.toString("latin1");
+  const tableOffset = classic.indexOf("\nxref\n") + 1;
+  const prefix = Buffer.from(
+    classic.slice(0, tableOffset).replace("%PDF-1.4", "%PDF-1.5"),
+    "latin1",
+  );
+  const entries = [
+    ...classic.slice(tableOffset).matchAll(/^(\d{10}) (\d{5}) ([nf]) /gm),
+  ];
+  const streamId = entries.length;
+  const stream = Buffer.alloc((streamId + 1) * 7);
+  for (const [index, [, offset, generation, type]] of entries.entries()) {
+    stream[index * 7] = type === "n" ? 1 : 0;
+    stream.writeUInt32BE(Number(offset), index * 7 + 1);
+    stream.writeUInt16BE(Number(generation), index * 7 + 5);
+  }
+  stream[streamId * 7] = 1;
+  stream.writeUInt32BE(tableOffset, streamId * 7 + 1);
+  return Buffer.concat([
+    prefix,
+    Buffer.from(
+      `${streamId} 0 obj\n<< /Type /XRef /Size ${streamId + 1} /W [1 4 2] /Root 1 0 R /Length ${stream.length} >>\nstream\n`,
+    ),
+    stream,
+    Buffer.from(`\nendstream\nendobj\nstartxref\n${tableOffset}\n%%EOF\n`),
+  ]);
+}
+
+function unreadBodyResponse(status: number, headers: Record<string, string>) {
+  const pull = vi.fn();
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>(
+    { pull, cancel },
+    { highWaterMark: 0 },
+  );
+  return { response: new Response(body, { status, headers }), pull, cancel };
+}
+
+function setup(
+  url: string,
+  respond: (url: string) => Response,
+  robots = () => new Response(null, { status: 404 }),
+) {
   const src = {
     id: "synthetic-source",
     url,
@@ -79,9 +128,7 @@ function setup(url: string, respond: (url: string) => Response) {
   } as unknown as Db;
   const put = vi.fn(async (bytes: Uint8Array) => fileKeyOf(bytes, "captures"));
   const fetchFn = vi.fn<FetchLike>(async (url) =>
-    String(url).endsWith("/robots.txt")
-      ? new Response(null, { status: 404 })
-      : respond(String(url)),
+    String(url).endsWith("/robots.txt") ? robots() : respond(String(url)),
   );
   let time = 0;
   const now = () => time;
@@ -101,6 +148,12 @@ function setup(url: string, respond: (url: string) => Response) {
   return { src, options, attempts, captures, sourceUpdates, put, fetchFn };
 }
 
+function requests(transport: ReturnType<typeof setup>) {
+  return transport.fetchFn.mock.calls
+    .map(([url, init]) => [String(url), init?.method])
+    .filter(([url]) => url !== robotsUrl);
+}
+
 describe.each([
   { method: "GET", url: `${baseUrl}/legacy.pdf` },
   { method: "POST", url: canonicalUrl },
@@ -116,6 +169,37 @@ describe.each([
       200,
       Buffer.from(
         guidePdf.toString("latin1").replace(/startxref\n\d+/, "startxref\n0"),
+        "latin1",
+      ),
+    ],
+    [
+      "PDF with startxref pointing to the catalog",
+      200,
+      Buffer.from(
+        guidePdf.toString("latin1").replace(/startxref\n\d+/, "startxref\n9"),
+        "latin1",
+      ),
+    ],
+    [
+      "xref table whose subsection is missing an entry",
+      200,
+      Buffer.from(
+        guidePdf
+          .toString("latin1")
+          .replace(
+            /\nxref\n0 (\d+)/,
+            (_text, count) => `\nxref\n0 ${Number(count) + 1}`,
+          ),
+        "latin1",
+      ),
+    ],
+    [
+      "PDF with XRef type in a dictionary string",
+      200,
+      Buffer.from(
+        withXrefStream()
+          .toString("latin1")
+          .replace("/Type /XRef", "/Other (/Type /XRef)"),
         "latin1",
       ),
     ],
@@ -191,6 +275,19 @@ describe.each([
       new Uint8Array(guidePdf),
       { space: "captures" },
     );
+  });
+
+  it("accepts a structurally valid cross-reference stream", async () => {
+    const transport = setup(url, () => new Response(withXrefStream()));
+    const result = await fetchUrjcGuide(transport.src, {
+      ...transport.options,
+      sessionCookie: "JSESSIONID=SYNTHETIC",
+    });
+    expect(result).toMatchObject({
+      outcome: "downloaded",
+      normalizerVersion: URJC_NORMALIZER_VERSION,
+    });
+    expect(transport.put).toHaveBeenCalledOnce();
   });
 
   it("records a reservation in mislabeled partial content before PDF validation", async () => {
@@ -304,4 +401,359 @@ it("retains raw-byte fallback for a source without the guide PDF guard", async (
     normalizerVersion: RAW_BYTES_NORMALIZER_VERSION,
   });
   expect(result.normalizedTextSha256).toBe(result.fileSha256);
+});
+
+it.each([302, 404, 429, 503])(
+  "stops the canonical POST on a TDM header with HTTP %s, without reading the body",
+  async (status) => {
+    const veto = unreadBodyResponse(status, {
+      "tdm-reservation": "1",
+      location: `${baseUrl}/other.pdf`,
+    });
+    const transport = setup(canonicalUrl, () => veto.response);
+    const result = await fetchUrjcGuide(transport.src, {
+      ...transport.options,
+      sessionCookie: "JSESSIONID=SYNTHETIC",
+    });
+
+    expect(requests(transport)).toEqual([[endpointUrl, "POST"]]);
+    expect(veto.pull).not.toHaveBeenCalled();
+    expect(veto.cancel).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      outcome: "reserved",
+      httpStatus: status,
+      attempts: 1,
+    });
+    expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        errorCode: "TDM_RESERVED",
+        targetUrl: endpointUrl,
+      }),
+    );
+    expect(transport.put).not.toHaveBeenCalled();
+  },
+);
+
+it("honors a 304 TDM header before reusing a previous GET capture", async () => {
+  const url = `${baseUrl}/legacy.pdf`;
+  const transport = setup(
+    url,
+    () =>
+      new Response(null, {
+        status: 304,
+        headers: { "tdm-reservation": "1" },
+      }),
+  );
+  vi.mocked(getLatestContentCapture).mockResolvedValue({
+    id: "previous",
+    etag: '"previous"',
+    fileKey: "captures/previous",
+  } as CaptureRecord);
+
+  const result = await fetchUrjcGuide(transport.src, transport.options);
+
+  expect(
+    new Headers(transport.fetchFn.mock.calls.at(-1)?.[1]?.headers).get(
+      "if-none-match",
+    ),
+  ).toBe('"previous"');
+  expect(transport.sourceUpdates).toHaveBeenCalledWith({
+    tdmReservation: "reserved",
+  });
+  expect(result).toMatchObject({
+    outcome: "reserved",
+    captureId: "synthetic-capture",
+    fileKey: null,
+    httpStatus: 304,
+  });
+  expect(transport.put).not.toHaveBeenCalled();
+});
+
+it("stops the session bootstrap on the reserve header of a redirect response", async () => {
+  const veto = unreadBodyResponse(302, {
+    "tdm-reservation": "1",
+    location: `${baseUrl}/other`,
+  });
+  const transport = setup(canonicalUrl, () => veto.response);
+  const result = await fetchUrjcGuide(transport.src, transport.options);
+
+  expect(requests(transport)).toEqual([[directoryUrl, "GET"]]);
+  expect(veto.pull).not.toHaveBeenCalled();
+  expect(veto.cancel).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({
+    outcome: "reserved",
+    httpStatus: 302,
+    attempts: 1,
+  });
+  expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      errorCode: "TDM_RESERVED",
+      targetUrl: directoryUrl,
+    }),
+  );
+});
+
+it.each([canonicalUrl, `${baseUrl}/legacy.pdf`])(
+  "stops before requesting %s when robots returns a TDM veto",
+  async (url) => {
+    const veto = unreadBodyResponse(503, { "tdm-reservation": "1" });
+    const transport = setup(
+      url,
+      () => new Response(null),
+      () => veto.response,
+    );
+    const result = await fetchUrjcGuide(transport.src, transport.options);
+
+    expect(transport.fetchFn.mock.calls.map(([url]) => url)).toEqual([
+      robotsUrl,
+    ]);
+    expect(veto.pull).not.toHaveBeenCalled();
+    expect(veto.cancel).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      outcome: "reserved",
+      httpStatus: 503,
+      attempts: 1,
+    });
+    expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        errorCode: "TDM_RESERVED",
+        targetUrl: robotsUrl,
+      }),
+    );
+    expect(transport.put).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [
+    "header on a redirect",
+    () =>
+      new Response(null, {
+        status: 302,
+        headers: {
+          location: "https://foreign.example.test/",
+          "tdm-reservation": "1",
+        },
+      }),
+  ],
+  [
+    "meta with HTML MIME",
+    () =>
+      new Response(reservation, { headers: { "content-type": "text/html" } }),
+  ],
+  [
+    "meta with misleading MIME",
+    () =>
+      new Response(reservation, {
+        headers: { "content-type": "application/pdf" },
+      }),
+  ],
+] as const)(
+  "records the emitting bootstrap hop and real retry number for %s",
+  async (_label, veto) => {
+    const redirected = `${baseUrl}/veto;jsessionid=SYNTHETIC?token=SYNTHETIC#private`;
+    let attempts = 0;
+    const transport = setup(canonicalUrl, (url) => {
+      if (url === directoryUrl) {
+        attempts++;
+        if (attempts === 1) return new Response(null, { status: 429 });
+        return new Response(null, {
+          status: 302,
+          headers: { location: redirected },
+        });
+      }
+      return veto();
+    });
+
+    const result = await fetchUrjcGuide(transport.src, transport.options);
+
+    expect(requests(transport)).toEqual([
+      [directoryUrl, "GET"],
+      [directoryUrl, "GET"],
+      [redirected, "GET"],
+    ]);
+    expect(result).toMatchObject({
+      outcome: "reserved",
+      attempts: 2,
+      fileKey: null,
+    });
+    expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        targetUrl: `${baseUrl}/veto`,
+        attemptNumber: 2,
+        errorCode: "TDM_RESERVED",
+      }),
+    );
+    expect(transport.captures).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sourceUrl: canonicalUrl, fileKey: null }),
+    );
+    expect(transport.put).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  "https://foreign.example.test/guides/",
+  "https://guides.example.test/guides-other/",
+  "https://guides.example.test/guides/%2f..%2fother/",
+])(
+  "blocks a bootstrap redirect outside FU-01 scope to %s",
+  async (location) => {
+    const transport = setup(canonicalUrl, (url) =>
+      url === directoryUrl
+        ? new Response(null, { status: 302, headers: { location } })
+        : new Response(guidePdf, {
+            headers: { "set-cookie": "JSESSIONID=FOREIGN" },
+          }),
+    );
+    const result = await fetchUrjcGuide(transport.src, transport.options);
+
+    expect(requests(transport)).toEqual([[directoryUrl, "GET"]]);
+    expect(result).toMatchObject({ outcome: "failed", attempts: 1 });
+    expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ errorCode: "OUT_OF_SCOPE" }),
+    );
+    expect(transport.put).not.toHaveBeenCalled();
+  },
+);
+
+it("does not follow a cross-origin 307 carrying the learned URJC session", async () => {
+  const transport = setup(canonicalUrl, (url) =>
+    url === directoryUrl
+      ? new Response(null, {
+          headers: { "set-cookie": "JSESSIONID=SYNTHETIC" },
+        })
+      : new Response(null, {
+          status: 307,
+          headers: {
+            location: "https://foreign.example.test/guides/pdf?token=SECRET",
+          },
+        }),
+  );
+  const result = await fetchUrjcGuide(transport.src, transport.options);
+
+  expect(requests(transport)).toEqual([
+    [directoryUrl, "GET"],
+    [endpointUrl, "POST"],
+  ]);
+  expect(
+    new Headers(transport.fetchFn.mock.calls.at(-1)?.[1]?.headers).get(
+      "cookie",
+    ),
+  ).toBe("JSESSIONID=SYNTHETIC");
+  expect(result).toMatchObject({ outcome: "failed", attempts: 1 });
+  expect(transport.attempts).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      errorCode: "OUT_OF_SCOPE",
+      targetUrl: "https://foreign.example.test/guides/pdf",
+    }),
+  );
+});
+
+it("keeps plan discovery bootstrap within the FU-01 portal", async () => {
+  const transport = setup(
+    canonicalUrl,
+    () =>
+      new Response(null, {
+        status: 302,
+        headers: {
+          location: "https://foreign.example.test/guides/",
+          "set-cookie": "JSESSIONID=SYNTHETIC",
+        },
+      }),
+  );
+  const result = await discoverUrjcGuides({
+    ...transport.options,
+    baseUrl,
+    academicYear: "2026-27",
+    planCode: "9900",
+  });
+  expect(requests(transport)).toEqual([[directoryUrl, "GET"]]);
+  expect(result).toMatchObject({
+    outcome: "failed",
+    errorCode: "OUT_OF_SCOPE",
+  });
+});
+
+it("keeps bootstrap within the registered source scope when the guide URL is overridden", async () => {
+  const transport = setup(canonicalUrl, () => new Response(null));
+  const result = await fetchUrjcGuide(transport.src, {
+    ...transport.options,
+    targetUrl: canonicalUrl.replace(
+      "guides.example.test",
+      "foreign.example.test",
+    ),
+  });
+  expect(transport.fetchFn).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ outcome: "failed", attempts: 0 });
+  expect(transport.attempts).toHaveBeenCalledWith(
+    expect.objectContaining({ errorCode: "OUT_OF_SCOPE" }),
+  );
+});
+
+it("returns the captured key, file hash and normalizer version for unchanged text", async () => {
+  const signed = (stamp: string) =>
+    Buffer.from(
+      buildSyntheticPdf({
+        pages: [
+          [
+            "IV.-Contents",
+            "Synthetic academic text.",
+            `Fecha firma: 01-12-2026 10:00:${stamp} | Hash: deadbeef000000${stamp}`,
+          ],
+        ],
+      }),
+    );
+  let bytes = signed("01");
+  const firstKey = fileKeyOf(bytes, "captures");
+  const transport = setup(canonicalUrl, () => new Response(bytes));
+  const options = {
+    ...transport.options,
+    sessionCookie: "JSESSIONID=SYNTHETIC",
+  };
+  const first = await fetchUrjcGuide(transport.src, options);
+  const storedVersion = "urjc-guias-pdf-norm@1.3.0";
+  vi.mocked(getLatestContentCapture).mockResolvedValue({
+    id: first.captureId,
+    fileKey: first.fileKey,
+    fileSha256: first.fileSha256,
+    normalizedTextSha256: first.normalizedTextSha256,
+    normalizerVersion: storedVersion,
+  } as CaptureRecord);
+  bytes = signed("02");
+  expect(fileKeyOf(bytes, "captures")).not.toBe(firstKey);
+
+  const second = await fetchUrjcGuide(transport.src, options);
+  expect(first).toMatchObject({ outcome: "downloaded", fileKey: firstKey });
+  expect(second).toMatchObject({
+    outcome: "unchanged",
+    captureId: first.captureId,
+    fileKey: firstKey,
+    fileSha256: first.fileSha256,
+    normalizedTextSha256: first.normalizedTextSha256,
+    normalizerVersion: storedVersion,
+  });
+  expect(transport.put).toHaveBeenCalledOnce();
+});
+
+it("retains redirect behavior for polite requests without a connector HTTP policy", async () => {
+  const foreign = "https://foreign.example.test/other";
+  const transport = setup(canonicalUrl, (url) =>
+    url === directoryUrl
+      ? new Response(null, {
+          status: 302,
+          headers: { location: foreign, "tdm-reservation": "1" },
+        })
+      : new Response("synthetic response"),
+  );
+  const result = await politeHttpRequest({
+    ...transport.options,
+    url: directoryUrl,
+    headers: { cookie: "SYNTHETIC=1" },
+  });
+  expect(result).toMatchObject({ outcome: "ok", finalUrl: foreign });
+  expect(
+    new Headers(transport.fetchFn.mock.calls.at(-1)?.[1]?.headers).has(
+      "cookie",
+    ),
+  ).toBe(false);
 });

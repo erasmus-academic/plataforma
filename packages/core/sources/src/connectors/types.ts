@@ -30,6 +30,7 @@ export type ConnectorFetchOptions = Omit<
   | "sourceId"
   | "normalizer"
   | "requireGuidePdf"
+  | "requestPolicy"
   | "method"
   | "requestUrl"
   | "requestBody"

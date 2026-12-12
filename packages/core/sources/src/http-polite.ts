@@ -15,12 +15,40 @@ import {
   assertSafeFetchTarget,
   BlockedFetchHostError,
   type DnsLookupFn,
+  isHostBlocked,
   UnsafeFetchTargetError,
   type UrlSafetyOptions,
 } from "./url-safety.ts";
 
 export type FetchLike = typeof fetch;
 export type SleepFn = (ms: number) => Promise<void>;
+
+export type HttpRequestPolicy = {
+  allowsTarget: (url: URL) => boolean;
+  attemptUrl: (url: URL) => string;
+  prioritizeTdmHeader: boolean;
+};
+
+export class HttpTargetOutOfScopeError extends Error {
+  override name = "HttpTargetOutOfScopeError";
+}
+
+export async function assertPoliteHttpTarget(
+  url: URL,
+  options: UrlSafetyOptions & {
+    lookupAddresses?: DnsLookupFn;
+    requestPolicy?: HttpRequestPolicy;
+  },
+): Promise<void> {
+  if (
+    options.requestPolicy &&
+    !options.requestPolicy.allowsTarget(url) &&
+    !isHostBlocked(url.hostname, options.blockedHosts)
+  ) {
+    throw new HttpTargetOutOfScopeError();
+  }
+  await assertSafeFetchTarget(url, options);
+}
 
 export const DEFAULT_MAX_REDIRECTS = 5;
 export const DEFAULT_ROBOTS_TIMEOUT_MS = 15_000;
@@ -175,6 +203,12 @@ export function buildSafeRequestHeaders(options: {
   return headers;
 }
 
+type RobotsTdmVeto = {
+  status: "reserved";
+  httpStatus: number;
+  url: URL;
+};
+
 export async function resolveRobots(input: {
   origin: string;
   minIntervalMs: number;
@@ -183,12 +217,13 @@ export async function resolveRobots(input: {
   robotsCache: RobotsCache;
   rateLimiter: HostRateLimiter;
   maxRedirects: number;
+  requestPolicy?: HttpRequestPolicy;
   timeoutMs: number;
   allowPrivateAddresses: boolean;
   blockedHosts?: readonly string[];
   lookupAddresses?: DnsLookupFn;
   now: () => number;
-}): Promise<CachedRobotsEntry> {
+}): Promise<CachedRobotsEntry | RobotsTdmVeto> {
   const cached = input.robotsCache.get(input.origin);
   if (cached) return cached;
 
@@ -203,6 +238,14 @@ export async function resolveRobots(input: {
   let currentUrl = new URL(`${input.origin}/robots.txt`);
 
   for (let hop = 0; hop <= input.maxRedirects; hop++) {
+    if (
+      input.requestPolicy &&
+      (currentUrl.origin !== input.origin ||
+        (currentUrl.pathname !== "/robots.txt" &&
+          !input.requestPolicy.allowsTarget(currentUrl)))
+    ) {
+      return errorEntry();
+    }
     try {
       await assertSafeFetchTarget(currentUrl, {
         allowPrivateAddresses: input.allowPrivateAddresses,
@@ -229,6 +272,18 @@ export async function resolveRobots(input: {
       );
     } catch {
       return errorEntry();
+    }
+
+    if (
+      input.requestPolicy?.prioritizeTdmHeader &&
+      hasTdmReservationHeader(response.headers)
+    ) {
+      await cancelBodyQuietly(response);
+      return {
+        status: "reserved",
+        httpStatus: response.status,
+        url: currentUrl,
+      };
     }
 
     if (REDIRECT_STATUSES.has(response.status)) {
@@ -316,6 +371,7 @@ export async function resolveRobots(input: {
 
 export type EvaluatedRobotsCheck =
   | { kind: "error"; entry: CachedRobotsEntry }
+  | { kind: "reserved"; httpStatus: number; url: URL }
   | {
       kind: "evaluated";
       entry: CachedRobotsEntry;
@@ -333,6 +389,7 @@ export async function evaluateRobotsForUrl(input: {
   robotsCache: RobotsCache;
   rateLimiter: HostRateLimiter;
   maxRedirects: number;
+  requestPolicy?: HttpRequestPolicy;
   timeoutMs: number;
   allowPrivateAddresses: boolean;
   blockedHosts?: readonly string[];
@@ -347,6 +404,7 @@ export async function evaluateRobotsForUrl(input: {
     robotsCache: input.robotsCache,
     rateLimiter: input.rateLimiter,
     maxRedirects: input.maxRedirects,
+    requestPolicy: input.requestPolicy,
     timeoutMs: input.timeoutMs,
     allowPrivateAddresses: input.allowPrivateAddresses,
     blockedHosts: input.blockedHosts,
@@ -356,6 +414,9 @@ export async function evaluateRobotsForUrl(input: {
 
   if (entry.status === "error") {
     return { kind: "error", entry };
+  }
+  if (entry.status === "reserved") {
+    return { kind: "reserved", httpStatus: entry.httpStatus, url: entry.url };
   }
 
   const pathAndQuery = `${input.url.pathname}${input.url.search}`;
@@ -405,6 +466,7 @@ export type PoliteHttpRequestInput = PoliteHttpOptions & {
   method?: "GET" | "POST";
   body?: string;
   headers?: Record<string, string>;
+  requestPolicy?: HttpRequestPolicy;
 };
 
 export type PoliteHttpResult =
@@ -426,11 +488,14 @@ export type PoliteHttpResult =
       outcome: "reserved";
       httpStatus: number | null;
       errorCode: "TDM_RESERVED";
+      finalUrl?: string;
+      attempts?: number;
     }
   | {
       outcome: "failed";
       httpStatus: number | null;
       errorCode: string;
+      attempts?: number;
     };
 
 /**
@@ -469,14 +534,16 @@ export async function politeHttpRequest(
   const now = input.now ?? (() => Date.now());
   const sleep = input.sleep ?? defaultSleep;
   const method = input.method ?? "GET";
+  const requestPolicy = input.requestPolicy;
 
   const parsedUrl = assertHttpUrl(input.url, { allowPrivateAddresses });
 
   try {
-    await assertSafeFetchTarget(parsedUrl, {
+    await assertPoliteHttpTarget(parsedUrl, {
       allowPrivateAddresses,
       blockedHosts,
       lookupAddresses: input.lookupAddresses,
+      requestPolicy,
     });
   } catch (err) {
     return {
@@ -485,9 +552,11 @@ export async function politeHttpRequest(
       errorCode:
         err instanceof BlockedFetchHostError
           ? "BLOCKED_HOST"
-          : err instanceof UnsafeFetchTargetError
-            ? "UNSAFE_TARGET"
-            : "INVALID_TARGET",
+          : err instanceof HttpTargetOutOfScopeError
+            ? "OUT_OF_SCOPE"
+            : err instanceof UnsafeFetchTargetError
+              ? "UNSAFE_TARGET"
+              : "INVALID_TARGET",
     };
   }
 
@@ -505,6 +574,7 @@ export async function politeHttpRequest(
     robotsCache,
     rateLimiter,
     maxRedirects,
+    requestPolicy,
     timeoutMs: robotsTimeoutMs,
     allowPrivateAddresses,
     blockedHosts,
@@ -512,6 +582,14 @@ export async function politeHttpRequest(
     now,
   });
 
+  if (initialRobots.kind === "reserved") {
+    return reservedResponse(
+      initialRobots.httpStatus,
+      initialRobots.url,
+      1,
+      requestPolicy,
+    );
+  }
   if (initialRobots.kind === "error") {
     return {
       outcome: "failed",
@@ -544,10 +622,11 @@ export async function politeHttpRequest(
     for (let hop = 0; hop <= maxRedirects; hop++) {
       if (hop > 0) {
         try {
-          await assertSafeFetchTarget(currentUrl, {
+          await assertPoliteHttpTarget(currentUrl, {
             allowPrivateAddresses,
             blockedHosts,
             lookupAddresses: input.lookupAddresses,
+            requestPolicy,
           });
         } catch (err) {
           abortResult = {
@@ -556,7 +635,10 @@ export async function politeHttpRequest(
             errorCode:
               err instanceof BlockedFetchHostError
                 ? "BLOCKED_HOST"
-                : "UNSAFE_REDIRECT",
+                : err instanceof HttpTargetOutOfScopeError
+                  ? "OUT_OF_SCOPE"
+                  : "UNSAFE_REDIRECT",
+            ...(requestPolicy && { attempts: attempt }),
           };
           break;
         }
@@ -570,6 +652,7 @@ export async function politeHttpRequest(
           robotsCache,
           rateLimiter,
           maxRedirects,
+          requestPolicy,
           timeoutMs: robotsTimeoutMs,
           allowPrivateAddresses,
           blockedHosts,
@@ -577,6 +660,14 @@ export async function politeHttpRequest(
           now,
         });
 
+        if (hopRobots.kind === "reserved") {
+          return reservedResponse(
+            hopRobots.httpStatus,
+            hopRobots.url,
+            attempt,
+            requestPolicy,
+          );
+        }
         if (hopRobots.kind === "error") {
           abortResult = {
             outcome: "failed",
@@ -625,6 +716,19 @@ export async function politeHttpRequest(
       } catch {
         networkFailed = true;
         break;
+      }
+
+      if (
+        requestPolicy?.prioritizeTdmHeader &&
+        hasTdmReservationHeader(hopResponse.headers)
+      ) {
+        await cancelBodyQuietly(hopResponse);
+        return reservedResponse(
+          hopResponse.status,
+          currentUrl,
+          attempt,
+          requestPolicy,
+        );
       }
 
       if (REDIRECT_STATUSES.has(hopResponse.status)) {
@@ -716,11 +820,12 @@ export async function politeHttpRequest(
 
     if (hasTdmReservationHeader(response.headers)) {
       await cancelBodyQuietly(response);
-      return {
-        outcome: "reserved",
-        httpStatus: response.status,
-        errorCode: "TDM_RESERVED",
-      };
+      return reservedResponse(
+        response.status,
+        currentUrl,
+        attempt,
+        requestPolicy,
+      );
     }
 
     let bytes: Uint8Array;
@@ -742,11 +847,12 @@ export async function politeHttpRequest(
       isHtmlContentType(contentType) &&
       hasTdmReservationMeta(new TextDecoder().decode(bytes))
     ) {
-      return {
-        outcome: "reserved",
-        httpStatus: response.status,
-        errorCode: "TDM_RESERVED",
-      };
+      return reservedResponse(
+        response.status,
+        currentUrl,
+        attempt,
+        requestPolicy,
+      );
     }
 
     return {
@@ -764,5 +870,19 @@ export async function politeHttpRequest(
     outcome: "failed",
     httpStatus: null,
     errorCode: "NETWORK_ERROR",
+  };
+}
+
+function reservedResponse(
+  httpStatus: number,
+  url: URL,
+  attempts: number,
+  requestPolicy?: HttpRequestPolicy,
+): PoliteHttpResult {
+  return {
+    outcome: "reserved",
+    httpStatus,
+    errorCode: "TDM_RESERVED",
+    ...(requestPolicy && { finalUrl: url.href, attempts }),
   };
 }
