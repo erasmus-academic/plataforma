@@ -404,6 +404,37 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
     ).toBe("enqueue_fetch");
   });
 
+  it("retries transport failures but requires explicit refresh for invalid PDF responses", () => {
+    const inspection = makeUrjcInspection({
+      attemptCount: 1,
+      lastAttempt: {
+        id: "33333333-3333-4333-8333-333333333333",
+        attemptedAt: "2026-12-10T10:00:00.000Z",
+        outcome: "failed",
+        httpStatus: 200,
+        attemptNumber: 1,
+        errorCode: "INVALID_GUIDE_PDF",
+        durationMs: 120,
+        captureId: null,
+        host: "servicios.urjc.es",
+      },
+    });
+    const retry = { retryFailed: true, retryUnavailable: true, refresh: false };
+    expect(planUrjcGuideAction(inspection, retry)).toEqual({
+      action: "already_attempted",
+      retryEligible: false,
+    });
+    expect(
+      planUrjcGuideAction(inspection, { ...retry, refresh: true }).action,
+    ).toBe("enqueue_fetch");
+    if (!inspection.lastAttempt) throw new Error("expected attempted guide");
+    inspection.lastAttempt.errorCode = "BODY_READ_ERROR";
+    expect(planUrjcGuideAction(inspection, retry)).toEqual({
+      action: "enqueue_fetch",
+      retryEligible: true,
+    });
+  });
+
   it("validates URJC entries in SOURCE_SYNC_TARGETS and protects the 1800 s worker budget", () => {
     const parsedDefault = parseSourceSyncTargets(
       JSON.stringify([

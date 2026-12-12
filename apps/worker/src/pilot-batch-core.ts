@@ -617,6 +617,16 @@ export function computeHostCooldownRemainingMs(
   return Math.max(0, latestMs + effectiveMinSeconds * 1000 - nowMs);
 }
 
+function isRetryableFetchFailure(
+  attempt: GuideInspection["lastAttempt"],
+): boolean {
+  // An HTTP 200 without a guide needs investigation or an explicit refresh.
+  return (
+    (attempt?.outcome === "failed" || attempt?.outcome === "retryable_error") &&
+    attempt.errorCode !== "INVALID_GUIDE_PDF"
+  );
+}
+
 export function planGuideActionForSpec(
   state: GuideInspection,
   options: {
@@ -667,8 +677,7 @@ export function planGuideActionForSpec(
     if (lastOutcome === "reserved" || lastOutcome === "robots_disallowed") {
       return { action: "blocked_by_policy", retryEligible: false };
     }
-    const retryableFailure =
-      lastOutcome === "failed" || lastOutcome === "retryable_error";
+    const retryableFailure = isRetryableFetchFailure(state.lastAttempt);
     const isUnavailable = lastOutcome === "unavailable";
     const retryEligible = retryableFailure || isUnavailable;
     if (options.refresh) {
@@ -1760,8 +1769,7 @@ export async function runBatchDrainWithRecovery(input: {
       (g) =>
         g.batchStatus === "absent" &&
         g.policy.ok &&
-        (g.lastAttempt?.outcome === "failed" ||
-          g.lastAttempt?.outcome === "retryable_error"),
+        isRetryableFetchFailure(g.lastAttempt),
     );
     const missingExtractionGuides = midVerify.guides.filter(
       (g) =>
