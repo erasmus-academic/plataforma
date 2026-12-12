@@ -147,6 +147,7 @@ async function analyze(
   input: TestInput,
   output: LlmAnalysisOutput,
   cached = false,
+  onCache?: (response: unknown) => void,
 ) {
   const adapter = new FakeAiAdapter({ onGenerateStructured: () => output });
   type Store = NonNullable<CreateAiPortOptions["store"]>;
@@ -163,7 +164,9 @@ async function analyze(
       async findCache() {
         return cached ? { responseJson: output } : null;
       },
-      async saveCache() {},
+      async saveCache(_key, response) {
+        onCache?.(response);
+      },
       insertRun,
       async getMonthlySpentMicroEur() {
         return 0;
@@ -243,6 +246,10 @@ describe("academic evidence in a block", () => {
         },
       ]);
       expect(result.blocks[0]?.status).toBe("sin_evaluar");
+      expect(result.blocks[0]?.claims).toEqual([]);
+      expect(result.discardedClaims).toMatchObject([
+        { fragmentId: evidence.id, reason: "non_thematic_fragment" },
+      ]);
     },
   );
 
@@ -303,6 +310,65 @@ function doubt(code: string, message: string, sourceUrl: string) {
 }
 
 describe("doubt source scope", () => {
+  it("uses only surviving editions before saving the response and after a cache hit", async () => {
+    const first = edition(1, "origin", circuits);
+    const second = edition(2, "origin", ceramics);
+    const used = edition(3, "destination", networks);
+    const kept = edition(4, "destination", glazes);
+    const invalid = edition(5, "origin", glazes);
+    const input = {
+      originEditions: [first, second],
+      destinationEditions: [used, kept],
+      fragments: contentFragments([first, second, used, kept]),
+    };
+    const retainedFragment = input.fragments.at(-1);
+    if (!retainedFragment) throw new Error("Missing fragment");
+    retainedFragment.sourceUrl = "https://guides.example.test/part";
+    const doubts = [
+      doubt("used", "Comprobar el origen.", first.sourceUrl),
+      doubt("foreign", "Comprobar la otra guía.", used.sourceUrl),
+      doubt("retained", "Comprobar la referencia.", retainedFragment.sourceUrl),
+    ];
+    const repeated = proposal([first, second], [used, kept], []);
+    repeated.destinationCourseEditionIds[0] = used.editionId.toUpperCase();
+    const output = {
+      blocks: [
+        proposal([first], [used], []),
+        { ...proposal([invalid], [kept], []), doubts },
+        { ...repeated, doubts },
+      ],
+      doubts,
+    };
+    const save = vi.fn();
+    const fresh = await analyze(input, output, false, save);
+    const expected = [
+      { code: "used", sourceUrl: null },
+      { code: "foreign", sourceUrl: null },
+      { code: "retained", sourceUrl: retainedFragment.sourceUrl },
+    ];
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({
+      blocks: [
+        {},
+        { doubts: expected.map((d) => ({ ...d, sourceUrl: null })) },
+        { doubts: expected },
+      ],
+      doubts,
+    });
+    const cached = await analyze(input, output, true, save);
+    expect(save).toHaveBeenCalledTimes(1);
+    for (const result of [fresh, cached]) {
+      expect(result.blocks).toMatchObject([
+        { originCourseEditionIds: [first.editionId] },
+        {
+          originCourseEditionIds: [second.editionId],
+          destinationCourseEditionIds: [kept.editionId],
+          doubts: expected,
+        },
+      ]);
+    }
+  });
+
   it.each([
     { label: "fresh response", cached: false },
     { label: "cached response", cached: true },
