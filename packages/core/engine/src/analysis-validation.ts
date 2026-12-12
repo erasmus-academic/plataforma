@@ -1,5 +1,6 @@
 import { scanForPii } from "@ea/ai-port";
 import { z } from "zod";
+import { isThematicWording } from "./analysis-rule-wording.ts";
 import {
   analysisBlockStatuses,
   DEFAULT_ANALYSIS_TOP_K,
@@ -220,6 +221,27 @@ const llmDoubtSourceUrlSchema = z
   .trim()
   .refine(isSafeAnalysisSourceUrl, outputPrivacyError);
 
+function privateDataFreeText(limit: number) {
+  return z
+    .string()
+    .trim()
+    .min(1)
+    .max(limit)
+    .refine(hasNoOutputPii, { message: outputPrivacyError, abort: true });
+}
+
+function modelText(limit: number) {
+  return privateDataFreeText(limit).refine(
+    (value) => inspectPercentDecoded(value, isThematicWording),
+    {
+      message: "Only the rule evaluator can make administrative claims",
+      abort: true,
+    },
+  );
+}
+
+const modelProse = modelText(1000);
+
 /**
  * Closed Zod schema for structured LLM analysis responses via `@ea/ai-port`.
  * Every claim MUST supply a UUID `fragmentId`, a verbatim `quotedText`, and a
@@ -233,29 +255,14 @@ export const llmAnalysisClaimSchema = z
       .min(1)
       .max(2000)
       .refine(hasNoOutputPii, outputPrivacyError),
-    rationale: z
-      .string()
-      .trim()
-      .min(1)
-      .max(1000)
-      .refine(hasNoOutputPii, outputPrivacyError),
+    rationale: modelProse,
   })
   .strict();
 
 export const llmAnalysisDoubtSchema = z
   .object({
-    code: z
-      .string()
-      .trim()
-      .min(1)
-      .max(80)
-      .refine(hasNoOutputPii, outputPrivacyError),
-    message: z
-      .string()
-      .trim()
-      .min(1)
-      .max(1000)
-      .refine(hasNoOutputPii, outputPrivacyError),
+    code: modelText(80).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/),
+    message: modelProse,
     sourceUrl: llmDoubtSourceUrlSchema.nullable().optional(),
   })
   .strict();
@@ -278,3 +285,39 @@ export const llmAnalysisOutputSchema = z
   .strict();
 
 export type LlmAnalysisOutput = z.infer<typeof llmAnalysisOutputSchema>;
+
+// Inside the port we have the actual block members and can check redundant
+// credit totals. Validate privacy before any transformation and require the
+// full prose contract afterwards, including for previously cached replies.
+const draftClaim = llmAnalysisClaimSchema.extend({
+  rationale: privateDataFreeText(1000),
+});
+const draftBlock = llmAnalysisBlockSchema.extend({
+  claims: z.array(draftClaim).max(30).default([]),
+});
+export function analysisResponseSchema(
+  prepare: (candidate: LlmAnalysisOutput) => LlmAnalysisOutput | null,
+) {
+  return llmAnalysisOutputSchema
+    .extend({
+      blocks: z.array(draftBlock).max(50),
+    })
+    .transform((candidate, context) => {
+      const prepared = prepare(candidate);
+      if (prepared) return prepared;
+      context.addIssue({
+        code: "custom",
+        message: "Block credits cannot be represented exactly",
+      });
+      return z.NEVER;
+    })
+    .refine(
+      (output) =>
+        output.blocks.every(({ claims }) =>
+          claims.every(
+            ({ rationale }) => modelProse.safeParse(rationale).success,
+          ),
+        ),
+      "Invalid model rationale",
+    );
+}
