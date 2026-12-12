@@ -4,7 +4,7 @@ export { listReviewCoverage } from "./coverage.ts";
 export {
   type CreateCourseDraftInput,
   createCourseDraft,
-  lockAndFindEditionReplacement,
+  lockAndFindEditionReplacements,
   type PublishCourseEditionHooks,
   type PublishCourseEditionResult,
   publishCourseEdition,

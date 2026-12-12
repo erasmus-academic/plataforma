@@ -1299,12 +1299,13 @@ async function seedSingleAnalysisPair() {
     contents: "Graph traversal and greedy algorithms.",
     outcomes: "Compare graph search methods.",
   };
-  const origin = await seedPublishedCourse({
+  const originFields = {
     ...courseFields,
     institutionId: originInstitutionId,
     code: `ORG-${suffix}`,
     languageLabel: "Español",
-  });
+  };
+  const origin = await seedPublishedCourse(originFields);
   const destinationFields = {
     ...courseFields,
     institutionId: destinationInstitutionId,
@@ -1319,6 +1320,7 @@ async function seedSingleAnalysisPair() {
   return {
     suffix,
     origin,
+    originFields,
     destination,
     destinationFields,
     input: { destinationInstitutionId, academicYear, asOf },
@@ -1550,8 +1552,15 @@ it("uses the current declared language in request and worker memory reuse", asyn
 });
 
 it("keeps an in-flight analysis for review when its edition is superseded", async () => {
-  const { suffix, origin, destination, destinationFields, input, profile } =
-    await seedSingleAnalysisPair();
+  const {
+    suffix,
+    origin,
+    originFields,
+    destination,
+    destinationFields,
+    input,
+    profile,
+  } = await seedSingleAnalysisPair();
   const { academicYear, asOf } = input;
   const now = new Date(`${asOf}T12:00:00Z`);
   const student = makeActor(`synthetic-supersession-${suffix}`, [
@@ -1563,6 +1572,10 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
   const successor = await seedCourseDraft({
     ...destinationFields,
     credits: "7 ECTS",
+  });
+  const otherSuccessor = await seedCourseDraft({
+    ...originFields,
+    credits: "8 ECTS",
   });
   const controlPrompt = "edition-supersession-control";
   const overlapPrompt = "edition-supersession-overlap";
@@ -1629,6 +1642,15 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
     previousVersionId: destination.editionId,
     newVersionId: successor.draftId,
   };
+  const originChange = {
+    kind: "course_edition_superseded",
+    previousVersionId: origin.editionId,
+    newVersionId: otherSuccessor.draftId,
+  };
+  const both = expect.arrayContaining([
+    expect.objectContaining(change),
+    expect.objectContaining(originChange),
+  ]);
 
   try {
     const payload = await Promise.race([
@@ -1648,8 +1670,8 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
     ]);
     expect((await saveStudentContext(peer, profile, {}, now)).ok).toBe(true);
     // Let publication also win after a memory hit but just before the clone.
-    const check = catalog.lockAndFindEditionReplacement;
-    using checks = vi.spyOn(catalog, "lockAndFindEditionReplacement");
+    const check = catalog.lockAndFindEditionReplacements;
+    using checks = vi.spyOn(catalog, "lockAndFindEditionReplacements");
     checks.mockImplementationOnce(async (...args) => {
       const published = await getDb().transaction(async (tx) => {
         await tx.execute("set local lock_timeout = '5s'");
@@ -1680,10 +1702,27 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
       reused: false,
       analysis: { status: "queued", blocks: [], userId: peer.userId },
     });
+    const firstMark = (await memory.getAnalysisMemory(controlId))
+      ?.markedForReviewAt;
+    expect(firstMark).toBeInstanceOf(Date);
+    const second = await publishCourseEdition(
+      otherSuccessor.draftId,
+      teamActorId,
+      getDb(),
+      {
+        onEditionSuperseded: async (event, tx) => {
+          await memory.markCourseEditionSuperseded(event, tx);
+        },
+      },
+    );
+    expect(second.changed).toBe(true);
     const control = await getDestinationAnalysis(student, controlId, now);
-    expect(control).toMatchObject({
+    expect(
+      (await memory.getAnalysisMemory(controlId))?.markedForReviewAt,
+    ).toEqual(firstMark);
+    expect.soft(control).toMatchObject({
       ok: true,
-      analysis: { status: "needs_review", changes: [change] },
+      analysis: { status: "needs_review", changes: both },
     });
   } finally {
     release.resolve();
@@ -1705,13 +1744,13 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
     needsReviewReason: change.kind,
   });
   expect.soft(result.analysis.status).toBe("needs_review");
-  expect.soft(result.analysis.changes).toMatchObject([change]);
+  expect.soft(result.analysis.changes).toEqual(both);
   expect((await running).analysis.status).toBe("needs_review");
   expect(await runDestinationAnalysis(overlapId, workerOptions)).toMatchObject({
     alreadyCompleted: true,
     analysis: { status: "needs_review" },
   });
-  expect(await memory.listInvalidationEvents(overlapId)).toHaveLength(1);
+  expect(await memory.listInvalidationEvents(overlapId)).toHaveLength(2);
 });
 
 it("fences the last dependency write and rolls back an unregistered result", async () => {

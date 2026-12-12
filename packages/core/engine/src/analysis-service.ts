@@ -7,7 +7,7 @@ import {
 import { recordAuditEvent } from "@ea/audit";
 import {
   listCurrentAnalysisEditions,
-  lockAndFindEditionReplacement,
+  lockAndFindEditionReplacements,
 } from "@ea/catalog";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
@@ -288,7 +288,7 @@ function lockAndCheckAnalysisEditions(
   academic: Awaited<ReturnType<typeof resolveAnalysisAcademicInputs>>,
   tx: DbTransaction,
 ) {
-  return lockAndFindEditionReplacement(
+  return lockAndFindEditionReplacements(
     [...academic.originEditions, ...academic.destinationEditions].map(
       (ed) => ed.editionId,
     ),
@@ -619,7 +619,7 @@ export async function requestDestinationAnalysis(
         // Never create another student's copy from a result invalidated
         // between the initial memory lookup and the start of this write.
         if (
-          (await lockAndCheckAnalysisEditions(academic, tx)) ||
+          (await lockAndCheckAnalysisEditions(academic, tx)).length ||
           (await getAnalysisMemory(existingDetail.id, tx))?.reviewStatus !==
             "current"
         )
@@ -1028,7 +1028,7 @@ export async function runDestinationAnalysis(
       throw new Error("engine.analysis completion update returned no row");
     }
 
-    const replacement = await lockAndCheckAnalysisEditions(academic, tx);
+    const replacements = await lockAndCheckAnalysisEditions(academic, tx);
     const existingMemory = await getAnalysisMemory(normalizedId, tx);
     if (!existingMemory) {
       const registered = await registerAnalysisMemory(
@@ -1058,7 +1058,9 @@ export async function runDestinationAnalysis(
     }
     // Keep the result and citations against the editions actually evaluated.
     // Publication may have committed before these dependencies were visible.
-    if (replacement) await markCourseEditionSuperseded(replacement, tx);
+    for (const replacement of replacements) {
+      await markCourseEditionSuperseded(replacement, tx, normalizedId);
+    }
 
     const totalClaims = outcomeBlocks.reduce(
       (sum, b) => sum + b.claims.length,

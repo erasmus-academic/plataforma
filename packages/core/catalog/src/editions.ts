@@ -180,13 +180,13 @@ function editionLockHash(
  * Fence the final analysis write against publication, never the computation.
  * The shared locks use the same keys as publishCourseEdition. Read successors
  * in a separate statement so READ COMMITTED sees a publisher we waited for.
- * A single direct replacement suffices to mark the whole result for review.
+ * Every replaced dependency identifies a block that may need review.
  */
-export async function lockAndFindEditionReplacement(
+export async function lockAndFindEditionReplacements(
   editionIds: readonly string[],
   tx: DbTransaction,
 ) {
-  if (!editionIds.length) return null;
+  if (!editionIds.length) return [];
   const ids = [...new Set(editionIds)];
   await tx
     .select({
@@ -201,7 +201,7 @@ export async function lockAndFindEditionReplacement(
     )
     .orderBy(asc(courseEdition.courseId), asc(courseEdition.academicYear));
 
-  const [replacement] = await tx
+  const replacements = await tx
     .select({
       previousEditionId: courseEdition.supersedesEditionId,
       newEditionId: courseEdition.id,
@@ -213,14 +213,10 @@ export async function lockAndFindEditionReplacement(
         eq(courseEdition.status, "published"),
       ),
     )
-    .orderBy(asc(courseEdition.publishedAt), asc(courseEdition.id))
-    .limit(1);
-  return replacement?.previousEditionId
-    ? {
-        previousEditionId: replacement.previousEditionId,
-        newEditionId: replacement.newEditionId,
-      }
-    : null;
+    .orderBy(asc(courseEdition.supersedesEditionId));
+  return replacements.flatMap(({ previousEditionId, newEditionId }) =>
+    previousEditionId ? [{ previousEditionId, newEditionId }] : [],
+  );
 }
 
 /** Callers authorize publication at their entry point and supply the audit actor. */
