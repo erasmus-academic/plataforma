@@ -15,7 +15,7 @@ export const AGH_CONNECTOR_ID = "agh-sylabus-html" as const;
 export const AGH_MIN_INTERVAL_SECONDS = 5;
 export const AGH_DEFAULT_BASE_URL = "https://sylabusy.agh.edu.pl";
 export const AGH_LEGAL_NOTICE_URL = "https://sylabusy.agh.edu.pl/en";
-const AGH_PROFILE_VERSION = "1.2.0";
+const AGH_PROFILE_VERSION = "1.3.0";
 export const AGH_NORMALIZER_VERSION = `agh-sylabus-html-norm@${AGH_PROFILE_VERSION}`;
 
 export const LODZ_CONNECTOR_ID = "lodz-sylabus-html" as const;
@@ -35,6 +35,7 @@ export type SylabusPlProfileOptions = {
   version?: string;
   headingSelectors?: string[];
   extraPiiLabels?: RegExp[];
+  extraPiiSectionSelectors?: string[];
   extraPiiSectionHeadingPatterns?: RegExp[];
 };
 
@@ -82,6 +83,7 @@ export function createSylabusPlExtractionProfile(
         "[data-section='instructors']",
         ".course-coordinator",
         ".course-instructors",
+        ...(options.extraPiiSectionSelectors ?? []),
       ],
       sectionHeadingPatterns: [
         /^course\s+coordinator(?:s)?\b/i,
@@ -170,6 +172,8 @@ export const aghExtractionProfile: ConnectorExtractionProfile =
   createSylabusPlExtractionProfile({
     profileId: AGH_CONNECTOR_ID,
     version: AGH_PROFILE_VERSION,
+    // An empty lecturer field must not consume the next academic label.
+    extraPiiSectionSelectors: [".head-teachers"],
     // AGH repeats staff names as authors in this separate publications section.
     extraPiiSectionHeadingPatterns: [/^scientific research and publications$/i],
   });
