@@ -161,6 +161,13 @@ function resolveAcademicYear(
   return deriveAcademicYearFromIsoDate(asOf);
 }
 
+// A successor applies from its start day and cannot revive its predecessor.
+// Check both today's operational validity and an explicit later evaluation.
+function ruleReviewDay(asOf: string, now = new Date()): string {
+  const today = now.toISOString().slice(0, 10);
+  return asOf > today ? asOf : today;
+}
+
 /**
  * Picks one current edition per course: the one of the preferred academic
  * year when there is one, otherwise the most recent (ties broken by id).
@@ -613,7 +620,7 @@ export async function requestDestinationAnalysis(
           (
             await lockAndFindRuleReplacements(
               academic.ruleVersionIds,
-              () => (options.now ?? new Date()).toISOString().slice(0, 10),
+              () => ruleReviewDay(asOf, options.now),
               tx,
             )
           ).length ||
@@ -1040,7 +1047,7 @@ async function finishAnalysisAttempt(
     const replacements = await lockAndCheckAnalysisEditions(academic, tx);
     const ruleReplacements = await lockAndFindRuleReplacements(
       academic.ruleVersionIds,
-      () => (options.now ?? new Date()).toISOString().slice(0, 10),
+      () => ruleReviewDay(asOf, options.now),
       tx,
     );
     if (
