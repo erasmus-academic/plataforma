@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notExists } from "drizzle-orm";
 import { computeAnalysisFingerprint } from "./fingerprint.ts";
 import {
   analysisDependency,
@@ -235,6 +235,33 @@ export async function getAnalysisMemory(
   return record ?? null;
 }
 
+/** Read the review mark and its history from the same statement snapshot. */
+export async function getAnalysisReviewSnapshot(
+  analysisId: string,
+  executor: Db | DbTransaction = getDb(),
+) {
+  const rows = await executor
+    .select({
+      reviewStatus: analysisMemory.reviewStatus,
+      markedForReviewAt: analysisMemory.markedForReviewAt,
+      event: invalidationEvent,
+    })
+    .from(analysisMemory)
+    .leftJoin(
+      invalidationEvent,
+      eq(invalidationEvent.analysisMemoryId, analysisMemory.id),
+    )
+    .where(eq(analysisMemory.analysisId, parseAnalysisId(analysisId)))
+    .orderBy(asc(invalidationEvent.createdAt), asc(invalidationEvent.id));
+  const first = rows[0];
+  if (!first) return null;
+  return {
+    reviewStatus: first.reviewStatus,
+    markedForReviewAt: first.markedForReviewAt,
+    events: rows.flatMap(({ event }) => (event ? [event] : [])),
+  };
+}
+
 /**
  * Lists all immutable version dependencies (course editions and institutional
  * rules) tracked for an analysis, ordered deterministically by kind and id.
@@ -263,6 +290,51 @@ export async function listAnalysisDependencies(
       asc(analysisDependency.dependencyId),
     );
   return rows;
+}
+
+/** Rule dependencies with no recorded replacement, including partial results. */
+export async function listUnreplacedRuleDependencies(
+  analysisIds: readonly string[],
+  executor: Db | DbTransaction = getDb(),
+) {
+  if (!analysisIds.length) return [];
+  return executor
+    .select({
+      analysisId: analysisMemory.analysisId,
+      ruleId: analysisDependency.dependencyId,
+    })
+    .from(analysisDependency)
+    .innerJoin(
+      analysisMemory,
+      eq(analysisDependency.analysisMemoryId, analysisMemory.id),
+    )
+    .where(
+      and(
+        inArray(analysisMemory.analysisId, [
+          ...new Set(analysisIds.map(parseAnalysisId)),
+        ]),
+        eq(analysisDependency.dependencyKind, "rule"),
+        notExists(
+          executor
+            .select({ id: invalidationEvent.id })
+            .from(invalidationEvent)
+            .where(
+              and(
+                eq(
+                  invalidationEvent.analysisMemoryId,
+                  analysisDependency.analysisMemoryId,
+                ),
+                eq(invalidationEvent.triggerKind, "rule_version_published"),
+                eq(
+                  invalidationEvent.previousVersionId,
+                  analysisDependency.dependencyId,
+                ),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(analysisDependency.dependencyId), asc(analysisMemory.id));
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   runDestinationAnalysis,
 } from "@ea/engine";
 import type { ActiveMembership, Actor } from "@ea/identity";
+import * as institutions from "@ea/institutions";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
@@ -1148,7 +1149,8 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(disabledAdapter.callCount).toBe(0);
 
     // 5. Negative authorization checks per actor (UserResource).
-    using eventReads = vi.spyOn(memory, "listInvalidationEvents");
+    using eventReads = vi.spyOn(memory, "getAnalysisReviewSnapshot");
+    using legacyReads = vi.spyOn(memory, "listInvalidationEvents");
     expect(
       await getDestinationAnalysis({ kind: "visitor" }, complete.id),
     ).toEqual({ ok: false, error: "unauthenticated" });
@@ -1194,6 +1196,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       error: "forbidden",
     });
     expect(eventReads).not.toHaveBeenCalled();
+    expect(legacyReads).not.toHaveBeenCalled();
 
     // Tampered contextId or foreign ownerUserId on request/list is denied.
     expect(
@@ -1221,6 +1224,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       complete.id,
       expect.anything(),
     );
+    expect(legacyReads).not.toHaveBeenCalled();
     if (afterInvalidation.ok) {
       expect(afterInvalidation.analysis.status).toBe("needs_review");
     }
@@ -1752,6 +1756,689 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
   });
   expect(await memory.listInvalidationEvents(overlapId)).toHaveLength(2);
 });
+
+it("keeps an in-flight analysis for review when its rule is superseded", async () => {
+  const { suffix, origin, destination, input, profile, destinationFields } =
+    await seedSingleAnalysisPair();
+  const { academicYear, asOf } = input;
+  const now = new Date(`${asOf}T12:00:00Z`);
+  const student = makeActor(`synthetic-rule-supersession-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const saved = await saveStudentContext(student, profile, {}, now);
+  if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
+
+  const ruleV1Quote =
+    "El idioma de docencia debe constar como declarado o acreditado.";
+  const ruleV1Id = await requireSavedId(
+    saveRule(
+      null,
+      {
+        institutionId: profile.institutionId,
+        centreId: null,
+        degreeId: profile.degreeId,
+        studyPlanId: null,
+        type: "language",
+        status: "published",
+        params: { evidence: "declared_or_accredited", match: "any" },
+        validFrom: "2026-01-01",
+        validUntil: null,
+        ...sourceMeta,
+        sourceQuote: ruleV1Quote,
+      },
+      teamActorId,
+    ),
+  );
+
+  const overlapPrompt = "rule-supersession-overlap";
+  const entered = Promise.withResolvers<string>();
+  const release = Promise.withResolvers<void>();
+  const claim = {
+    fragmentId: destination.contentsFragment.id,
+    quotedText: destinationFields.contents,
+    rationale: "Coinciden los contenidos de recorrido de grafos.",
+  };
+  const adapter = new FakeAiAdapter({
+    async onGenerateStructured({ prompt, schemaVersion }) {
+      if (schemaVersion === overlapPrompt) {
+        entered.resolve(prompt.userPayload);
+        await release.promise;
+      }
+      return {
+        blocks: [
+          {
+            originCourseEditionIds: [origin.editionId],
+            destinationCourseEditionIds: [destination.editionId],
+            proposedStatus: "recomendada",
+            claims: [claim],
+          },
+        ],
+      };
+    },
+  });
+  const aiPort = createAiPort({
+    adapter,
+    config: {
+      aiEnabled: true,
+      monthlyBudgetMicroEur: 1_000_000,
+      budgetWarningRatio: 0.8,
+    },
+  });
+  const workerOptions = { aiPort, now, academicYear, asOf };
+
+  async function queueAnalysis(promptVersion: string) {
+    const requested = await requestDestinationAnalysis(student, input, {
+      aiPort,
+      now,
+      enqueueJob: false,
+      promptVersion,
+    });
+    if (!requested.ok || requested.reused) {
+      throw new Error(`Expected a fresh analysis for ${promptVersion}`);
+    }
+    expect(requested.analysis.status).toBe("queued");
+    return requested.analysis.id;
+  }
+
+  const controlId = await queueAnalysis("rule-supersession-control");
+  const control = await runDestinationAnalysis(controlId, workerOptions);
+  expect(control.analysis).toMatchObject({
+    status: "completed",
+    isPartial: false,
+  });
+  expect(await memory.getAnalysisMemory(controlId)).toMatchObject({
+    reviewStatus: "current",
+  });
+
+  const overlapId = await queueAnalysis(overlapPrompt);
+  const running = runDestinationAnalysis(overlapId, workerOptions);
+  let ruleV2Id: string;
+  try {
+    const payload = await Promise.race([
+      entered.promise,
+      running.then(() => {
+        throw new Error(
+          "The in-flight analysis never reached the fake adapter",
+        );
+      }),
+    ]);
+    expect(payload).toContain(`ruleId: ${ruleV1Id}`);
+    expect(payload).toContain(ruleV1Quote);
+    expect(await memory.getAnalysisMemory(overlapId)).toBeNull();
+
+    ruleV2Id = await requireSavedId(
+      saveRule(
+        ruleV1Id,
+        {
+          type: "language",
+          status: "published",
+          params: { evidence: "accredited", match: "any" },
+          validFrom: "2026-10-01",
+          validUntil: null,
+          ...sourceMeta,
+          sourceQuote: "El idioma de docencia debe constar como acreditado.",
+        },
+        teamActorId,
+        {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        },
+      ),
+    );
+    expect(await memory.getAnalysisMemory(controlId)).toMatchObject({
+      reviewStatus: "needs_review",
+      needsReviewReason: "rule_version_published",
+    });
+  } finally {
+    release.resolve();
+    await running;
+  }
+
+  const change = {
+    triggerKind: "rule_version_published",
+    previousVersionId: ruleV1Id,
+    newVersionId: ruleV2Id,
+  };
+  expect(await memory.listInvalidationEvents(controlId)).toMatchObject([
+    change,
+  ]);
+
+  // Check late registration before replaying the publication event.
+  expect(await memory.getAnalysisMemory(overlapId)).toMatchObject({
+    reviewStatus: "needs_review",
+    needsReviewReason: change.triggerKind,
+  });
+  const changes = await memory.listInvalidationEvents(overlapId);
+  expect(changes).toMatchObject([change]);
+
+  const event = {
+    previousRuleId: ruleV1Id,
+    newRuleId: ruleV2Id,
+    actorUserId: teamActorId,
+  };
+  await memory.markRuleVersionPublished(event);
+  await memory.markRuleVersionPublished(event);
+  expect(await memory.listInvalidationEvents(overlapId)).toEqual(changes);
+
+  const result = await getDestinationAnalysis(student, overlapId, now);
+  expect(result).toMatchObject({
+    ok: true,
+    analysis: {
+      status: "needs_review",
+      isPartial: false,
+      changes: [
+        {
+          kind: change.triggerKind,
+          previousVersionId: ruleV1Id,
+          newVersionId: ruleV2Id,
+        },
+      ],
+      blocks: [
+        {
+          claims: [claim],
+          ruleVerdicts: expect.arrayContaining([
+            expect.objectContaining({
+              ruleId: ruleV1Id,
+              type: "language",
+              verdict: "cumple",
+              sourceUrl: sourceMeta.sourceUrl,
+              sourceQuote: ruleV1Quote,
+            }),
+          ]),
+        },
+      ],
+    },
+  });
+  const dependencies = await memory.listAnalysisDependencies(overlapId);
+  expect(
+    dependencies
+      .filter(({ dependencyKind }) => dependencyKind === "rule")
+      .map(({ dependencyId }) => dependencyId),
+  ).toEqual([ruleV1Id]);
+});
+
+async function seedRuleTransition() {
+  const { suffix, profile, input, destinationFields, destination, origin } =
+    await seedSingleAnalysisPair();
+  const now = new Date(`${input.asOf}T12:00:00Z`);
+  const student = makeActor(`synthetic-rule-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const peer = makeActor(`synthetic-peer-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  for (const owner of [student, peer]) {
+    expect((await saveStudentContext(owner, profile, {}, now)).ok).toBe(true);
+  }
+  const fields = {
+    ...sourceMeta,
+    type: "language",
+    params: { evidence: "declared_or_accredited", match: "any" },
+    validFrom: "2026-01-01",
+    status: "published",
+    institutionId: profile.institutionId,
+    degreeId: profile.degreeId,
+    studyPlanId: profile.studyPlanId,
+  };
+  const id = await requireSavedId(saveRule(null, fields, teamActorId));
+  const options = {
+    now,
+    asOf: input.asOf,
+    enqueueJob: false,
+    aiPort: createAiPort({
+      adapter: new FakeAiAdapter({
+        onGenerateStructured: async () => ({
+          blocks: [
+            {
+              originCourseEditionIds: [origin.editionId],
+              destinationCourseEditionIds: [destination.editionId],
+              proposedStatus: "recomendada",
+              claims: [
+                {
+                  fragmentId: destination.contentsFragment.id,
+                  quotedText: destinationFields.contents,
+                  rationale: "Coinciden los ejercicios de grafos.",
+                },
+              ],
+            },
+          ],
+        }),
+      }),
+      config: {
+        aiEnabled: true,
+        monthlyBudgetMicroEur: 1_000_000,
+        budgetWarningRatio: 0.8,
+      },
+    }),
+  };
+  const request = await requestDestinationAnalysis(student, input, options);
+  if (!request.ok || request.reused) throw new Error("Missing fresh analysis");
+  return {
+    student,
+    peer,
+    input,
+    options,
+    id,
+    fields,
+    analysisId: request.analysis.id,
+  };
+}
+
+it.each(["owner", "peer"] as const)(
+  "rechecks a %s hit against a concurrent rule replacement before returning or copying it",
+  async (who) => {
+    const { student, peer, input, options, id, fields, analysisId } =
+      await seedRuleTransition();
+    expect(
+      (await runDestinationAnalysis(analysisId, options)).analysis.isPartial,
+    ).toBe(false);
+    const originalCheck = institutions.lockAndFindRuleReplacements;
+    using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
+    check.mockImplementationOnce(async (...args) => {
+      // The dependency fence must also work if the optional invalidation hook
+      // has not yet been consumed.
+      await requireSavedId(
+        saveRule(id, { ...fields, validFrom: input.asOf }, teamActorId),
+      );
+      return originalCheck(...args);
+    });
+    const result = await requestDestinationAnalysis(
+      who === "owner" ? student : peer,
+      input,
+      options,
+    );
+    expect(check).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      ok: true,
+      reused: false,
+      analysis: { status: "queued" },
+    });
+  },
+);
+
+it("keeps a future rule inactive until its UTC date and reconciles only authorized analysis reads", async () => {
+  const { student, peer, input, options, id, fields, analysisId } =
+    await seedRuleTransition();
+  const tomorrow = "2026-10-16";
+  const then = new Date(`${tomorrow}T00:00:00Z`);
+  const successor = await requireSavedId(
+    saveRule(
+      id,
+      {
+        ...fields,
+        validFrom: tomorrow,
+        validUntil: tomorrow,
+      },
+      teamActorId,
+    ),
+  );
+  const independentlyUsed = await requireSavedId(
+    saveRule(
+      null,
+      {
+        ...fields,
+        studyPlanId: null,
+      },
+      teamActorId,
+    ),
+  );
+  const late = new Date("2026-10-17T00:00:00Z");
+  const completed = await runDestinationAnalysis(analysisId, options);
+  expect(completed.analysis.status).toBe("completed");
+  const mine = await requestDestinationAnalysis(student, input, options);
+  expect(mine).toMatchObject({
+    ok: true,
+    reused: true,
+    analysis: { id: analysisId },
+  });
+  const copy = await requestDestinationAnalysis(peer, input, options);
+  if (!copy.ok || !copy.reused)
+    throw new Error("Expected an isolated reusable copy");
+  const cloneId = copy.analysis.id;
+  expect(cloneId).not.toBe(analysisId);
+  expect(
+    await getDestinationAnalysis(
+      student,
+      analysisId,
+      new Date(then.getTime() - 1),
+    ),
+  ).toMatchObject({
+    ok: true,
+    analysis: { status: "completed", changes: [] },
+  });
+  expect(await getDestinationAnalysis(peer, analysisId, then)).toEqual({
+    ok: false,
+    error: "forbidden",
+  });
+  expect(
+    await listDestinationAnalyses(peer, { ownerUserId: student.userId }, then),
+  ).toEqual({ ok: false, error: "forbidden" });
+  expect(await memory.listInvalidationEvents(analysisId)).toHaveLength(0);
+  expect(await listDestinationAnalyses(student, {}, then)).toMatchObject({
+    ok: true,
+    analyses: [{ id: analysisId, status: "needs_review" }],
+  });
+  expect((await memory.getAnalysisMemory(cloneId))?.reviewStatus).toBe(
+    "current",
+  );
+  const change = {
+    kind: "rule_version_published",
+    previousVersionId: id,
+    newVersionId: successor,
+  };
+  for (const [actor, target] of [
+    [student, analysisId],
+    [peer, cloneId],
+  ] as const) {
+    // Expiring the successor cannot revive the superseded version.
+    const reloaded = await Promise.all(
+      [0, 1].map(() => getDestinationAnalysis(actor, target, late)),
+    );
+    for (const detail of reloaded)
+      expect(detail).toMatchObject({
+        ok: true,
+        analysis: { status: "needs_review", changes: [change] },
+      });
+    const used = await memory.listAnalysisDependencies(target);
+    expect(
+      used
+        .filter((d) => d.dependencyKind === "rule")
+        .map((d) => d.dependencyId)
+        .sort(),
+    ).toEqual([id, independentlyUsed].sort());
+    expect(await memory.listInvalidationEvents(target)).toHaveLength(1);
+  }
+});
+
+it("prevents a rule publisher from missing an analysis that is registering its dependencies", async () => {
+  const { options, analysisId, id, fields, input } = await seedRuleTransition();
+  const register = memory.registerAnalysisMemory;
+  const entered = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<void>();
+  using registrations = vi.spyOn(memory, "registerAnalysisMemory");
+  registrations.mockImplementationOnce(async (data, tx) => {
+    if (!tx) throw new Error("Missing registration transaction");
+    const result = await tx.execute("select pg_backend_pid() as pid");
+    entered.resolve(Number(result.rows[0]?.pid));
+    await release.promise;
+    return register(data, tx);
+  });
+  const running = runDestinationAnalysis(analysisId, options);
+  const publisher = async () =>
+    requireSavedId(
+      saveRule(
+        id,
+        {
+          ...fields,
+          validFrom: input.asOf,
+        },
+        teamActorId,
+        {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        },
+      ),
+    );
+  let published: Promise<string> | undefined;
+  try {
+    const pid = await Promise.race([
+      entered.promise,
+      running.then(() => {
+        throw new Error("Expected an open registration transaction");
+      }),
+    ]);
+    published = publisher();
+    await Promise.race([
+      published.then(() => {
+        throw new Error("Publication raced past registration");
+      }),
+      expect
+        .poll(
+          async () => {
+            const { rows } = await sql().query(
+              `select pid from pg_stat_activity where datname = current_database()
+           and wait_event_type = 'Lock' and wait_event = 'advisory'
+           and $1::integer = any(pg_blocking_pids(pid))`,
+              [pid],
+            );
+            return rows.length;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(1),
+    ]);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([running, published]);
+  }
+  expect((await running).analysis.status).toBe("completed");
+  const successor = await published;
+  expect(successor).toBeTruthy();
+  expect((await memory.getAnalysisMemory(analysisId))?.reviewStatus).toBe(
+    "needs_review",
+  );
+  expect(await memory.listInvalidationEvents(analysisId)).toMatchObject([
+    { previousVersionId: id, newVersionId: successor },
+  ]);
+});
+
+it("recomputes a worker hit invalidated by a new rule before persisting a copy", async () => {
+  const { student, peer, input, options, analysisId, id, fields } =
+    await seedRuleTransition();
+  const queued = await requestDestinationAnalysis(peer, input, options);
+  if (!queued.ok || queued.reused)
+    throw new Error("Expected queued peer analysis");
+  expect(
+    (await runDestinationAnalysis(analysisId, options)).analysis.isPartial,
+  ).toBe(false);
+  const lock = institutions.lockAndFindRuleReplacements;
+  using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
+  let successor: string | undefined;
+  check.mockImplementationOnce(async (...args) => {
+    successor = await requireSavedId(
+      saveRule(
+        id,
+        {
+          ...fields,
+          validFrom: input.asOf,
+          sourceQuote: "El idioma requiere acreditación verificable.",
+          params: { evidence: "accredited", match: "any" },
+        },
+        teamActorId,
+        {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        },
+      ),
+    );
+    return lock(...args);
+  });
+  const current = await runDestinationAnalysis(queued.analysis.id, options);
+  expect(current.reused).toBe(false);
+  expect(current.analysis.status).toBe("completed");
+  expect(current.analysis.userId).not.toBe(student.userId);
+  expect(successor).toBeTruthy();
+  expect(
+    (await memory.listAnalysisDependencies(queued.analysis.id))
+      .filter((d) => d.dependencyKind === "rule")
+      .map((d) => d.dependencyId),
+  ).toEqual([successor]);
+  expect((await memory.getAnalysisMemory(analysisId))?.reviewStatus).toBe(
+    "needs_review",
+  );
+  expect(await memory.listInvalidationEvents(queued.analysis.id)).toEqual([]);
+});
+
+it.each(
+  (["new", "owner", "peer", "worker"] as const).flatMap((mode) => [
+    { mode, timing: "crosses midnight" },
+    { mode, timing: "targets a future day" },
+  ]),
+)(
+  "checks the applicable day when a $mode analysis $timing",
+  async ({ mode, timing }) => {
+    const { student, peer, input, options, analysisId, id, fields } =
+      await seedRuleTransition();
+    const day = "2026-10-16";
+    const publish = () =>
+      requireSavedId(saveRule(id, { ...fields, validFrom: day }, teamActorId));
+    const future = timing === "targets a future day";
+    let successor = future ? undefined : await publish();
+    const date = future ? { asOf: day } : {};
+    const liveOptions = { aiPort: options.aiPort, enqueueJob: false, ...date };
+    const liveInput = {
+      destinationInstitutionId: input.destinationInstitutionId,
+      ...date,
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-10-15T23:59:59.999Z"));
+      let pending = analysisId;
+      if (mode === "worker") {
+        const queued = await requestDestinationAnalysis(
+          peer,
+          liveInput,
+          liveOptions,
+        );
+        if (!queued.ok || queued.reused) throw new Error("Missing queued copy");
+        pending = queued.analysis.id;
+      }
+      if (mode !== "new") {
+        expect(
+          (await runDestinationAnalysis(analysisId, liveOptions)).analysis
+            .status,
+        ).toBe("completed");
+      }
+      const original = institutions.lockAndFindRuleReplacements;
+      using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
+      check.mockImplementationOnce(async (...args) => {
+        if (future) successor = await publish();
+        else vi.setSystemTime(new Date("2026-10-16T00:00:00.000Z"));
+        return original(...args);
+      });
+      if (mode === "owner" || mode === "peer") {
+        const requested = await requestDestinationAnalysis(
+          mode === "owner" ? student : peer,
+          liveInput,
+          liveOptions,
+        );
+        expect(check).toHaveBeenCalledOnce();
+        expect(requested).toMatchObject({
+          ok: true,
+          reused: false,
+          analysis: { status: "queued" },
+        });
+      } else {
+        const worked = await runDestinationAnalysis(pending, liveOptions);
+        expect(check).toHaveBeenCalled();
+        expect(worked.reused).toBe(false);
+        expect(worked.analysis.status).toBe(
+          mode === "new" ? "needs_review" : "completed",
+        );
+        const versions = (await memory.listAnalysisDependencies(pending))
+          .filter((d) => d.dependencyKind === "rule")
+          .map((d) => d.dependencyId);
+        expect(versions).toEqual([mode === "new" ? id : successor]);
+        const events = await memory.listInvalidationEvents(pending);
+        if (mode === "new")
+          expect(events).toMatchObject([
+            { previousVersionId: id, newVersionId: successor },
+          ]);
+        else expect(events).toHaveLength(0);
+      }
+      expect(successor).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(["status", "events"] as const)(
+  "returns a consistent detail when publication overlaps the %s read",
+  async (first) => {
+    const { student, options, analysisId, id, fields, input } =
+      await seedRuleTransition();
+    await runDestinationAnalysis(analysisId, options);
+    const publish = () =>
+      requireSavedId(
+        saveRule(id, { ...fields, validFrom: input.asOf }, teamActorId, {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        }),
+      );
+    // Force publication between the two legacy statements in either order.
+    // A single snapshot must instead agree on both sides of the commit.
+    const readStatus = memory.getAnalysisMemory;
+    const readEvents = memory.listInvalidationEvents;
+    const committed = Promise.withResolvers<void>();
+    let publication: Promise<string> | undefined;
+    async function barrier<T>(which: typeof first, read: () => Promise<T>) {
+      if (first === which) {
+        const result = await read();
+        publication = publish();
+        try {
+          await publication;
+        } finally {
+          committed.resolve();
+        }
+        return result;
+      }
+      await committed.promise;
+      return read();
+    }
+    using status = vi
+      .spyOn(memory, "getAnalysisMemory")
+      .mockImplementationOnce((...args) =>
+        barrier("status", () => readStatus(...args)),
+      );
+    using events = vi
+      .spyOn(memory, "listInvalidationEvents")
+      .mockImplementationOnce((...args) =>
+        barrier("events", () => readEvents(...args)),
+      );
+    const snapshot = memory.getAnalysisReviewSnapshot;
+    using snapshots = vi
+      .spyOn(memory, "getAnalysisReviewSnapshot")
+      .mockImplementationOnce(async (...args) => {
+        const before = first === "status" ? await snapshot(...args) : null;
+        publication = publish();
+        await publication;
+        return before ?? snapshot(...args);
+      });
+    const response = await getDestinationAnalysis(
+      student,
+      analysisId,
+      options.now,
+    );
+    expect(snapshots).toHaveBeenCalledOnce();
+    expect(events).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
+    status.mockRestore();
+    events.mockRestore();
+    if (!publication) throw new Error("Missing concurrent publication");
+    const successor = await publication;
+    if (!response.ok) throw new Error("Missing authorized detail");
+    const change = { previousVersionId: id, newVersionId: successor };
+    if (first === "status") {
+      expect(response.analysis.status).toBe("completed");
+      expect(response.analysis.changes).toEqual([]);
+    } else
+      expect(response.analysis).toMatchObject({
+        status: "needs_review",
+        changes: [change],
+      });
+    expect(
+      await getDestinationAnalysis(student, analysisId, options.now),
+    ).toMatchObject({
+      ok: true,
+      analysis: { status: "needs_review", changes: [change] },
+    });
+  },
+);
 
 it("fences the last dependency write and rolls back an unregistered result", async () => {
   const { suffix, destination, input, profile, destinationFields } =

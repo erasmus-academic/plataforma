@@ -14,17 +14,21 @@ import { type Actor, authorize, type UserResource } from "@ea/identity";
 import {
   getDegreeCentreId,
   listCurrentStudyPlanIdsForDegree,
+  listEffectiveRuleReplacements,
   listInstitutionsByIds,
   listPublishedRulesForInstitution,
+  lockAndFindRuleReplacements,
 } from "@ea/institutions";
 import { enqueue } from "@ea/jobs";
 import {
   computeAnalysisFingerprint,
   findReusableAnalysis,
   getAnalysisMemory,
+  getAnalysisReviewSnapshot,
   listAnalysisDependencies,
-  listInvalidationEvents,
+  listUnreplacedRuleDependencies,
   markCourseEditionSuperseded,
+  markRuleVersionPublished,
   registerAnalysisMemory,
 } from "@ea/memory";
 import {
@@ -155,6 +159,13 @@ function resolveAcademicYear(
   if (originEditions[0]?.academicYear) return originEditions[0].academicYear;
   if (destEditions[0]?.academicYear) return destEditions[0].academicYear;
   return deriveAcademicYearFromIsoDate(asOf);
+}
+
+// A successor applies from its start day and cannot revive its predecessor.
+// Check both today's operational validity and an explicit later evaluation.
+function ruleReviewDay(asOf: string, now = new Date()): string {
+  const today = now.toISOString().slice(0, 10);
+  return asOf > today ? asOf : today;
 }
 
 /**
@@ -601,31 +612,30 @@ export async function requestDestinationAnalysis(
       existingDetail.status === "completed" &&
       !existingDetail.isPartial
     ) {
-      if (
-        existingDetail.userId === actor.userId &&
-        existingDetail.contextId === context.id
-      ) {
-        return {
-          ok: true,
-          analysis: existingDetail,
-          reused: true,
-          enqueued: false,
-          jobId: null,
-        };
-      }
-
-      // Cross-student reuse (H-07): clone academic artifacts under the calling
-      // student's ownership so UserResource isolation stays strict and zero AI
-      // calls are made.
-      const cloned = await db.transaction(async (tx) => {
-        // Never create another student's copy from a result invalidated
-        // between the initial memory lookup and the start of this write.
+      // Recheck both a direct hit and a copy under the same publication
+      // locks. The initial lookup could already be out of date.
+      const reused = await db.transaction(async (tx) => {
         if (
           (await lockAndCheckAnalysisEditions(academic, tx)).length ||
+          (
+            await lockAndFindRuleReplacements(
+              academic.ruleVersionIds,
+              () => ruleReviewDay(asOf, options.now),
+              tx,
+            )
+          ).length ||
           (await getAnalysisMemory(existingDetail.id, tx))?.reviewStatus !==
             "current"
         )
           return null;
+        if (
+          existingDetail.userId === actor.userId &&
+          existingDetail.contextId === context.id
+        )
+          return existingDetail;
+
+        // Cross-student reuse (H-07) copies only academic artifacts under
+        // the calling student's ownership.
         const [inserted] = await tx
           .insert(analysis)
           .values({
@@ -701,10 +711,10 @@ export async function requestDestinationAnalysis(
         return hydrateAnalysisDetail(inserted, tx);
       });
 
-      if (cloned)
+      if (reused)
         return {
           ok: true,
-          analysis: cloned,
+          analysis: reused,
           reused: true,
           enqueued: false,
           jobId: null,
@@ -857,6 +867,7 @@ async function finishAnalysisAttempt(
   db: Db,
   now: Date,
   options: RunAnalysisOptions,
+  allowReuse = true,
 ): Promise<RunAnalysisResult> {
   const context = await getStudentContextByIdForOwner(
     existing.contextId,
@@ -923,12 +934,13 @@ async function finishAnalysisAttempt(
 
   const aiPort =
     options.aiPort ?? createAiPort({ adapter: new FakeAiAdapter(), db });
-  const reusable = aiPort.aiEnabled
-    ? await findReusableAnalysis(
-        { fingerprint: completeFingerprint, requireComplete: true },
-        db,
-      )
-    : null;
+  const reusable =
+    allowReuse && aiPort.aiEnabled
+      ? await findReusableAnalysis(
+          { fingerprint: completeFingerprint, requireComplete: true },
+          db,
+        )
+      : null;
 
   let reusedFrom: AnalysisDetailRecord | null = null;
   if (reusable?.reusable && reusable.analysis.analysisId !== normalizedId) {
@@ -1032,6 +1044,21 @@ async function finishAnalysisAttempt(
       };
     }
 
+    const replacements = await lockAndCheckAnalysisEditions(academic, tx);
+    const ruleReplacements = await lockAndFindRuleReplacements(
+      academic.ruleVersionIds,
+      () => ruleReviewDay(asOf, options.now),
+      tx,
+    );
+    if (
+      reusedFrom &&
+      (replacements.length ||
+        ruleReplacements.length ||
+        (await getAnalysisMemory(reusedFrom.id, tx))?.reviewStatus !==
+          "current")
+    )
+      return null;
+
     await persistAnalysisArtifacts(
       tx,
       normalizedId,
@@ -1056,7 +1083,6 @@ async function finishAnalysisAttempt(
       throw new Error("engine.analysis completion update returned no row");
     }
 
-    const replacements = await lockAndCheckAnalysisEditions(academic, tx);
     const existingMemory = await getAnalysisMemory(normalizedId, tx);
     if (!existingMemory) {
       const registered = await registerAnalysisMemory(
@@ -1084,10 +1110,13 @@ async function finishAnalysisAttempt(
       );
       if (!registered.ok) throw new Error("Cannot register analysis memory");
     }
-    // Keep the result and citations against the editions actually evaluated.
+    // Keep the result and citations against the versions actually evaluated.
     // Publication may have committed before these dependencies were visible.
     for (const replacement of replacements) {
       await markCourseEditionSuperseded(replacement, tx, normalizedId);
+    }
+    for (const replacement of ruleReplacements) {
+      await markRuleVersionPublished(replacement, tx, normalizedId);
     }
 
     const totalClaims = outcomeBlocks.reduce(
@@ -1121,11 +1150,51 @@ async function finishAnalysisAttempt(
     };
   });
 
+  // A stale hit has not produced a new analysis. Release all locks before
+  // reading fresh inputs and computing once without another memory lookup.
+  if (!finalResult) {
+    return finishAnalysisAttempt(
+      existing,
+      normalizedId,
+      db,
+      options.now ?? new Date(),
+      options,
+      false,
+    );
+  }
   return {
     analysis: finalResult.analysis,
     reused: reusedFrom !== null && !finalResult.alreadyCompleted,
     alreadyCompleted: finalResult.alreadyCompleted,
   };
+}
+
+/**
+ * A successor published in advance can take effect without another write.
+ * Reconcile only the dependencies of authorized results, never a user's
+ * current, potentially different programme. The system records discovery
+ * of the change, without attributing publication to the student.
+ */
+async function reconcileEffectiveRules(
+  rows: (typeof analysis.$inferSelect)[],
+  now: Date,
+  executor: Executor,
+) {
+  const dependencies = await listUnreplacedRuleDependencies(
+    rows.filter((row) => row.status === "completed").map((row) => row.id),
+    executor,
+  );
+  if (!dependencies.length) return;
+  const replacements = await listEffectiveRuleReplacements(
+    dependencies.map((d) => d.ruleId),
+    now.toISOString().slice(0, 10),
+    executor,
+  );
+  const byRule = new Map(replacements.map((r) => [r.previousRuleId, r]));
+  for (const { ruleId, analysisId } of dependencies) {
+    const change = byRule.get(ruleId);
+    if (change) await markRuleVersionPublished(change, executor, analysisId);
+  }
 }
 
 /**
@@ -1167,10 +1236,10 @@ export async function getDestinationAnalysis(
     return { ok: false, error: decision.reason };
   }
 
-  const [hydrated, memoryRecord, events, dependencies] = await Promise.all([
+  await reconcileEffectiveRules([row], now, executor);
+  const [hydrated, memoryRecord, dependencies] = await Promise.all([
     hydrateAnalysisDetail(row, executor),
-    getAnalysisMemory(row.id, executor),
-    listInvalidationEvents(row.id, executor),
+    getAnalysisReviewSnapshot(row.id, executor),
     listAnalysisDependencies(row.id, executor),
   ]);
   const detail = {
@@ -1178,7 +1247,7 @@ export async function getDestinationAnalysis(
     inputEditionIds: dependencies
       .filter((d) => d.dependencyKind === "course_edition")
       .map((d) => d.dependencyId),
-    changes: events.map((e) => ({
+    changes: (memoryRecord?.events ?? []).map((e) => ({
       kind: e.triggerKind,
       previousVersionId: e.previousVersionId,
       newVersionId: e.newVersionId,
@@ -1277,6 +1346,7 @@ export async function listDestinationAnalyses(
     authorizedRows.push(row);
   }
 
+  await reconcileEffectiveRules(authorizedRows, now, executor);
   const details = await Promise.all(
     authorizedRows.map(async (row) => {
       const [detail, memoryRecord] = await Promise.all([
