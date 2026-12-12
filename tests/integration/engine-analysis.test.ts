@@ -1451,7 +1451,26 @@ it.each(["i2-06a.v2", "i2-06a.v1"])(
         status: "completed",
         isPartial: false,
         promptVersion: "i2-06a.v3",
+        // The row identifies the original request, including its legacy prompt.
+        inputFingerprint: queued.analysis.inputFingerprint,
       },
+    });
+    // The eligibility key, on the other hand, must match a fresh v3 request.
+    // Bypass reuse for this control without dispatching another job.
+    const fresh = await requestDestinationAnalysis(student, input, {
+      now,
+      enqueueJob: false,
+      aiPort: { aiEnabled: false },
+    });
+    if (!fresh.ok || fresh.reused) throw new Error("Missing fresh v3 request");
+    expect(fresh.analysis.promptVersion).toBe("i2-06a.v3");
+    expect(fresh.analysis.inputFingerprint).not.toBe(
+      queued.analysis.inputFingerprint,
+    );
+    expect(await memory.getAnalysisMemory(queued.analysis.id)).toMatchObject({
+      inputFingerprint: fresh.analysis.inputFingerprint,
+      isPartial: false,
+      reviewStatus: "current",
     });
     expect(adapter.structuredCalls).toMatchObject([
       { schemaVersion: legacyPromptVersion },

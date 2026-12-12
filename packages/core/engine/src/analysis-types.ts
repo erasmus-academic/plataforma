@@ -180,6 +180,11 @@ export type AnalysisDetailRecord = {
   originInstitutionId: string;
   destinationInstitutionId: string;
   contextId: string;
+  /**
+   * Immutable fingerprint at request time. A queued job may run with updated
+   * evidence or a newer prompt. Only the execution fingerprint in @ea/memory
+   * determines whether the resulting analysis can be reused.
+   */
   inputFingerprint: string;
   status: AnalysisStatus;
   isPartial: boolean;
