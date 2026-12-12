@@ -8,7 +8,10 @@ import {
   containsForbiddenAcademicTerm,
   verifyLiteralCitations,
 } from "./analysis-citations.ts";
-import { sumEditionCredits, sumExactCredits } from "./analysis-credits.ts";
+import {
+  hasRepresentableCredits,
+  sumEditionCredits,
+} from "./analysis-credits.ts";
 import type {
   AnalysisBlockDraft,
   AnalysisBlockStatus,
@@ -285,11 +288,18 @@ export function* resolveBlockMemberships(
       destIds.push(id);
     }
 
-    if (originIds.length && destIds.length) {
+    const invalidCredits =
+      originIds.some(
+        (id) => !hasRepresentableCredits(input.originEditionsById.get(id)),
+      ) ||
+      destIds.some(
+        (id) => !hasRepresentableCredits(input.destinationEditionsById.get(id)),
+      );
+    if (!invalidCredits && originIds.length && destIds.length) {
       for (const id of originIds) usedOriginIds.add(id);
       for (const id of destIds) usedDestinationIds.add(id);
     }
-    yield { proposed, originIds, destIds, droppedDuplicate };
+    yield { proposed, originIds, destIds, droppedDuplicate, invalidCredits };
   }
 }
 
@@ -317,7 +327,24 @@ export function buildDisjointAnalysisBlocks(
     originIds,
     destIds,
     droppedDuplicate,
+    invalidCredits,
   } of resolveBlockMemberships(input)) {
+    if (invalidCredits) {
+      if (
+        !analysisDoubts.some(
+          ({ code }) => code === "unsupported_credit_precision",
+        )
+      ) {
+        analysisDoubts.push({
+          blockIndex: null,
+          code: "unsupported_credit_precision",
+          message:
+            "No se puede comprobar la carga de uno o más bloques sin redondear o completar los créditos de la guía. Se han dejado fuera del análisis.",
+          sourceUrl: null,
+        });
+      }
+      continue;
+    }
     if (droppedDuplicate) {
       analysisDoubts.push({
         blockIndex: null,
@@ -567,12 +594,8 @@ export function buildDisjointAnalysisBlocks(
       originCourseEditionIds: originIds,
       destinationCourseEditionIds: destIds,
       status,
-      originCreditsTotal: sumExactCredits(
-        originEditions.map((ed) => ed.creditsValue),
-      ),
-      destinationCreditsTotal: sumExactCredits(
-        destEditions.map((ed) => ed.creditsValue),
-      ),
+      originCreditsTotal: originCredits.total,
+      destinationCreditsTotal: destCredits.total,
       creditsSystem,
       ruleVerdicts,
       claims: verifiedClaims,

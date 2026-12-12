@@ -76,6 +76,13 @@ function matchesEctsTotal(
   return compareExactCredits(amount, sumExactCredits(values)) === 0;
 }
 
+// A difference can have the same magnitude as a total. Only accept a
+// single topical coverage statement, never a comparison or a second clause.
+const coverageStatement =
+  /^(?:el bloque|amb[ao]s(?: (?:materias|asignaturas|temarios|programas))?|las guias|los (?:dos )?(?:temarios|programas)) (?:cubren?|estudian?|analizan?|tratan?|coinciden en (?:el estudio|el tratamiento) de) [a-z0-9 ,]+$/;
+const comparison =
+  /\b(?:super\w*|difier\w*|difer\w*|exced\w*|aument\w*|disminu\w*|inferior\w*|superior\w*|redu\w*|mas|menos|mayor\w*|menor\w*|origen|destino|sobrepasa\w*|margen|tolerancia|ventaja|deficit|exceso|falta\w*)\b/;
+
 // Remove a redundant trailing amount only if both disjoint sides attest
 // to that exact ECTS total. All remaining prose still goes through the
 // standard guard. Never edit quotedText or infer a unit conversion.
@@ -91,12 +98,15 @@ export function omitVerifiedCreditSuffix(
       rationale,
     );
   const amount = suffix?.[1]?.replace(",", ".");
+  if (!suffix || !amount) return rationale;
+  const topic = rationale.slice(0, suffix.index);
+  const words = topic.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
   if (
-    !suffix ||
-    !amount ||
+    !coverageStatement.test(words) ||
+    comparison.test(words) ||
     !matchesEctsTotal(amount, originIds, origins) ||
     !matchesEctsTotal(amount, destinationIds, destinations)
   )
     return rationale;
-  return rationale.slice(0, suffix.index) + suffix[2];
+  return topic + suffix[2];
 }

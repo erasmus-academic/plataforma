@@ -296,13 +296,21 @@ const draftBlock = llmAnalysisBlockSchema.extend({
   claims: z.array(draftClaim).max(30).default([]),
 });
 export function analysisResponseSchema(
-  prepare: (candidate: LlmAnalysisOutput) => LlmAnalysisOutput,
+  prepare: (candidate: LlmAnalysisOutput) => LlmAnalysisOutput | null,
 ) {
   return llmAnalysisOutputSchema
     .extend({
       blocks: z.array(draftBlock).max(50),
     })
-    .transform(prepare)
+    .transform((candidate, context) => {
+      const prepared = prepare(candidate);
+      if (prepared) return prepared;
+      context.addIssue({
+        code: "custom",
+        message: "Block credits cannot be represented exactly",
+      });
+      return z.NEVER;
+    })
     .refine(
       (output) =>
         output.blocks.every(({ claims }) =>

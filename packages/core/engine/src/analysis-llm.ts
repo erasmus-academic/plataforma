@@ -336,11 +336,17 @@ export async function computeDestinationAnalysis(
         doubt.sourceUrl = null;
       }
     }
-    for (const { proposed, originIds, destIds } of resolveBlockMemberships({
+    for (const {
+      proposed,
+      originIds,
+      destIds,
+      invalidCredits,
+    } of resolveBlockMemberships({
       proposedBlocks: output.blocks,
       originEditionsById,
       destinationEditionsById: topCandidateMap,
     })) {
+      if (invalidCredits) return null;
       const members =
         originIds.length && destIds.length ? [...originIds, ...destIds] : [];
       for (const claim of proposed.claims) {

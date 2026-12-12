@@ -340,9 +340,46 @@ describe.each(["adapter", "seeded cache"])(
     });
 
     it.each([
+      [
+        "false comparison",
+        "6",
+        "ECTS",
+        "El origen supera al destino en 6 ECTS.",
+      ],
+      ["negative difference", "6", "ECTS", "La diferencia es de 6 ECTS."],
+      [
+        "mixed statements",
+        "6",
+        "ECTS",
+        "Ambas estudian SQL y difieren en 6 ECTS.",
+      ],
+      [
+        "two sentences",
+        "6",
+        "ECTS",
+        "Ambas cubren SQL. El origen supera al destino en 6 ECTS.",
+      ],
       ["different total", "8", "ECTS", "Temarios similares en 6 ECTS."],
       ["different origin total", "8", "ECTS", "Temarios similares en 8 ECTS."],
       ["different units", "6", "hp", "Temarios similares en 6 ECTS."],
+      [
+        "true coverage but wrong total",
+        "8",
+        "ECTS",
+        "Ambas estudian SQL en 6 ECTS.",
+      ],
+      [
+        "true coverage but wrong units",
+        "6",
+        "hp",
+        "Ambas estudian SQL en 6 ECTS.",
+      ],
+      [
+        "rounding",
+        "6",
+        "ECTS",
+        "Ambas estudian SQL en 6.000000000000000001 ECTS.",
+      ],
       [
         "precision loss",
         "6",
@@ -368,6 +405,67 @@ describe.each(["adapter", "seeded cache"])(
         expect(store.saveCache).not.toHaveBeenCalled();
       },
     );
+
+    it.each(["Ambas estudian SQL en 6 ECTS.", "Ambas estudian SQL."])(
+      "degrades without rounding or throwing for an unrepresentable block (%s)",
+      async (text) => {
+        const input = makeInput({ creditsValue: "6.0000000000000000001" });
+        const { outcome, store } = await analyze(
+          input,
+          {
+            blocks: [proposal(fragment.text, text)],
+            doubts: [],
+          },
+          cached,
+        );
+        expect(outcome).toMatchObject({
+          isPartial: true,
+          partialReason: "invalid_output",
+          blocks: [],
+          doubts: expect.arrayContaining([
+            expect.objectContaining({ code: "unsupported_credit_precision" }),
+          ]),
+        });
+        expect(store.saveCache).not.toHaveBeenCalled();
+        expect(store.insertRun).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ status: "failed", cacheHit: cached }),
+        );
+      },
+    );
+
+    it("keeps an exact alternative in partial mode after an unsupported proposal", async () => {
+      const input = makeInput({ creditsValue: "6" });
+      const alternative = {
+        ...fixtureValue(scenario.destinationEditions[1]),
+        creditsValue: "6.0000000000000000001",
+      };
+      input.destinationEditions = [destination, alternative];
+      const { outcome, store } = await analyze(
+        input,
+        {
+          blocks: [
+            {
+              ...proposal(fragment.text, "Ambas estudian SQL en 6 ECTS."),
+              destinationCourseEditionIds: [alternative.editionId],
+            },
+          ],
+          doubts: [],
+        },
+        cached,
+      );
+      expect(outcome).toMatchObject({
+        isPartial: true,
+        partialReason: "invalid_output",
+        blocks: [
+          {
+            destinationCourseEditionIds: [destination.editionId],
+            destinationCreditsTotal: "6",
+            status: "sin_evaluar",
+          },
+        ],
+      });
+      expect(store.saveCache).not.toHaveBeenCalled();
+    });
 
     describe.each(ruleCases)("$dimension rule", (testCase) => {
       it.each(["rationale", "blockDoubt", "analysisDoubt"] as const)(
