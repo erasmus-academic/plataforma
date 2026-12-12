@@ -2,7 +2,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createPool } from "@ea/db";
 import { drain } from "@ea/jobs";
 import {
+  buildUamGuideUrl,
+  buildUrjcGuideUrl,
   type ConnectorFetchOptions,
+  fetchOriginGuideIfPending,
+  listSourceSummaries,
+  parseUamGuideUrl,
+  parseUrjcGuideUrl,
   sourceExtractJob,
   sourceFetchJob,
   UAM_CONNECTOR_ID,
@@ -15,9 +21,11 @@ import {
 } from "./origin-guide-manifest.ts";
 import { createOriginHostRateLimiter } from "./origin-host-cadence.ts";
 import {
+  canRecoverGuideAttempt,
   type EnqueueGuideOutcome,
   enqueueBatchGuides,
   failPilotBatch,
+  inspectOneGuide,
   summarizeEnqueueCounts,
   validateBatchDatabaseUrl,
 } from "./pilot-batch-core.ts";
@@ -29,6 +37,56 @@ const BATCH_LOCK = "ea.sources.origin-guide-batch";
 
 export class OriginGuideBatchBusyError extends Error {
   override name = "OriginGuideBatchBusyError";
+}
+
+/** Recheck the attempt and policy under the same locks as the actual fetch. */
+export function recoverOriginGuide(
+  sourceId: string,
+  attemptId: string,
+  options?: ConnectorFetchOptions,
+) {
+  return fetchOriginGuideIfPending(
+    sourceId,
+    async (src, tx) => {
+      const uam = src.connector === UAM_CONNECTOR_ID;
+      const spec = uam ? UAM_BATCH_SPEC : URJC_BATCH_SPEC;
+      const params = uam
+        ? parseUamGuideUrl(src.url)
+        : parseUrjcGuideUrl(src.url);
+      if (!params) return false;
+      const sigma = "formFields" in params;
+      const url = sigma ? buildUamGuideUrl(params) : buildUrjcGuideUrl(params);
+      const code = sigma
+        ? params.formFields._codAsignatura
+        : params.subjectCode;
+      if (!code || url !== src.url) return false;
+      const [summary] = await listSourceSummaries([url], tx);
+      if (summary?.source.id !== sourceId) return false;
+      const institution = await (uam
+        ? resolveUamInstitution()
+        : resolveUrjcInstitution());
+      const state = await inspectOneGuide(
+        {
+          guideUrl: url,
+          code,
+          title: "",
+          courseYear: null,
+          credits: null,
+          period: null,
+          language: null,
+        },
+        spec,
+        institution.id,
+        new Map([[url, summary]]),
+        new Set(),
+        new Map(),
+        true,
+        tx,
+      );
+      return canRecoverGuideAttempt(state, spec.connectorId, attemptId);
+    },
+    options,
+  );
 }
 
 async function withBatchLock<T>(
@@ -160,7 +218,7 @@ export async function executeOriginGuideBatch(
             allowPrivateAddresses: false,
             refresh: false,
             retryFailed: options.retryFailed ?? false,
-            recoverAttemptId: options.recoverAttemptId,
+            recoverAttemptId: options.recoverAttemptId?.toLowerCase(),
             retryUnavailable: false,
             jobPriority: BATCH_PRIORITY,
             signal,

@@ -93,10 +93,23 @@ export function createHandlers(
     // Respectful source capture using the source's registered connector (I1-09).
     // Chains `sources.extract` with identifier-only payload when a new capture is stored.
     handleJob(sourceFetchJob, async (payload, context) => {
-      const result = await fetchRegisteredSourceWithConnector(
-        payload.sourceId,
-        options.sourceFetch,
-      );
+      const result = payload.recoverAttemptId
+        ? await (await import("./origin-guide-batch.ts")).recoverOriginGuide(
+            payload.sourceId,
+            payload.recoverAttemptId,
+            options.sourceFetch,
+          )
+        : await fetchRegisteredSourceWithConnector(
+            payload.sourceId,
+            options.sourceFetch,
+          );
+      if (!result) {
+        log("info", "sources.fetch stale recovery skipped", {
+          jobId: context.jobId,
+          sourceId: payload.sourceId,
+        });
+        return;
+      }
       let extractJobId: string | null = null;
       if (
         result.outcome === "downloaded" &&

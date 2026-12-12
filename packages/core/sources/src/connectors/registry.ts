@@ -1,6 +1,7 @@
-import { type Db, getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import type { FileStore } from "@ea/files";
 import { eq } from "drizzle-orm";
+import { lockCaptureOriginal } from "../capture-lock.ts";
 import { EXTRACTOR_ENGINE_VERSION } from "../extraction/extractor.ts";
 import {
   type ExtractionRecord,
@@ -14,8 +15,10 @@ import {
   CaptureNotFoundError,
   type CaptureReviewRecord,
   getLatestCaptureReview,
+  getLatestContentCapture,
   getSourceById,
   SourceNotFoundError,
+  type SourceRecord,
 } from "../repository.ts";
 import { capture, source } from "../schema.ts";
 import {
@@ -137,6 +140,40 @@ export async function fetchRegisteredSourceWithConnector(
   if (!src) throw new SourceNotFoundError();
   const connector = requireSourceConnector(src.connector);
   return connector.fetch(src, { ...options, db });
+}
+
+/**
+ * For an operator-selected recovery only. Serialize with source changes and
+ * the original's review, purge and extraction. A stale queued job is a no-op.
+ */
+export async function fetchOriginGuideIfPending(
+  sourceId: string,
+  stillPending: (src: SourceRecord, tx: DbTransaction) => Promise<boolean>,
+  options: ConnectorFetchOptions = {},
+): Promise<FetchSourceResult | null> {
+  const db = options.db ?? getDb();
+  return db.transaction(async (tx) => {
+    const [src] = await tx
+      .select()
+      .from(source)
+      .where(eq(source.id, sourceId))
+      .for("update");
+    if (
+      !src ||
+      (src.connector !== UAM_CONNECTOR_ID &&
+        src.connector !== URJC_CONNECTOR_ID)
+    )
+      return null;
+    const previous = await getLatestContentCapture(sourceId, src.url, tx);
+    if (previous?.fileKey) await lockCaptureOriginal(tx, previous.fileKey);
+    if (!(await stillPending(src, tx))) return null;
+    return requireSourceConnector(src.connector).fetch(src, {
+      ...options,
+      db: tx,
+      maxAttempts: 1,
+      targetUrl: src.url,
+    });
+  });
 }
 
 export type ExtractCaptureWithConnectorOptions = {

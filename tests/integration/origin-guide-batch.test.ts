@@ -20,6 +20,7 @@ import {
   PostgresHostRateLimiter,
   RAW_BYTES_NORMALIZER_VERSION,
   RobotsCache,
+  recordCaptureReview,
   registerSource,
   sourceFetchJob,
   UAM_CONNECTOR_ID,
@@ -298,6 +299,8 @@ it("recovers a single retained raw response without refreshing usable or unrelat
     legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
   });
   const methods: string[] = [];
+  let originalKey: string | null = null;
+  const lockFree: boolean[] = [];
   const html = fakeGuide(code).replace(
     "</body>",
     '<img src="data:image/png;base64,' +
@@ -313,6 +316,13 @@ it("recovers a single retained raw response without refreshing usable or unrelat
       if (new URL(String(target)).pathname === "/robots.txt")
         return new Response("User-agent: *\nAllow: /\n");
       methods.push(init?.method ?? "GET");
+      if (originalKey) {
+        const { rows } = await sql().query<{ available: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS available",
+          [originalKey],
+        );
+        lockFree.push(rows[0]?.available ?? true);
+      }
       return new Response(html, {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
@@ -320,6 +330,7 @@ it("recovers a single retained raw response without refreshing usable or unrelat
   };
   const legacy = await fetchSource({ ...deps, sourceId: src.id });
   expect(legacy.normalizerVersion).toBe(RAW_BYTES_NORMALIZER_VERSION);
+  originalKey = legacy.fileKey;
   if (!legacy.captureId) throw new Error("Missing raw capture");
   const [attempt] = await listFetchAttemptsForSource(src.id);
   if (!attempt) throw new Error("Missing fetch attempt");
@@ -352,6 +363,7 @@ it("recovers a single retained raw response without refreshing usable or unrelat
     drain: { completed: 2, failed: 0 },
   });
   expect(methods).toEqual(["GET", "POST"]);
+  expect(lockFree).toEqual([false]);
   const captures = await listCapturesForSource(src.id);
   expect(captures).toHaveLength(2);
   const [current, original] = captures;
@@ -388,6 +400,75 @@ it("recovers a single retained raw response without refreshing usable or unrelat
     drain: { completed: 0, failed: 0 },
   });
   expect(methods).toHaveLength(2);
+});
+
+it("revalidates a queued recovery after a review instead of requesting the guide again", async () => {
+  const fixture = plan("787", "909007");
+  const batch = {
+    digest,
+    manifest: parseOriginGuideManifest({ version: 1, plans: [fixture] }),
+  };
+  const src = await registerSource({
+    institutionId,
+    url: guideUrlFor(fixture),
+    kind: "html",
+    connector: UAM_CONNECTOR_ID,
+    minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS,
+    legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
+  });
+  let requests = 0;
+  const deps: ConnectorFetchOptions = {
+    files: localFileStore(filesRoot),
+    robotsCache: new RobotsCache(),
+    rateLimiter: new HostRateLimiter({ sleep: async () => {} }),
+    lookupAddresses: async () => ["1.1.1.1"],
+    fetchFn: async (target) => {
+      requests++;
+      if (new URL(String(target)).pathname === "/robots.txt")
+        return new Response("User-agent: *\nAllow: /\n");
+      return new Response(fakeGuide("909007"), {
+        headers: { "content-type": "text/html" },
+      });
+    },
+  };
+  const legacy = await fetchSource({ ...deps, sourceId: src.id });
+  const [attempt] = await listFetchAttemptsForSource(src.id);
+  if (!legacy.captureId || !attempt) throw new Error("Missing raw fixture");
+  const before = requests;
+  const directed = {
+    ...options,
+    command: "enqueue",
+    recoverAttemptId: attempt.id.toUpperCase(),
+  } as const;
+  expect(await executeOriginGuideBatch(batch, directed, deps)).toMatchObject({
+    counts: { enqueuedFetch: 1 },
+  });
+  expect(await enqueue(sourceFetchJob, { sourceId: src.id })).toEqual({
+    enqueued: false,
+    reason: "duplicate",
+  });
+  const queued = await sql().query(
+    "SELECT data FROM jobs.job WHERE name='sources.fetch' AND data->>'sourceId'=$1",
+    [src.id],
+  );
+  expect(queued.rows).toEqual([
+    { data: { sourceId: src.id, recoverAttemptId: attempt.id } },
+  ]);
+  await recordCaptureReview({
+    captureId: legacy.captureId,
+    decision: "in_review",
+  });
+  expect(await executeOriginGuideBatch(batch, options, deps)).toMatchObject({
+    drain: { completed: 1, failed: 0 },
+  });
+  expect(requests).toBe(before);
+  expect(await listFetchAttemptsForSource(src.id)).toEqual([attempt]);
+  expect(await listCapturesForSource(src.id)).toMatchObject([
+    { id: legacy.captureId },
+  ]);
+  await expect(executeOriginGuideBatch(batch, directed, deps)).rejects.toThrow(
+    "no longer eligible",
+  );
 });
 
 it("keeps a non-PDF response terminal until its exact attempt is selected", async () => {

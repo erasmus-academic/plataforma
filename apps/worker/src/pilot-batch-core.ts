@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import type { DbTransaction } from "@ea/db";
 import type { FileStore } from "@ea/files";
 import {
   listInstitutionsByIds,
@@ -644,7 +645,7 @@ export function canRecoverGuideAttempt(
     !state.sourceId ||
     !state.policy.ok ||
     state.extraction ||
-    lastAttempt?.id !== attemptId ||
+    lastAttempt?.id !== attemptId.toLowerCase() ||
     lastAttempt.httpStatus === null ||
     lastAttempt.httpStatus < 200 ||
     lastAttempt.httpStatus >= 300
@@ -764,6 +765,7 @@ export async function inspectOneGuide(
   reviewQueueIds: Set<string>,
   attemptsOut: Map<string, { code: string; attempts: FetchAttemptRow[] }>,
   latestOnly = false,
+  tx?: DbTransaction,
 ): Promise<GuideInspection> {
   const host = normalizeHost(guide.guideUrl);
   const summary = summaryByUrl.get(guide.guideUrl) ?? null;
@@ -806,13 +808,11 @@ export async function inspectOneGuide(
 
   const policy = checkSourcePolicy(sourceRow, spec, institutionId);
   const [attempts, captures, latestContent] = await Promise.all([
-    listFetchAttemptsForSource(
-      sourceRow.id,
-      undefined,
-      latestOnly ? 1 : undefined,
-    ),
-    listCapturesForSource(sourceRow.id, undefined, latestOnly ? 1 : undefined),
-    latestOnly ? getLatestContentCapture(sourceRow.id, guide.guideUrl) : null,
+    listFetchAttemptsForSource(sourceRow.id, tx, latestOnly ? 1 : undefined),
+    listCapturesForSource(sourceRow.id, tx, latestOnly ? 1 : undefined),
+    latestOnly
+      ? getLatestContentCapture(sourceRow.id, guide.guideUrl, tx)
+      : null,
   ]);
   attemptsOut.set(sourceRow.id, { code: guide.code, attempts });
 
@@ -833,12 +833,12 @@ export async function inspectOneGuide(
 
   if (latestDownloaded) {
     [extractionRow, latestReview, purgeRow] = await Promise.all([
-      getLatestExtractionForCapture(latestDownloaded.id),
-      getLatestCaptureReview(latestDownloaded.id),
-      getCapturePurge(latestDownloaded.id),
+      getLatestExtractionForCapture(latestDownloaded.id, tx),
+      getLatestCaptureReview(latestDownloaded.id, tx),
+      getCapturePurge(latestDownloaded.id, tx),
     ]);
     if (extractionRow) {
-      fragments = await listFragmentsForExtraction(extractionRow.id);
+      fragments = await listFragmentsForExtraction(extractionRow.id, tx);
     }
   }
 
@@ -1745,7 +1745,10 @@ export async function enqueueBatchGuides(input: {
 
     const queued = await enqueue(
       sourceFetchJob,
-      { sourceId: sourceRow.id },
+      {
+        sourceId: sourceRow.id,
+        ...(recoverAttemptId === undefined ? {} : { recoverAttemptId }),
+      },
       { priority: input.options.jobPriority },
     );
     if (queued.enqueued) {

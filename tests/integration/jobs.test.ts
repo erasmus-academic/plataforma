@@ -28,6 +28,41 @@ async function waitUntilDue(startAfter: Date): Promise<void> {
 }
 
 describe("jobs queue", () => {
+  it("keeps all identifier checks while sharing a singleton between guarded and ordinary jobs", async () => {
+    const job = defineJob(
+      "test.guarded",
+      z.object({ id: z.string().nullable(), guard: z.string().optional() }),
+      {},
+      "id",
+    );
+    await expect(enqueue(job, { id: null })).rejects.toThrow("singleton");
+    await expect(
+      enqueue(job, { id: "one", guard: "unsafe value" }),
+    ).rejects.toThrow(UnsafeJobPayloadError);
+    expect(await enqueue(job, { id: "one" })).toMatchObject({ enqueued: true });
+    expect(await enqueue(job, { id: "one", guard: "first" })).toEqual({
+      enqueued: false,
+      reason: "duplicate",
+    });
+    expect(await enqueue(job, { id: "two", guard: "second" })).toMatchObject({
+      enqueued: true,
+    });
+    expect(await enqueue(job, { id: "two", guard: "other" })).toEqual({
+      enqueued: false,
+      reason: "duplicate",
+    });
+    const received: unknown[] = [];
+    await drain([
+      handleJob(job, async (data) => {
+        received.push(data);
+      }),
+    ]);
+    expect(received).toHaveLength(2);
+    expect(received).toEqual(
+      expect.arrayContaining([{ id: "one" }, { id: "two", guard: "second" }]),
+    );
+  });
+
   it("supervises and removes retained jobs as ea_app without errors", async () => {
     const job = defineJob("test.maintenance", byId);
     const queued = await enqueue(job, { id: "expired" });

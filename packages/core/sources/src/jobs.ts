@@ -3,16 +3,21 @@ import { z } from "zod";
 
 /**
  * Background job for fetching one registered source (I1-05).
- * Payload carries only the source id (no URLs, texts or personal data).
+ * A directed recovery also carries the attempt to revalidate. Both paths
+ * share the original per-source singleton key.
  */
 export const sourceFetchJob = defineJob(
   "sources.fetch",
-  z.object({ sourceId: z.string().uuid() }),
+  z.strictObject({
+    sourceId: z.uuid().toLowerCase(),
+    recoverAttemptId: z.uuid().toLowerCase().optional(),
+  }),
   {
     retryLimit: 3,
     retryDelaySeconds: 30,
     retryDelayMaxSeconds: 600,
   },
+  "sourceId",
 );
 
 /**
