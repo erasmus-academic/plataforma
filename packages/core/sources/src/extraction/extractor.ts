@@ -488,7 +488,27 @@ export async function extractDocument(
     }
 
     if (field === "languages") {
-      const combined = matches.map((m) => m.text).join(", ");
+      const key = matchedRule.languageComparisonKey;
+      if (
+        key &&
+        matches.length > 1 &&
+        new Set(
+          matches.map((m) =>
+            JSON.stringify(
+              [...new Set(parseLanguagesList(m.text).map(key))].sort(),
+            ),
+          ),
+        ).size > 1
+      ) {
+        doubtfulFields.push({ field, reason: "conflicting_values" });
+        for (const match of matches) {
+          pushFragment(field, match.text, match.locator);
+        }
+        continue;
+      }
+      const combined = key
+        ? (matches[0] as CandidateMatch).text
+        : matches.map((m) => m.text).join(", ");
       if (isPlaceholder(combined, profile.placeholderPatterns)) {
         doubtfulFields.push({ field: "languages", reason: "placeholder" });
         continue;
@@ -589,7 +609,8 @@ export async function extractDocument(
     if (
       criticalSet.has(issue.field) ||
       issue.reason === "multiple_course_codes" ||
-      issue.reason === "conditional_language"
+      issue.reason === "conditional_language" ||
+      issue.reason === "conflicting_values"
     ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);
     }

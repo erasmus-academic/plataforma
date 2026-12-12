@@ -79,8 +79,15 @@ const URJC_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
   ...COMMON_PII_LEAK_CHECKS,
   {
     name: "urjc_section_ix_profesorado",
-    pattern:
-      /(?:^|\n)\s*(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b|\bequipo\s+docente\b/i,
+    pattern: (text) =>
+      text
+        .split("\n")
+        .some(
+          (line) =>
+            urjcExtractionProfile.pii?.sectionHeadingPatterns?.some((re) =>
+              re.test(line.trim()),
+            ) || /^\s*(?:first )?name and surname\s*[:：]/i.test(line),
+        ),
   },
   {
     name: "urjc_pdi_url",
@@ -106,6 +113,7 @@ export const URJC_BATCH_SPEC: PilotBatchConnectorSpec = {
   retainedCaptureNormalizerVersions: [
     "urjc-guias-pdf-norm@1.1.0",
     "urjc-guias-pdf-norm@1.2.0",
+    "urjc-guias-pdf-norm@1.3.0",
   ],
   minIntervalSeconds: URJC_MIN_INTERVAL_SECONDS,
   legalNoticeUrl: URJC_LEGAL_NOTICE_URL,

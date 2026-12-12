@@ -15,6 +15,8 @@ function escapePdfString(text: string): string {
       out += ch;
     } else if (ch === "…") {
       out += "\\205"; // WinAnsi ellipsis
+    } else if (ch === "–" || ch === "—") {
+      out += ch === "–" ? "\\226" : "\\227"; // WinAnsi en and em dash
     } else if (code <= 0xff) {
       // Octal escape for WinAnsi / Latin-1 accented characters (e.g. á, é, í, ó, ú, ñ).
       out += `\\${code.toString(8).padStart(3, "0")}`;

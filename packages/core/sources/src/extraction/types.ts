@@ -142,6 +142,8 @@ export type FieldExtractionRule = {
   labelPattern?: RegExp;
   /** Apply valuePattern to the full redacted line, including embedded colons. */
   matchWholeLine?: boolean;
+  /** Compare repeated declarations as sets. Keep literal quotes and abstain on conflict. */
+  languageComparisonKey?: (name: string) => string;
   /**
    * Query parameter read exclusively from the raw query string of
    * `ExtractionInput.sourceUrl` when the document omits an identifier.
@@ -211,6 +213,8 @@ export type ConnectorExtractionProfile = {
   /** Heading detection patterns for PDF text lines. */
   sectionHeadingPatterns?: RegExp[];
   pii?: PiiProfileRules;
+  /** Numbered syllabus topics that only look like new PDF sections. */
+  isPdfTopic?: (activeHeading: string, line: string) => boolean;
   fields: Partial<Record<ExtractedFieldName, FieldExtractionRule[]>>;
   /** Fields whose absence or doubt triggers automatic `in_review`. */
   criticalFields?: ExtractedFieldName[];

@@ -255,7 +255,10 @@ export async function parsePdfDocument(
           line,
           profile.sectionHeadingPatterns,
         );
-        if (headingMatch) {
+        if (
+          headingMatch &&
+          !(activeHeading && profile.isPdfTopic?.(activeHeading, line))
+        ) {
           activeHeading = headingMatch.heading;
           const sec = startSection(activeHeading, true);
           if (headingMatch.remainder) {

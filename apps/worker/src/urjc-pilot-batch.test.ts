@@ -206,13 +206,14 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
     );
   });
 
-  it("accepts retained originals from both previous URJC normalizers", () => {
+  it("accepts retained originals from previous URJC normalizers", () => {
     expect(URJC_BATCH_SPEC.retainedCaptureNormalizerVersions).toEqual([
       "urjc-guias-pdf-norm@1.1.0",
       "urjc-guias-pdf-norm@1.2.0",
+      "urjc-guias-pdf-norm@1.3.0",
     ]);
-    expect(URJC_BATCH_SPEC.normalizerVersion).toBe("urjc-guias-pdf-norm@1.3.0");
-    expect(EXPECTED_URJC_EXTRACTOR_VERSION).toMatch(/urjc-guias-pdf@1\.3\.0$/);
+    expect(URJC_BATCH_SPEC.normalizerVersion).toBe("urjc-guias-pdf-norm@1.4.0");
+    expect(EXPECTED_URJC_EXTRACTOR_VERSION).toMatch(/urjc-guias-pdf@1\.4\.0$/);
   });
 
   it("detects URJC PII leaks (IX.-Profesorado, PDI URLs, Docentia, emails, phones) and signing footers", () => {
@@ -232,6 +233,7 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
         field: "learningOutcomes",
         text: "Fecha firma: 09/12/2026 10:00 | Hash: deadbeef12345678",
       },
+      { id: "f4", field: "section", text: "IX.-Professors\nStaff Marker" },
     ]);
     expect(leaks.map((l) => `${l.fragmentId}:${l.rule}`)).toEqual([
       "f2:email",
@@ -239,6 +241,7 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
       "f2:urjc_pdi_url",
       "f2:urjc_docentia",
       "f3:urjc_signature_footer",
+      "f4:urjc_section_ix_profesorado",
     ]);
   });
 

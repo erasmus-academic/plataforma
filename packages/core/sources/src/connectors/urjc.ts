@@ -19,7 +19,18 @@ export const URJC_CONNECTOR_ID = "urjc-guias-pdf" as const;
 export const URJC_MIN_INTERVAL_SECONDS = 10;
 export const URJC_DEFAULT_BASE_URL = "https://servicios.urjc.es/guiasdocentes";
 export const URJC_LEGAL_NOTICE_URL = "https://www.urjc.es/aviso-legal-urjc";
-export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.3.0";
+export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.4.0";
+
+const cover = /^(?:gu[ií]a\s+docente|teaching\s+guide)$/i;
+const staffHeading =
+  /^(?:IX(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|teaching staff|professors?|lecturers?|teachers?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
+
+function languageComparisonKey(text: string): string {
+  const name = text.toLowerCase().replace(/\.$/, "");
+  if (/^(?:castellano|español|spanish)$/.test(name)) return "español";
+  if (/^(?:inglés|english)$/.test(name)) return "inglés";
+  return name;
+}
 
 const URJC_SIGNATURE_LINE_PATTERN =
   /^(?:[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS\s*)?Fecha\s+firma\s*:.*(?:\|\s*Hash\s*:.*)?$/i;
@@ -42,7 +53,7 @@ const URJC_FOOTER_PAGE_PATTERN =
  */
 export const urjcExtractionProfile: ConnectorExtractionProfile = {
   profileId: URJC_CONNECTOR_ID,
-  version: "1.3.0",
+  version: "1.4.0",
   format: "pdf",
   excludeLinePatterns: [
     URJC_SIGNATURE_LINE_PATTERN,
@@ -51,20 +62,29 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     URJC_FOOTER_PAGE_PATTERN,
   ],
   pdfRepeatedMargins: {
-    coverHeading: /^GU[IÍ]A\s+DOCENTE$/i,
+    coverHeading: cover,
     footer: /^Vicerrectorado\s+de\s+.+$/i,
   },
   sectionHeadingPatterns: [
-    /^GU[IÍ]A\s+DOCENTE$/i,
+    cover,
+    staffHeading,
     /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
   ],
+  isPdfTopic: (heading, line) =>
+    /^IV\s*\.?\s*[-–—]\s*Contents\b/i.test(heading) &&
+    /^I{1,2}\s*\.?\s*[-–—]\s+/i.test(line) &&
+    !/\b(?:profesorado|docente|teacher|professor|staff|lecturer|identification)\b/i.test(
+      line,
+    ),
   pii: {
     continueInlineAcrossPages: true,
     sectionHeadingPatterns: [
       /^(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b/i,
+      staffHeading,
       /\bequipo\s+docente\b/i,
     ],
     inlineLabelPatterns: [
+      /^(?:(?:first )?name and surname|teacher|lecturer|professor|subject coordinator|person responsible for the subject)$/i,
       /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor(?:a|[ií]as?)?|nombre\s+y\s+apellidos)$/i,
     ],
     personalUrlPatterns: [
@@ -85,28 +105,28 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
       { labelPattern: /^denominaci[oó]n$/i },
       { labelPattern: /^t[ií]tulo\s+de\s+la\s+asignatura$/i },
       {
-        sectionHeadingPattern: /^gu[ií]a\s+docente$/i,
+        sectionHeadingPattern: cover,
         valuePattern:
-          /^([\s\S]+?)(?=\n(?:(?:doble\s+)?grado|m[aá]ster|curso\s+\d{4}|fecha\s+de\s+publicaci[oó]n|vicerrectorado)\b|$)/i,
+          /^([\s\S]+?)(?=\n(?:(?:doble\s+)?grado|m[aá]ster|curso\s+\d{4}|fecha\s+de\s+publicaci[oó]n|vicerrectorado|(?:double\s+)?degree in|bachelor of|academic year|publication date)\b|$)/i,
         collapseWhitespace: true,
       },
     ],
     credits: [
       {
-        labelPattern: /^n\.?[º°o.]?\s*(?:de\s+)?cr[eé]ditos(?:\s+ects)?$/i,
-        defaultCreditSystem: "ECTS",
-      },
-      {
-        labelPattern: /^cr[eé]ditos(?:\s+ects)?$/i,
-        defaultCreditSystem: "ECTS",
-      },
-      {
-        labelPattern: /^n\.?[º°o.]?\s*(?:de\s+)?cr[eé]ditos(?:\s+ects)?\s+\d/i,
-        valuePattern: /(\d+(?:[.,]\d+)?(?:\s*ects)?)$/i,
+        labelPattern: /^(?:n\.?[º°o.]?\s+|cr[eé]ditos\b)/i,
+        matchWholeLine: true,
+        // Keep the entire value so parseExactCredits can reject ranges.
+        valuePattern:
+          /^(?:n\.?[º°o.]?\s+(?:(?:of|de)\s+)?)?(?:credits|cr[eé]ditos)(?:\s+ects)?(?:\s*:\s*|\s+)(\d+(?:[.,]\d+)?(?:\s*(?:[-–—]|to|a)\s*\d+(?:[.,]\d+)?)?(?:\s*ECTS)?)$/i,
         defaultCreditSystem: "ECTS",
       },
     ],
     period: [
+      { labelPattern: /^teaching period$/i },
+      {
+        labelPattern: /^teaching period\s+\S/i,
+        valuePattern: /^teaching period\s+(.+)$/i,
+      },
       { labelPattern: /^per[ií]odo\s+de\s+impartici[oó]n$/i },
       { labelPattern: /^per[ií]odo$/i },
       { labelPattern: /^(?:cuatrimestre|semestre)$/i },
@@ -116,23 +136,26 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     languages: [
-      { labelPattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte$/i },
-      { labelPattern: /^idioma(?:s)?$/i },
+      // Some official covers use "wich" in the field label.
       {
-        labelPattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte\s+\S/i,
-        valuePattern: /^idioma\s+en\s+el\s+que\s+se\s+imparte\s+(.+)$/i,
+        labelPattern: /^(?:language in wh?ich|idiomas?)\b/i,
+        matchWholeLine: true,
+        valuePattern:
+          /^(?:(?:language in wh?ich the subject is taught|idioma\s+en\s+el\s+que\s+se\s+imparte)(?:\s*:\s*|\s+)|idiomas?\s*:\s*)([^:\s].*)$/i,
+        languageComparisonKey,
       },
     ],
     learningOutcomes: [
       {
         sectionHeadingPattern:
-          /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias)/i,
+          /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias|learning outcomes)/i,
       },
       { sectionHeadingPattern: /resultados\s+de\s+aprendizaje/i },
     ],
     contents: [
       {
-        sectionHeadingPattern: /^IV\s*\.?\s*[-–—]\s*(?:contenidos?|temario)/i,
+        sectionHeadingPattern:
+          /^IV\s*\.?\s*[-–—]\s*(?:contenidos?|temario|contents?\b)/i,
       },
       { sectionHeadingPattern: /contenidos?/i },
     ],
