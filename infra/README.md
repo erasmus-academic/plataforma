@@ -294,6 +294,21 @@ node dist/origin-guide-batch.js run --manifest "$MANIFEST" --limit 15 --max-jobs
 - Si FU-01 devuelve `INVALID_GUIDE_PDF`, el intento registra el error y conserva la captura anterior, si existe. El lote omite ese intento al reintentar fallos transitorios. Inspecciona la respuesta y la vigencia del enlace antes de plantear otra petición. Un HTTP 200 tampoco acredita que la guía esté disponible. Si hay una reserva, mantén solo la referencia permitida.
 - Las URLs idénticas se capturan una vez. Una asociación compartida debe referenciar la misma URL y código que figuran en el plan de origen de esa guía dentro del manifiesto. Si el mismo código aparece en varias URLs, el equipo coteja huellas y citas antes de reutilizar una edición o registrar la discrepancia.
 
+### Recuperar un intento concreto
+
+Usa esta vía únicamente tras diagnosticar la causa y comprobar que la URL, el acceso público y las condiciones de la fuente siguen vigentes. Reserva el servidor, con al menos 10 s por petición a FU-01 y 5 s a FU-02, incluidas las comprobaciones y la sesión. Evita solapar lectores, ejecuciones programadas y despliegues. Comprueba qué trabajos están pendientes antes de empezar.
+
+Prepara un manifiesto privado que valide **una sola guía canónica**. Usa el UUID del último intento de esa fuente en el mismo entorno. El intento debe corresponder a una única captura descargada con huella bruta, pendiente, conservada y sin extracción, o al error `INVALID_GUIDE_PDF` de FU-01 sin captura útil. Las reservas, la purga, una intervención del equipo o un intento posterior impiden reutilizar la autorización.
+
+```bash
+pnpm sources:origin-batch preflight --manifest "$ONE_GUIDE"
+pnpm sources:origin-batch enqueue --manifest "$ONE_GUIDE" --recover-attempt "$ATTEMPT_ID"
+```
+
+Solo `enqueue` admite esta opción. Omite `--cursor` y `--retry-failed`. El comando deja el trabajo al consumidor existente. Una clave duplicada indica que ya hay trabajo para esa fuente. Comprueba su resultado antes de decidir cómo continuar. El drenado de `run` abarca todos los trabajos listos del lote, aunque el manifiesto tenga una sola guía. `--max-jobs` limita el número de intentos y no selecciona un UUID.
+
+Comprueba el resultado del trabajo y de su extracción en PostgreSQL, incluidas las huellas, la versión, el código, los localizadores y la revisión pendiente. Un trabajo obsoleto puede terminar sin descargar nada. El conector permite un intento por ejecución, con las peticiones de política y sesión correspondientes. Si falla antes de confirmar la captura, la cola puede reintentar el trabajo. Si falla el encadenado después de la confirmación, el mismo trabajo puede reanudar solo la extracción. La reconciliación reconoce al trabajo de descarga mientras pg-boss lo conserva. Si ya no figura allí, comprueba los registros persistidos y la decisión de revisión antes de encolar de nuevo. Conserva el historial y comunica las discrepancias al equipo.
+
 ### Cobertura e incidencias
 
 Para el [verificador de cobertura](../scripts/origin-plan-coverage.ts), guarda en `bindings.json` los UUID del entorno. `institutions` vincula cada `connectorId` con el UUID de su institución. Cada objeto de `plans` copia `connectorId`, `centerCode`, `planCode`, `academicYear` y `listingUrl` del manifiesto y añade el `studyPlanId` curado. Si un plan está pendiente de curar, omite su vínculo. El informe contrasta la captura, la extracción, el estado de revisión y las ediciones persistidas con el manifiesto de entrada.
