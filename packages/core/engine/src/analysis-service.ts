@@ -1,4 +1,9 @@
-import { type AiPort, createAiPort, FakeAiAdapter } from "@ea/ai-port";
+import {
+  type AiPort,
+  createAiPort,
+  FakeAiAdapter,
+  readAiPortEnv,
+} from "@ea/ai-port";
 import { recordAuditEvent } from "@ea/audit";
 import { listCurrentAnalysisEditions } from "@ea/catalog";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
@@ -82,6 +87,7 @@ export class AnalysisContextMissingError extends Error {
 }
 
 export type RequestAnalysisOptions = {
+  aiPort?: Pick<AiPort, "aiEnabled">;
   now?: Date;
   enqueueJob?: boolean;
   similarityModelVersion?: string;
@@ -543,12 +549,15 @@ export async function requestDestinationAnalysis(
     isPartial: false,
   });
 
-  const reusable = await findReusableAnalysis(
-    { fingerprint: completeFingerprint, requireComplete: true },
-    db,
-  );
+  const enabled = options.aiPort?.aiEnabled ?? readAiPortEnv().aiEnabled;
+  const reusable = enabled
+    ? await findReusableAnalysis(
+        { fingerprint: completeFingerprint, requireComplete: true },
+        db,
+      )
+    : null;
 
-  if (reusable.reusable) {
+  if (reusable?.reusable) {
     const existingDetail = await loadAnalysisDetailById(
       reusable.analysis.analysisId,
       db,
@@ -828,13 +837,17 @@ export async function runDestinationAnalysis(
     isPartial: false,
   });
 
-  const reusable = await findReusableAnalysis(
-    { fingerprint: completeFingerprint, requireComplete: true },
-    db,
-  );
+  const aiPort =
+    options.aiPort ?? createAiPort({ adapter: new FakeAiAdapter(), db });
+  const reusable = aiPort.aiEnabled
+    ? await findReusableAnalysis(
+        { fingerprint: completeFingerprint, requireComplete: true },
+        db,
+      )
+    : null;
 
   let reusedFrom: AnalysisDetailRecord | null = null;
-  if (reusable.reusable && reusable.analysis.analysisId !== normalizedId) {
+  if (reusable?.reusable && reusable.analysis.analysisId !== normalizedId) {
     const candidate = await loadAnalysisDetailById(
       reusable.analysis.analysisId,
       db,
@@ -876,13 +889,6 @@ export async function runDestinationAnalysis(
       text: row.text,
       sourceUrl: row.sourceUrl,
     }));
-
-    const aiPort =
-      options.aiPort ??
-      createAiPort({
-        adapter: new FakeAiAdapter(),
-        db,
-      });
 
     const vectorsByEditionId = await loadStoredVectorsForEditions(
       [

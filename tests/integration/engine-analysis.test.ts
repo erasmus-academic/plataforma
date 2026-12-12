@@ -955,8 +955,15 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         academicYear,
         asOf,
       },
-      { enqueueJob: true },
+      { enqueueJob: true, aiPort: activePort },
     );
+    const queuedBeforeShutdown = await requestDestinationAnalysis(
+      studentA,
+      { destinationInstitutionId: destInstId, academicYear, asOf },
+      { enqueueJob: false, aiPort: activePort },
+    );
+    if (!queuedBeforeShutdown.ok || queuedBeforeShutdown.reused)
+      throw new Error("Expected an independent pending request");
     expect(completeRequest.ok).toBe(true);
     if (!completeRequest.ok) throw new Error("Complete request failed");
     // Partial analysis was NOT reused as complete!
@@ -1022,7 +1029,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const reuseSameStudent = await requestDestinationAnalysis(
       studentA,
       { destinationInstitutionId: destInstId, academicYear, asOf },
-      { enqueueJob: true },
+      { enqueueJob: true, aiPort: activePort },
     );
     expect(reuseSameStudent.ok).toBe(true);
     if (reuseSameStudent.ok) {
@@ -1034,7 +1041,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const reuseOtherStudent = await requestDestinationAnalysis(
       studentB,
       { destinationInstitutionId: destInstId, academicYear, asOf },
-      { enqueueJob: true },
+      { enqueueJob: true, aiPort: activePort },
     );
     expect(reuseOtherStudent.ok).toBe(true);
     if (!reuseOtherStudent.ok) throw new Error("Student B reuse failed");
@@ -1045,6 +1052,39 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(reuseOtherStudent.analysis.blocks).toHaveLength(2);
     // AI adapter was still only called ONCE total!
     expect(activeAdapter.callCount).toBe(1);
+
+    // Both entry points must honour the current switch, even with a complete
+    // result for the exact same inputs already in memory.
+    const offRequest = await requestDestinationAnalysis(
+      studentA,
+      { destinationInstitutionId: destInstId, academicYear, asOf },
+      { enqueueJob: false, aiPort: disabledPort },
+    );
+    expect.soft(offRequest).toMatchObject({
+      ok: true,
+      reused: false,
+      analysis: { status: "queued", blocks: [] },
+    });
+    const offRun = await runDestinationAnalysis(
+      queuedBeforeShutdown.analysis.id,
+      {
+        aiPort: disabledPort,
+        asOf,
+        academicYear,
+      },
+    );
+    expect.soft(offRun.reused).toBe(false);
+    expect.soft(offRun.analysis.isPartial).toBe(true);
+    expect.soft(offRun.analysis.blocks).toHaveLength(2);
+    for (const block of offRun.analysis.blocks) {
+      expect.soft(block.status).toBe("sin_evaluar");
+      expect.soft(block.claims).toEqual([]);
+    }
+    expect(disabledAdapter.callCount).toBe(0);
+    const memoryAfterShutdown = await memory.getAnalysisMemory(
+      offRun.analysis.id,
+    );
+    expect.soft(memoryAfterShutdown?.isPartial).toBe(true);
 
     // 5. Negative authorization checks per actor (UserResource).
     using eventReads = vi.spyOn(memory, "listInvalidationEvents");
@@ -1287,6 +1327,7 @@ it("uses the current declared language in request and worker memory reuse", asyn
   const input = { destinationInstitutionId, academicYear, asOf };
   const workerOptions = { aiPort, now: afterEdit, academicYear, asOf };
   const original = await requestDestinationAnalysis(student, input, {
+    aiPort,
     now,
     enqueueJob: false,
   });
@@ -1319,6 +1360,7 @@ it("uses the current declared language in request and worker memory reuse", asyn
     expect(updated.context.id).toBe(saved.context.id);
     expect(updated.context.languages).toEqual(["Español"]);
     queued = await requestDestinationAnalysis(student, input, {
+      aiPort,
       now: afterEdit,
     });
     if (!queued.ok) throw new Error(`Worker request failed: ${queued.error}`);
@@ -1347,9 +1389,35 @@ it("uses the current declared language in request and worker memory reuse", asyn
     },
   ]);
 
+  // Another owner must never receive the first student's language verdict.
+  const peer = makeActor(`synthetic-peer-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const peerContext = await saveStudentContext(
+    peer,
+    { ...profile, languages: ["Español"] },
+    {},
+    afterEdit,
+  );
+  if (!peerContext.ok) throw new Error("Expected a second student context");
+  const peerRequest = await requestDestinationAnalysis(peer, input, {
+    aiPort,
+    now: afterEdit,
+    enqueueJob: false,
+  });
+  expect(peerRequest).toMatchObject({
+    ok: true,
+    reused: false,
+    analysis: { status: "queued", blocks: [] },
+  });
+  expect(await getDestinationAnalysis(peer, baseline.id, afterEdit)).toEqual({
+    ok: false,
+    error: "forbidden",
+  });
   // An isolated memory key exercises the full Spanish calculation as a control.
   const promptVersion = "analysis-memory-language-control";
   const control = await requestDestinationAnalysis(student, input, {
+    aiPort,
     now: afterEdit,
     enqueueJob: false,
     promptVersion,
@@ -1369,6 +1437,7 @@ it("uses the current declared language in request and worker memory reuse", asyn
   expect(adapter.callCount).toBe(1);
 
   const repeated = await requestDestinationAnalysis(student, input, {
+    aiPort,
     now: afterEdit,
     enqueueJob: false,
   });
