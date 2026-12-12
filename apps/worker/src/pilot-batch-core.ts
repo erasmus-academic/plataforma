@@ -1694,9 +1694,25 @@ export async function enqueueBatchGuides(input: {
           `Cannot enqueue extract without captureId for ${guide.code}`,
         );
       }
+      // Reconciliation can run between the download commit and the fetch
+      // job's retry. Only a directed download uses the fetch job UUID as its
+      // attempt ID. Keep its checks even if this enqueue wins the singleton.
+      const attempt = state.lastAttempt;
+      const owner =
+        !state.extraction &&
+        attempt?.outcome === "downloaded" &&
+        attempt.captureId === captureId
+          ? await getJobInfo(sourceFetchJob, attempt.id)
+          : null;
       const queued = await enqueue(
         sourceExtractJob,
-        { captureId },
+        owner
+          ? {
+              captureId,
+              recoverySourceId: sourceRow.id,
+              recoveryAttemptId: owner.id,
+            }
+          : { captureId },
         { priority: input.options.jobPriority },
       );
       results.push({

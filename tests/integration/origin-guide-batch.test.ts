@@ -481,6 +481,9 @@ it.each([
   { code: "909028", change: "newer capture" },
   { code: "909038", change: "policy after dispatch" },
   { code: "909048", change: "rejection after dispatch" },
+  { code: "909058", change: "reconcile before retry" },
+  { code: "909068", change: "reconcile before pause" },
+  { code: "909078", change: "reconcile before rejection" },
 ])(
   "resumes a committed directed capture only while pending after enqueue fails ($change)",
   async ({ code, change }) => {
@@ -619,14 +622,34 @@ it.each([
     const beforeRetry = await listFetchAttemptsForSource(src.id);
     const requestCount = requests.length;
 
+    // The ordinary manifest may reconcile the committed download during
+    // backoff. Its job must not win the singleton key with weaker checks.
+    if (change.startsWith("reconcile")) {
+      expect(
+        await executeOriginGuideBatch(
+          batch,
+          {
+            ...options,
+            command: "enqueue",
+          },
+          deps,
+        ),
+      ).toMatchObject({
+        counts: { enqueuedFetch: 0, enqueuedExtract: 1 },
+      });
+    }
+
     // Make this retry due without waiting for pg-boss's backoff.
     await sql().query(
       "UPDATE jobs.job SET start_after = now() WHERE name = $1 AND id = $2 AND state = 'retry'",
       [sourceFetchJob.name, job.id],
     );
-    // Drain the queued retry before the ordinary batch can reconcile the guide.
+    // Run just the fetch retry, leaving any queued extraction pending.
     expect(
-      await drain(handlers, { maxJobs: 1, priority: job.priority }),
+      await drain(
+        handlers.filter(({ job }) => job.name === sourceFetchJob.name),
+        { maxJobs: 1, priority: job.priority },
+      ),
     ).toEqual({ completed: 1, failed: 0 });
     expect(await getJobInfo(sourceFetchJob, job.id)).toMatchObject({
       status: "done",
@@ -662,9 +685,15 @@ it.each([
       { enqueued: false, reason: "duplicate" },
     );
 
-    if (change === "policy after dispatch") {
+    if (
+      change === "policy after dispatch" ||
+      change === "reconcile before pause"
+    ) {
       await updateSourceStatus(src.id, "paused");
-    } else if (change === "rejection after dispatch") {
+    } else if (
+      change === "rejection after dispatch" ||
+      change === "reconcile before rejection"
+    ) {
       await recordCaptureReview({
         captureId: recoveredId,
         decision: "rejected",
@@ -683,7 +712,7 @@ it.each([
     expect(await listFetchAttemptsForSource(src.id)).toEqual(beforeRetry);
     expect(requests).toHaveLength(requestCount);
     const extractionsAfterRetry = await listExtractionsForCapture(recoveredId);
-    if (change !== "none") {
+    if (change !== "none" && change !== "reconcile before retry") {
       expect(readOriginal).not.toHaveBeenCalled();
       expect(extractionsAfterRetry).toEqual([]);
       expect(await listExtractionsForCapture(legacy.captureId)).toEqual([]);
