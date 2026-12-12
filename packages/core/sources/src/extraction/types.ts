@@ -226,6 +226,7 @@ export type ConnectorExtractionProfile = {
     activeHeading: string,
     line: string,
     beforeTopicEnd: boolean,
+    previousLine: string,
   ) => boolean;
   /** A later structural heading can distinguish a topic from a trailing directory. */
   pdfTopicEndPattern?: RegExp;

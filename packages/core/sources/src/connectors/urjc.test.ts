@@ -271,9 +271,60 @@ describe("English teaching guides (I1-17)", () => {
     const result = await extractDocument({ bytes }, urjcExtractionProfile);
     expect(result.fields.contents).toContain("I.-Tema inicial");
     expect(result.fields.contents).toContain("III.-Tema final");
+    expect(result.fields.contents).toContain("profesorado.");
     expect(result.fields.contents).toContain("Trabajo individual.");
     expect(result.fields.contents).not.toContain("Horas.");
     expect(JSON.stringify(result)).not.toContain("Marker");
+  });
+
+  it.each(["Profesorado.", "Profesorado", "Equipo docente."])(
+    "keeps the directory %s private even before V",
+    async (label) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "IV.-Contenidos",
+            "Primer tema.",
+            label,
+            "D. Marcador Ficticio. Área de ejemplo.",
+            "Dra. Persona Ficticia. Profesora asociada.",
+            "V.-Dedicación",
+            "Horas.",
+          ],
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      const normalized = await urjcPdfNormalizer.normalize({
+        bytes,
+        url: "https://example.test/guide",
+        contentType: "application/pdf",
+      });
+      expect(result.fields.contents).toBe("Primer tema.");
+      expect(JSON.stringify([result, normalized])).not.toMatch(/Fictici[oa]/);
+      expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+    },
+  );
+
+  it("keeps a numbered academic topic about faculty governance", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "First topic.",
+          "II.- Faculty governance",
+          "Theory of organizations.",
+          "V.-Student workload",
+          "Hours.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toBe(
+      "First topic.\nII.- Faculty governance\nTheory of organizations.",
+    );
+    expect(
+      result.fragments.some((f) => f.text.includes("Theory of organizations.")),
+    ).toBe(true);
   });
 
   it("strips a signature without an issuer number before forming a fragment", async () => {

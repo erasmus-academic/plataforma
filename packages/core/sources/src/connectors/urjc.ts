@@ -86,19 +86,26 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
   ],
   pdfTopicEndPattern: /^V\s*\.?\s*[-–—]\s*.+/i,
-  isPdfTopic: (heading, line, beforeEnd) =>
+  isPdfTopic: (heading, line, beforeEnd, previous) =>
     // A numbered subheading within the directory does not end the private section.
     (staffHeading.test(heading) &&
       !cover.test(line) &&
       !outcomesHeading.test(line) &&
       !contentsHeading.test(line)) ||
-    // Inside IV a wrapped prose line is still scrubbed as an inline label.
+    // A standalone directory can occur inside IV. Only continue a sentence
+    // ending in a definite article; bare inline labels still undergo scrubbing.
     (beforeEnd &&
       contentsHeading.test(heading) &&
-      staffLabel.test(line.replace(/\.$/, ""))) ||
+      ((/^(?:profesorado|equipo docente)\.$/.test(line) &&
+        /\b(?:el|del|al)$/i.test(previous)) ||
+        (line === "profesorado" &&
+          /(?:^I{1,3}\s*\.?\s*[-–—]\s*.+|\b(?:el|del|al)|^semana\s+\d+)$/i.test(
+            previous,
+          )))) ||
     (contentsHeading.test(heading) &&
       /^I{1,3}\s*\.?\s*[-–—]\s*\S/i.test(line) &&
-      !staffHeading.test(line) &&
+      (!staffHeading.test(line) ||
+        /^I{1,3}\s*\.?\s*[-–—]\s*[Ff]aculty\s+\p{Ll}/u.test(line)) &&
       !outcomesHeading.test(line) &&
       !/^I\s*\.?\s*[-–—]\s*(?:identificaci[oó]n de la asignatura|subject identification)\b/i.test(
         line,

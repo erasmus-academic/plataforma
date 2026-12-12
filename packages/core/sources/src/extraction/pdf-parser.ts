@@ -223,6 +223,7 @@ export async function parsePdfDocument(
     const sections: StructuredSection[] = [];
     let droppedPiiSectionsCount = 0;
     let activeHeading: string | null = null;
+    let ambiguousNameBoundary = false;
     let sectionSeq = 0;
 
     const positioned = pageItems.map((items, i) =>
@@ -269,7 +270,7 @@ export async function parsePdfDocument(
         return sec;
       };
 
-      for (const line of lines) {
+      for (const [index, line] of lines.entries()) {
         if (topicEnd?.test(line)) remainingEnds--;
         const headingMatch = matchHeadingLine(
           line,
@@ -279,9 +280,24 @@ export async function parsePdfDocument(
           headingMatch &&
           !(
             activeHeading &&
-            profile.isPdfTopic?.(activeHeading, line, remainingEnds > 0)
+            profile.isPdfTopic?.(
+              activeHeading,
+              line,
+              remainingEnds > 0,
+              lines[index - 1] ?? "",
+            )
           )
         ) {
+          if (
+            remainingEnds > 0 &&
+            shouldExcludeLine(
+              headingMatch.heading,
+              profile.pii?.sectionHeadingPatterns,
+            )
+          ) {
+            // A directory embedded in the syllabus may also hide later topics.
+            ambiguousNameBoundary = true;
+          }
           activeHeading = headingMatch.heading;
           const sec = startSection(activeHeading, true);
           if (headingMatch.remainder) {
@@ -316,6 +332,7 @@ export async function parsePdfDocument(
       droppedMetadataCount,
       droppedPiiSectionsCount,
       droppedPiiTableColumnsCount: 0,
+      ...(ambiguousNameBoundary ? { ambiguousNameBoundary } : {}),
     };
   } finally {
     try {
