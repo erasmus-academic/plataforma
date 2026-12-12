@@ -10,6 +10,16 @@ const PRIVATE_HEADERS = {
   "cache-control": "private, no-store",
 } as const;
 
+// The job carries only analysisId. Academic inputs come from the authorized
+// profile and the server, never from unpersisted client overrides.
+const studentRequest = requestAnalysisInputSchema
+  .pick({
+    destinationInstitutionId: true,
+    contextId: true,
+    ownerUserId: true,
+  })
+  .strict();
+
 type AnalysisRouteError =
   | AnalysisAuthError
   | "invalid"
@@ -62,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return jsonError("invalid", 400);
   }
-  const parsedBody = requestAnalysisInputSchema.safeParse(body);
+  const parsedBody = studentRequest.safeParse(body);
   if (!parsedBody.success) {
     return jsonError("invalid", 400);
   }
