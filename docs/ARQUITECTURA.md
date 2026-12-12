@@ -504,6 +504,12 @@ La huella de `engine.analysis` describe la solicitud. Para decidir si puede reut
 
 ## 14. Recetas: cómo añadir piezas sin inventar
 
+**Revisar una guía compartida (I1-17)**
+
+La acción de revisión comprueba `team.catalog.publish` y recoge los valores repetidos de `studyPlanId` en la lista `studyPlanIds`. El servicio `publishReviewedCapture` admite también el identificador individual por compatibilidad. Rechaza mezclar ambos formatos, repetir identificadores o vincular planes de otra institución. La revisión de la extracción vigente, la resolución de la asignatura, las asociaciones y la edición se confirman en una sola transacción. Cada vínculo nuevo registra `catalog.plan_course_associated` con las referencias de captura y extracción. Los vínculos ya existentes conservan sus datos.
+
+La revisión puede reutilizar la edición vigente sin crear otro borrador si coinciden título y contenido académico y se acredita la procedencia mediante el mismo criterio que usa el informe de cobertura. Si la procedencia difiere, `edition_provenance_conflict` revierte toda la operación incluso cuando no se solicita un vínculo nuevo. Al sustituir una edición, la acción conecta `onEditionSuperseded` con `markCourseEditionSuperseded` en la misma transacción.
+
 **Comprobar la cobertura persistida de un plan de origen (I1-17)**
 
 En una sesión con `DATABASE_URL` autorizada para leer el entorno que se va a comprobar, ejecuta el informe con Node 24. Usa el manifiesto privado v1 del inventario y un fichero privado de vínculos. La transacción de cada plan usa una instantánea de solo lectura. El informe consulta PostgreSQL directamente y puede ejecutarse sin acceso a las universidades.
