@@ -94,7 +94,10 @@ function computeLocator(
   return {
     page: section?.page ?? null,
     section: section?.heading ?? null,
-    selector: overrideSelector ?? section?.selector ?? null,
+    selector:
+      overrideSelector === undefined
+        ? (section?.selector ?? null)
+        : overrideSelector,
     startOffset,
     endOffset,
   };
@@ -282,7 +285,7 @@ function findRuleMatches(
             locator: computeLocator(
               section,
               extracted,
-              pair.selector,
+              pair.selector ?? (profile.originalHtmlAnchors ? null : undefined),
               pair.valueOffset,
             ),
           });
@@ -632,6 +635,25 @@ export async function extractDocument(
         section.text,
         computeLocator(section, section.text),
       );
+    }
+  }
+
+  if (profile.originalHtmlAnchors) {
+    const unlocatableFields = new Set(
+      fragments
+        .filter(({ locator }) => locator.selector === null)
+        .map(({ field }) => field),
+    );
+    for (const field of unlocatableFields) {
+      if (field === "section") continue;
+      if (
+        doubtfulFields.some(
+          (issue) =>
+            issue.field === field && issue.reason === "unlocatable_evidence",
+        )
+      )
+        continue;
+      doubtfulFields.push({ field, reason: "unlocatable_evidence" });
     }
   }
 

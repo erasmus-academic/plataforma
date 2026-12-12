@@ -25,12 +25,13 @@ import {
   validateDiscoveredUamGuides,
 } from "./uam-pilot-batch.ts";
 
-it("reuses the previous UAM normalizer but never raw bytes as normalized captures", () => {
+it("reuses retained UAM normalizers but never raw bytes as normalized captures", () => {
   expect(UAM_BATCH_SPEC.retainedCaptureNormalizerVersions).toEqual([
     "uam-sigma-html-norm@1.3.0",
+    "uam-sigma-html-norm@1.4.0",
   ]);
-  expect(UAM_BATCH_SPEC.normalizerVersion).toBe("uam-sigma-html-norm@1.4.0");
-  expect(EXPECTED_UAM_EXTRACTOR_VERSION).toMatch(/uam-sigma-html@1\.5\.0$/);
+  expect(UAM_BATCH_SPEC.normalizerVersion).toBe("uam-sigma-html-norm@1.4.1");
+  expect(EXPECTED_UAM_EXTRACTOR_VERSION).toMatch(/uam-sigma-html@1\.5\.1$/);
 });
 
 function makeDiscoveredGuide(

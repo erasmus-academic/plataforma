@@ -5,6 +5,7 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { parse } from "node-html-parser";
+import { parse as parseHtml5, serialize } from "parse5";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { extractDocument } from "../extraction/extractor.ts";
 import { computeFingerprints } from "../normalizer.ts";
@@ -205,8 +206,7 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
   });
 
   it("uses the populated Spanish guide panel and keeps conditional language as a citation", async () => {
-    const bytes = Buffer.from(
-      `<html><body>
+    const html = `<html><body>
         <div id="pilles"><div id="accordiones"><h3>Panel auxiliar</h3></div></div>
         <div id="pillen"><h2>90999 - Wrong title</h2><h3>1.6. Credits</h3><p>99</p></div>
         <div id="pilles"><div id="accordiones">
@@ -216,9 +216,8 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
           <h3>1.7. Idioma</h3><p>Español o inglés, según grupo</p>
           <h3>1.13. Contenidos</h3><p>Temario ficticio de ejemplo.</p>
         </div></div>
-      </body></html>`,
-      "latin1",
-    );
+      </body></html>`;
+    const bytes = Buffer.from(html, "latin1");
     const extraction = await extractDocument(
       { bytes, contentType: "text/html; charset=ISO-8859-1" },
       uamExtractionProfile,
@@ -235,6 +234,14 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
         text: "Español o inglés, según grupo",
       }),
     );
+    const contents = extraction.fragments.find((f) => f.field === "contents");
+    const headings = parse(html).querySelectorAll(
+      contents?.locator.selector ?? "missing",
+    );
+    expect(headings.map((heading) => heading.text)).toEqual([
+      "1.13. Contenidos",
+    ]);
+    expect(headings[0]?.nextElementSibling?.text).toBe(contents?.text);
   });
 
   it("builds and parses canonical listing and guide URLs and normalizes academic years", () => {
@@ -710,9 +717,9 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     };
 
     it("cites the complete paragraph, without following units in another section", async () => {
-      const { html, output } = await extract(
-        `${section}<p>${unit}<h3>UNIDAD 2: Caminos</h3><ul><li>Pesos.</li><li>Costes.</li></ul></p>`,
-      );
+      const units = `${unit}<h3>UNIDAD 2: Caminos</h3><ul><li>Pesos.</li><li>Costes.</li></ul>`;
+      const paragraph = `<p>${units}</p>`;
+      const { html, output } = await extract(`${section}${paragraph}`);
       const text =
         "UNIDAD 1: Grafos\nÁrboles y ciclos.\nUNIDAD 2: Caminos\nPesos.\nCostes.";
       expect(output.fields.contents).toBe(text);
@@ -720,10 +727,30 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
       expect(fragments).toHaveLength(1);
       const locator = fragments[0]?.locator;
       expect(fragments[0]?.text).toBe(text);
-      expect(locator).toMatchObject({ startOffset: 0, endOffset: text.length });
-      const node = parse(html).querySelector(locator?.selector ?? "missing");
-      expect(node?.tagName).toBe("P");
-      expect(node?.text).toBe(text.replaceAll("\n", ""));
+      // The headings close the P in HTML5. Cite the section heading, not an empty P.
+      expect(locator).toMatchObject({
+        selector: expect.stringMatching(/^body >/),
+        startOffset: 0,
+        endOffset: text.length,
+      });
+      const paragraphPath = "#pilles > div:nth-of-type(3) > p";
+      expect(parse(html).querySelector(paragraphPath)?.text).toBe(
+        text.replaceAll("\n", ""),
+      );
+      const repaired = parse(serialize(parseHtml5(html)));
+      expect(
+        repaired.querySelectorAll(paragraphPath).map((node) => node.text),
+      ).toEqual(["", ""]);
+      const anchors = repaired.querySelectorAll(locator?.selector ?? "missing");
+      expect(anchors.map((node) => [node.tagName, node.text])).toEqual([
+        ["H3", "1.13. Contenidos del programa"],
+      ]);
+      expect(
+        anchors[0]?.parentNode?.children
+          .slice(1)
+          .map((n) => n.text)
+          .join(""),
+      ).toBe(text.replaceAll("\n", ""));
       expect(JSON.stringify(output)).not.toMatch(/English|reservado/);
       expect(JSON.stringify(output.fragments)).not.toContain("Bibliografía");
       expect(
@@ -755,6 +782,462 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
       expect(output.qualityReport.reasons).toContain("missing:contents");
       expect(output.fragments.some((f) => f.field === "contents")).toBe(false);
     });
+  });
+
+  describe("SIGMA original section heading locators", () => {
+    const shiftingHead = "<head><noscript><img></noscript></head>";
+
+    describe("HTML5 literal markup", () => {
+      const decoy = "<h2>89998 - Señuelo</h2>";
+      const heading = "<h2>89999 - Grafos</h2>";
+      const guide = (contents: string) =>
+        `<html><body><div id="pilles">${contents}</div></body></html>`;
+
+      it.each(["textarea", "title", "xmp", "noembed", "noframes", "iframe"])(
+        "rejects a coded heading written as %s text and keeps a real heading",
+        async (tag) => {
+          const literal = `<${tag}>${decoy}</${tag}>`;
+          const alone = await extract(guide(literal));
+          expect(alone.fields).toMatchObject({ code: null, title: null });
+          expect(alone.fragments).toEqual([]);
+          expect(alone.qualityReport.needsReview).toBe(true);
+
+          const html = guide(literal + heading);
+          const output = await extract(html);
+          expect(output.fields).toMatchObject({
+            code: "89999",
+            title: "Grafos",
+          });
+          expect(output.qualityReport.reasons).not.toContain(
+            "doubtful:code:multiple_course_codes",
+          );
+          for (const fragment of output.fragments) {
+            const { selector, startOffset, endOffset } = fragment.locator;
+            const repaired = parse(serialize(parseHtml5(html)));
+            const nodes = repaired.querySelectorAll(selector ?? "missing");
+            expect(nodes.map((node) => node.text)).toEqual(["89999 - Grafos"]);
+            expect(nodes[0]?.text.slice(startOffset, endOffset)).toBe(
+              fragment.text,
+            );
+          }
+        },
+      );
+
+      it.each([
+        `<plaintext>${decoy}`,
+        `<script><!--<script></script>${decoy}--></script>`,
+        `<noscript>${decoy}</noscript>`,
+      ])(
+        "keeps the course identity outside a literal or suppressed block (%#)",
+        async (literal) => {
+          const alone = await extract(guide(literal));
+          expect(alone.fields).toMatchObject({ code: null, title: null });
+          const output = await extract(guide(heading + literal));
+          expect(output.fields).toMatchObject({
+            code: "89999",
+            title: "Grafos",
+          });
+          expect(output.fragments.map(({ text }) => text)).toEqual([
+            "89999",
+            "Grafos",
+          ]);
+        },
+      );
+
+      it("filters literal labels, CSS values and headings before selecting fields", async () => {
+        const output = await extract(
+          guide(`<textarea>
+          <dl><dt>Código</dt><dd>89998</dd><dt>Asignatura</dt><dd>Señuelo</dd></dl>
+          <p data-field="code">89997</p><h1>Título de ejemplo</h1>
+          <h3>1.13. Contenidos</h3><p>Texto de ejemplo.</p>
+          </textarea>${heading}<h3>1.13. Contenidos</h3><p>Comparar árboles.</p>`),
+        );
+        expect(output.fields).toMatchObject({
+          code: "89999",
+          title: "Grafos",
+          contents: "Comparar árboles.",
+        });
+        expect(output.fragments.map(({ text }) => text)).toEqual([
+          "89999",
+          "Grafos",
+          "Comparar árboles.",
+        ]);
+      });
+
+      it("filters apparent CSS matches discarded by HTML5 in a select element", async () => {
+        const output = await extract(
+          guide(`<select>${decoy}
+          <p data-field="code">89997</p><h1>Título de ejemplo</h1>
+          </select>${heading}`),
+        );
+        expect(output.fields).toMatchObject({ code: "89999", title: "Grafos" });
+        expect(output.fragments.map(({ text }) => text)).toEqual([
+          "89999",
+          "Grafos",
+        ]);
+      });
+    });
+
+    it.each([
+      [shiftingHead, "<h2>89999 - Grafos</h2>"],
+      [shiftingHead, '<p data-field="code">89999</p><h1>Grafos</h1>'],
+      [
+        "",
+        "<div><h1>Tema concreto</h1><noscript></div></noscript><h2>89999 - Grafos</h2></div>",
+      ],
+    ])(
+      "preserves code and title priority even if there is no stable CSS route (%#)",
+      async (head, content) => {
+        const output = await extract(
+          `<html>${head}<body><div id="pilles">${content}</div></body></html>`,
+        );
+        expect(output.fields).toMatchObject({ code: "89999", title: "Grafos" });
+        for (const [field, text] of [
+          ["code", "89999"],
+          ["title", "Grafos"],
+        ]) {
+          expect(output.fragments.find((f) => f.field === field)).toMatchObject(
+            {
+              text,
+              locator: { selector: null },
+            },
+          );
+        }
+      },
+    );
+
+    it.each([
+      [shiftingHead, ""],
+      ["", '<h3 data-section="1.11">1.13. Contenidos</h3>'],
+    ])(
+      "retains the unit quote but no selector if the original heading becomes unavailable (%#)",
+      async (head, removedHeading) => {
+        const output = await extract(`<html>${head}<body><div id="pilles">
+        <h3>1.13. Contenidos</h3>${removedHeading}
+        <p><h3>UNIDAD 1: Grafos</h3><ul><li>Ciclos.</li></ul></p>
+        </div></body></html>`);
+        const text = "UNIDAD 1: Grafos\nCiclos.";
+        expect(output.fields.contents).toBe(text);
+        expect(
+          output.fragments.find((f) => f.field === "contents"),
+        ).toMatchObject({
+          text,
+          locator: { selector: null, startOffset: 0, endOffset: text.length },
+        });
+      },
+    );
+
+    it("does not substitute a generic section heading for an unlocatable value", async () => {
+      const output = await extract(`<html><body><div id="pilles">
+        <h3>Información</h3><dl><dt>1.13. Contenidos</dt>
+        <noscript></dl></noscript><dd>Comparar árboles.</dd></dl>
+        </div></body></html>`);
+      expect(
+        output.fragments.find((f) => f.field === "contents"),
+      ).toMatchObject({
+        text: "Comparar árboles.",
+        locator: { selector: null },
+      });
+      expect(output.qualityReport.reasons).toContain(
+        "doubtful:contents:unlocatable_evidence",
+      );
+    });
+    it("flags a language citation without a stable path to its value", async () => {
+      const output = await extract(`<html><body><div id="pilles">
+        <h3>Datos</h3><dl><dt>1.7. Idioma</dt>
+        <noscript></dl></noscript><dd>Inglés</dd></dl>
+        </div></body></html>`);
+      expect(
+        output.fragments.find((f) => f.field === "languages"),
+      ).toMatchObject({
+        text: "Inglés",
+        locator: { selector: null },
+      });
+      expect(output.qualityReport.reasons).toContain(
+        "doubtful:languages:unlocatable_evidence",
+      );
+    });
+    const outcomeHeading = "1.12.2. Resultados de aprendizaje";
+    const coordination = `<div data-section="1.11" id="persona-ficticia"><h3>1.11. Coordinador/a</h3><p>Persona Ficticia</p></div>`;
+    const wrap = (
+      previous: string,
+      target: string,
+      coordinator = coordination,
+    ) => `<!doctype html>
+      <html><body><div id="pilles"><div id="accordiones">
+        <div><h3>1.6. Número de créditos ECTS</h3><p>6.0</p></div>
+        ${coordinator}
+        <div><h3>1.12.1. Competencias</h3>${previous}</div>
+        <div>${target}</div>
+        <div><h3>1.12.3. Recursos</h3><p>Otro apartado.</p></div>
+      </div></div></body></html>`;
+    const extract = (html: string) =>
+      extractDocument(
+        { bytes: Buffer.from(html, "latin1") },
+        uamExtractionProfile,
+      );
+
+    it.each([
+      "<p>Texto anterior.</p>",
+      "<h3>Tema interno</h3><p>Texto anterior.</p>",
+    ])(
+      "anchors after removed coordination even when the previous block has internal headings (%#)",
+      async (previous) => {
+        const quote = "Comparar árboles.\nExplicar caminos.";
+        const html = wrap(
+          previous,
+          `<h3>${outcomeHeading}</h3><p>Comparar árboles.</p><p>Explicar caminos.</p>`,
+        );
+        const output = await extract(html);
+        const fragment = output.fragments.find((f) => f.text === quote);
+        expect(fragment).toMatchObject({
+          field: "learningOutcomes",
+          text: quote,
+          locator: {
+            section: outcomeHeading,
+            startOffset: 0,
+            endOffset: quote.length,
+          },
+        });
+        const matches = parse(html).querySelectorAll(
+          fragment?.locator.selector ?? "missing",
+        );
+        expect(matches.map((node) => [node.tagName, node.text])).toEqual([
+          ["H3", outcomeHeading],
+        ]);
+        expect(
+          matches[0]?.parentNode?.children
+            .slice(1)
+            .map((child) => child.text)
+            .join("\n"),
+        ).toBe(quote);
+        expect(JSON.stringify(output)).not.toMatch(
+          /Persona Ficticia|persona-ficticia/,
+        );
+      },
+    );
+
+    it.each([coordination, ""])(
+      "anchors to the second heading before the table when HTML5 closes the paragraph (%#)",
+      async (coordinator) => {
+        const table =
+          "<table><tbody><tr><td>Modelos</td><td>Comparar árboles.</td></tr></tbody></table>";
+        const repeated = `<h3>${outcomeHeading}</h3>`;
+        const heading = `<h4>${outcomeHeading}</h4>`;
+        const output = await extract(
+          wrap("", `${repeated}<p>${heading}${table}</p>`, coordinator),
+        );
+        // The in-body HTML5 rule closes P at the H4 start tag and treats the final
+        // orphan </p> as an empty paragraph. This fixture spells out that tree.
+        const browserDom = parse(
+          wrap("", `${repeated}<p></p>${heading}${table}<p></p>`, coordinator),
+        );
+        const quote = "Modelos: Comparar árboles.";
+        expect(output.fields.learningOutcomes).toBe(quote);
+        const fragment = output.fragments.find(
+          (f) => f.field === "learningOutcomes",
+        );
+        expect(fragment).toMatchObject({
+          text: quote,
+          locator: {
+            section: outcomeHeading,
+            startOffset: 0,
+            endOffset: quote.length,
+          },
+        });
+        const matches = browserDom.querySelectorAll(
+          fragment?.locator.selector ?? "missing",
+        );
+        expect(matches.map((node) => [node.tagName, node.text])).toEqual([
+          ["H4", outcomeHeading],
+        ]);
+        expect(
+          matches[0]?.nextElementSibling
+            ?.querySelectorAll("td")
+            .map((cell) => cell.text)
+            .join(": "),
+        ).toBe(quote);
+        expect(JSON.stringify(output)).not.toMatch(
+          /Persona Ficticia|persona-ficticia/,
+        );
+      },
+    );
+
+    it("anchors a mixed contents section by position despite repeated panel IDs", async () => {
+      const heading = "1.13. Contenidos";
+      const html = wrap(
+        "",
+        `<h3>${heading}</h3><p>Construir árboles.</p>
+        <table><tbody><tr><td>Modelos</td><td>Comparar caminos.</td></tr></tbody></table>`,
+      );
+      const withDuplicate = html.replace(
+        "</body>",
+        `<div id="pilles"><div id="accordiones"><div><h3>1.6. Número de créditos ECTS</h3></div><div><h3>${heading}</h3></div></div></div></body>`,
+      );
+      const quote = "Construir árboles.\nModelos: Comparar caminos.";
+      const original = await extract(html);
+      const ambiguous = await extract(withDuplicate);
+      const fragment = original.fragments.find((f) => f.field === "contents");
+      expect(fragment).toMatchObject({
+        text: quote,
+        locator: { section: heading, startOffset: 0, endOffset: quote.length },
+      });
+      const matches = parse(html).querySelectorAll(
+        fragment?.locator.selector ?? "missing",
+      );
+      expect(matches.map((node) => [node.tagName, node.text])).toEqual([
+        ["H3", heading],
+      ]);
+      const located = ambiguous.fragments.find((f) => f.field === "contents");
+      expect(located).toEqual(fragment);
+      const nodes = parse(
+        serialize(parseHtml5(withDuplicate)),
+      ).querySelectorAll(located?.locator.selector ?? "missing");
+      expect(nodes.map((n) => n.text)).toEqual([heading]);
+      expect(nodes[0]?.nextElementSibling?.text).toBe("Construir árboles.");
+    });
+
+    it("anchors within the Spanish wrapper when another panel shares the ID", async () => {
+      const quote = "Comparar árboles.";
+      const heading = "1.13. Contenidos";
+      const html = wrap("", `<h3>${heading}</h3><p>${quote}</p>`).replace(
+        "</body>",
+        `<div id="pillen"><div id="accordiones"><div><h3>Traducción ficticia</h3></div></div></div></body>`,
+      );
+      const output = await extract(html);
+      const fragment = output.fragments.find((f) => f.field === "contents");
+      const nodes = parse(html).querySelectorAll(
+        fragment?.locator.selector ?? "missing",
+      );
+      expect(nodes.map((node) => node.text)).toEqual([heading]);
+      expect(nodes[0]?.closest("#pilles")).toBeTruthy();
+      expect(nodes[0]?.nextElementSibling?.text).toBe(quote);
+    });
+
+    it("anchors the right heading after HTML5 moves a div before its table", async () => {
+      const quote = "Comparar árboles.";
+      const heading = "1.13. Contenidos";
+      const other = "<div><h3>Otro encabezado</h3></div>";
+      const malformedTable = `<table>${other}</table>`;
+      const html = wrap(
+        "",
+        `<h3>${heading}</h3><p>${quote}</p>`,
+        malformedTable,
+      );
+      const repaired = parse(serialize(parseHtml5(html)));
+      const previousSelector =
+        "#accordiones > div:nth-of-type(3) > h3:first-of-type";
+      expect(
+        repaired.querySelectorAll(previousSelector).map((node) => node.text),
+      ).toEqual(["1.12.1. Competencias"]);
+      const output = await extract(html);
+      const fragment = output.fragments.find((f) => f.field === "contents");
+      expect(fragment).toMatchObject({
+        text: quote,
+        locator: {
+          selector: expect.stringMatching(/^body >/),
+          section: heading,
+          startOffset: 0,
+          endOffset: quote.length,
+        },
+      });
+      const nodes = repaired.querySelectorAll(
+        fragment?.locator.selector ?? "missing",
+      );
+      expect(nodes.map((n) => n.text)).toEqual([heading]);
+      expect(nodes[0]?.nextElementSibling?.text).toBe(quote);
+    });
+
+    it.each([
+      ["h2", "tr", "1.13. Contenidos", "contents"],
+      ["h3", "tr", "1.13. Contenidos", "contents"],
+      ["h3", "td", outcomeHeading, "learningOutcomes"],
+    ])(
+      "anchors %s after an orphan %s outside a table",
+      async (tag, orphan, heading, field) => {
+        const quote = "Comparar árboles.";
+        const cell = `<td><div><${tag}>Otro apartado</${tag}></div></td>`;
+        const html = wrap(
+          "",
+          `<${tag}>${heading}</${tag}><p>${quote}</p>`,
+          orphan === "tr" ? `<tr>${cell}</tr>` : cell,
+        );
+        const output = await extract(html);
+        const fragment = output.fragments.find((f) => f.field === field);
+        expect(fragment).toMatchObject({
+          text: quote,
+          locator: {
+            section: heading,
+            startOffset: 0,
+            endOffset: quote.length,
+          },
+        });
+        const nodes = parse(serialize(parseHtml5(html))).querySelectorAll(
+          fragment?.locator.selector ?? "missing",
+        );
+        expect(nodes.map((n) => n.text)).toEqual([heading]);
+        expect(nodes[0]?.nextElementSibling?.text).toBe(quote);
+      },
+    );
+
+    it("does not point at another section if scripting changes sibling positions", async () => {
+      const html = wrap(
+        "",
+        "<h3>1.13. Contenidos</h3><p>Comparar árboles.</p>",
+      ).replace("<body>", "<head><noscript><img></noscript></head><body>");
+      const output = await extract(html);
+      const fragment = output.fragments.find((f) => f.field === "contents");
+      expect(fragment).toMatchObject({
+        text: "Comparar árboles.",
+        locator: {
+          selector: null,
+          section: "1.13. Contenidos",
+          startOffset: 0,
+          endOffset: 17,
+        },
+      });
+    });
+
+    it("anchors the original heading in tab-es after removing coordination", async () => {
+      const quote = "Comparar árboles.";
+      const heading = "1.13. Contenidos";
+      const html = wrap("", `<h3>${heading}</h3><p>${quote}</p>`).replace(
+        '<div id="pilles"><div id="accordiones">',
+        '<div><div id="tab-es">',
+      );
+      const output = await extract(html);
+      const fragment = output.fragments.find((f) => f.field === "contents");
+      const nodes = parse(html).querySelectorAll(
+        fragment?.locator.selector ?? "missing",
+      );
+      expect(nodes.map((node) => node.text)).toEqual([heading]);
+      expect(nodes[0]?.nextElementSibling?.text).toBe(quote);
+    });
+
+    it.each(["1.12.2. Resultados de aprendizaje", "1.13. Contenidos"])(
+      "keeps the label citation and offsets without exposing a source ID (%#)",
+      async (label) => {
+        const quote = "Comparar árboles.";
+        const html = `<html><body><div id="tab-es"><h3>Datos académicos</h3>
+          <div id="persona-ficticia-etiqueta"><p>${label}: ${quote}</p></div></div></body></html>`;
+        const output = await extract(html);
+        const fragment = output.fragments.find((f) => f.text === quote);
+        expect(fragment).toMatchObject({
+          locator: {
+            selector: expect.stringMatching(/^body >/),
+            startOffset: label.length + 2,
+            endOffset: label.length + 2 + quote.length,
+          },
+        });
+        expect(JSON.stringify(output)).not.toContain(
+          "persona-ficticia-etiqueta",
+        );
+        const nodes = parse(html).querySelectorAll(
+          fragment?.locator.selector ?? "missing",
+        );
+        expect(nodes.map((n) => n.text)).toEqual([`${label}: ${quote}`]);
+      },
+    );
   });
 
   it("extracts and normalizes live-shaped UAM SIGMA Bootstrap #pilles/#accordiones guides strictly from the Spanish tab (FU-02)", async () => {

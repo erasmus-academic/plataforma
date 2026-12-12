@@ -59,6 +59,26 @@ function expectOriginalNode(
 }
 
 describe("Bergen field evidence", () => {
+  it("preserves the section fallback for an unlocatable FU-05 code value", async () => {
+    const extraction = await extractDocument(
+      htmlInput(`
+        <h3>Synthetic guide</h3><dl><dt>Course code</dt>
+        <noscript></dl></noscript><dd>SYN01</dd></dl>
+      `),
+      bergenExtractionProfile,
+    );
+    expect(extraction.extractorVersion).toBe(
+      "rules@1.0.0+bergen-uib-html@1.4.1",
+    );
+    expect(extraction.fields.code).toBe("SYN01");
+    expect(
+      extraction.fragments.find(({ field }) => field === "code"),
+    ).toMatchObject({
+      text: "SYN01",
+      locator: { section: "Synthetic guide", selector: structural(1, 1) },
+    });
+  });
+
   it.each([
     [
       "the head moves a decoy into the body in only one scripting mode",

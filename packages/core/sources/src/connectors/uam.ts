@@ -22,7 +22,7 @@ export const UAM_MIN_INTERVAL_SECONDS = 5;
 export const UAM_DEFAULT_BASE_URL =
   "https://secretaria-virtual.uam.es/doa/consultaPublica";
 export const UAM_LEGAL_NOTICE_URL = "https://www.uam.es/uam/aviso-legal";
-export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.4.0";
+export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.4.1";
 
 const UAM_PII_PARAM_NAME_PATTERN =
   /(?:docent|profesor|coord|email|mail|telef|phone|persona|usuario|teacher|lecturer)/i;
@@ -159,8 +159,9 @@ function isUamUnitParagraph(paragraph: HTMLElement): boolean {
  */
 export const uamExtractionProfile: ConnectorExtractionProfile = {
   profileId: UAM_CONNECTOR_ID,
-  version: "1.5.0",
+  version: "1.5.1",
   format: "html",
+  originalHtmlAnchors: true,
   compactInlineImages: true,
   defaultEncoding: "iso-8859-1",
   rootSelector: [
@@ -309,6 +310,7 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
         selector: {
           css: "h3 + p:has(> h3)",
           accepts: isUamUnitParagraph,
+          citePreviousHeading: true,
         },
       },
     ],

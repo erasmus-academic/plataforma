@@ -65,7 +65,7 @@ const META_CHARSET = /<meta[^>]+charset\s*=\s*["']?([a-z0-9._-]+)["']?/i;
 
 export type SelectorMatch = {
   text: string;
-  selector: string;
+  selector: string | null;
   section: string | null;
 };
 
@@ -647,14 +647,22 @@ export function parseHtmlDocument(
     contentType,
     profile.defaultEncoding ?? "utf-8",
   );
-  const fullDom = parse(html, { comment: false });
+  const originalAnchors = profile.originalHtmlAnchors
+    ? originalHtmlSelectors(html, MAX_HTML_DEPTH, true)
+    : null;
+  const fullDom = parse(originalAnchors?.extractionSource ?? html, {
+    comment: false,
+  });
   assertHtmlDepth(fullDom);
+  const collectDeclarations =
+    profile.periodEvidence || profile.collectLanguageEvidence;
   const originalSelector =
-    profile.periodEvidence || profile.collectLanguageEvidence
-      ? originalHtmlSelectors(html, MAX_HTML_DEPTH)
-      : null;
-  const selectorFor = (node: HTMLElement) =>
-    originalSelector ? originalSelector(node) : buildElementSelector(node);
+    originalAnchors?.selectorFor ??
+    (collectDeclarations
+      ? originalHtmlSelectors(html, MAX_HTML_DEPTH).selectorFor
+      : null);
+  const locateElement = originalSelector ?? buildElementSelector;
+  const selectorFor = (node: HTMLElement) => locateElement(node) ?? null;
 
   // Count and discard personal metadata tags (never persisted).
   let droppedMetadataCount = 0;
@@ -697,18 +705,31 @@ export function parseHtmlDocument(
 
   // Redacting a heading can make unrelated blocks appear adjacent. Preserve
   // the original anchors, never the text, and require the node to survive.
-  const anchors = new Map<GuardedHtmlSelector, WeakMap<HTMLElement, string>>();
+  type Anchor = { target: HTMLElement; path: string | null };
+  const anchors = new Map<GuardedHtmlSelector, WeakMap<HTMLElement, Anchor>>();
   for (const rule of Object.values(profile.fields).flat()) {
     const selector = rule?.selector;
     if (!selector || typeof selector === "string") continue;
-    const original = new WeakMap<HTMLElement, string>();
+    const original = new WeakMap<HTMLElement, Anchor>();
     for (const node of scopedRoot.querySelectorAll(selector.css)) {
       if (selector.accepts(node)) {
         // Original IDs can themselves contain personal data.
+        const target = selector.citePreviousHeading
+          ? node.previousElementSibling
+          : node;
+        if (!target) continue;
+        if (
+          target !== node &&
+          originalAnchors &&
+          locateElement(node) === undefined
+        )
+          continue;
         const anchor = originalSelector
-          ? originalSelector(node)
-          : buildElementSelector(node, false);
-        if (anchor) original.set(node, anchor);
+          ? originalSelector(target)
+          : buildElementSelector(target, false);
+        if (anchor !== undefined || !originalAnchors) {
+          original.set(node, { target, path: anchor ?? null });
+        }
       }
     }
     anchors.set(selector, original);
@@ -841,7 +862,7 @@ export function parseHtmlDocument(
       page: null,
       section: sec.heading,
       selector,
-      ...(originalSelector
+      ...(collectDeclarations
         ? {
             labelSelector,
             htmlValueAnchor: { lineIndex: sec.lines.length - 1, column },
@@ -854,6 +875,8 @@ export function parseHtmlDocument(
     const tag = (el.tagName ?? "").toUpperCase();
 
     if (HEADING_TAGS.has(tag) || customHeadingSet.has(el)) {
+      if (originalAnchors && originalAnchors.selectorFor(el) === undefined)
+        return;
       const title = normalizeLine(el.text);
       if (!title) return;
       const level = HEADING_TAGS.has(tag)
@@ -989,7 +1012,7 @@ export function parseHtmlDocument(
           return offset;
         });
         const valueSelector = (node: HTMLElement) =>
-          originalSelector ? selectorFor(node) : sel;
+          collectDeclarations ? selectorFor(node) : sel;
         if (cellTexts.length === 2) {
           const [label, value] = cells;
           if (label && value)
@@ -1132,16 +1155,24 @@ export function parseHtmlDocument(
       const matches: SelectorMatch[] = [];
       const css = typeof selector === "string" ? selector : selector.css;
       for (const node of scopedRoot.querySelectorAll(css)) {
-        const anchor =
-          typeof selector === "string"
-            ? selectorFor(node)
-            : anchors.get(selector)?.get(node);
-        if (
-          !anchor ||
-          (typeof selector !== "string" && !selector.accepts(node))
-        ) {
-          continue;
+        let anchor: string | null;
+        if (typeof selector === "string") {
+          const path = locateElement(node);
+          if (originalAnchors && path === undefined) continue;
+          anchor = path ?? null;
+        } else {
+          const original = anchors.get(selector)?.get(node);
+          if (!original || !selector.accepts(node)) continue;
+          // An identical heading before a removed one cannot stand in for it.
+          anchor =
+            selector.citePreviousHeading &&
+            original.target !== node.previousElementSibling
+              ? null
+              : original.path;
         }
+        // A missing CSS path must not demote a validated course title to
+        // an unrelated heading when the profile preserves text evidence.
+        if (!anchor && !profile.originalHtmlAnchors) continue;
         const lines = extractInlineLinesFromElement(
           node,
           profile.excludeLinePatterns,
