@@ -139,6 +139,8 @@ export type PrivateCourseCard = {
 export type GuardedHtmlSelector = {
   css: string;
   accepts: (element: HTMLElement) => boolean;
+  /** Use the preceding heading when HTML5 splits the matched block across siblings. */
+  citePreviousHeading?: boolean;
 };
 
 export type FieldExtractionRule = {
@@ -208,6 +210,8 @@ export type ConnectorExtractionProfile = {
   defaultEncoding?: "utf-8" | "iso-8859-1" | "windows-1252";
   /** Allow compacting embedded image data before applying the HTML parser limit. */
   compactInlineImages?: boolean;
+  /** Locate citations on the original HTML5 tree without persisting attributes. */
+  originalHtmlAnchors?: boolean;
   /** Optional CSS selector scoping HTML extraction (e.g. active language tab). */
   rootSelector?: string;
   /** Non-PII structural noise selectors (nav, breadcrumbs, footers) stripped before parsing. */

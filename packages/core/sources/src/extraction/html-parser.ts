@@ -649,8 +649,10 @@ export function parseHtmlDocument(
   );
   const fullDom = parse(html, { comment: false });
   assertHtmlDepth(fullDom);
+  const collectDeclarations =
+    profile.periodEvidence || profile.collectLanguageEvidence;
   const originalSelector =
-    profile.periodEvidence || profile.collectLanguageEvidence
+    profile.originalHtmlAnchors || collectDeclarations
       ? originalHtmlSelectors(html, MAX_HTML_DEPTH)
       : null;
   const selectorFor = (node: HTMLElement) =>
@@ -705,9 +707,13 @@ export function parseHtmlDocument(
     for (const node of scopedRoot.querySelectorAll(selector.css)) {
       if (selector.accepts(node)) {
         // Original IDs can themselves contain personal data.
+        const target = selector.citePreviousHeading
+          ? node.previousElementSibling
+          : node;
+        if (!target) continue;
         const anchor = originalSelector
-          ? originalSelector(node)
-          : buildElementSelector(node, false);
+          ? originalSelector(target)
+          : buildElementSelector(target, false);
         if (anchor) original.set(node, anchor);
       }
     }
@@ -841,7 +847,7 @@ export function parseHtmlDocument(
       page: null,
       section: sec.heading,
       selector,
-      ...(originalSelector
+      ...(collectDeclarations
         ? {
             labelSelector,
             htmlValueAnchor: { lineIndex: sec.lines.length - 1, column },
@@ -989,7 +995,7 @@ export function parseHtmlDocument(
           return offset;
         });
         const valueSelector = (node: HTMLElement) =>
-          originalSelector ? selectorFor(node) : sel;
+          collectDeclarations ? selectorFor(node) : sel;
         if (cellTexts.length === 2) {
           const [label, value] = cells;
           if (label && value)

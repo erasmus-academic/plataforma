@@ -159,8 +159,9 @@ function isUamUnitParagraph(paragraph: HTMLElement): boolean {
  */
 export const uamExtractionProfile: ConnectorExtractionProfile = {
   profileId: UAM_CONNECTOR_ID,
-  version: "1.5.0",
+  version: "1.5.1",
   format: "html",
+  originalHtmlAnchors: true,
   compactInlineImages: true,
   defaultEncoding: "iso-8859-1",
   rootSelector: [
@@ -309,6 +310,7 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
         selector: {
           css: "h3 + p:has(> h3)",
           accepts: isUamUnitParagraph,
+          citePreviousHeading: true,
         },
       },
     ],
