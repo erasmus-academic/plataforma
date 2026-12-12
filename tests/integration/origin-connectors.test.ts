@@ -12,6 +12,7 @@ import { closeDb } from "@ea/db";
 import { getCaptureFileStore } from "@ea/files";
 import { closeJobs, drain, enqueue } from "@ea/jobs";
 import {
+  buildUrjcGuideUrl,
   discoverUamGuides,
   discoverUrjcGuides,
   getCapturePurge,
@@ -20,6 +21,7 @@ import {
   HostRateLimiter,
   listCapturesForSource,
   listExtractionsForCapture,
+  listFetchAttemptsForSource,
   listFragmentsForExtraction,
   purgeOriginals,
   RobotsCache,
@@ -151,6 +153,131 @@ function makeUrjcPdf(signatureSeq: number): Uint8Array {
 }
 
 describe("URJC & UAM origin connectors and worker fetch/extract pipeline (I1-09)", () => {
+  it.each([
+    { label: "PDF header alone", body: "%PDF-1.4\n", status: 200 },
+    {
+      label: "truncated PDF",
+      body: Buffer.from(makeUrjcPdf(1)).subarray(0, -6),
+      status: 200,
+    },
+    {
+      label: "partial PDF response",
+      body: Buffer.from(makeUrjcPdf(1)),
+      status: 206,
+    },
+    {
+      label: "TDM meta in a response labeled PDF",
+      body: '<meta name="tdm-reservation" content="1">',
+      status: 200,
+      reserveAt: "POST",
+    },
+    {
+      label: "TDM meta in a bootstrap response labeled PDF",
+      body: '<meta name="tdm-reservation" content="1">',
+      status: 200,
+      reserveAt: "GET",
+    },
+  ])(
+    "records $label without storing bytes or enqueuing extraction",
+    async ({ body, status, reserveAt }) => {
+      const baseUrl = "https://guides.example.test/guides";
+      const endpoint = `${baseUrl}/pdfGuia.jsp`;
+      const directory = `${baseUrl}/`;
+      const reserved = reserveAt !== undefined;
+      const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
+        switch (String(url)) {
+          case "https://guides.example.test/robots.txt":
+            return new Response(null, { status: 404 });
+          case directory:
+            expect(init?.method).toBe("GET");
+            if (reserveAt !== "GET") {
+              return new Response(null, {
+                headers: { "set-cookie": "JSESSIONID=SYNTHETIC; Path=/guides" },
+              });
+            }
+            break;
+          case endpoint:
+            expect(init?.method).toBe("POST");
+            expect(new Headers(init?.headers).get("cookie")).toBe(
+              "JSESSIONID=SYNTHETIC",
+            );
+            break;
+          default:
+            throw new Error("unexpected synthetic request");
+        }
+        return new Response(body, {
+          status,
+          headers: { "content-type": "application/pdf" },
+        });
+      });
+      const src = await registerSource({
+        institutionId: randomUUID(),
+        url: buildUrjcGuideUrl({
+          baseUrl,
+          academicYear: "2026-27",
+          planCode: "9900",
+          subjectCode: "9900001",
+        }),
+        kind: "pdf",
+        connector: URJC_CONNECTOR_ID,
+        minIntervalSeconds: URJC_MIN_INTERVAL_SECONDS,
+      });
+      const files = getCaptureFileStore({
+        FILES_DRIVER: "local",
+        FILES_LOCAL_DIR: filesDir,
+      });
+      const put = vi.spyOn(files, "put");
+      const handlers = createHandlers({
+        sourceFetch: {
+          ...virtualClock(),
+          fetchFn,
+          files,
+          lookupAddresses: async () => ["93.184.216.34"],
+        },
+      });
+      try {
+        expect(
+          (await enqueue(sourceFetchJob, { sourceId: src.id })).enqueued,
+        ).toBe(true);
+        expect(await drain(handlers)).toEqual({ completed: 1, failed: 0 });
+        expect(put).not.toHaveBeenCalled();
+      } finally {
+        put.mockRestore();
+      }
+
+      const captures = await listCapturesForSource(src.id);
+      expect(captures).toEqual(
+        reserved
+          ? [
+              expect.objectContaining({
+                status: "reserved",
+                sourceUrl: src.url,
+                fileKey: null,
+                fileSha256: null,
+              }),
+            ]
+          : [],
+      );
+      if (reserved) {
+        expect(await getSourceById(src.id)).toMatchObject({
+          tdmReservation: "reserved",
+        });
+      }
+      expect(await listFetchAttemptsForSource(src.id)).toEqual([
+        expect.objectContaining({
+          targetUrl: reserveAt === "GET" ? directory : endpoint,
+          outcome: reserved ? "reserved" : "failed",
+          httpStatus: status,
+          errorCode: reserved ? "TDM_RESERVED" : "INVALID_GUIDE_PDF",
+          captureId: captures[0]?.id ?? null,
+        }),
+      ]);
+      expect(
+        fetchFn.mock.calls.filter(([, init]) => init?.method === "POST"),
+      ).toHaveLength(reserveAt === "GET" ? 0 : 1);
+    },
+  );
+
   it("runs URJC discovery, worker sources.fetch -> sources.extract, AR-13 dedup, PII stripping and original retention", async () => {
     routes.clear();
     seenRequests.length = 0;
@@ -216,7 +343,12 @@ describe("URJC & UAM origin connectors and worker fetch/extract pipeline (I1-09)
       expect(params.get("txtCursoAcademico")).toBe("2026-27");
       pdfDownloadCount++;
       const pdfBytes = makeUrjcPdf(pdfDownloadCount);
-      res.writeHead(200, { "content-type": "application/pdf" });
+      res.writeHead(200, {
+        "content-type":
+          pdfDownloadCount === 1
+            ? "application/octet-stream"
+            : "application/pdf",
+      });
       res.end(Buffer.from(pdfBytes));
     });
 

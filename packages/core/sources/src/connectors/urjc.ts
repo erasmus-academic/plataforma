@@ -1,10 +1,17 @@
+import { getDb } from "@ea/db";
 import { parse } from "node-html-parser";
 import { decodeHtmlBytes } from "../extraction/html-parser.ts";
 import { parsePdfDocument } from "../extraction/pdf-parser.ts";
 import { sanitizeDocumentPii } from "../extraction/pii.ts";
 import { normalizeLine } from "../extraction/text.ts";
 import type { ConnectorExtractionProfile } from "../extraction/types.ts";
-import { type FetchSourceResult, fetchSource } from "../fetcher.ts";
+import {
+  type FetchSourceInput,
+  type FetchSourceResult,
+  fetchSource,
+  hasMislabeledTdmReservation,
+  recordTdmReservation,
+} from "../fetcher.ts";
 import {
   extractCookieHeader,
   type PoliteHttpOptions,
@@ -707,6 +714,14 @@ export async function fetchUrjcGuide(
     src.minIntervalSeconds,
     options.minIntervalSeconds ?? 0,
   );
+  const fetchOptions: FetchSourceInput = {
+    ...options,
+    sourceId: src.id,
+    targetUrl,
+    normalizer: urjcPdfNormalizer,
+    requireGuidePdf: true,
+    minIntervalSeconds,
+  };
 
   // Do not perform session bootstrap when the source is inactive or TDM-reserved;
   // let fetchSource record the policy outcome with zero HTTP traffic.
@@ -715,18 +730,12 @@ export async function fetchUrjcGuide(
       ? parseUrjcGuideUrl(targetUrl)
       : null;
 
-  if (!params) {
-    return fetchSource({
-      ...options,
-      sourceId: src.id,
-      targetUrl,
-      normalizer: urjcPdfNormalizer,
-      minIntervalSeconds,
-    });
-  }
+  if (!params) return fetchSource(fetchOptions);
 
   let cookieHeader: string | null = options.sessionCookie ?? null;
   if (!cookieHeader) {
+    const now = options.now ?? Date.now;
+    const startedAt = now();
     const bootstrap = await politeHttpRequest({
       url: params.directoryUrl,
       method: "GET",
@@ -745,24 +754,26 @@ export async function fetchUrjcGuide(
       maxBytes: options.maxBytes,
       maxRetryAfterMs: options.maxRetryAfterMs,
       allowPrivateAddresses: options.allowPrivateAddresses,
-      now: options.now,
+      blockedHosts: options.blockedHosts,
+      now,
       sleep: options.sleep,
     });
+    if (
+      bootstrap.outcome === "reserved" ||
+      (bootstrap.outcome === "ok" &&
+        hasMislabeledTdmReservation(bootstrap.bytes, bootstrap.contentType))
+    ) {
+      return recordTdmReservation(options.db ?? getDb(), {
+        sourceId: src.id,
+        sourceUrl: targetUrl,
+        requestUrl: params.directoryUrl,
+        httpStatus: bootstrap.httpStatus,
+        attempts: bootstrap.outcome === "ok" ? bootstrap.attempts : 1,
+        durationMs: now() - startedAt,
+      });
+    }
     if (bootstrap.outcome === "ok") {
       cookieHeader = extractCookieHeader(bootstrap.headers);
-    } else if (bootstrap.outcome === "reserved") {
-      // Do not POST pdfGuia.jsp when the host itself signals TDM reservation.
-      return {
-        outcome: "reserved",
-        captureId: null,
-        storedNewCapture: false,
-        httpStatus: bootstrap.httpStatus,
-        attempts: 1,
-        fileKey: null,
-        fileSha256: null,
-        normalizedTextSha256: null,
-        normalizerVersion: null,
-      };
     }
   }
 
@@ -778,15 +789,11 @@ export async function fetchUrjcGuide(
   };
 
   return fetchSource({
-    ...options,
-    sourceId: src.id,
-    targetUrl,
+    ...fetchOptions,
     requestUrl: params.endpointUrl,
     method: "POST",
     requestBody,
     requestHeaders,
-    normalizer: urjcPdfNormalizer,
-    minIntervalSeconds,
   });
 }
 

@@ -29,6 +29,7 @@ export type ConnectorFetchOptions = Omit<
   FetchSourceInput,
   | "sourceId"
   | "normalizer"
+  | "requireGuidePdf"
   | "method"
   | "requestUrl"
   | "requestBody"

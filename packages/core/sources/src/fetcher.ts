@@ -1,5 +1,5 @@
 import { recordAuditEvent } from "@ea/audit";
-import { type Db, getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type FileStore, getFileStore, MAX_FILE_BYTES } from "@ea/files";
 import { eq } from "drizzle-orm";
 import { lockCaptureOriginal } from "./capture-lock.ts";
@@ -29,6 +29,7 @@ import {
   type ContentNormalizer,
   computeFingerprints,
   RAW_BYTES_NORMALIZER,
+  RAW_BYTES_NORMALIZER_VERSION,
 } from "./normalizer.ts";
 import {
   DEFAULT_MIN_INTERVAL_MS,
@@ -91,6 +92,8 @@ export type FetchSourceInput = {
   minIntervalSeconds?: number;
   /** Connector extension point for content-based change detection (AR-13). */
   normalizer?: ContentNormalizer;
+  /** Require a complete PDF and a normalized text fingerprint to capture it. */
+  requireGuidePdf?: boolean;
   /** Injectable dependencies for deterministic tests. */
   files?: FileStore;
   db?: Db;
@@ -142,7 +145,7 @@ function emptyResult(
 }
 
 async function insertAttempt(
-  db: Db,
+  db: Db | DbTransaction,
   values: {
     sourceId: string;
     targetUrl: string;
@@ -169,7 +172,7 @@ async function insertAttempt(
 }
 
 async function recordNonContentCapture(
-  db: Db,
+  db: Db | DbTransaction,
   input: {
     sourceId: string;
     sourceUrl: string;
@@ -191,6 +194,88 @@ async function recordNonContentCapture(
     .returning();
   if (!row) throw new Error("capture insert returned no row");
   return row;
+}
+
+/** Persists the same link-only veto for declared, bootstrap and guide reservations. */
+export async function recordTdmReservation(
+  db: Db,
+  input: {
+    sourceId: string;
+    sourceUrl: string;
+    requestUrl: string;
+    requestHost?: string;
+    httpStatus: number | null;
+    attempts: number;
+    durationMs: number;
+  },
+): Promise<FetchSourceResult> {
+  const reservedCapture = await db.transaction(async (tx) => {
+    if (input.httpStatus !== null) {
+      await tx
+        .update(source)
+        .set({ tdmReservation: "reserved" })
+        .where(eq(source.id, input.sourceId));
+    }
+    const row = await recordNonContentCapture(tx, {
+      sourceId: input.sourceId,
+      sourceUrl: input.sourceUrl,
+      status: "reserved",
+      httpStatus: input.httpStatus,
+    });
+    await insertAttempt(tx, {
+      sourceId: input.sourceId,
+      targetUrl: input.requestUrl,
+      host: input.requestHost ?? new URL(input.requestUrl).host.toLowerCase(),
+      outcome: "reserved",
+      httpStatus: input.httpStatus,
+      attemptNumber: input.attempts || 1,
+      captureId: row.id,
+      errorCode: "TDM_RESERVED",
+      durationMs: input.durationMs,
+    });
+    return row;
+  });
+  return {
+    ...emptyResult("reserved", input.attempts, input.httpStatus),
+    captureId: reservedCapture.id,
+    storedNewCapture: true,
+  };
+}
+
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  return /^\s*%PDF-\d\.\d[\t \r\n]/.test(
+    new TextDecoder().decode(bytes.subarray(0, 1024)),
+  );
+}
+
+function hasCompletePdfEnvelope(bytes: Uint8Array): boolean {
+  if (!hasPdfHeader(bytes)) return false;
+  // PDF.js can recover text even when the final cross-reference or EOF is lost.
+  const decoder = new TextDecoder();
+  const tail = decoder.decode(bytes.subarray(-1024));
+  const trailer =
+    /(?:^|[\r\n])startxref[\t \r\n]+(\d+)[\t \r\n]+%%EOF[\t \r\n]*$/.exec(tail);
+  if (!trailer) return false;
+  const xrefOffset = Number(trailer[1]);
+  if (!Number.isSafeInteger(xrefOffset) || xrefOffset >= bytes.length) {
+    return false;
+  }
+  // startxref points to a table or to the indirect object of an xref stream.
+  return /^(?:xref[\t \r\n]|\d+[\t \r\n]+\d+[\t \r\n]+obj[\t \r\n<])/.test(
+    decoder.decode(bytes.subarray(xrefOffset, xrefOffset + 64)),
+  );
+}
+
+/** Call after the normal MIME-based check on a body read under the HTTP byte cap. */
+export function hasMislabeledTdmReservation(
+  bytes: Uint8Array,
+  contentType: string | null,
+): boolean {
+  return (
+    !isHtmlContentType(contentType) &&
+    !hasCompletePdfEnvelope(bytes) &&
+    hasTdmReservationMeta(new TextDecoder().decode(bytes))
+  );
 }
 
 /**
@@ -300,32 +385,15 @@ async function fetchRegisteredSource(
 
   // 1. Respect declared TDM reservation before making any HTTP request.
   if (src.tdmReservation === "reserved") {
-    const reservedCapture = await recordNonContentCapture(db, {
+    return recordTdmReservation(db, {
       sourceId: src.id,
       sourceUrl: targetUrl,
-      status: "reserved",
-      httpStatus: null,
-    });
-    await insertAttempt(db, {
-      sourceId: src.id,
-      targetUrl,
-      host,
-      outcome: "reserved",
-      captureId: reservedCapture.id,
-      errorCode: "TDM_RESERVED",
-      durationMs: now() - startMs,
-    });
-    return {
-      outcome: "reserved",
-      captureId: reservedCapture.id,
-      storedNewCapture: true,
+      requestUrl: targetUrl,
+      requestHost: host,
       httpStatus: null,
       attempts: 0,
-      fileKey: null,
-      fileSha256: null,
-      normalizedTextSha256: null,
-      normalizerVersion: null,
-    };
+      durationMs: now() - startMs,
+    });
   }
 
   // 2. Verify initial target and request host safety before issuing any request.
@@ -730,41 +798,21 @@ async function fetchRegisteredSource(
       return emptyResult("failed", attempt, response.status);
     }
 
+    const httpStatus = response.status;
+    const reserveResponse = () =>
+      recordTdmReservation(db, {
+        sourceId: src.id,
+        sourceUrl: targetUrl,
+        requestUrl: currentUrl.href,
+        httpStatus,
+        attempts: attempt,
+        durationMs: now() - attemptStart,
+      });
+
     // 6. Check TDM reservation HTTP header BEFORE reading the body into RAM.
     if (hasTdmReservationHeader(response.headers)) {
       await cancelBodyQuietly(response);
-      await db
-        .update(source)
-        .set({ tdmReservation: "reserved" })
-        .where(eq(source.id, src.id));
-      const reservedCapture = await recordNonContentCapture(db, {
-        sourceId: src.id,
-        sourceUrl: targetUrl,
-        status: "reserved",
-        httpStatus: response.status,
-      });
-      await insertAttempt(db, {
-        sourceId: src.id,
-        targetUrl: currentUrl.href,
-        host: finalHost,
-        outcome: "reserved",
-        httpStatus: response.status,
-        attemptNumber: attempt,
-        captureId: reservedCapture.id,
-        errorCode: "TDM_RESERVED",
-        durationMs: now() - attemptStart,
-      });
-      return {
-        outcome: "reserved",
-        captureId: reservedCapture.id,
-        storedNewCapture: true,
-        httpStatus: response.status,
-        attempts: attempt,
-        fileKey: null,
-        fileSha256: null,
-        normalizedTextSha256: null,
-        normalizerVersion: null,
-      };
+      return reserveResponse();
     }
 
     // 7. Stream body with a hard byte cap before checking HTML TDM meta and hashing.
@@ -791,48 +839,40 @@ async function fetchRegisteredSource(
 
     const contentType = response.headers.get("content-type");
     if (
-      isHtmlContentType(contentType) &&
-      hasTdmReservationMeta(new TextDecoder().decode(bytes))
+      (isHtmlContentType(contentType) &&
+        hasTdmReservationMeta(new TextDecoder().decode(bytes))) ||
+      (input.requireGuidePdf && hasMislabeledTdmReservation(bytes, contentType))
     ) {
-      await db
-        .update(source)
-        .set({ tdmReservation: "reserved" })
-        .where(eq(source.id, src.id));
-      const reservedCapture = await recordNonContentCapture(db, {
-        sourceId: src.id,
-        sourceUrl: targetUrl,
-        status: "reserved",
-        httpStatus: response.status,
-      });
+      return reserveResponse();
+    }
+
+    // 8. Require a complete PDF and usable AR-13 text when the connector opts in.
+    const invalidPdf =
+      input.requireGuidePdf &&
+      (response.status === 206 || !hasCompletePdfEnvelope(bytes));
+    const fingerprints = invalidPdf
+      ? null
+      : await computeFingerprints(
+          { bytes, contentType, url: currentUrl.href },
+          normalizer,
+        );
+    if (
+      !fingerprints ||
+      (input.requireGuidePdf &&
+        fingerprints.normalizerVersion === RAW_BYTES_NORMALIZER_VERSION)
+    ) {
       await insertAttempt(db, {
         sourceId: src.id,
         targetUrl: currentUrl.href,
         host: finalHost,
-        outcome: "reserved",
+        outcome: "failed",
         httpStatus: response.status,
         attemptNumber: attempt,
-        captureId: reservedCapture.id,
-        errorCode: "TDM_RESERVED",
+        errorCode: "INVALID_GUIDE_PDF",
         durationMs: now() - attemptStart,
       });
-      return {
-        outcome: "reserved",
-        captureId: reservedCapture.id,
-        storedNewCapture: true,
-        httpStatus: response.status,
-        attempts: attempt,
-        fileKey: null,
-        fileSha256: null,
-        normalizedTextSha256: null,
-        normalizerVersion: null,
-      };
+      return emptyResult("failed", attempt, response.status);
     }
-
-    // 8. Compute dual fingerprints (AR-13) and only store when text changed.
-    const fingerprints = await computeFingerprints(
-      { bytes, contentType, url: currentUrl.href },
-      normalizer,
-    );
 
     if (
       latest &&
