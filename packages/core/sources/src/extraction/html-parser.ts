@@ -1,4 +1,5 @@
 import { type HTMLElement, type Node, NodeType, parse } from "node-html-parser";
+import { originalHtmlSelectors } from "./html-anchors.ts";
 import {
   isBarePiiLabel,
   isInlinePiiLine,
@@ -398,7 +399,9 @@ function extractInlineLinesFromElement(
     }
 
     if (tag === "TR" && !observer) {
-      const values = readCellTexts(element, excludeLinePatterns);
+      const values = readRowCells(element, excludeLinePatterns).map(
+        ({ text }) => text,
+      );
       const line = formatRow(values);
       if (!shouldExcludeLine(line, excludeLinePatterns)) {
         rawLines.push(line);
@@ -462,15 +465,13 @@ function stripPiiInlineText(
   return dropped;
 }
 
-function readCellTexts(
-  row: HTMLElement,
-  excludeLinePatterns?: RegExp[],
-): string[] {
+function readRowCells(row: HTMLElement, excludeLinePatterns?: RegExp[]) {
   return rowCells(row)
-    .map((cell) =>
-      extractInlineLinesFromElement(cell, excludeLinePatterns).join("\n"),
-    )
-    .filter(Boolean);
+    .map((node) => {
+      const lines = extractInlineLinesFromElement(node, excludeLinePatterns);
+      return { node, lines, text: lines.join("\n") };
+    })
+    .filter(({ text }) => text.length > 0);
 }
 
 function formatRow(values: string[]): string {
@@ -648,6 +649,12 @@ export function parseHtmlDocument(
   );
   const fullDom = parse(html, { comment: false });
   assertHtmlDepth(fullDom);
+  const originalSelector =
+    profile.periodEvidence || profile.collectLanguageEvidence
+      ? originalHtmlSelectors(fullDom)
+      : null;
+  const selectorFor = (node: HTMLElement) =>
+    originalSelector ? originalSelector(node) : buildElementSelector(node);
 
   // Count and discard personal metadata tags (never persisted).
   let droppedMetadataCount = 0;
@@ -698,7 +705,10 @@ export function parseHtmlDocument(
     for (const node of scopedRoot.querySelectorAll(selector.css)) {
       if (selector.accepts(node)) {
         // Original IDs can themselves contain personal data.
-        original.set(node, buildElementSelector(node, false));
+        const anchor = originalSelector
+          ? originalSelector(node)
+          : buildElementSelector(node, false);
+        if (anchor) original.set(node, anchor);
       }
     }
     anchors.set(selector, original);
@@ -810,7 +820,30 @@ export function parseHtmlDocument(
     if (shouldExcludeLine(line, profile.excludeLinePatterns)) return;
     sec.lines.push(line);
     const kv = extractInlineKeyValue(line, sec.heading, selector);
-    if (kv) sec.pairs.push(kv);
+    if (kv) {
+      const valueStart = line.indexOf(kv.value, line.indexOf(":") + 1);
+      addPair(sec, kv.label, kv.value, selector, valueStart);
+    }
+  };
+
+  // All pairs refer to the last section line, including multiline table rows.
+  const addPair = (
+    sec: StructuredSection,
+    label: string,
+    value: string,
+    selector: string | null,
+    column: number,
+  ) => {
+    sec.pairs.push({
+      label,
+      value,
+      page: null,
+      section: sec.heading,
+      selector,
+      ...(originalSelector
+        ? { htmlValueAnchor: { lineIndex: sec.lines.length - 1, column } }
+        : {}),
+    });
   };
 
   const visitElement = (el: HTMLElement) => {
@@ -831,14 +864,14 @@ export function parseHtmlDocument(
       headingStack.push({ level, title });
       ensureSection(
         title,
-        buildElementSelector(el),
+        selectorFor(el),
         headingStack.map((h) => h.title),
       );
       return;
     }
 
     if (tag === "DL") {
-      const sec = getOrCreateDefaultSection(buildElementSelector(el));
+      const sec = getOrCreateDefaultSection(selectorFor(el));
       const processDlItems = (container: HTMLElement, isGroupDiv: boolean) => {
         let pendingTerm: string | null = null;
         let sawDd = false;
@@ -849,15 +882,14 @@ export function parseHtmlDocument(
           if (isGroupDiv && pendingTerm && !sawDd && looseLines.length > 0) {
             const val = looseLines.join("\n").trim();
             if (val) {
-              const sel = buildElementSelector(container);
-              sec.pairs.push({
-                label: pendingTerm,
-                value: val,
-                page: null,
-                section: sec.heading,
-                selector: sel,
-              });
               sec.lines.push(`${pendingTerm}: ${val}`);
+              addPair(
+                sec,
+                pendingTerm,
+                val,
+                selectorFor(container),
+                pendingTerm.length + 2,
+              );
             }
           }
           looseLines.length = 0;
@@ -893,16 +925,10 @@ export function parseHtmlDocument(
               profile.excludeLinePatterns,
             );
             const val = valLines.join("\n").trim();
-            const sel = buildElementSelector(childEl);
+            const sel = selectorFor(childEl);
             if (pendingTerm && val) {
-              sec.pairs.push({
-                label: pendingTerm,
-                value: val,
-                page: null,
-                section: sec.heading,
-                selector: sel,
-              });
               sec.lines.push(`${pendingTerm}: ${val}`);
+              addPair(sec, pendingTerm, val, sel, pendingTerm.length + 2);
             } else {
               for (const line of valLines) {
                 addLine(sec, line, sel);
@@ -925,28 +951,40 @@ export function parseHtmlDocument(
     }
 
     if (tag === "TABLE" && !customHeadingAncestors.has(el)) {
-      const sec = getOrCreateDefaultSection(buildElementSelector(el));
+      const sec = getOrCreateDefaultSection(selectorFor(el));
       const rows = tableRows(el);
       const tableHasHeaderTag = rows.some((r) =>
         rowCells(r).some((c) => c.tagName === "TH"),
       );
       for (const row of rows) {
-        const cellNodes = rowCells(row);
-        const cellTexts = readCellTexts(row, profile.excludeLinePatterns);
-        if (cellTexts.length === 0) continue;
-        const sel = buildElementSelector(row);
+        const cells = readRowCells(row, profile.excludeLinePatterns);
+        if (cells.length === 0) continue;
+        const cellTexts = cells.map(({ text }) => text);
+        const sel = selectorFor(row);
         const line = formatRow(cellTexts);
         if (shouldExcludeLine(line, profile.excludeLinePatterns)) continue;
         sec.lines.push(line);
+        let nextCellOffset = 0;
+        const cellOffsets = cells.map(({ text }, index) => {
+          const offset = nextCellOffset;
+          nextCellOffset +=
+            cells.length === 2 && index === 0
+              ? normalizePiiLabel(text).length + 2
+              : text.length + 3;
+          return offset;
+        });
+        const valueSelector = (node: HTMLElement) =>
+          originalSelector ? selectorFor(node) : sel;
         if (cellTexts.length === 2) {
-          const [label, value] = cellTexts as [string, string];
-          sec.pairs.push({
-            label: normalizePiiLabel(label),
-            value,
-            page: null,
-            section: sec.heading,
-            selector: sel,
-          });
+          const [label, value] = cells;
+          if (label && value)
+            addPair(
+              sec,
+              normalizePiiLabel(label.text),
+              value.text,
+              valueSelector(value.node),
+              cellOffsets[1] ?? -1,
+            );
         } else if (
           !tableHasHeaderTag &&
           cellTexts.length >= 4 &&
@@ -954,36 +992,33 @@ export function parseHtmlDocument(
         ) {
           for (let i = 0; i < cellTexts.length; i += 2) {
             const rawLabel = cellTexts[i] ?? "";
-            const rawVal = cellTexts[i + 1] ?? "";
+            const value = cells[i + 1];
             if (
               rawLabel &&
-              rawVal &&
+              value &&
               rawLabel.length <= 60 &&
               !rawLabel.includes("\n")
             ) {
-              sec.pairs.push({
-                label: normalizePiiLabel(rawLabel),
-                value: rawVal,
-                page: null,
-                section: sec.heading,
-                selector: sel,
-              });
+              addPair(
+                sec,
+                normalizePiiLabel(rawLabel),
+                value.text,
+                valueSelector(value.node),
+                cellOffsets[i + 1] ?? -1,
+              );
             }
           }
         }
 
         // Also extract single-header labeled cells (e.g. <td><div class="row_header">Period</div><div>Semester 1</div></td>).
-        for (const cellNode of cellNodes) {
+        for (const [index, cell] of cells.entries()) {
+          const { node: cellNode, lines: cellLines } = cell;
           const headers = cellNode.querySelectorAll(".row_header");
           if (headers.length !== 1) continue;
           const headerEl = headers[0];
           if (!headerEl) continue;
           const headerText = normalizePiiLabel(normalizeLine(headerEl.text));
           if (!headerText || headerText.length > 80) continue;
-          const cellLines = extractInlineLinesFromElement(
-            cellNode,
-            profile.excludeLinePatterns,
-          );
           if (cellLines.length < 2) continue;
           const headerIdx = cellLines.findIndex(
             (l) => normalizePiiLabel(l) === headerText,
@@ -994,13 +1029,16 @@ export function parseHtmlDocument(
             .join("\n")
             .trim();
           if (val) {
-            sec.pairs.push({
-              label: headerText,
-              value: val,
-              page: null,
-              section: sec.heading,
-              selector: buildElementSelector(cellNode),
-            });
+            const headerEnd = cellLines
+              .slice(0, headerIdx + 1)
+              .join("\n").length;
+            const valueStart = cell.text.indexOf(val, headerEnd + 1);
+            const cellOffset = cellOffsets[index];
+            const column =
+              valueStart >= 0 && cellOffset !== undefined
+                ? cellOffset + valueStart
+                : -1;
+            addPair(sec, headerText, val, selectorFor(cellNode), column);
           }
         }
       }
@@ -1013,7 +1051,7 @@ export function parseHtmlDocument(
       el.querySelector("h1, h2, h3, h4, h5, h6, table, dl") !== null;
 
     if (!hasStructuredDescendants && BLOCK_TAGS.has(tag)) {
-      const sel = buildElementSelector(el);
+      const sel = selectorFor(el);
       const lines = extractInlineLinesFromElement(
         el,
         profile.excludeLinePatterns,
@@ -1033,8 +1071,9 @@ export function parseHtmlDocument(
       } else if (child.nodeType === NodeType.TEXT_NODE) {
         const cleaned = normalizeLine(child.text);
         if (cleaned) {
-          const sec = getOrCreateDefaultSection(buildElementSelector(el));
-          addLine(sec, cleaned, buildElementSelector(el));
+          const sel = selectorFor(el);
+          const sec = getOrCreateDefaultSection(sel);
+          addLine(sec, cleaned, sel);
         }
       }
     }
@@ -1069,7 +1108,7 @@ export function parseHtmlDocument(
       for (const node of scopedRoot.querySelectorAll(css)) {
         const anchor =
           typeof selector === "string"
-            ? buildElementSelector(node)
+            ? selectorFor(node)
             : anchors.get(selector)?.get(node);
         if (
           !anchor ||
