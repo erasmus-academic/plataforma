@@ -5,9 +5,11 @@ import {
   type ExtractedFields,
   getExtractionOrigin,
   listFragmentsForExtraction,
+  listGuideEditionEvidence,
 } from "@ea/sources";
 import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
+import { sameGuideProvenance } from "./guide-provenance.ts";
 import { currentEdition, type EditionRecord } from "./queries.ts";
 import { type CourseRecord, loadCourse } from "./registry.ts";
 import { courseEdition } from "./schema.ts";
@@ -275,12 +277,39 @@ export async function publishEditionFromReview(
   identity: CourseRecord,
   actorUserId: string,
   tx: DbTransaction,
-  hooks?: PublishCourseEditionHooks,
+  {
+    addsPlanAssociation,
+    hooks,
+  }: {
+    addsPlanAssociation: boolean;
+    hooks?: PublishCourseEditionHooks;
+  },
 ): Promise<PublishCourseEditionResult> {
   const values = draftInput.parse({ ...input, courseId: identity.id });
   const validated = await validatedOrigin(values, identity, tx, true);
   const { current, reuse } = await resolvePublication(values, validated, tx);
-  if (reuse) return { edition: reuse, changed: false };
+  if (reuse) {
+    if (addsPlanAssociation) {
+      const evidence = await listGuideEditionEvidence(
+        [reuse.extractionId, values.extractionId],
+        tx,
+      );
+      const previous = evidence.find(
+        (row) => row.extractionId === reuse.extractionId,
+      );
+      const candidate = evidence.find(
+        (row) => row.extractionId === values.extractionId,
+      );
+      if (
+        !previous?.reviewed ||
+        !candidate?.reviewed ||
+        !sameGuideProvenance(previous, candidate)
+      ) {
+        throw new CatalogError("edition_provenance_conflict");
+      }
+    }
+    return { edition: reuse, changed: false };
+  }
   const draft = await insertDraft(
     values,
     validated.editionFields,

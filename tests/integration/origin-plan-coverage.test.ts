@@ -17,6 +17,7 @@ import { type EntryKind, saveEntry } from "@ea/institutions";
 import {
   type ConnectorExtractionProfile,
   extractCapture,
+  getReviewDetail,
   recordCaptureReview,
   recordSyntheticCapture,
   registerSource,
@@ -75,6 +76,7 @@ async function captureGuide(
     extractedCode?: string;
     skipExtraction?: boolean;
     contents?: string;
+    editorialNote?: string;
   } = {},
 ) {
   const guideUrl = `${baseUrl}/${plan}/${code}`;
@@ -86,7 +88,8 @@ async function captureGuide(
   });
   const bytes = Buffer.from(
     `<h1>Guía ficticia ${code}</h1><p>Code: ${options.extractedCode ?? code}</p>` +
-      `<p>Credits: 6 ECTS</p><p id="contents">${options.contents ?? "Temario académico ficticio"}</p>`,
+      `<p>Credits: 6 ECTS</p><p id="contents">${options.contents ?? "Temario académico ficticio"}</p>` +
+      (options.editorialNote ? `<p>${options.editorialNote}</p>` : ""),
   );
   const files = getFileStore();
   const { captureId } = await recordSyntheticCapture({
@@ -125,7 +128,7 @@ afterAll(async () => {
   await closeSql();
 });
 
-it("keeps the original edition and citations when another reviewed guide adds a verified plan", async () => {
+it("rolls back plan links for different provenance and reuses an equivalent guide", async () => {
   const institutionId = await saveInstitution(
     "Institución ficticia con guía compartida",
   );
@@ -142,6 +145,7 @@ it("keeps the original edition and citations when another reviewed guide adds a 
   };
   const planA = await createPlan(institutionId, "SHARED-A");
   const planB = await createPlan(institutionId, "SHARED-B");
+  const planC = await createPlan(institutionId, "SHARED-C");
   const foreignPlan = await createPlan(foreignId, "SHARED-FUERA");
   const first = await captureGuide(institutionId, "SHARED-A", "REUSE");
   const alias = await captureGuide(institutionId, "SHARED-B", "REUSE");
@@ -165,6 +169,63 @@ it("keeps the original edition and citations when another reviewed guide adds a 
   ).rejects.toMatchObject({ reason: "plan_issuer_mismatch" });
   expect(await listPlanCourses(planB)).toEqual([]);
   expect(await listPlanCourses(foreignPlan)).toEqual([]);
+
+  const different = await captureGuide(institutionId, "SHARED-B-ALT", "REUSE", {
+    editorialNote: "Nota editorial ficticia fuera del temario.",
+  });
+  if (!different.extractionId) throw new Error("fixture extraction missing");
+  const differentBefore = await getReviewDetail(different.captureId);
+  expect(differentBefore?.extraction?.extractedFields).toEqual(
+    (await getReviewDetail(first.captureId))?.extraction?.extractedFields,
+  );
+
+  const provenanceConflict = {
+    name: "CatalogError",
+    reason: "edition_provenance_conflict",
+  };
+  await expect(
+    publishReviewedCapture(
+      {
+        ...publication,
+        captureId: different.captureId,
+        extractionId: different.extractionId,
+        studyPlanIds: [planB, planC],
+      },
+      actor,
+    ),
+  ).rejects.toMatchObject(provenanceConflict);
+  await expect(publish(different, planB)).rejects.toMatchObject(
+    provenanceConflict,
+  );
+  expect((await getReviewDetail(different.captureId))?.reviews).toEqual(
+    differentBefore?.reviews,
+  );
+  expect(await listPlanCourses(planB)).toEqual([]);
+  expect(await listPlanCourses(planC)).toEqual([]);
+  const rolledBackEvents = await sql().query(
+    `select action from audit.event
+     where (action = 'source.capture_reviewed' and subject_id = $1)
+        or (action = 'catalog.plan_course_associated' and metadata->>'captureId' = $1)`,
+    [different.captureId],
+  );
+  expect(rolledBackEvents.rows).toEqual([]);
+  const { rows } = await reportOriginPlanCoverage({
+    connectorId,
+    academicYear,
+    institutionId,
+    studyPlanId: planB,
+    planCode: "SHARED-B",
+    expectedCount: 1,
+    guides: [different],
+    incidents: [],
+  });
+  expect(rows[0]).toMatchObject({
+    associated: false,
+    inReviewQueue: true,
+    publicationMatchesGuide: false,
+    publishedEditionId: edition.id,
+    issues: ["published_edition_origin_mismatch", "plan_course_missing"],
+  });
 
   const bothPlans = { ...publication, studyPlanIds: [planB, planA] };
   await expect(publishReviewedCapture(bothPlans, actor)).resolves.toEqual({
@@ -205,6 +266,25 @@ it("keeps the original edition and citations when another reviewed guide adds a 
   expect(events.rows.map(({ plan }) => plan).sort()).toEqual(
     [planA, planB].sort(),
   );
+
+  const updated = await captureGuide(institutionId, "SHARED-C", "REUSE", {
+    contents: "Temario académico ficticio actualizado",
+  });
+  await expect(publish(updated, planC)).resolves.toMatchObject({
+    changed: true,
+    edition: {
+      supersedesEditionId: edition.id,
+      extractionId: updated.extractionId,
+    },
+  });
+  expect(await listPlanCourses(planC)).toEqual([
+    expect.objectContaining({
+      association: expect.objectContaining({
+        studyPlanId: planC,
+        courseId: edition.courseId,
+      }),
+    }),
+  ]);
 });
 
 it("reconciles persisted guide stages and keeps shared publication, plan membership and academic year separate", async () => {

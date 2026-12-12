@@ -86,7 +86,8 @@ export async function associatePlanCourse(
   actorUserId: string | null,
   executor: Db | DbTransaction = getDb(),
 ): Promise<PlanCourseRecord> {
-  return savePlanCourse(input, actorUserId, executor);
+  const { association } = await savePlanCourse(input, actorUserId, executor);
+  return association;
 }
 
 /** Review confirms membership and preserves any existing plan-specific fields. */
@@ -104,7 +105,7 @@ async function savePlanCourse(
   actorUserId: string | null,
   executor: Db | DbTransaction,
   review?: { captureId: string; extractionId: string },
-): Promise<PlanCourseRecord> {
+) {
   const { credits, ...values } = planCourseInput.parse(input);
   return executor.transaction(async (tx) => {
     const identity = await loadCourse(values.courseId, tx);
@@ -140,7 +141,7 @@ async function savePlanCourse(
         },
         tx,
       );
-      return inserted;
+      return { association: inserted, created: true };
     }
     const [existing] = await tx
       .select()
@@ -162,6 +163,6 @@ async function savePlanCourse(
     ) {
       throw new CatalogError("plan_course_conflict");
     }
-    return existing;
+    return { association: existing, created: false };
   });
 }

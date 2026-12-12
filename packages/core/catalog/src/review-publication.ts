@@ -82,13 +82,15 @@ export async function publishReviewedCapture(
       captureId: values.captureId,
       extractionId: values.extractionId,
     };
+    let addsPlanAssociation = false;
     for (const studyPlanId of values.studyPlanIds.sort()) {
-      await associateReviewedPlanCourse(
+      const { created } = await associateReviewedPlanCourse(
         { studyPlanId, courseId: course.id },
         review,
         actorUserId,
         tx,
       );
+      addsPlanAssociation ||= created;
     }
 
     const fieldFragmentRefs: FieldFragmentRefs = {};
@@ -111,7 +113,7 @@ export async function publishReviewedCapture(
       course,
       actorUserId,
       tx,
-      hooks,
+      { addsPlanAssociation, hooks },
     );
   });
 }
