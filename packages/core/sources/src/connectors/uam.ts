@@ -22,7 +22,7 @@ export const UAM_MIN_INTERVAL_SECONDS = 5;
 export const UAM_DEFAULT_BASE_URL =
   "https://secretaria-virtual.uam.es/doa/consultaPublica";
 export const UAM_LEGAL_NOTICE_URL = "https://www.uam.es/uam/aviso-legal";
-export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.4.0";
+export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.4.1";
 
 const UAM_PII_PARAM_NAME_PATTERN =
   /(?:docent|profesor|coord|email|mail|telef|phone|persona|usuario|teacher|lecturer)/i;

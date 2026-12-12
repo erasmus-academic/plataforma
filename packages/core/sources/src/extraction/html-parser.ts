@@ -647,16 +647,22 @@ export function parseHtmlDocument(
     contentType,
     profile.defaultEncoding ?? "utf-8",
   );
-  const fullDom = parse(html, { comment: false });
+  const originalAnchors = profile.originalHtmlAnchors
+    ? originalHtmlSelectors(html, MAX_HTML_DEPTH, true)
+    : null;
+  const fullDom = parse(originalAnchors?.extractionSource ?? html, {
+    comment: false,
+  });
   assertHtmlDepth(fullDom);
   const collectDeclarations =
     profile.periodEvidence || profile.collectLanguageEvidence;
   const originalSelector =
-    profile.originalHtmlAnchors || collectDeclarations
-      ? originalHtmlSelectors(html, MAX_HTML_DEPTH)
-      : null;
-  const selectorFor = (node: HTMLElement) =>
-    originalSelector ? originalSelector(node) : buildElementSelector(node);
+    originalAnchors?.selectorFor ??
+    (collectDeclarations
+      ? originalHtmlSelectors(html, MAX_HTML_DEPTH).selectorFor
+      : null);
+  const locateElement = originalSelector ?? buildElementSelector;
+  const selectorFor = (node: HTMLElement) => locateElement(node) ?? null;
 
   // Count and discard personal metadata tags (never persisted).
   let droppedMetadataCount = 0;
@@ -712,10 +718,18 @@ export function parseHtmlDocument(
           ? node.previousElementSibling
           : node;
         if (!target) continue;
+        if (
+          target !== node &&
+          originalAnchors &&
+          locateElement(node) === undefined
+        )
+          continue;
         const anchor = originalSelector
           ? originalSelector(target)
           : buildElementSelector(target, false);
-        original.set(node, { target, path: anchor });
+        if (anchor !== undefined || !originalAnchors) {
+          original.set(node, { target, path: anchor ?? null });
+        }
       }
     }
     anchors.set(selector, original);
@@ -861,6 +875,8 @@ export function parseHtmlDocument(
     const tag = (el.tagName ?? "").toUpperCase();
 
     if (HEADING_TAGS.has(tag) || customHeadingSet.has(el)) {
+      if (originalAnchors && originalAnchors.selectorFor(el) === undefined)
+        return;
       const title = normalizeLine(el.text);
       if (!title) return;
       const level = HEADING_TAGS.has(tag)
@@ -1141,7 +1157,9 @@ export function parseHtmlDocument(
       for (const node of scopedRoot.querySelectorAll(css)) {
         let anchor: string | null;
         if (typeof selector === "string") {
-          anchor = selectorFor(node);
+          const path = locateElement(node);
+          if (originalAnchors && path === undefined) continue;
+          anchor = path ?? null;
         } else {
           const original = anchors.get(selector)?.get(node);
           if (!original || !selector.accepts(node)) continue;

@@ -92,7 +92,10 @@ export const UAM_BATCH_SPEC: PilotBatchConnectorSpec = {
   sourceKind: "html",
   extractorVersion: EXPECTED_UAM_EXTRACTOR_VERSION,
   normalizerVersion: UAM_NORMALIZER_VERSION,
-  retainedCaptureNormalizerVersions: ["uam-sigma-html-norm@1.3.0"],
+  retainedCaptureNormalizerVersions: [
+    "uam-sigma-html-norm@1.3.0",
+    "uam-sigma-html-norm@1.4.0",
+  ],
   minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS,
   legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
   criticalFields: uamExtractionProfile.criticalFields ?? [
