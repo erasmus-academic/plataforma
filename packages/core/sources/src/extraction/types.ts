@@ -92,6 +92,42 @@ export type FragmentLocator = {
   endOffset: number;
 };
 
+export type HtmlTextAnchor = {
+  selector: string | null;
+  listSelector: string | null;
+  itemSelector?: string | null;
+  labeled?: boolean;
+  /** Shared only by the literal nodes of a single label and its value. */
+  labeledGroup?: object;
+};
+
+export type RawHtmlTextAnchor = HtmlTextAnchor & {
+  lineIndex: number;
+  column: number;
+};
+
+export type HtmlSectionAnchors = {
+  blocks: ReadonlyMap<number, HtmlTextAnchor>;
+  hasSectionLabel: boolean;
+  withinSection?: boolean;
+};
+
+export type RawHtmlSectionAnchors = {
+  blocks: RawHtmlTextAnchor[];
+  hasSectionLabel: boolean;
+  withinSection?: boolean;
+};
+
+export type HtmlLanguageDeclaration = {
+  text: string;
+  locator: FragmentLocator | null;
+  /** Omit to use the literal. Use null for a qualifier without its own value. */
+  value?: string | null;
+  /** Context only, such as a writing requirement unrelated to instruction. */
+  note?: boolean;
+  reason?: "conditional_language" | "unstructured_language" | "placeholder";
+};
+
 export type ExtractedFragment = {
   field: FragmentField;
   text: string;
@@ -190,6 +226,11 @@ export type PiiProfileRules = {
   tableColumnPatterns?: RegExp[];
   /** Explicit name fields in HTML, including wrapped values and TD headers. */
   htmlNameLabels?: RegExp[];
+  /** Evidence required to preserve a pair in a possible contact column. */
+  htmlTeachingRows?: {
+    labels: RegExp[];
+    value: (text: string) => boolean;
+  };
   /** Explicit PDF names whose separated values can span lines and pages. */
   pdfNameLabels?: RegExp[];
   /** Inline label patterns (key-value pairs or `Label: value` lines) containing personal names. */
@@ -254,6 +295,12 @@ export type ConnectorExtractionProfile = {
   };
   /** Read and compare all HTML language declarations with original structural anchors. */
   collectLanguageEvidence?: boolean;
+  /** Select language declarations and qualifiers from sanitized HTML evidence. */
+  selectHtmlLanguageDeclarations?: (
+    document: StructuredDocument,
+    anchors: ReadonlyMap<StructuredSection, HtmlSectionAnchors>,
+    isPlaceholder: (text: string) => boolean,
+  ) => HtmlLanguageDeclaration[];
   /** Whether to also emit clean section-level citable fragments alongside field fragments. */
   includeSectionFragments?: boolean;
   /** Multi-course consultation only. null means a normal single-document extraction. */

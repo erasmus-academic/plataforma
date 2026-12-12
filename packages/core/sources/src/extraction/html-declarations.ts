@@ -2,6 +2,7 @@ import { normalizeLine } from "./text.ts";
 import type {
   FieldExtractionRule,
   FragmentLocator,
+  HtmlLanguageDeclaration,
   KeyValuePair,
   StructuredDocument,
   StructuredSection,
@@ -56,6 +57,38 @@ function languageListKey(text: string): string {
   return JSON.stringify(
     [...new Set(parseLanguagesList(text).map(declarationTextKey))].sort(),
   );
+}
+
+export function resolveSelectedHtmlLanguages(
+  citations: HtmlLanguageDeclaration[],
+  isPlaceholder: (text: string) => boolean,
+) {
+  const values = citations.flatMap(({ text, value }) =>
+    value === null ? [] : [value ?? text],
+  );
+  const present = values.filter((text) => !isPlaceholder(text));
+  const reasons: string[] = [];
+  if (
+    (!present.length && values.length) ||
+    citations.some(({ reason }) => reason === "placeholder")
+  )
+    reasons.push("placeholder");
+  if (new Set(present.map(languageListKey)).size > 1)
+    reasons.push("conflicting_values");
+  if (citations.some(({ locator }) => !locator?.selector))
+    reasons.push("unlocatable_evidence");
+  for (const reason of ["conditional_language", "unstructured_language"]) {
+    if (citations.some((citation) => citation.reason === reason))
+      reasons.push(reason);
+  }
+  return {
+    citations,
+    reasons,
+    reviewUnstructured: citations.some(
+      ({ reason, note }) => reason === "unstructured_language" && !note,
+    ),
+    value: reasons.length === 0 ? (present[0] ?? null) : null,
+  };
 }
 
 function locator(

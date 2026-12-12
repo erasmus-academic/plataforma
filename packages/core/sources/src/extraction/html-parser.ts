@@ -10,7 +10,10 @@ import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
   GuardedHtmlSelector,
+  HtmlTextAnchor,
   KeyValuePair,
+  PiiProfileRules,
+  RawHtmlSectionAnchors,
   StructuredDocument,
   StructuredSection,
 } from "./types.ts";
@@ -55,6 +58,11 @@ const BLOCK_TAGS = new Set([
 
 const NOISE_TAGS = ["script", "style", "noscript", "template", "svg", "iframe"];
 const AUTHOR_METADATA = new Set(["author", "dc.creator", "article:author"]);
+const CONTACT_PAIR_LABELS = [
+  /^(?:(?:tel(?:[eé]fono)?|tfno|tlf|ext)\.?|m[oó]vil|fax|extensi[oó]n)(?: de contacto)?$/iu,
+  /^(?:(?:mobile |contact )?phone(?: number)?|mobile)$/iu,
+  /^(?:(?:correo(?: electr[oó]nico)?|e-?mail)(?: de contacto)?|contacto)$/iu,
+];
 
 export const MAX_HTML_BYTES = 5 * 1024 * 1024;
 const MAX_INLINE_IMAGE_DOCUMENT_BYTES = 8 * 1024 * 1024;
@@ -72,6 +80,7 @@ export type SelectorMatch = {
 export type ParsedHtmlResult = {
   document: StructuredDocument;
   querySelectorAll: (selector: string | GuardedHtmlSelector) => SelectorMatch[];
+  textAnchors?: Map<string, RawHtmlSectionAnchors>;
 };
 
 function normalizeEncodingLabel(
@@ -300,13 +309,135 @@ function stripHtmlNames(root: HTMLElement, patterns?: RegExp[]) {
   return { dropped, ambiguous };
 }
 
-function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
-  if (!patterns?.length) return 0;
+function isRowHeader(node: HTMLElement): boolean {
+  const scope = node.getAttribute("scope")?.trim().toLowerCase();
+  return scope === "row" || scope === "rowgroup";
+}
+
+// A numeric value may start a new academic field. Only a unique association
+// within this table can end a contact span. Never use source IDs in a citation.
+function academicColumnCells(root: HTMLElement, academicLabels: RegExp[]) {
+  const result = new WeakSet<HTMLElement>();
+  const values = root.querySelectorAll("td[headers], th[headers]");
+  if (!values.length) return result;
+  // Resolve before any contact columns disappear. Removing a duplicate
+  // ID must never make the remaining ID appear unambiguous.
+  const ids = new Map<string, HTMLElement | null>();
+  for (const cell of root.querySelectorAll("[id]")) {
+    const id = cell.getAttribute("id");
+    if (!id) continue;
+    ids.set(id, ids.has(id) ? null : cell);
+  }
+  for (const value of values) {
+    const table = value.closest("table");
+    const refs = value.getAttribute("headers")?.trim();
+    if (
+      table &&
+      refs?.split(/\s+/u).every((ref) => {
+        const header = ids.get(ref);
+        if (
+          header?.tagName !== "TH" ||
+          header.closest("table") !== table ||
+          isRowHeader(header)
+        )
+          return false;
+        const label = normalizePiiLabel(normalizeLine(header.text));
+        return (
+          matchesAny(label, academicLabels) &&
+          !isBarePiiLabel(label, CONTACT_PAIR_LABELS)
+        );
+      })
+    )
+      result.add(value);
+  }
+  return result;
+}
+
+// A number can be split into several adjacent cells, including THs and
+// empty padding. Stop at a new label so its academic value stays intact.
+function contactValueCells(
+  cells: ReturnType<typeof readRowCells>,
+  start: number,
+  academicCells?: WeakSet<HTMLElement>,
+): HTMLElement[] {
+  const first = cells[start];
+  if (!first) return [];
+  const result = [first.node];
+  const isNumberPart = (text: string) => /^[+\d().\s-]+$/u.test(text);
+  if (isNumberPart(first.text)) {
+    for (let i = start + 1; i < cells.length; i++) {
+      const part = cells[i];
+      if (!part || !isNumberPart(part.text) || academicCells?.has(part.node))
+        break;
+      result.push(part.node);
+    }
+  }
+  return result;
+}
+
+// Use the very cells that will produce evidence. Empty or excluded cells do
+// not prevent a pair, and TH vs TD is not a reliable distinction in SIGMA.
+function stripContactCells(
+  row: HTMLElement,
+  exclude?: RegExp[],
+  academicLabels?: RegExp[],
+  academicCells?: WeakSet<HTMLElement>,
+): number {
+  const cells = readRowCells(row, exclude);
+  const privateCells = new Set<HTMLElement>();
+  for (const [index, cell] of cells.entries()) {
+    const header = cell.node
+      .querySelectorAll(".row_header")
+      .find((element) =>
+        isBarePiiLabel(normalizeLine(element.text), CONTACT_PAIR_LABELS),
+      );
+    if (
+      !header &&
+      !cell.lines.some((line) => isInlinePiiLine(line, CONTACT_PAIR_LABELS))
+    )
+      continue;
+    privateCells.add(cell.node);
+    // A subheading followed by its value already fills this cell. Do not
+    // remove a neighbouring academic pair in that case.
+    if (!isBarePiiLabel(cell.text, CONTACT_PAIR_LABELS)) continue;
+    const next = cells[index + 1];
+    if (!next) continue;
+    // An empty value still occupies its physical slot. Do not consume the
+    // next academic label. A numeric value after empty padding is private.
+    if (
+      cell.node.nextElementSibling !== next.node &&
+      matchesAny(normalizePiiLabel(next.text), academicLabels)
+    )
+      continue;
+    for (const node of contactValueCells(cells, index + 1, academicCells))
+      privateCells.add(node);
+  }
+  for (const node of privateCells) node.remove();
+  return privateCells.size;
+}
+
+function stripPiiLabeledGroups(
+  root: HTMLElement,
+  patterns?: RegExp[],
+  stripContactPairs = false,
+  exclude?: RegExp[],
+  academicLabels?: RegExp[],
+  academicCells?: WeakSet<HTMLElement>,
+): number {
+  const definitionPatterns = stripContactPairs
+    ? [...(patterns ?? []), ...CONTACT_PAIR_LABELS]
+    : patterns;
+  if (!definitionPatterns?.length) return 0;
   let dropped = 0;
   for (const list of root.querySelectorAll("dl")) {
-    dropped += stripPiiDlChildren(list, patterns, false);
+    dropped += stripPiiDlChildren(list, definitionPatterns, false);
   }
-  for (const row of root.querySelectorAll("tr")) {
+  // Process nested tables before inspecting their containing cells.
+  const rows = root.querySelectorAll("tr");
+  if (stripContactPairs) rows.reverse();
+  for (const row of rows) {
+    if (stripContactPairs)
+      dropped += stripContactCells(row, exclude, academicLabels, academicCells);
     const cells = rowCells(row);
     const label = cells[0];
     if (
@@ -362,22 +493,26 @@ function extractInlineLinesFromElement(
     heading: () => void;
   },
   customHeadings?: ReadonlySet<HTMLElement>,
+  onLine?: (block: HTMLElement, list: HTMLElement | null) => void,
 ): string[] {
   const rawLines: string[] = [];
   let buffer = "";
   let textNodes: Node[] = [];
 
-  const flush = () => {
+  const flush = (block: HTMLElement, list: HTMLElement | null) => {
     const cleaned = normalizeLine(buffer);
     buffer = "";
     if (cleaned && !shouldExcludeLine(cleaned, excludeLinePatterns)) {
       if (observer) observer.line(cleaned, textNodes);
-      else rawLines.push(cleaned);
+      else {
+        rawLines.push(cleaned);
+        onLine?.(block, list);
+      }
     }
     textNodes = [];
   };
 
-  const walk = (node: Node) => {
+  const walk = (node: Node, block: HTMLElement, list: HTMLElement | null) => {
     if (node.nodeType === NodeType.TEXT_NODE) {
       buffer += node.text;
       if (observer) textNodes.push(node);
@@ -388,12 +523,12 @@ function extractInlineLinesFromElement(
     const element = node as HTMLElement;
     const tag = element.tagName ?? "";
     if (tag === "BR") {
-      flush();
+      flush(block, list);
       return;
     }
 
     const isBlock = BLOCK_TAGS.has(tag);
-    if (isBlock) flush();
+    if (isBlock) flush(block, list);
     if (HEADING_TAGS.has(tag) || customHeadings?.has(element)) {
       observer?.heading();
     }
@@ -405,18 +540,19 @@ function extractInlineLinesFromElement(
       const line = formatRow(values);
       if (!shouldExcludeLine(line, excludeLinePatterns)) {
         rawLines.push(line);
+        onLine?.(element, null);
       }
       return;
     }
 
-    for (const child of node.childNodes) {
-      walk(child);
-    }
-    if (isBlock) flush();
+    const childBlock = isBlock ? element : block;
+    const childList = tag === "UL" || tag === "OL" ? element : list;
+    for (const child of node.childNodes) walk(child, childBlock, childList);
+    if (isBlock) flush(childBlock, childList);
   };
 
-  walk(el);
-  flush();
+  walk(el, el, null);
+  flush(el, null);
   return rawLines;
 }
 
@@ -480,17 +616,96 @@ function formatRow(values: string[]): string {
     : values.join(" | ");
 }
 
+// A THEAD may contain a complete horizontal contact record yet also label
+// private columns below it. Protect a separately labelled pair, never the
+// entire row. Other cells still need their own evidence of public scope.
+function labeledPublicCells(
+  row: HTMLElement,
+  labels: RegExp[],
+  isPublicValue?: (text: string) => boolean,
+  linked?: ReadonlySet<HTMLElement>,
+): HTMLElement[] {
+  const [key, ...others] = readRowCells(row);
+  const values = others.filter(({ node }) => !linked?.has(node));
+  if (
+    key?.node.tagName !== "TH" ||
+    linked?.has(key.node) ||
+    !values.length ||
+    !matchesAny(normalizePiiLabel(key.text), labels) ||
+    isBarePiiLabel(key.text, CONTACT_PAIR_LABELS)
+  )
+    return [];
+  const label = key.text.normalize("NFKC");
+  if (label.includes("@") || label.replace(/\P{N}/gu, "").length >= 6)
+    return [];
+  const [value] = values;
+  if (!value || values.length !== 1) return [key.node];
+  return isPublicValue?.(value.text.normalize("NFKC"))
+    ? [key.node, value.node]
+    : [key.node];
+}
+
+// A cell can belong to a different header than its visual neighbour.
+// Follow explicit references in this table only. If a private ID is
+// duplicated, a second public header cannot make the association safe.
+function privateTableValues(rows: HTMLElement[], patterns: RegExp[]) {
+  const dependents = new Map<string, HTMLElement[]>();
+  const privateIds = new Set<string>();
+  for (const row of rows) {
+    for (const cell of rowCells(row)) {
+      const id = cell.getAttribute("id");
+      if (id) {
+        const label = normalizeLine(cell.text);
+        if (
+          matchesAny(label, patterns) ||
+          isBarePiiLabel(label, CONTACT_PAIR_LABELS)
+        ) {
+          privateIds.add(id);
+        }
+      }
+      const refs = cell.getAttribute("headers")?.trim();
+      if (!refs) continue;
+      for (const ref of refs.split(/\s+/u)) {
+        const values = dependents.get(ref);
+        if (values) values.push(cell);
+        else dependents.set(ref, [cell]);
+      }
+    }
+  }
+  const hidden = new Set<HTMLElement>();
+  // Set iteration visits newly added IDs once, including header aliases
+  // and cycles, without recursively following untrusted markup.
+  for (const id of privateIds) {
+    for (const value of dependents.get(id) ?? []) {
+      hidden.add(value);
+      const next = value.getAttribute("id");
+      if (next) privateIds.add(next);
+    }
+  }
+  return hidden;
+}
+
 function stripPiiTableColumns(
   root: HTMLElement,
   columnPatterns?: RegExp[],
   nameLabels?: RegExp[],
   academicLabels?: RegExp[],
+  stripContactColumns = false,
+  academicCells?: WeakSet<HTMLElement>,
+  teachingRows?: PiiProfileRules["htmlTeachingRows"],
 ): number {
   if (!columnPatterns || columnPatterns.length === 0) return 0;
+  const rowLabels = [
+    ...(academicLabels ?? []),
+    ...(teachingRows?.labels ?? []),
+  ];
   let droppedCount = 0;
 
   for (const table of root.querySelectorAll("table")) {
     const rows = tableRows(table);
+    const linked = stripContactColumns
+      ? privateTableValues(rows, columnPatterns)
+      : undefined;
     const headers = rows.filter((row) => row.parentNode?.tagName === "THEAD");
     const firstHeader = rows.find((row) =>
       rowCells(row).some((cell) => cell.tagName === "TH"),
@@ -517,7 +732,7 @@ function stripPiiTableColumns(
         }
       }
     }
-    if (headerRows.size === 0) continue;
+    if (headerRows.size === 0 && !linked?.size) continue;
 
     const cells: {
       node: HTMLElement;
@@ -526,6 +741,7 @@ function stripPiiTableColumns(
       header: boolean;
     }[] = [];
     const piiColumns = new Set<number>();
+    const implicitColumns = new Set<number>();
     let group: HTMLElement | null = null;
     const occupiedUntil = new Map<number, number>();
 
@@ -535,17 +751,83 @@ function stripPiiTableColumns(
         occupiedUntil.clear();
       }
       const header = headerRows.has(row);
+      const nodes = rowCells(row);
+      // Infer columns structurally. A year or ordinal in another header
+      // says nothing about which column contains personal data.
+      const contactHeadings =
+        stripContactColumns &&
+        header &&
+        rows.length > 1 &&
+        (row.parentNode?.tagName === "THEAD" ||
+          nodes.every((node) => node.tagName === "TH"));
+      // A horizontal value may itself be styled as a column heading.
+      // Clear it in place so row and column spans stay intact.
+      const horizontal = new Set<HTMLElement>();
+      if (contactHeadings) {
+        const visible = readRowCells(row);
+        for (const [index, cell] of visible.entries()) {
+          // Explicit row pairs are handled by stripContactCells.
+          if (
+            isRowHeader(cell.node) ||
+            !isBarePiiLabel(cell.text, CONTACT_PAIR_LABELS)
+          )
+            continue;
+          const adjacent = visible[index + 1];
+          if (!adjacent) continue;
+          const label = normalizePiiLabel(adjacent.text).replace(
+            /\s+\d{1,4}(?:[/–-]\d{1,4})?$/u,
+            "",
+          );
+          // A contact may wrap or include text after the number. Preserve
+          // independently labelled academic columns, including dated ones.
+          if (
+            !matchesAny(label, academicLabels) &&
+            (adjacent.node.tagName === "TD" ||
+              adjacent.text.includes("@") ||
+              adjacent.lines.some(
+                (line) =>
+                  /^[+\d().\s-]+$/u.test(line) ||
+                  line.replace(/\D/g, "").length >= 6,
+              ))
+          ) {
+            const values = contactValueCells(visible, index + 1, academicCells);
+            // A leading pair can follow empty alignment cells. Keep those
+            // cells in the physical grid, but only count visible labels here.
+            const value = values.map((n) => n.text).join("");
+            if (
+              index === 0 &&
+              !cell.node.getAttribute("scope")?.trim() &&
+              (value.includes("@") ||
+                value.normalize("NFKC").replace(/\P{N}/gu, "").length >= 6)
+            ) {
+              horizontal.add(cell.node);
+            }
+            for (const node of values) {
+              node.set_content("");
+              droppedCount++;
+            }
+          }
+        }
+      }
       let column = 0;
-      for (const node of rowCells(row)) {
+      for (const node of nodes) {
         while ((occupiedUntil.get(column) ?? 0) > rowIndex) column++;
         const start = column;
         const end = start + cellSpan(node, "colspan");
         const rowSpan = cellSpan(node, "rowspan");
         const privateHeader =
-          header && matchesAny(normalizeLine(node.text), columnPatterns);
+          header &&
+          (matchesAny(normalizeLine(node.text), columnPatterns) ||
+            (stripContactColumns &&
+              ((contactHeadings && !isRowHeader(node)) ||
+                /^col(?:group)?$/iu.test(
+                  node.getAttribute("scope")?.trim() ?? "",
+                )) &&
+              isBarePiiLabel(normalizeLine(node.text), CONTACT_PAIR_LABELS)));
         if (privateHeader || rowSpan !== 1) {
           for (; column < end; column++) {
-            if (privateHeader) piiColumns.add(column);
+            if (privateHeader)
+              (horizontal.has(node) ? implicitColumns : piiColumns).add(column);
             if (rowSpan !== 1) {
               occupiedUntil.set(
                 column,
@@ -562,8 +844,24 @@ function stripPiiTableColumns(
       }
     });
 
-    if (piiColumns.size === 0) continue;
+    if (!piiColumns.size && !implicitColumns.size && !linked?.size) continue;
+    // Classify before deleting any cells. A neighbouring numeric fragment
+    // must not disappear before the rest of the same row is examined.
+    const labeled = new Set(
+      implicitColumns.size
+        ? rows.flatMap((row) =>
+            headerRows.has(row)
+              ? []
+              : labeledPublicCells(row, rowLabels, teachingRows?.value, linked),
+          )
+        : [],
+    );
     for (const { node, start, end, header } of cells) {
+      if (linked?.has(node)) {
+        if (normalizeLine(node.text)) droppedCount++;
+        node.set_content("");
+        continue;
+      }
       // Recognized academic keys below a TD-only name row aren't values.
       if (
         nameLabels?.length &&
@@ -575,7 +873,9 @@ function stripPiiTableColumns(
         continue;
       let privateCell = false;
       for (let column = start; column < end && !privateCell; column++) {
-        privateCell = piiColumns.has(column);
+        privateCell =
+          piiColumns.has(column) ||
+          (implicitColumns.has(column) && !labeled.has(node));
       }
       if (!privateCell) continue;
       if (!header && normalizeLine(node.text)) droppedCount++;
@@ -618,6 +918,7 @@ export function parseHtmlDocument(
   bytes: Uint8Array,
   profile: ConnectorExtractionProfile,
   contentType?: string | null,
+  collectLanguageAnchors = false,
 ): ParsedHtmlResult {
   // Keep the original capture intact. Latin-1 maps bytes one-to-one, including
   // for UTF-8 documents. Only omit the payload, never the node or its alt text.
@@ -658,11 +959,23 @@ export function parseHtmlDocument(
     profile.periodEvidence || profile.collectLanguageEvidence;
   const originalSelector =
     originalAnchors?.selectorFor ??
-    (collectDeclarations
+    (collectDeclarations || collectLanguageAnchors
       ? originalHtmlSelectors(html, MAX_HTML_DEPTH).selectorFor
       : null);
   const locateElement = originalSelector ?? buildElementSelector;
   const selectorFor = (node: HTMLElement) => locateElement(node) ?? null;
+  const languageRules = collectLanguageAnchors
+    ? (profile.fields.languages ?? [])
+    : [];
+  const languageLabels = languageRules.flatMap(({ labelPattern }) =>
+    labelPattern ? [labelPattern] : [],
+  );
+  const languageHeadings = languageRules.flatMap(({ sectionHeadingPattern }) =>
+    sectionHeadingPattern ? [sectionHeadingPattern] : [],
+  );
+  const textAnchors = collectLanguageAnchors
+    ? new Map<string, RawHtmlSectionAnchors>()
+    : undefined;
 
   // Count and discard personal metadata tags (never persisted).
   let droppedMetadataCount = 0;
@@ -760,13 +1073,20 @@ export function parseHtmlDocument(
   }
 
   // Layer 1 PII removal: strip declared PII table columns before reading text.
+  const academicLabels = Object.values(profile.fields).flatMap((rules) =>
+    rules.flatMap((rule) => (rule.labelPattern ? [rule.labelPattern] : [])),
+  );
+  const academicCells = collectLanguageAnchors
+    ? academicColumnCells(scopedRoot, academicLabels)
+    : undefined;
   const droppedPiiTableColumnsCount = stripPiiTableColumns(
     scopedRoot,
     profile.pii?.tableColumnPatterns,
     profile.pii?.htmlNameLabels,
-    Object.values(profile.fields).flatMap((rules) =>
-      rules.flatMap((rule) => (rule.labelPattern ? [rule.labelPattern] : [])),
-    ),
+    academicLabels,
+    collectLanguageAnchors,
+    academicCells,
+    profile.pii?.htmlTeachingRows,
   );
   const droppedNames = stripHtmlNames(scopedRoot, profile.pii?.htmlNameLabels);
   droppedPiiSectionsCount += stripPiiHeadings(
@@ -778,7 +1098,14 @@ export function parseHtmlDocument(
   const inlineLinePatterns = profile.pii?.inlineLinePatterns;
   const droppedPiiInlineZonesCount =
     droppedNames.dropped +
-    stripPiiLabeledGroups(scopedRoot, inlinePatterns) +
+    stripPiiLabeledGroups(
+      scopedRoot,
+      inlinePatterns,
+      collectLanguageAnchors,
+      profile.excludeLinePatterns,
+      academicLabels,
+      academicCells,
+    ) +
     stripPiiInlineText(
       scopedRoot,
       inlinePatterns,
@@ -802,6 +1129,7 @@ export function parseHtmlDocument(
   const headingStack: { level: number; title: string }[] = [];
 
   let currentSection: StructuredSection | null = null;
+  let languageContainer: HTMLElement | null = null;
   let sectionSeq = 0;
 
   const ensureSection = (
@@ -833,17 +1161,104 @@ export function parseHtmlDocument(
     );
   };
 
+  const sectionAnchors = (sec: StructuredSection) => {
+    if (!textAnchors) return;
+    const saved = textAnchors.get(sec.id) ?? {
+      blocks: [],
+      hasSectionLabel: false,
+    };
+    textAnchors.set(sec.id, saved);
+    return saved;
+  };
+  const recordAnchor = (
+    sec: StructuredSection,
+    lineIndex: number,
+    column: number,
+    anchor: HtmlTextAnchor,
+  ) => {
+    sectionAnchors(sec)?.blocks.push({ lineIndex, column, ...anchor });
+  };
+  const nodeAnchor = (
+    block: HTMLElement,
+    list: HTMLElement | null,
+  ): HtmlTextAnchor => {
+    const selector = selectorFor(block);
+    if (!list) return { selector, listSelector: null };
+    let item: HTMLElement | null = block;
+    while (item && item !== list && item.tagName !== "LI")
+      item = item.parentNode;
+    return {
+      selector,
+      listSelector: item && item !== list ? selectorFor(list) : null,
+      itemSelector: item && item !== list ? selectorFor(item) : null,
+    };
+  };
+  const isLanguageSection = (sec: StructuredSection) =>
+    sec.path.some((title) => matchesAny(title, languageHeadings));
+  const insideLanguageContainer = (node: HTMLElement) => {
+    for (
+      let ancestor: HTMLElement | null = node;
+      ancestor;
+      ancestor = ancestor.parentNode
+    ) {
+      if (ancestor === languageContainer) return true;
+    }
+    return false;
+  };
+  const recordLabeledLine = (sec: StructuredSection, node: HTMLElement) => {
+    if (!languageContainer || !insideLanguageContainer(node)) return;
+    const line = sec.lines.at(-1);
+    if (!line) return;
+    const anchor = { ...nodeAnchor(node, null), labeled: true };
+    let column = 0;
+    for (const part of line.split("\n")) {
+      recordAnchor(sec, sec.lines.length - 1, column, anchor);
+      column += part.length + 1;
+    }
+  };
+  const recordLabeledPair = (
+    sec: StructuredSection,
+    parts: { text: string; selector: string | null; column: number }[],
+  ) => {
+    // Classification uses the full pair while citations keep their own spans.
+    const labeledGroup = {};
+    for (const { text, selector, column } of parts) {
+      const anchor = {
+        selector,
+        listSelector: null,
+        labeled: true,
+        labeledGroup,
+      };
+      let start = column;
+      for (const line of text.split("\n")) {
+        recordAnchor(sec, sec.lines.length - 1, start, anchor);
+        start += line.length + 1;
+      }
+    }
+  };
+
   const addLine = (
     sec: StructuredSection,
     line: string,
     selector: string | null,
+    anchor?: HtmlTextAnchor,
   ) => {
     if (shouldExcludeLine(line, profile.excludeLinePatterns)) return;
     sec.lines.push(line);
+    if (anchor) recordAnchor(sec, sec.lines.length - 1, 0, anchor);
     const kv = extractInlineKeyValue(line, sec.heading, selector);
     if (kv) {
       const valueStart = line.indexOf(kv.value, line.indexOf(":") + 1);
-      addPair(sec, kv.label, kv.value, selector, valueStart);
+      addPair(
+        sec,
+        kv.label,
+        kv.value,
+        selector,
+        valueStart,
+        undefined,
+        undefined,
+        anchor,
+      );
     }
   };
 
@@ -855,20 +1270,68 @@ export function parseHtmlDocument(
     selector: string | null,
     column: number,
     labelSelector: string | null = selector,
+    valueNode?: HTMLElement,
+    lineAnchor?: HtmlTextAnchor,
   ) => {
+    const isLanguage = matchesAny(label, languageLabels);
+    const lineIndex = sec.lines.length - 1;
+    const valueSelector = !isLanguage
+      ? selector
+      : lineAnchor
+        ? lineAnchor.selector
+        : valueNode
+          ? selectorFor(valueNode)
+          : selector;
     sec.pairs.push({
       label,
       value,
       page: null,
       section: sec.heading,
-      selector,
-      ...(collectDeclarations
+      selector: valueSelector,
+      ...(collectDeclarations || isLanguage
         ? {
             labelSelector,
-            htmlValueAnchor: { lineIndex: sec.lines.length - 1, column },
+            htmlValueAnchor: { lineIndex, column },
           }
         : {}),
     });
+    if (
+      !isLanguage ||
+      (isLanguageSection(sec) &&
+        !lineAnchor &&
+        (!valueNode || !insideLanguageContainer(valueNode)))
+    )
+      return;
+    recordAnchor(
+      sec,
+      lineIndex,
+      column,
+      lineAnchor ?? {
+        selector: valueSelector,
+        listSelector: null,
+      },
+    );
+    if (valueNode?.children.length) {
+      const anchors: HtmlTextAnchor[] = [];
+      const lines = extractInlineLinesFromElement(
+        valueNode,
+        profile.excludeLinePatterns,
+        undefined,
+        undefined,
+        (block, list) => anchors.push(nodeAnchor(block, list)),
+      );
+      const firstValueLine = lines.length - value.split("\n").length;
+      if (
+        firstValueLine < 0 ||
+        lines.slice(firstValueLine).join("\n") !== value
+      )
+        return;
+      let nextColumn = column;
+      for (const [index, anchor] of anchors.slice(firstValueLine).entries()) {
+        recordAnchor(sec, lineIndex, nextColumn, anchor);
+        nextColumn += (lines[firstValueLine + index]?.length ?? 0) + 1;
+      }
+    }
   };
 
   const visitElement = (el: HTMLElement) => {
@@ -888,12 +1351,31 @@ export function parseHtmlDocument(
       ) {
         headingStack.pop();
       }
+      if (matchesAny(title, languageHeadings)) {
+        languageContainer = el.parentNode;
+        // A wrapper used solely for the heading leaves the value in its siblings.
+        while (
+          languageContainer?.tagName === "DIV" &&
+          languageContainer !== scopedRoot &&
+          normalizeLine(languageContainer.text) === title
+        )
+          languageContainer = languageContainer.parentNode;
+      } else if (
+        !insideLanguageContainer(el) ||
+        !headingStack.some(({ title }) => matchesAny(title, languageHeadings))
+      ) {
+        languageContainer = null;
+      }
       headingStack.push({ level, title });
-      ensureSection(
+      const section = ensureSection(
         title,
         selectorFor(el),
         headingStack.map((h) => h.title),
       );
+      if (languageContainer) {
+        const saved = sectionAnchors(section);
+        if (saved) saved.withinSection = true;
+      }
       return;
     }
 
@@ -901,25 +1383,37 @@ export function parseHtmlDocument(
       const sec = getOrCreateDefaultSection(selectorFor(el));
       const processDlItems = (container: HTMLElement, isGroupDiv: boolean) => {
         let pendingTerm: string | null = null;
+        let termText = "";
         let termSelector: string | null = null;
         let sawDd = false;
         const looseLines: string[] = [];
+
+        const appendDefinition = (
+          label: string,
+          value: string,
+          node: HTMLElement,
+        ) => {
+          const selector = selectorFor(node);
+          const split =
+            insideLanguageContainer(node) && !matchesAny(label, languageLabels);
+          const column = split ? termText.length + 1 : label.length + 2;
+          sec.lines.push(
+            split ? `${termText}\n${value}` : `${label}: ${value}`,
+          );
+          addPair(sec, label, value, selector, column, termSelector, node);
+          if (split) {
+            recordLabeledPair(sec, [
+              { text: termText, selector: termSelector, column: 0 },
+              { text: value, selector, column },
+            ]);
+          }
+        };
 
         // Some HTML5 <dl><div> wrappers (e.g. Drupal) place the value as bare text after <dt> without <dd>.
         const flushLoose = () => {
           if (isGroupDiv && pendingTerm && !sawDd && looseLines.length > 0) {
             const val = looseLines.join("\n").trim();
-            if (val) {
-              sec.lines.push(`${pendingTerm}: ${val}`);
-              addPair(
-                sec,
-                pendingTerm,
-                val,
-                selectorFor(container),
-                pendingTerm.length + 2,
-                termSelector,
-              );
-            }
+            if (val) appendDefinition(pendingTerm, val, container);
           }
           looseLines.length = 0;
         };
@@ -945,7 +1439,12 @@ export function parseHtmlDocument(
           }
           if (childTag === "DT") {
             flushLoose();
-            pendingTerm = normalizePiiLabel(normalizeLine(childEl.text));
+            termText = normalizeLine(childEl.text);
+            pendingTerm = normalizePiiLabel(termText);
+            if (matchesAny(pendingTerm, languageHeadings)) {
+              const saved = sectionAnchors(sec);
+              if (saved) saved.hasSectionLabel = true;
+            }
             termSelector = originalSelector?.(childEl) ?? null;
             sawDd = false;
           } else if (childTag === "DD") {
@@ -956,18 +1455,10 @@ export function parseHtmlDocument(
               profile.excludeLinePatterns,
             );
             const val = valLines.join("\n").trim();
-            const sel = selectorFor(childEl);
             if (pendingTerm && val) {
-              sec.lines.push(`${pendingTerm}: ${val}`);
-              addPair(
-                sec,
-                pendingTerm,
-                val,
-                sel,
-                pendingTerm.length + 2,
-                termSelector,
-              );
+              appendDefinition(pendingTerm, val, childEl);
             } else {
+              const sel = selectorFor(childEl);
               for (const line of valLines) {
                 addLine(sec, line, sel);
               }
@@ -999,59 +1490,97 @@ export function parseHtmlDocument(
         if (cells.length === 0) continue;
         const cellTexts = cells.map(({ text }) => text);
         const sel = selectorFor(row);
-        const line = formatRow(cellTexts);
-        if (shouldExcludeLine(line, profile.excludeLinePatterns)) continue;
+        const formatted = formatRow(cellTexts);
+        if (shouldExcludeLine(formatted, profile.excludeLinePatterns)) continue;
+        const scoped = insideLanguageContainer(row);
+        const alternatingPairs =
+          cells.length >= 4 &&
+          cells.length % 2 === 0 &&
+          (!tableHasHeaderTag ||
+            (scoped &&
+              row.parentNode?.tagName !== "THEAD" &&
+              cells.every(
+                ({ node }, i) => i % 2 === 0 || node.tagName === "TD",
+              ) &&
+              (cells.every(
+                ({ node }, i) => i % 2 === 1 || node.tagName === "TH",
+              ) ||
+                cells.some(
+                  ({ text }, i) =>
+                    i % 2 === 0 &&
+                    matchesAny(normalizePiiLabel(text), languageLabels),
+                ))));
+        // Keep academic row serialization elsewhere, and keep source literals
+        // in 1.7 separate so each can be cited with its own cell selector.
+        const groupedRow = scoped && !alternatingPairs && cells.length > 2;
+        const split =
+          groupedRow ||
+          (scoped &&
+            (cells.length === 2 || alternatingPairs) &&
+            cells.some(
+              ({ text }, i) =>
+                i % 2 === 0 &&
+                !matchesAny(normalizePiiLabel(text), languageLabels),
+            ));
+        const line = split ? cellTexts.join("\n") : formatted;
         sec.lines.push(line);
+        const pairStart = sec.pairs.length;
         let nextCellOffset = 0;
         const cellOffsets = cells.map(({ text }, index) => {
           const offset = nextCellOffset;
-          nextCellOffset +=
-            cells.length === 2 && index === 0
+          nextCellOffset += split
+            ? text.length + 1
+            : cells.length === 2 && index === 0
               ? normalizePiiLabel(text).length + 2
               : text.length + 3;
           return offset;
         });
         const valueSelector = (node: HTMLElement) =>
           collectDeclarations ? selectorFor(node) : sel;
-        if (cellTexts.length === 2) {
-          const [label, value] = cells;
-          if (label && value)
-            addPair(
-              sec,
-              normalizePiiLabel(label.text),
-              value.text,
-              valueSelector(value.node),
-              cellOffsets[1] ?? -1,
-              valueSelector(label.node),
-            );
-        } else if (
-          !tableHasHeaderTag &&
-          cellTexts.length >= 4 &&
-          cellTexts.length % 2 === 0
-        ) {
-          for (let i = 0; i < cellTexts.length; i += 2) {
-            const rawLabel = cellTexts[i] ?? "";
+        if (cells.length === 2 || alternatingPairs) {
+          for (let i = 0; i < cells.length; i += 2) {
             const label = cells[i];
             const value = cells[i + 1];
+            if (!label || !value) continue;
+            const key = normalizePiiLabel(label.text);
+            const column = cellOffsets[i + 1] ?? -1;
             if (
-              rawLabel &&
-              label &&
-              value &&
-              rawLabel.length <= 60 &&
-              !rawLabel.includes("\n")
+              cells.length === 2 ||
+              (label.text.length <= 60 && !label.text.includes("\n"))
             ) {
               addPair(
                 sec,
-                normalizePiiLabel(rawLabel),
+                key,
                 value.text,
                 valueSelector(value.node),
-                cellOffsets[i + 1] ?? -1,
+                column,
                 valueSelector(label.node),
+                value.node,
               );
+            }
+            if (split && !matchesAny(key, languageLabels)) {
+              recordLabeledPair(sec, [
+                {
+                  text: label.text,
+                  selector: selectorFor(label.node),
+                  column: cellOffsets[i] ?? -1,
+                },
+                { text: value.text, selector: selectorFor(value.node), column },
+              ]);
             }
           }
         }
 
+        if (groupedRow) {
+          recordLabeledPair(
+            sec,
+            cells.map(({ text, node }, i) => ({
+              text,
+              selector: selectorFor(node),
+              column: cellOffsets[i] ?? -1,
+            })),
+          );
+        }
         // Also extract single-header labeled cells (e.g. <td><div class="row_header">Period</div><div>Semester 1</div></td>).
         for (const [index, cell] of cells.entries()) {
           const { node: cellNode, lines: cellLines } = cell;
@@ -1087,9 +1616,20 @@ export function parseHtmlDocument(
               selectorFor(cellNode),
               column,
               selectorFor(headerEl),
+              cellNode,
             );
           }
         }
+        if (
+          !split &&
+          !sec.pairs
+            .slice(pairStart)
+            .some(({ label }) => matchesAny(label, languageLabels))
+        )
+          recordLabeledLine(
+            sec,
+            cells.length === 1 && cells[0] ? cells[0].node : row,
+          );
       }
       return;
     }
@@ -1101,14 +1641,20 @@ export function parseHtmlDocument(
 
     if (!hasStructuredDescendants && BLOCK_TAGS.has(tag)) {
       const sel = selectorFor(el);
+      const anchors: HtmlTextAnchor[] = [];
       const lines = extractInlineLinesFromElement(
         el,
         profile.excludeLinePatterns,
+        undefined,
+        undefined,
+        languageContainer && insideLanguageContainer(el)
+          ? (block, list) => anchors.push(nodeAnchor(block, list))
+          : undefined,
       );
       if (lines.length > 0) {
         const sec = getOrCreateDefaultSection(sel);
-        for (const line of lines) {
-          addLine(sec, line, sel);
+        for (const [index, line] of lines.entries()) {
+          addLine(sec, line, sel, anchors[index]);
         }
       }
       return;
@@ -1122,7 +1668,14 @@ export function parseHtmlDocument(
         if (cleaned) {
           const sel = selectorFor(el);
           const sec = getOrCreateDefaultSection(sel);
-          addLine(sec, cleaned, sel);
+          addLine(
+            sec,
+            cleaned,
+            sel,
+            languageContainer && insideLanguageContainer(el)
+              ? nodeAnchor(el, null)
+              : undefined,
+          );
         }
       }
     }
@@ -1136,9 +1689,15 @@ export function parseHtmlDocument(
       ...sec,
       text: sec.lines.join("\n"),
     }))
-    .filter((sec) => sec.heading !== null || sec.text.length > 0);
+    .filter(
+      (sec) =>
+        sec.heading !== null ||
+        sec.text.length > 0 ||
+        textAnchors?.get(sec.id)?.hasSectionLabel,
+    );
 
   return {
+    ...(textAnchors ? { textAnchors } : {}),
     document: {
       format: "html",
       pages: [],

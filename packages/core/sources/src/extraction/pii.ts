@@ -1,8 +1,11 @@
 import { normalizeLine } from "./text.ts";
 import type {
+  HtmlSectionAnchors,
+  HtmlTextAnchor,
   KeyValuePair,
   PiiProfileRules,
   PiiRemovalBreakdown,
+  RawHtmlSectionAnchors,
   StructuredDocument,
   StructuredSection,
 } from "./types.ts";
@@ -263,6 +266,7 @@ export type SanitizedDocumentResult = {
   document: StructuredDocument;
   breakdown: PiiRemovalBreakdown;
   totalRemoved: number;
+  htmlTextAnchors?: Map<StructuredSection, HtmlSectionAnchors>;
 };
 
 /**
@@ -273,6 +277,7 @@ export type SanitizedDocumentResult = {
 export function sanitizeDocumentPii(
   document: StructuredDocument,
   rules?: PiiProfileRules,
+  htmlTextAnchors?: ReadonlyMap<string, RawHtmlSectionAnchors>,
 ): SanitizedDocumentResult {
   const breakdown = emptyPiiBreakdown();
   breakdown.metadata = document.droppedMetadataCount;
@@ -281,6 +286,9 @@ export function sanitizeDocumentPii(
   breakdown.inlineZones = document.droppedPiiInlineZonesCount ?? 0;
 
   const cleanSections: StructuredSection[] = [];
+  const cleanHtmlTextAnchors = htmlTextAnchors
+    ? new Map<StructuredSection, HtmlSectionAnchors>()
+    : undefined;
   let pendingPersonalValue = false;
   const name = rules?.pdfNameLabels
     ? { labels: rules.pdfNameLabels, active: false, ambiguous: false }
@@ -306,8 +314,11 @@ export function sanitizeDocumentPii(
         : { text: "", breakdown: emptyPiiBreakdown() };
     addPiiBreakdown(breakdown, cleanHeading.breakdown);
 
+    const rawTextAnchors = htmlTextAnchors?.get(section.id);
     const anchors: NonNullable<KeyValuePair["htmlValueAnchor"]>[] | undefined =
-      section.pairs.some((pair) => pair.htmlValueAnchor) ? [] : undefined;
+      rawTextAnchors || section.pairs.some((pair) => pair.htmlValueAnchor)
+        ? []
+        : undefined;
     const { kept, removed, count, awaitingValue } = stripInlinePiiLines(
       section.lines,
       rules?.inlineLabelPatterns,
@@ -383,8 +394,12 @@ export function sanitizeDocumentPii(
       }
     }
 
-    if (cleanHeading.text || text.length > 0) {
-      cleanSections.push({
+    if (
+      cleanHeading.text ||
+      text.length > 0 ||
+      rawTextAnchors?.hasSectionLabel
+    ) {
+      const cleanSection = {
         ...section,
         heading: cleanHeading.text || null,
         path: section.path
@@ -393,7 +408,26 @@ export function sanitizeDocumentPii(
         lines: cleanLines,
         text,
         pairs: cleanPairs,
-      });
+      };
+      if (cleanHeading.text || text.length > 0)
+        cleanSections.push(cleanSection);
+      if (rawTextAnchors && cleanHtmlTextAnchors) {
+        const offsets = new Map<number, HtmlTextAnchor>();
+        for (const { lineIndex, column, ...anchor } of rawTextAnchors.blocks) {
+          const offset = redactedValueOffset(
+            { lineIndex, column },
+            section.lines[lineIndex],
+            cleanSourceLines,
+            rules,
+          );
+          if (offset !== undefined) offsets.set(offset, anchor);
+        }
+        cleanHtmlTextAnchors.set(cleanSection, {
+          blocks: offsets,
+          hasSectionLabel: rawTextAnchors.hasSectionLabel,
+          withinSection: rawTextAnchors.withinSection,
+        });
+      }
     }
   }
 
@@ -413,6 +447,7 @@ export function sanitizeDocumentPii(
   });
 
   return {
+    ...(cleanHtmlTextAnchors ? { htmlTextAnchors: cleanHtmlTextAnchors } : {}),
     document: {
       ...document,
       ...(name?.ambiguous ? { ambiguousNameBoundary: true } : {}),
