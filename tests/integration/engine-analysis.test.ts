@@ -1788,6 +1788,29 @@ it("fences the last dependency write and rolls back an unregistered result", asy
   });
   expect(await memory.getAnalysisMemory(id)).toBeNull();
 
+  const handler = createHandlers({
+    engineAnalysis: { aiPort, now, asOf: input.asOf },
+  }).find(({ job }) => job.name === "engine.analyze_destination");
+  if (!handler) throw new Error("Missing analysis handler");
+  const jobId = randomUUID();
+  for (const remaining of [1, 0]) {
+    registrations.mockResolvedValueOnce({ ok: false, error: "invalid" });
+    await expect(
+      handler.handle(
+        { analysisId: id },
+        {
+          jobId,
+          attempt: handler.job.retry.retryLimit - remaining,
+        },
+      ),
+    ).rejects.toThrow("Cannot register analysis memory");
+    expect(await getDestinationAnalysis(student, id, now)).toMatchObject({
+      ok: true,
+      analysis: { status: remaining ? "running" : "failed", blocks: [] },
+    });
+    expect(await memory.getAnalysisMemory(id)).toBeNull();
+  }
+
   const draft = await seedCourseDraft({
     ...destinationFields,
     credits: "7 ECTS",
@@ -1807,7 +1830,7 @@ it("fences the last dependency write and rolls back an unregistered result", asy
     return register(...args);
   });
   expect((await run()).analysis.status).toBe("completed");
-  expect(registrations).toHaveBeenCalledTimes(2);
+  expect(registrations).toHaveBeenCalledTimes(4);
   expect((await memory.getAnalysisMemory(id))?.reviewStatus).toBe("current");
   expect((await publish()).changed).toBe(true);
   expect(await getDestinationAnalysis(student, id, now)).toMatchObject({

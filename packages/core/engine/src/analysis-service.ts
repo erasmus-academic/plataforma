@@ -101,6 +101,8 @@ export type RequestAnalysisOptions = {
 };
 
 export type RunAnalysisOptions = {
+  /** Set by the job handler only when no automatic retries remain. */
+  finalAttempt?: boolean;
   aiPort?: AiPort;
   now?: Date;
   asOf?: string;
@@ -814,13 +816,22 @@ export async function runDestinationAnalysis(
       ),
     );
 
-  const context = await getStudentContextByIdForOwner(
-    existing.contextId,
-    existing.userId,
-    db,
-  );
-  if (!context || context.institutionId !== existing.originInstitutionId) {
-    // Another delivery may have finished while this one resolved the context.
+  try {
+    return await finishAnalysisAttempt(
+      existing,
+      normalizedId,
+      db,
+      now,
+      options,
+    );
+  } catch (error) {
+    if (
+      !options.finalAttempt &&
+      !(error instanceof AnalysisContextMissingError)
+    ) {
+      throw error;
+    }
+    // Another delivery may have finished before this one failed.
     // Never replace a committed result (including one awaiting review).
     const [failed] = await db
       .update(analysis)
@@ -836,6 +847,23 @@ export async function runDestinationAnalysis(
         return { analysis: current, reused: false, alreadyCompleted: true };
       }
     }
+    throw error;
+  }
+}
+
+async function finishAnalysisAttempt(
+  existing: AnalysisDetailRecord,
+  normalizedId: string,
+  db: Db,
+  now: Date,
+  options: RunAnalysisOptions,
+): Promise<RunAnalysisResult> {
+  const context = await getStudentContextByIdForOwner(
+    existing.contextId,
+    existing.userId,
+    db,
+  );
+  if (!context || context.institutionId !== existing.originInstitutionId) {
     throw new AnalysisContextMissingError(existing.contextId);
   }
 
