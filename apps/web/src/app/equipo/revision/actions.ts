@@ -1,6 +1,7 @@
 "use server";
 
 import { CatalogError, type Period, publishReviewedCapture } from "@ea/catalog";
+import { markCourseEditionSuperseded } from "@ea/memory";
 import {
   CaptureNotFoundError,
   CaptureNotReviewableError,
@@ -98,6 +99,11 @@ export async function publishReview(
         studyPlanIds,
       },
       actor.userId,
+      {
+        async onEditionSuperseded(event, tx) {
+          await markCourseEditionSuperseded(event, tx);
+        },
+      },
     );
     redirect(
       `${path}?captura=${captureId}&resultado=${changed ? "published" : "unchanged"}`,

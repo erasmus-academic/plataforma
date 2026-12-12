@@ -1,5 +1,10 @@
-import { CatalogError, publishReviewedCapture } from "@ea/catalog";
+import {
+  CatalogError,
+  type PublishCourseEditionHooks,
+  publishReviewedCapture,
+} from "@ea/catalog";
 import { type ActiveMembership, type Actor, getActor } from "@ea/identity";
+import { markCourseEditionSuperseded } from "@ea/memory";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publishReview } from "./actions.ts";
 
@@ -11,6 +16,7 @@ vi.mock("@ea/identity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@ea/identity")>()),
   getActor: vi.fn(),
 }));
+vi.mock("@ea/memory", () => ({ markCourseEditionSuperseded: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -84,22 +90,27 @@ describe("publishReview", () => {
         ),
       ).rejects.toThrow(error);
       expect(publishReviewedCapture).not.toHaveBeenCalled();
+      expect(markCourseEditionSuperseded).not.toHaveBeenCalled();
     },
   );
 
-  it.each([{ studyPlanIds: [planA, planB] }, { studyPlanIds: [] }])(
+  it.each([
+    { studyPlanIds: [planA, planB], changed: true },
+    { studyPlanIds: [], changed: true },
+    { studyPlanIds: [planA], changed: false },
+  ])(
     "passes exactly the selected plan UUIDs in one publication",
-    async ({ studyPlanIds }) => {
+    async ({ studyPlanIds, changed }) => {
       const previous = { error: "invalid" } as const;
       const form = reviewForm(studyPlanIds);
       form.append("$ACTION_REF_0", "$ACTION_0:0");
       vi.mocked(publishReviewedCapture).mockResolvedValue({
-        changed: true,
+        changed,
       } as Awaited<ReturnType<typeof publishReviewedCapture>>);
       await expect(
         publishReview(captureId, extractionId, previous, form),
       ).rejects.toThrow(
-        `redirect:/equipo/revision?captura=${captureId}&resultado=published`,
+        `redirect:/equipo/revision?captura=${captureId}&resultado=${changed ? "published" : "unchanged"}`,
       );
       expect(publishReviewedCapture).toHaveBeenCalledExactlyOnceWith(
         {
@@ -110,7 +121,59 @@ describe("publishReview", () => {
           studyPlanIds,
         },
         reviewer.userId,
+        { onEditionSuperseded: expect.any(Function) },
       );
+      expect(markCourseEditionSuperseded).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { failure: null },
+    { failure: new Error("Synthetic invalidation failure") },
+  ])(
+    "awaits memory invalidation with the catalogue's supersession event and transaction (%#)",
+    async ({ failure }) => {
+      const event = {
+        previousEditionId: "20c5aeb0-bb67-4c94-b3ad-8c82ced87606",
+        newEditionId: "20c5aeb0-bb67-4c94-b3ad-8c82ced87607",
+        actorUserId: reviewer.userId,
+      };
+      const tx = {} as Parameters<
+        NonNullable<PublishCourseEditionHooks["onEditionSuperseded"]>
+      >[1];
+      const invalidate = vi.mocked(markCourseEditionSuperseded);
+      if (failure) invalidate.mockRejectedValueOnce(failure);
+      else
+        invalidate.mockResolvedValueOnce({
+          markedCount: 0,
+          affectedAnalysisIds: [],
+          affectedMemoryIds: [],
+        });
+      vi.mocked(publishReviewedCapture).mockImplementationOnce(
+        async (_input, _actor, hooks) => {
+          if (!hooks?.onEditionSuperseded)
+            throw new Error("Missing supersession hook");
+          await hooks.onEditionSuperseded(event, tx);
+          return { changed: true } as Awaited<
+            ReturnType<typeof publishReviewedCapture>
+          >;
+        },
+      );
+
+      const publication = publishReview(
+        captureId,
+        extractionId,
+        null,
+        reviewForm([planA]),
+      );
+      if (failure) await expect(publication).rejects.toBe(failure);
+      else
+        await expect(publication).rejects.toThrow(
+          `redirect:/equipo/revision?captura=${captureId}&resultado=published`,
+        );
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(invalidate.mock.calls[0]?.[0]).toBe(event);
+      expect(invalidate.mock.calls[0]?.[1]).toBe(tx);
     },
   );
 
