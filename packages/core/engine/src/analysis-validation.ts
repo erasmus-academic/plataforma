@@ -221,17 +221,23 @@ const llmDoubtSourceUrlSchema = z
   .trim()
   .refine(isSafeAnalysisSourceUrl, outputPrivacyError);
 
-function modelText(limit: number) {
+function privateDataFreeText(limit: number) {
   return z
     .string()
     .trim()
     .min(1)
     .max(limit)
-    .refine(hasNoOutputPii, { message: outputPrivacyError, abort: true })
-    .refine((value) => inspectPercentDecoded(value, isThematicWording), {
+    .refine(hasNoOutputPii, { message: outputPrivacyError, abort: true });
+}
+
+function modelText(limit: number) {
+  return privateDataFreeText(limit).refine(
+    (value) => inspectPercentDecoded(value, isThematicWording),
+    {
       message: "Only the rule evaluator can make administrative claims",
       abort: true,
-    });
+    },
+  );
 }
 
 const modelProse = modelText(1000);
@@ -279,3 +285,31 @@ export const llmAnalysisOutputSchema = z
   .strict();
 
 export type LlmAnalysisOutput = z.infer<typeof llmAnalysisOutputSchema>;
+
+// Inside the port we have the actual block members and can check redundant
+// credit totals. Validate privacy before any transformation and require the
+// full prose contract afterwards, including for previously cached replies.
+const draftClaim = llmAnalysisClaimSchema.extend({
+  rationale: privateDataFreeText(1000),
+});
+const draftBlock = llmAnalysisBlockSchema.extend({
+  claims: z.array(draftClaim).max(30).default([]),
+});
+export function analysisResponseSchema(
+  prepare: (candidate: LlmAnalysisOutput) => LlmAnalysisOutput,
+) {
+  return llmAnalysisOutputSchema
+    .extend({
+      blocks: z.array(draftBlock).max(50),
+    })
+    .transform(prepare)
+    .refine(
+      (output) =>
+        output.blocks.every(({ claims }) =>
+          claims.every(
+            ({ rationale }) => modelProse.safeParse(rationale).success,
+          ),
+        ),
+      "Invalid model rationale",
+    );
+}

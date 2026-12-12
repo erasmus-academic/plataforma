@@ -10,6 +10,7 @@ import {
   resolveBlockMemberships,
 } from "./analysis-blocks.ts";
 import { containsForbiddenAcademicTerm } from "./analysis-citations.ts";
+import { omitVerifiedCreditSuffix } from "./analysis-rule-wording.ts";
 import {
   ANALYSIS_DISCLAIMER,
   ANALYSIS_PARTIAL_NOTICE,
@@ -26,8 +27,8 @@ import {
   DEFAULT_SIMILARITY_MODEL_VERSION,
 } from "./analysis-types.ts";
 import {
+  analysisResponseSchema,
   isSafeAnalysisSourceUrl,
-  llmAnalysisOutputSchema,
 } from "./analysis-validation.ts";
 
 const SYSTEM_INSTRUCTION = [
@@ -329,7 +330,7 @@ export async function computeDestinationAnalysis(
     for (const url of urls) analysisUrls.add(url);
     guideUrls.set(edition.editionId.toLowerCase(), urls);
   }
-  const outputSchema = llmAnalysisOutputSchema.transform((output) => {
+  const outputSchema = analysisResponseSchema((output) => {
     for (const doubt of output.doubts) {
       if (doubt.sourceUrl && !analysisUrls.has(doubt.sourceUrl)) {
         doubt.sourceUrl = null;
@@ -342,6 +343,15 @@ export async function computeDestinationAnalysis(
     })) {
       const members =
         originIds.length && destIds.length ? [...originIds, ...destIds] : [];
+      for (const claim of proposed.claims) {
+        claim.rationale = omitVerifiedCreditSuffix(
+          claim.rationale,
+          originIds,
+          destIds,
+          originEditionsById,
+          topCandidateMap,
+        );
+      }
       for (const doubt of proposed.doubts ?? []) {
         const url = doubt.sourceUrl;
         if (

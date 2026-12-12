@@ -257,6 +257,71 @@ describe.each(["adapter", "seeded cache"])(
   (source) => {
     const cached = source === "seeded cache";
 
+    it("keeps a thematic rationale after checking and dropping a redundant exact total", async () => {
+      const input = makeInput({ creditsValue: "6" });
+      const text = "Ambos temarios estudian las consultas SQL";
+      const block = proposal(fragment.text, `${text} en 6,00 ECTS.`);
+      const { outcome, store } = await analyze(
+        input,
+        { blocks: [block], doubts: [] },
+        cached,
+      );
+      expect(outcome).toMatchObject({
+        isPartial: false,
+        blocks: [
+          {
+            originCreditsTotal: "6",
+            destinationCreditsTotal: "6",
+            claims: [{ quotedText: fragment.text, rationale: `${text}.` }],
+          },
+        ],
+      });
+      if (cached) expect(store.saveCache).not.toHaveBeenCalled();
+      else
+        expect(store.saveCache).toHaveBeenCalledExactlyOnceWith(
+          expect.any(Object),
+          expect.objectContaining({
+            blocks: [
+              {
+                ...block,
+                claims: [{ ...block.claims[0], rationale: `${text}.` }],
+              },
+            ],
+          }),
+          expect.any(Date),
+        );
+    });
+
+    it.each([
+      ["different total", "8", "ECTS", "Temarios similares en 6 ECTS."],
+      ["different origin total", "8", "ECTS", "Temarios similares en 8 ECTS."],
+      ["different units", "6", "hp", "Temarios similares en 6 ECTS."],
+      [
+        "precision loss",
+        "6",
+        "ECTS",
+        "Temarios similares en 6.000000000000000001 ECTS.",
+      ],
+      ["extra statement", "6", "ECTS", "Primer semestre en 6 ECTS."],
+      ["no topic", "6", "ECTS", "6 ECTS."],
+    ])(
+      "refuses a credit suffix with %s",
+      async (_label, creditsValue, creditsSystem, text) => {
+        const input = makeInput({ creditsValue, creditsSystem });
+        const block = proposal(fragment.text, text);
+        const { outcome, store } = await analyze(
+          input,
+          { blocks: [block], doubts: [] },
+          cached,
+        );
+        expect(outcome).toMatchObject({
+          isPartial: true,
+          partialReason: "invalid_output",
+        });
+        expect(store.saveCache).not.toHaveBeenCalled();
+      },
+    );
+
     describe.each(ruleCases)("$dimension rule", (testCase) => {
       it.each(["rationale", "blockDoubt", "analysisDoubt"] as const)(
         "rejects an unsupported assertion in %s",

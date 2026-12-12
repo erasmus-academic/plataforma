@@ -1,3 +1,6 @@
+import { compareExactCredits, sumExactCredits } from "./analysis-credits.ts";
+import type { AnalysisEditionInput } from "./analysis-types.ts";
+
 // The model compares subjects. Only the rule evaluator can attest to dates,
 // teaching language and credit constraints. Check model prose before caching.
 // These are lexical safeguards, not a semantic check of the cited evidence.
@@ -39,4 +42,44 @@ export function isThematicWording(text: string): boolean {
       return false;
   }
   return true;
+}
+
+function matchesEctsTotal(
+  amount: string,
+  ids: readonly string[],
+  editions: ReadonlyMap<string, AnalysisEditionInput>,
+) {
+  if (!ids.length) return false;
+  const values: string[] = [];
+  for (const id of ids) {
+    const edition = editions.get(id);
+    if (edition?.creditsSystem !== "ECTS") return false;
+    values.push(edition.creditsValue);
+  }
+  return compareExactCredits(amount, sumExactCredits(values)) === 0;
+}
+
+// Remove a redundant trailing amount only if both disjoint sides attest
+// to that exact ECTS total. All remaining prose still goes through the
+// standard guard. Never edit quotedText or infer a unit conversion.
+export function omitVerifiedCreditSuffix(
+  rationale: string,
+  originIds: readonly string[],
+  destinationIds: readonly string[],
+  origins: ReadonlyMap<string, AnalysisEditionInput>,
+  destinations: ReadonlyMap<string, AnalysisEditionInput>,
+): string {
+  const suffix =
+    /\s+(?:en|con|in|with) ((?:0|[1-9]\d*)(?:[.,]\d{1,18})?) ECTS(\.?)$/i.exec(
+      rationale,
+    );
+  const amount = suffix?.[1]?.replace(",", ".");
+  if (
+    !suffix ||
+    !amount ||
+    !matchesEctsTotal(amount, originIds, origins) ||
+    !matchesEctsTotal(amount, destinationIds, destinations)
+  )
+    return rationale;
+  return rationale.slice(0, suffix.index) + suffix[2];
 }
