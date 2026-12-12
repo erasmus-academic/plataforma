@@ -277,36 +277,30 @@ export async function publishEditionFromReview(
   identity: CourseRecord,
   actorUserId: string,
   tx: DbTransaction,
-  {
-    addsPlanAssociation,
-    hooks,
-  }: {
-    addsPlanAssociation: boolean;
-    hooks?: PublishCourseEditionHooks;
-  },
+  hooks?: PublishCourseEditionHooks,
 ): Promise<PublishCourseEditionResult> {
   const values = draftInput.parse({ ...input, courseId: identity.id });
   const validated = await validatedOrigin(values, identity, tx, true);
   const { current, reuse } = await resolvePublication(values, validated, tx);
   if (reuse) {
-    if (addsPlanAssociation) {
-      const evidence = await listGuideEditionEvidence(
-        [reuse.extractionId, values.extractionId],
-        tx,
-      );
-      const previous = evidence.find(
-        (row) => row.extractionId === reuse.extractionId,
-      );
-      const candidate = evidence.find(
-        (row) => row.extractionId === values.extractionId,
-      );
-      if (
-        !previous?.reviewed ||
-        !candidate?.reviewed ||
-        !sameGuideProvenance(previous, candidate)
-      ) {
-        throw new CatalogError("edition_provenance_conflict");
-      }
+    // The capture becomes terminal even if all links already exist or no plan
+    // was selected. Its evidence must still match the edition it confirms.
+    const evidence = await listGuideEditionEvidence(
+      [reuse.extractionId, values.extractionId],
+      tx,
+    );
+    const previous = evidence.find(
+      (row) => row.extractionId === reuse.extractionId,
+    );
+    const candidate = evidence.find(
+      (row) => row.extractionId === values.extractionId,
+    );
+    if (
+      !previous?.reviewed ||
+      !candidate?.reviewed ||
+      !sameGuideProvenance(previous, candidate)
+    ) {
+      throw new CatalogError("edition_provenance_conflict");
     }
     return { edition: reuse, changed: false };
   }

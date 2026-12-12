@@ -232,6 +232,30 @@ it("rolls back plan links for different provenance and reuses an equivalent guid
     edition,
     changed: false,
   });
+  // An existing link is not proof that a different capture backs this edition.
+  await expect(publish(different, planB)).rejects.toMatchObject(
+    provenanceConflict,
+  );
+  await expect(publish(different)).rejects.toMatchObject(provenanceConflict);
+  expect((await getReviewDetail(different.captureId))?.reviews).toEqual(
+    differentBefore?.reviews,
+  );
+  const afterLink = await reportOriginPlanCoverage({
+    connectorId,
+    academicYear,
+    institutionId,
+    studyPlanId: planB,
+    planCode: "SHARED-B",
+    expectedCount: 1,
+    guides: [different],
+    incidents: [],
+  });
+  expect(afterLink.rows[0]).toMatchObject({
+    associated: true,
+    inReviewQueue: true,
+    publicationMatchesGuide: false,
+    issues: ["published_edition_origin_mismatch"],
+  });
   expect(await listPlanCourses(planA)).toEqual([
     {
       association: originalMembership,
