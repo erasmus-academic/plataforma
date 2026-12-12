@@ -290,11 +290,18 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   await page
     .getByRole("link", { name: fixture.degreeName, exact: true })
     .click();
-  await expect(
-    page.getByRole("heading", {
-      name: `${fixture.published.code} · ${fixture.published.title}`,
-    }),
-  ).toBeVisible();
+  const courseHeading = {
+    name: `${fixture.published.code} · ${fixture.published.title}`,
+    exact: true,
+  };
+  await expect(page.getByRole("heading", courseHeading)).toHaveCount(2);
+  for (const plan of ["PLAN-REV", "PLAN-COMPARTIDO"]) {
+    const region = page.getByRole("region", {
+      name: `Plan de estudios ${plan}`,
+      exact: true,
+    });
+    await expect(region.getByRole("heading", courseHeading)).toBeVisible();
+  }
   await expect(
     page.getByRole("heading", { name: new RegExp(fixture.rejected.title) }),
   ).toHaveCount(0);
