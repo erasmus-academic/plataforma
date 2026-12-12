@@ -1,5 +1,10 @@
 import { type HTMLElement, type Node, NodeType, parse } from "node-html-parser";
-import { isBarePiiLabel, isInlinePiiLine, normalizePiiLabel } from "./pii.ts";
+import {
+  isBarePiiLabel,
+  isInlinePiiLine,
+  isWrappedNamePart,
+  normalizePiiLabel,
+} from "./pii.ts";
 import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
@@ -273,18 +278,15 @@ function stripHtmlNames(root: HTMLElement, patterns?: RegExp[]): number {
     if (!isInlinePiiLine(text, patterns)) continue;
     let node = label.nextElementSibling;
     let awaitingValue = isBarePiiLabel(text, patterns);
-    if (awaitingValue && node?.tagName !== "P") continue;
+    if (awaitingValue && node?.tagName !== "P" && node?.tagName !== "DIV")
+      continue;
     label.remove();
     dropped++;
-    while (node?.tagName === "P") {
+    if (!awaitingValue) continue;
+    while (node?.tagName === "P" || node?.tagName === "DIV") {
+      if (node.querySelector("h1,h2,h3,h4,h5,h6,table")) break;
       const line = normalizeLine(node.text);
-      if (
-        !awaitingValue &&
-        !/^(?:\p{Lu}[\p{L}'’-]*|de|del|la|las|los)(?:\s+(?:\p{Lu}[\p{L}'’-]*|de|del|la|las|los)){0,7}$/u.test(
-          line,
-        )
-      )
-        break;
+      if (!awaitingValue && !isWrappedNamePart(line)) break;
       const next = node.nextElementSibling;
       node.remove();
       node = next;
@@ -484,33 +486,28 @@ function stripPiiTableColumns(
 
   for (const table of root.querySelectorAll("table")) {
     const rows = tableRows(table);
-    // A first-cell name in a TD-only table can be either a column heading
-    // or the key of a single record. Do not retain ambiguous personal values.
-    const first = rows[0];
-    if (
-      first &&
-      rows.length > 1 &&
-      rowCells(first).every((cell) => cell.tagName === "TD") &&
-      matchesAny(normalizeLine(rowCells(first)[0]?.text ?? ""), nameLabels)
-    ) {
-      table.remove();
-      droppedCount++;
-      continue;
-    }
     const headers = rows.filter((row) => row.parentNode?.tagName === "THEAD");
-    const firstHeader = rows.find((row, i) =>
-      rowCells(row).some(
-        (cell, j) =>
-          cell.tagName === "TH" ||
-          (i === 0 &&
-            j > 0 &&
-            rows.length > 1 &&
-            matchesAny(normalizeLine(cell.text), nameLabels)),
-      ),
+    const firstHeader = rows.find((row) =>
+      rowCells(row).some((cell) => cell.tagName === "TH"),
     );
     const headerRows = new Set(
       headers.length ? headers : firstHeader ? [firstHeader] : [],
     );
+    // TD-only headers may follow a spanning caption. A leading name label
+    // could also introduce a key-value record: hide its value in either case.
+    if (nameLabels?.length) {
+      for (const row of rows.slice(0, -1)) {
+        const cells = rowCells(row);
+        if (cells.length < 2 || !cells.every((c) => c.tagName === "TD"))
+          continue;
+        const idx = cells.findIndex((c) =>
+          matchesAny(normalizeLine(c.text), nameLabels),
+        );
+        if (idx < 0) continue;
+        headerRows.add(row);
+        if (idx === 0) row.remove();
+      }
+    }
     if (headerRows.size === 0) continue;
 
     const cells: {
@@ -619,7 +616,7 @@ export function parseHtmlDocument(
     )
       .toString("latin1")
       .replace(
-        /(<img\s+(?:(?:alt|class|height|width)\s*=\s*(?:"[^"<>]{0,512}"|'[^'<>]{0,512}')\s+){0,4}src\s*=\s*(["'])data:image\/(?:jpeg|png);base64,)[a-z0-9+/]+={0,2}\2/gi,
+        /(<img\s+(?:(?:alt|title|class|height|width)\s*=\s*(?:"[^"<>]{0,512}"|'[^'<>]{0,512}')\s+){0,4}src\s*=\s*(["'])data:image\/(?:jpeg|png);base64,)[a-z0-9+/]+={0,2}\2/gi,
         "$1$2",
       );
     input = Buffer.from(compact, "latin1");

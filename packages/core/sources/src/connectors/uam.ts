@@ -35,6 +35,12 @@ const UAM_PERSONAL_ROLE_LABEL =
 
 const UAM_PERSONAL_NAME_LABEL =
   /^(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname)\s*[:：]?$/i;
+// Course headings are identifiable before redaction. Nested topics also use H1.
+const courseHeading = {
+  css: "h2",
+  accepts: (node: HTMLElement) =>
+    /^[A-Za-z0-9]*\d[A-Za-z0-9]*\s*[-–—]\s+\S/.test(normalizeLine(node.text)),
+};
 const UAM_SINGLE_CREDIT_VALUE = /^\d+(?:[.,]\d+)?(?:\s+ECTS)?$/i;
 const UAM_SINGLE_PERIOD_VALUE = /^(?!.*\b\d{3,}\s*[-–—])[^\r\n]+$/;
 const UAM_CONDITIONAL_LANGUAGE =
@@ -218,7 +224,7 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
       { selector: "[data-field='code'], .codigo-asignatura" },
       {
-        selector: "h2",
+        selector: courseHeading,
         valuePattern: /^([A-Za-z0-9]*\d[A-Za-z0-9]*)\s*[-–—]\s+\S/,
       },
       {
@@ -227,12 +233,12 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     title: [
-      { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
-      { selector: "h1, .titulo-asignatura" },
       {
-        selector: "h2",
+        selector: courseHeading,
         valuePattern: /^[A-Za-z0-9]*\d[A-Za-z0-9]*\s*[-–—]\s+(.+)$/,
       },
+      { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
+      { selector: "h1, .titulo-asignatura" },
     ],
     credits: [
       {

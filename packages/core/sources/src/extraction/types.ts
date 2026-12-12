@@ -144,6 +144,8 @@ export type FieldExtractionRule = {
   matchWholeLine?: boolean;
   /** Compare repeated declarations as sets. Keep literal quotes and abstain on conflict. */
   languageComparisonKey?: (name: string) => string;
+  /** Require every credit declaration to match this format and agree numerically. */
+  exactCreditPattern?: RegExp;
   /**
    * Query parameter read exclusively from the raw query string of
    * `ExtractionInput.sourceUrl` when the document omits an identifier.
@@ -178,6 +180,8 @@ export type PiiProfileRules = {
   tableColumnPatterns?: RegExp[];
   /** Explicit name fields in HTML, including wrapped values and TD headers. */
   htmlNameLabels?: RegExp[];
+  /** Explicit PDF names whose separated values can span lines and pages. */
+  pdfNameLabels?: RegExp[];
   /** Inline label patterns (key-value pairs or `Label: value` lines) containing personal names. */
   inlineLabelPatterns?: RegExp[];
   /** Single-line inline PII patterns (e.g. space-delimited `LECTURER <Name>`) dropped without consuming the next line. */
@@ -206,6 +210,8 @@ export type ConnectorExtractionProfile = {
   excludeLinePatterns?: RegExp[];
   /** Paired running lines anchored by the PDF cover and repeated on every page. */
   pdfRepeatedMargins?: { coverHeading: RegExp; footer: RegExp };
+  /** Two complete margin items at the left edge, before unrelated body text. */
+  pdfSignaturePair?: { issuer: RegExp; stamp: RegExp };
   /** 1-based PDF page numbers to skip entirely as declared PII directories. */
   piiPages?: number[];
   /** Optional allowlist rules for deterministic XLSX workbook extraction. */
@@ -213,7 +219,7 @@ export type ConnectorExtractionProfile = {
   /** Heading detection patterns for PDF text lines. */
   sectionHeadingPatterns?: RegExp[];
   pii?: PiiProfileRules;
-  /** Numbered syllabus topics that only look like new PDF sections. */
+  /** Nested headings in a syllabus or directory that only look like new sections. */
   isPdfTopic?: (activeHeading: string, line: string) => boolean;
   fields: Partial<Record<ExtractedFieldName, FieldExtractionRule[]>>;
   /** Fields whose absence or doubt triggers automatic `in_review`. */

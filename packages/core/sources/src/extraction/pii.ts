@@ -179,12 +179,20 @@ export function isBarePiiLabel(line: string, patterns?: RegExp[]): boolean {
   return matchesAny(normalizePiiLabel(line), patterns);
 }
 
+/** A continuation is only considered directly after an explicit bare name label. */
+export function isWrappedNamePart(text: string): boolean {
+  return /^(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)(?:[ ,]+(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)){0,9}$/u.test(
+    text.trim(),
+  );
+}
+
 /** Drops configured labels (and wrapped next-line values) plus single-line inline PII matches. */
 export function stripInlinePiiLines(
   lines: string[],
   patterns?: RegExp[],
   linePatterns?: RegExp[],
   awaitingValue = false,
+  name?: { labels: RegExp[]; active: boolean },
 ) {
   const kept: string[] = [];
   const removed = new Set<string>();
@@ -194,16 +202,20 @@ export function stripInlinePiiLines(
       if (!line.trim()) continue;
       if (matchesAny(line, linePatterns)) {
         awaitingValue = false;
+        if (name) name.active = false;
         removed.add(line);
         count++;
       } else if (isInlinePiiLine(line, patterns)) {
         awaitingValue = isBarePiiLabel(line, patterns);
+        if (name)
+          name.active = awaitingValue && isBarePiiLabel(line, name.labels);
         removed.add(line);
         count++;
-      } else if (awaitingValue) {
+      } else if (awaitingValue || (name?.active && isWrappedNamePart(line))) {
         removed.add(line);
         awaitingValue = false;
       } else {
+        if (name) name.active = false;
         kept.push(line);
       }
     }
@@ -234,8 +246,12 @@ export function sanitizeDocumentPii(
 
   const cleanSections: StructuredSection[] = [];
   let pendingPersonalValue = false;
+  const name = rules?.pdfNameLabels
+    ? { labels: rules.pdfNameLabels, active: false }
+    : undefined;
 
   for (const section of document.sections) {
+    if (name && section.headingOnPage) name.active = false;
     const headingMatchesPii =
       (section.heading !== null &&
         matchesAny(section.heading, rules?.sectionHeadingPatterns)) ||
@@ -243,6 +259,7 @@ export function sanitizeDocumentPii(
 
     if (headingMatchesPii) {
       pendingPersonalValue = false;
+      if (name) name.active = false;
       breakdown.sections++;
       continue;
     }
@@ -258,6 +275,7 @@ export function sanitizeDocumentPii(
       rules?.inlineLabelPatterns,
       rules?.inlineLinePatterns,
       pendingPersonalValue && !section.headingOnPage,
+      name,
     );
     pendingPersonalValue = !!rules?.continueInlineAcrossPages && awaitingValue;
     breakdown.inlineZones += count;

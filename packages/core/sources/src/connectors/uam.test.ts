@@ -532,6 +532,9 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     "<p>Nombre y apellidos: Marcador Privado Ficticio</p>",
     "<p>Nombre y apellidos:</p><p>Marcador Privado Ficticio</p>",
     "<p>Nombre y apellidos:</p><p>Marcador Privado</p><p>Segundo Marcador Privado</p>",
+    "<p>Nombre y apellidos:</p><p>Marcador Privado</p><p>segundo marcador privado</p>",
+    "<h4>Name and surname</h4><div>Marcador Privado</div><div>Segundo Marcador Privado</div>",
+    "<p>Nombre y apellidos:<br>Marcador Privado<br>Segundo Marcador Privado</p>",
     "<p>First name and surname: Marcador Privado Ficticio</p>",
     "<p>Name and surname: Marcador Privado Ficticio</p>",
     "<h4>Nombre y apellidos: Marcador Privado Ficticio</h4>",
@@ -566,6 +569,7 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     "<h4>Nombre y apellidos</h4><p>Marcador Privado</p>",
     "<table><tr><td>Tipo</td><td>Nombre y apellidos</td></tr><tr><td>Grupo</td><td>Marcador Privado</td></tr></table>",
     "<table><tr><td>Nombre y apellidos</td><td>Tipo</td></tr><tr><td>Marcador Privado</td><td>Grupo</td></tr></table>",
+    '<table><tr><td colspan="3">Datos</td></tr><tr><td>Tipo</td><td>Nombre y apellidos</td><td>Grupo</td></tr><tr><td>Materia</td><td>Marcador Privado</td><td>A</td></tr></table>',
   ])("retains academic text adjacent to personal labels (%#)", async (body) => {
     const bytes = Buffer.from(
       '<html><body><div id="pilles"><h2>12345 - Materia ficticia</h2>' +
@@ -585,6 +589,42 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     expect(JSON.stringify([result, normalized])).not.toMatch(
       /Marcador Privado|Nombre y apellidos/i,
     );
+  });
+
+  it.each([
+    "<h4>Nombre y apellidos: Marcador Privado</h4><p>Grafos Dirigidos</p>",
+    "<table><tr><td>Nombre y apellidos</td><td>Marcador Privado</td></tr><tr><td>Tema</td><td>Grafos Dirigidos</td></tr></table>",
+  ])("retains a title after a completed personal field (%#)", async (body) => {
+    const bytes = buildFictitiousUamGuideHtml({ privateContent: body });
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    const normalized = await uamHtmlNormalizer.normalize({
+      bytes,
+      url: "https://example.test/guide",
+      contentType: "text/html",
+    });
+    expect(result.fields.contents).toContain("Grafos Dirigidos");
+    expect(normalized).toContain("Grafos Dirigidos");
+    expect(JSON.stringify([result, normalized])).not.toContain(
+      "Marcador Privado",
+    );
+  });
+
+  it("prefers the original coded course heading to a nested topic and preserves its pre-redaction selector", async () => {
+    const html =
+      '<html><body><div id="pilles"><div class="coordinador">Hidden</div><div><h2>89999 - Grafos</h2><h3>1.13. Contenidos</h3><h1>Tema concreto</h1></div></div></body></html>';
+    const result = await extractDocument(
+      { bytes: Buffer.from(html) },
+      uamExtractionProfile,
+    );
+    expect(result.fields.title).toBe("Grafos");
+    for (const f of result.fragments.filter((f) =>
+      ["code", "title"].includes(f.field),
+    )) {
+      const { selector, startOffset, endOffset } = f.locator;
+      const nodes = parse(html).querySelectorAll(selector ?? "missing");
+      expect(nodes).toHaveLength(1);
+      expect(nodes[0]?.text.slice(startOffset, endOffset)).toBe(f.text);
+    }
   });
 
   it("normalizes only the Spanish PII-free text so English-tab or coordinator noise does not alter normalizedTextSha256 (AR-13)", async () => {
