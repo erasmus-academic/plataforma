@@ -1,3 +1,4 @@
+import { parse } from "node-html-parser";
 import { describe, expect, it } from "vitest";
 import { extractDocument } from "../../extraction/extractor.ts";
 import type { ExtractionOutput } from "../../extraction/types.ts";
@@ -17,6 +18,11 @@ const bergenGuide = (declarations: string) =>
     <h2>Objectives and Content</h2><p>Compare search algorithms.</p>
   `);
 
+const structural = (...positions: number[]) =>
+  [":root", ...positions.map((position) => `:nth-child(${position})`)].join(
+    " > ",
+  );
+
 function evidenceFor(
   extraction: ExtractionOutput,
   field: "period" | "languages",
@@ -34,6 +40,17 @@ function evidenceFor(
     });
 }
 
+function expectOriginalNode(
+  input: ReturnType<typeof htmlInput>,
+  selector: string | null | undefined,
+  id: string,
+) {
+  const original = parse(new TextDecoder().decode(input.bytes));
+  expect(selector).toMatch(/^:root(?: > :nth-child\(\d+\))+$/);
+  const matches = original.querySelectorAll(selector ?? "");
+  expect(matches.map((node) => node.getAttribute("id"))).toEqual([id]);
+}
+
 describe("Bergen field evidence", () => {
   it("keeps a requested language in review with a literal citation", async () => {
     const extraction = await extractDocument(
@@ -43,7 +60,7 @@ describe("Bergen field evidence", () => {
       bergenExtractionProfile,
     );
 
-    expect(extraction.extractorVersion).toContain("bergen-uib-html@1.3.0");
+    expect(extraction.extractorVersion).toContain("bergen-uib-html@1.4.0");
     expect(extraction.fields.languages).toEqual([]);
     expect(extraction.qualityReport.needsReview).toBe(true);
     expect(extraction.qualityReport.reasons).toEqual([
@@ -53,7 +70,7 @@ describe("Bergen field evidence", () => {
       {
         text: "English, Norwegian if requested",
         section: "Synthetic guide",
-        selector: "dd#language",
+        selector: structural(1, 3, 2),
       },
     ]);
   });
@@ -79,11 +96,15 @@ describe("Bergen field evidence", () => {
         ...(conditional ? ["doubtful:period:conditional_period"] : []),
       ]);
       expect(evidenceFor(extraction, "period")).toEqual([
-        { text: "Autumn", section: "Synthetic guide", selector: "dd#summary" },
+        {
+          text: "Autumn",
+          section: "Synthetic guide",
+          selector: structural(1, 3, 2),
+        },
         {
           text: instruction,
           section: "Semester of Instruction",
-          selector: "h2#instruction",
+          selector: structural(1, 4),
         },
       ]);
     },
@@ -106,11 +127,15 @@ describe("Bergen field evidence", () => {
     expect(extraction.fields.languages).toEqual(["English", "Norwegian"]);
     expect(extraction.qualityReport.needsReview).toBe(false);
     expect(evidenceFor(extraction, "period")).toEqual([
-      { text: "Autumn", section: "Synthetic guide", selector: "dd#summary" },
+      {
+        text: "Autumn",
+        section: "Synthetic guide",
+        selector: structural(1, 3, 2),
+      },
       {
         text: "autumn",
         section: "Semester of Instruction",
-        selector: "h2#instruction",
+        selector: structural(1, 4),
       },
     ]);
   });
@@ -131,7 +156,7 @@ describe("Bergen field evidence", () => {
       "doubtful:period:conflicting_values",
     );
     const instruction = extraction.fragments.find(
-      ({ locator }) => locator.selector === "dd#instruction",
+      ({ locator }) => locator.selector === structural(1, 3, 4),
     );
     const section = extraction.document.sections.find(
       ({ heading }) => heading === "Synthetic guide",
@@ -160,7 +185,7 @@ describe("Bergen field evidence", () => {
       {
         text: "Spring if scheduled.",
         section: "Semester of Instruction",
-        selector: "h2#instruction",
+        selector: structural(1, 3),
       },
     ]);
   });
@@ -177,6 +202,166 @@ describe("Bergen field evidence", () => {
     expect(extraction.fields.period).toBeNull();
     expect(extraction.qualityReport.missingFields).toContain("period");
     expect(evidenceFor(extraction, "period")).toEqual([]);
+  });
+
+  it("preserves a conditional heading and uses a selector free of source attributes", async () => {
+    const input = bergenGuide(`
+      <dl><dt>Teaching semesters</dt><dd>TBD</dd></dl>
+      <div id="parent@example.test">
+        <h2 id="synthetic@example.test">Semester of Instruction (if scheduled)</h2>
+        <p>Spring</p>
+      </div>
+    `);
+    const extraction = await extractDocument(input, bergenExtractionProfile);
+    expect(extraction.fields.period).toBeNull();
+    expect(extraction.qualityReport.reasons).toContain(
+      "doubtful:period:conditional_period",
+    );
+    const evidence = evidenceFor(extraction, "period");
+    expect(evidence.map(({ text }) => text)).toEqual(["TBD", "Spring"]);
+    expectOriginalNode(input, evidence[1]?.selector, "synthetic@example.test");
+    expect(JSON.stringify(extraction)).not.toContain("example.test");
+  });
+
+  it("keeps a negative season declaration in review", async () => {
+    const extraction = await extractDocument(
+      bergenGuide(
+        "<h2>Semester of Instruction</h2><p>Not offered in Autumn</p>",
+      ),
+      bergenExtractionProfile,
+    );
+    expect(extraction.fields.period).toBeNull();
+    expect(extraction.qualityReport.reasons).toContain(
+      "doubtful:period:conditional_period",
+    );
+    expect(evidenceFor(extraction, "period").map(({ text }) => text)).toEqual([
+      "Not offered in Autumn",
+    ]);
+  });
+
+  it.each([
+    ["<dl><dt>Semester</dt><dd>Autumn</dd></dl>", ["Autumn"]],
+    [
+      "<table><tr><td>Semester</td><td>Autumn</td><td>Teaching semesters</td><td>Autumn</td></tr></table>",
+      ["Autumn", "Autumn"],
+    ],
+  ])(
+    "counts only the explicit declarations when the heading wraps %s",
+    async (body, citations) => {
+      const extraction = await extractDocument(
+        bergenGuide(`<h2>Semester of Instruction</h2>${body}`),
+        bergenExtractionProfile,
+      );
+      expect(extraction.fields.period).toBe("Autumn");
+      expect(extraction.qualityReport.needsReview).toBe(false);
+      expect(evidenceFor(extraction, "period").map(({ text }) => text)).toEqual(
+        citations,
+      );
+    },
+  );
+
+  it.each([
+    ["Autumn", "Autumn.", true],
+    ["Autumn, Spring", "Spring and Autumn.", true],
+    ["Autumn / Spring", "Spring; Autumn", true],
+    ["Autumn & Spring", "Spring\nAutumn", true],
+    ["Autumn", "Autumn and Spring", false],
+    ["Autumn", "Fall", false],
+    ["Autumn", "Autumn 2030", false],
+    ["Autumn, Spring", "Autumn–Spring", false],
+  ])(
+    "compares %s and %s without inferring seasons",
+    async (summary, detail, agree) => {
+      const extraction = await extractDocument(
+        bergenGuide(
+          `<dl><dt>Teaching semesters</dt><dd>${summary}</dd></dl><h2>Semester of Instruction</h2><p>${detail}</p>`,
+        ),
+        bergenExtractionProfile,
+      );
+      expect(extraction.fields.period).toBe(agree ? summary : null);
+      expect(extraction.qualityReport.needsReview).toBe(!agree);
+      expect(evidenceFor(extraction, "period").map(({ text }) => text)).toEqual(
+        [summary, detail],
+      );
+    },
+  );
+
+  it.each([
+    ["<p id=claim>Teaching semesters:Autumn</p>", "Teaching semesters:"],
+    [
+      "<table><tr><td>Other</td><td>Autumn</td><td>Teaching semesters</td><td id=claim>Autumn</td></tr></table>",
+      "Teaching semesters | ",
+    ],
+    [
+      "<table><tr><td>Other</td><td>Autumn synthetic@example.test</td><td>Teaching semesters</td><td id=claim>Autumn</td></tr></table>",
+      "Teaching semesters | ",
+    ],
+  ])(
+    "locates the declared value rather than earlier prose in %s",
+    async (markup, prefix) => {
+      const input = bergenGuide(
+        `<p>Autumn is referenced here.</p><p>synthetic@example.test</p>${markup}`,
+      );
+      const extraction = await extractDocument(input, bergenExtractionProfile);
+      expect(extraction.fields.period).toBe("Autumn");
+      const period = extraction.fragments.find(
+        ({ field }) => field === "period",
+      );
+      const section = extraction.document.sections[0]?.text ?? "";
+      expect(period?.locator.startOffset).toBe(
+        section.indexOf(prefix) + prefix.length,
+      );
+      expectOriginalNode(input, period?.locator.selector, "claim");
+    },
+  );
+
+  it.each(["Norwegian if requested", "Norwegian on request"])(
+    "keeps an independent language qualification in the detail %s",
+    async (detail) => {
+      const extraction = await extractDocument(
+        bergenGuide(
+          `<dl><dt>Teaching language</dt><dd>Norwegian</dd></dl><h2>Language of Instruction</h2><p>${detail}</p>`,
+        ),
+        bergenExtractionProfile,
+      );
+      expect(extraction.fields.languages).toEqual([]);
+      expect(extraction.qualityReport.reasons).toContain(
+        "doubtful:languages:conditional_language",
+      );
+      expect(
+        evidenceFor(extraction, "languages").map(({ text }) => text),
+      ).toEqual(["Norwegian", detail]);
+    },
+  );
+
+  it("compares languages as sets while keeping both original citations", async () => {
+    const extraction = await extractDocument(
+      bergenGuide(
+        "<dl><dt>Teaching language</dt><dd>Norwegian, English</dd></dl><h2>Language of Instruction</h2><p>English / Norwegian</p>",
+      ),
+      bergenExtractionProfile,
+    );
+    expect(extraction.fields.languages).toEqual(["Norwegian", "English"]);
+    expect(extraction.qualityReport.needsReview).toBe(false);
+    expect(
+      evidenceFor(extraction, "languages").map(({ text }) => text),
+    ).toEqual(["Norwegian, English", "English / Norwegian"]);
+  });
+
+  it("keeps independent repeated citations for the persistence layer to batch", async () => {
+    const count = 11_000;
+    const input = bergenGuide(
+      `<dl>${"<dt>Teaching semesters</dt><dd>Autumn</dd>".repeat(count)}</dl>`,
+    );
+    const extraction = await extractDocument(input, bergenExtractionProfile);
+    const periods = extraction.fragments.filter(
+      ({ field }) => field === "period",
+    );
+    expect(extraction.fields.period).toBe("Autumn");
+    expect(periods).toHaveLength(count);
+    expect(
+      new Set(periods.map(({ locator }) => locator.startOffset)).size,
+    ).toBe(count);
   });
 });
 
@@ -198,7 +383,7 @@ describe("AGH field evidence", () => {
         url: "https://university.test/synthetic.html",
       });
 
-      expect(extraction.extractorVersion).toContain("agh-sylabus-html@1.3.0");
+      expect(extraction.extractorVersion).toContain("agh-sylabus-html@1.4.0");
       expect(aghConnector.normalizer.version).toBe(
         "agh-sylabus-html-norm@1.3.0",
       );
@@ -207,7 +392,7 @@ describe("AGH field evidence", () => {
         {
           text: "Semester 3",
           section: "Synthetic guide",
-          selector: "td#period",
+          selector: structural(1, 3, 1, 1),
         },
       ]);
       expect(extraction.pii.breakdown.sections).toBeGreaterThan(0);
@@ -234,4 +419,41 @@ describe("AGH field evidence", () => {
     expect(extraction.qualityReport.missingFields).toContain("period");
     expect(evidenceFor(extraction, "period")).toEqual([]);
   });
+
+  it.each(["Semester 3", "Semester 4"])(
+    "keeps both explicit periods when the second says %s",
+    async (second) => {
+      const input = htmlInput(`
+      <h1>Synthetic guide</h1>
+      <div class="head-teachers"><div>Lecturer</div></div>
+      <div>
+        <p>Prerequisite: Semester 3.</p>
+        <table><tr><td id="first@example.test"><div class="row_header">Period</div><div>Semester 3</div></td></tr></table>
+        <table><tr><td id="second"><div class="row_header">Period</div><div>${second}</div></td></tr></table>
+      </div>
+      <div><table><tr><td>Other</td></tr></table></div>
+    `);
+      const extraction = await extractDocument(input, aghExtractionProfile);
+      expect(extraction.fields.period).toBe(
+        second === "Semester 3" ? second : null,
+      );
+      expect(
+        extraction.qualityReport.reasons.includes(
+          "doubtful:period:conflicting_values",
+        ),
+      ).toBe(second !== "Semester 3");
+      const evidence = evidenceFor(extraction, "period");
+      expect(evidence.map(({ text }) => text)).toEqual(["Semester 3", second]);
+      expectOriginalNode(input, evidence[0]?.selector, "first@example.test");
+      expectOriginalNode(input, evidence[1]?.selector, "second");
+      const first = extraction.fragments.find(
+        ({ field }) => field === "period",
+      );
+      const section = extraction.document.sections[0]?.text ?? "";
+      expect(first?.locator.startOffset).toBe(
+        section.indexOf("Period\n") + "Period\n".length,
+      );
+      expect(JSON.stringify(extraction)).not.toContain("first@example.test");
+    },
+  );
 });
