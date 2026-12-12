@@ -5,6 +5,7 @@ import type {
   RawClaimCandidate,
   VerifiedClaim,
 } from "./analysis-types.ts";
+import { isSafeAnalysisSourceUrl } from "./analysis-validation.ts";
 
 const FORBIDDEN_ACADEMIC_TERM_RE =
   /\b(?:aprobad[oa]s?|convalidad[oa]s?|reconocid[oa]s?)\b/i;
@@ -105,7 +106,10 @@ export function verifyLiteralCitations(
       fragmentId: fragment.id,
       quotedText,
       rationale,
-      sourceUrl: fragment.sourceUrl,
+      sourceUrl:
+        fragment.sourceUrl && isSafeAnalysisSourceUrl(fragment.sourceUrl)
+          ? fragment.sourceUrl
+          : null,
     });
   }
 

@@ -22,7 +22,10 @@ import {
   DEFAULT_PROMPT_VERSION,
   DEFAULT_SIMILARITY_MODEL_VERSION,
 } from "./analysis-types.ts";
-import { llmAnalysisOutputSchema } from "./analysis-validation.ts";
+import {
+  isSafeAnalysisSourceUrl,
+  llmAnalysisOutputSchema,
+} from "./analysis-validation.ts";
 
 const SYSTEM_INSTRUCTION = [
   "Eres un asistente académico que prepara recomendaciones orientativas de movilidad universitaria.",
@@ -46,7 +49,9 @@ export function resolveAnalysisRules(
     evaluateRules(rules, { scope, asOf }).map((verdict) => verdict.ruleId),
   );
   return rules
-    .filter((rule) => active.has(rule.id))
+    .filter(
+      (rule) => active.has(rule.id) && isSafeAnalysisSourceUrl(rule.sourceUrl),
+    )
     .sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
 
@@ -190,6 +195,7 @@ export async function computeDestinationAnalysis(
     input.llmModelVersion?.trim() || DEFAULT_LLM_MODEL_VERSION;
   const promptVersion = input.promptVersion?.trim() || DEFAULT_PROMPT_VERSION;
   const topK = input.topK ?? DEFAULT_ANALYSIS_TOP_K;
+  const rules = resolveAnalysisRules(input.rules, input.scope, input.asOf);
 
   const originEditionsById = new Map(
     input.originEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
@@ -210,7 +216,7 @@ export async function computeDestinationAnalysis(
   const base = selectBaseLayerCandidates({
     originEditions: input.originEditions,
     destinationEditions: input.destinationEditions,
-    rules: input.rules,
+    rules,
     asOf: input.asOf,
     scope: input.scope,
     mobilityPeriod: input.mobilityPeriod,
@@ -257,7 +263,7 @@ export async function computeDestinationAnalysis(
       originEditionsById,
       destinationEditionsById,
       fragmentsById,
-      rules: input.rules,
+      rules,
       asOf: input.asOf,
       scope: input.scope,
       mobilityPeriod: input.mobilityPeriod,
@@ -288,7 +294,27 @@ export async function computeDestinationAnalysis(
     originEditions: input.originEditions,
     candidateEditions,
     fragmentsByExtractionId,
-    rules: resolveAnalysisRules(input.rules, input.scope, input.asOf),
+    rules,
+  });
+
+  // Only reference sources of the actual candidates and current rules. Run
+  // this in the port's schema so the same guard also applies to cache hits.
+  const evidenceUrls = new Set(rules.map((rule) => rule.sourceUrl));
+  for (const edition of [...input.originEditions, ...candidateEditions]) {
+    if (edition.sourceUrl) evidenceUrls.add(edition.sourceUrl);
+    for (const fragment of fragmentsByExtractionId.get(edition.extractionId) ??
+      []) {
+      if (fragment.sourceUrl) evidenceUrls.add(fragment.sourceUrl);
+    }
+  }
+  const outputSchema = llmAnalysisOutputSchema.transform((output) => {
+    const doubts = output.blocks.flatMap((block) => block.doubts ?? []);
+    for (const doubt of [...doubts, ...output.doubts]) {
+      if (doubt.sourceUrl && !evidenceUrls.has(doubt.sourceUrl)) {
+        doubt.sourceUrl = null;
+      }
+    }
+    return output;
   });
 
   const aiResult = await input.aiPort.generateStructured({
@@ -297,7 +323,7 @@ export async function computeDestinationAnalysis(
     systemInstruction: SYSTEM_INSTRUCTION,
     taskInstruction: TASK_INSTRUCTION,
     documents,
-    outputSchema: llmAnalysisOutputSchema,
+    outputSchema,
     outputSchemaDescription:
       "JSON object with disjoint N:M blocks, literal fragment citations and open doubts.",
     metadata: {
@@ -323,7 +349,7 @@ export async function computeDestinationAnalysis(
       originEditionsById,
       destinationEditionsById,
       fragmentsById,
-      rules: input.rules,
+      rules,
       asOf: input.asOf,
       scope: input.scope,
       mobilityPeriod: input.mobilityPeriod,
@@ -366,7 +392,7 @@ export async function computeDestinationAnalysis(
     originEditionsById,
     destinationEditionsById: topCandidateMap,
     fragmentsById,
-    rules: input.rules,
+    rules,
     asOf: input.asOf,
     scope: input.scope,
     mobilityPeriod: input.mobilityPeriod,

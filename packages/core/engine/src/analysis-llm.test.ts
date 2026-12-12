@@ -1,6 +1,6 @@
 import { type AiPort, createAiPort, FakeAiAdapter } from "@ea/ai-port";
 import type { RuleRecord } from "@ea/institutions";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computeDestinationAnalysis } from "./analysis-llm.ts";
 import {
   ANALYSIS_DISCLAIMER,
@@ -221,6 +221,9 @@ describe("analysis-llm (FakeAiAdapter & partial fallback on AI off / budget / er
         validUntil: "2026-09-30",
       }),
       derive("missing-evidence", { sourceQuote: "" }),
+      derive("private-link", {
+        sourceUrl: "https://example.test/guide?email=fixture%40example.test",
+      }),
       derive("bad-parameters", { params: { system: "ECTS", tolerance: "0" } }),
     ];
     const input = {
@@ -264,6 +267,80 @@ describe("analysis-llm (FakeAiAdapter & partial fallback on AI off / budget / er
     expect(adapter.structuredCalls[1]?.prompt.userPayload).not.toContain(
       active.id,
     );
+  });
+
+  it("drops unrelated links from doubts before caching, including rules outside the current plan", async () => {
+    const guide = makeDestinationEdition();
+    const unrelated = "https://example.test/another-guide";
+    const [rule] = makeRules();
+    if (!rule) throw new Error("Missing test rule");
+    const foreign = { ...rule, studyPlanId: "another-plan" };
+    const doubt = { code: "detail", message: "Consultar el temario." };
+    const store = createTestStore();
+    const cache = vi.spyOn(store, "saveCache");
+    const adapter = new FakeAiAdapter({
+      onGenerateStructured: () => ({
+        blocks: [
+          {
+            originCourseEditionIds: [ORIG_ED_1],
+            destinationCourseEditionIds: [DEST_ED_1],
+            proposedStatus: "sin_evaluar",
+            claims: [],
+            doubts: [{ ...doubt, sourceUrl: unrelated }],
+          },
+        ],
+        doubts: [
+          { ...doubt, sourceUrl: foreign.sourceUrl },
+          { ...doubt, sourceUrl: guide.sourceUrl },
+        ],
+      }),
+    });
+    const input = {
+      aiPort: createAiPort({
+        adapter,
+        store,
+        config: {
+          aiEnabled: true,
+          monthlyBudgetMicroEur: 1_000_000,
+          budgetWarningRatio: 0.8,
+        },
+      }),
+      originEditions: [makeOriginEdition()],
+      destinationEditions: [guide],
+      fragments: makeFragments(),
+      rules: [foreign],
+      asOf: "2026-10-01",
+      scope: {
+        institutionId: INST_ORIG,
+        centreId: null,
+        degreeId: DEGREE_ORIG,
+        studyPlanId: null,
+      },
+      mobilityPeriod: "S1" as const,
+      studentLanguages: ["Inglés"],
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      const result = await computeDestinationAnalysis(input);
+      expect(result.isPartial).toBe(false);
+      expect(result.doubts).toContainEqual({
+        ...doubt,
+        blockIndex: null,
+        sourceUrl: guide.sourceUrl,
+      });
+      expect(result.doubts).toContainEqual({
+        ...doubt,
+        blockIndex: null,
+        sourceUrl: null,
+      });
+      expect(JSON.stringify(result)).not.toContain(unrelated);
+      expect(JSON.stringify(result)).not.toContain(foreign.sourceUrl);
+    }
+    expect(cache).toHaveBeenCalledOnce();
+    expect(JSON.stringify(cache.mock.calls[0]?.[1])).not.toContain(unrelated);
+    expect(JSON.stringify(cache.mock.calls[0]?.[1])).not.toContain(
+      foreign.sourceUrl,
+    );
+    expect(adapter.structuredCalls).toHaveLength(1);
   });
 
   it("completes with verified literal citations and recommended status using FakeAiAdapter", async () => {
