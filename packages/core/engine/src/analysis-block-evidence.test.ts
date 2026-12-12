@@ -191,6 +191,78 @@ async function analyze(
 }
 
 describe("academic evidence in a block", () => {
+  it.each([
+    { quote: ".", rationale: "Una coincidencia.", cached: false },
+    { quote: "…", rationale: "Una coincidencia.", cached: true },
+    { quote: "\u200b", rationale: "Una coincidencia.", cached: false },
+    { quote: "\u3164", rationale: "Una coincidencia.", cached: true },
+    { quote: "2026", rationale: "Una coincidencia.", cached: true },
+    { quote: "Circuitos", rationale: "—", cached: true },
+    { quote: "Circuitos", rationale: "\u2060", cached: false },
+  ])(
+    "abstains when $quote or its rationale $rationale lacks any text (cache $cached)",
+    async ({ quote, rationale, cached }) => {
+      const originEditions = [edition(1, "origin", ceramics)];
+      const destination = edition(2, "destination", [
+        "Circuitos",
+        "Circuitos… 2026\u200b\u3164.",
+      ]);
+      const destinationEditions = [destination];
+      const evidence = fragment(
+        destination,
+        10,
+        "contents",
+        destination.contents,
+      );
+      const fragments = [...contentFragments(originEditions), evidence];
+      const block = proposal(originEditions, destinationEditions, [
+        { fragmentId: evidence.id, quotedText: quote, rationale },
+      ]);
+      const result = await analyze(
+        {
+          originEditions,
+          destinationEditions,
+          fragments,
+          studentLanguages: cached ? [] : [language],
+        },
+        { blocks: [block], doubts: [] },
+        cached,
+      );
+      expect(result.blocks).toMatchObject([
+        { status: "sin_evaluar", claims: [] },
+      ]);
+      expect(result.discardedClaims).toMatchObject([
+        { reason: quote === "Circuitos" ? "empty_rationale" : "empty_quote" },
+      ]);
+    },
+  );
+
+  it.each(["R", "电路", "π", "Álgebra", "Сети"])(
+    "accepts literal academic text in different scripts without a length cutoff (%s)",
+    async (topic) => {
+      const originEditions = [edition(1, "origin", [topic, topic])];
+      const destination = edition(2, "destination", [topic, topic]);
+      const destinationEditions = [destination];
+      const evidence = fragment(destination, 10, "contents", topic);
+      const fragments = [...contentFragments(originEditions), evidence];
+      const claim = {
+        fragmentId: evidence.id,
+        quotedText: topic,
+        rationale: "同一主题",
+      };
+      const result = await analyze(
+        { originEditions, destinationEditions, fragments },
+        {
+          blocks: [proposal(originEditions, destinationEditions, [claim])],
+          doubts: [],
+        },
+      );
+      expect(result.blocks).toMatchObject([
+        { status: "recomendada", claims: [claim] },
+      ]);
+    },
+  );
+
   const fields = ["period", "languages", "credits", "code", "title"] as const;
   const cases = fields.flatMap((field) => [
     { field, languageVerdict: "cumple", studentLanguages: [language] },
