@@ -179,7 +179,7 @@ export function isBarePiiLabel(line: string, patterns?: RegExp[]): boolean {
   return matchesAny(normalizePiiLabel(line), patterns);
 }
 
-/** A continuation is only considered directly after an explicit bare name label. */
+/** A continuation is only considered directly after an explicit name label. */
 export function isWrappedNamePart(text: string): boolean {
   return /^(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)(?:[ ,]+(?:[\p{L}\p{M}'’-]+|[\p{L}]\.)){0,9}$/u.test(
     text.trim(),
@@ -192,7 +192,7 @@ export function stripInlinePiiLines(
   patterns?: RegExp[],
   linePatterns?: RegExp[],
   awaitingValue = false,
-  name?: { labels: RegExp[]; active: boolean },
+  name?: { labels: RegExp[]; active: boolean; ambiguous: boolean },
 ) {
   const kept: string[] = [];
   const removed = new Set<string>();
@@ -202,16 +202,16 @@ export function stripInlinePiiLines(
       if (!line.trim()) continue;
       if (matchesAny(line, linePatterns)) {
         awaitingValue = false;
-        if (name) name.active = false;
+        if (name) name.active = isInlinePiiLine(line, name.labels);
         removed.add(line);
         count++;
       } else if (isInlinePiiLine(line, patterns)) {
         awaitingValue = isBarePiiLabel(line, patterns);
-        if (name)
-          name.active = awaitingValue && isBarePiiLabel(line, name.labels);
+        if (name) name.active = isInlinePiiLine(line, name.labels);
         removed.add(line);
         count++;
       } else if (awaitingValue || (name?.active && isWrappedNamePart(line))) {
+        if (!awaitingValue && name) name.ambiguous = true;
         removed.add(line);
         awaitingValue = false;
       } else {
@@ -247,7 +247,7 @@ export function sanitizeDocumentPii(
   const cleanSections: StructuredSection[] = [];
   let pendingPersonalValue = false;
   const name = rules?.pdfNameLabels
-    ? { labels: rules.pdfNameLabels, active: false }
+    ? { labels: rules.pdfNameLabels, active: false, ambiguous: false }
     : undefined;
 
   for (const section of document.sections) {
@@ -355,6 +355,7 @@ export function sanitizeDocumentPii(
   return {
     document: {
       ...document,
+      ...(name?.ambiguous ? { ambiguousNameBoundary: true } : {}),
       pages: cleanPages,
       sections: cleanSections,
     },

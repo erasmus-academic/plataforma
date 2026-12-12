@@ -55,6 +55,8 @@ export type StructuredDocument = {
   droppedPiiSectionsCount: number;
   droppedPiiTableColumnsCount: number;
   droppedPiiInlineZonesCount?: number;
+  /** A possible name continuation was withheld without a structural end marker. */
+  ambiguousNameBoundary?: boolean;
 };
 
 export type ExtractedCredits = {
@@ -220,7 +222,13 @@ export type ConnectorExtractionProfile = {
   sectionHeadingPatterns?: RegExp[];
   pii?: PiiProfileRules;
   /** Nested headings in a syllabus or directory that only look like new sections. */
-  isPdfTopic?: (activeHeading: string, line: string) => boolean;
+  isPdfTopic?: (
+    activeHeading: string,
+    line: string,
+    beforeTopicEnd: boolean,
+  ) => boolean;
+  /** A later structural heading can distinguish a topic from a trailing directory. */
+  pdfTopicEndPattern?: RegExp;
   fields: Partial<Record<ExtractedFieldName, FieldExtractionRule[]>>;
   /** Fields whose absence or doubt triggers automatic `in_review`. */
   criticalFields?: ExtractedFieldName[];

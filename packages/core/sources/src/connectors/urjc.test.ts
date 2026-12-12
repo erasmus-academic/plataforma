@@ -31,6 +31,17 @@ describe("English teaching guides (I1-17)", () => {
       ["Private Marker", "Further academic text."],
     ],
     [["IX.-Teaching staff", "I.-Campus details", "Private Marker"]],
+    [["IX.-Tutores académicos", "Private Marker", "Other: Private Marker"]],
+    [["Nombre y apellidos Private Marker", "Academic prose."]],
+    [["Name and surname Private Marker"]],
+    [
+      ["First name and surname: Synthetic Given"],
+      ["Private Marker", "Further academic text."],
+    ],
+    [
+      ["Nombre y apellidos: Synthetic Given"],
+      ["Private Marker", "Further academic text."],
+    ],
   ])(
     "excludes name continuations and directory subheadings (%#)",
     async (...pages) => {
@@ -55,6 +66,41 @@ describe("English teaching guides (I1-17)", () => {
     },
   );
 
+  it("flags a possible continuation without copying an uncertain name", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        ["IV.-Contents", "First name and surname: Synthetic Given"],
+        ["Private Marker", "Further academic text."],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+    expect(result.fields.contents).toContain("Further academic text.");
+    expect(JSON.stringify(result)).not.toMatch(
+      /Synthetic Given|Private Marker/,
+    );
+  });
+
+  it("distinguishes credits in prose from teaching-guide declarations", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "I.-Identificación de la asignatura",
+          "Nº de créditos 6",
+          "II.-Presentación",
+          "Créditos ECTS por la participación en actividades.",
+          "V.-Volumen de trabajo",
+          "Créditos de la asignatura 6,0",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.credits?.value).toBe("6");
+    expect(
+      result.fragments.filter((f) => f.field === "credits").map((f) => f.text),
+    ).toEqual(["6", "6,0"]);
+  });
+
   it.each(["9", "4 - 9", "6 plus 4"])(
     "quotes conflicting credit declarations and abstains (%s)",
     async (other) => {
@@ -76,6 +122,7 @@ describe("English teaching guides (I1-17)", () => {
     ["Nºde créditos: 4,35", "4.35"],
     ["Credits: 4.35", "4.35"],
     ["Créditos: 6 ECTS (150 horas)", "6"],
+    ["Créditos: 6 ECTS.", "6"],
     ["Nº de créditos 6", "6"],
   ])("preserves exact declarations (%s)", async (line, value) => {
     const bytes = buildSyntheticPdf({ pages: [[line]] });
@@ -90,6 +137,7 @@ describe("English teaching guides (I1-17)", () => {
           "IV.-Contents",
           "I.- Identification of variables",
           "First topic.",
+          "II.- Staff Scheduling",
           "profesorado",
           "Private Marker",
           "Second topic.",
@@ -100,12 +148,27 @@ describe("English teaching guides (I1-17)", () => {
     });
     const result = await extractDocument({ bytes }, urjcExtractionProfile);
     expect(result.fields.contents).toContain("First topic.");
+    expect(result.fields.contents).toContain("II.- Staff Scheduling");
     expect(result.fields.contents).toContain("Second topic.");
     expect(JSON.stringify(result)).not.toContain("Marker");
     expect(result.fields.contents).not.toContain("Hours.");
   });
 
+  it("anchors repeated credit values to their respective lines", async () => {
+    const lines = ["Nº of credits: 6", "Nº de créditos: 6"];
+    const bytes = buildSyntheticPdf({ pages: [lines] });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    const text = lines.join("\n");
+    expect(
+      result.fragments
+        .filter((f) => f.field === "credits")
+        .map((f) => f.locator.startOffset),
+    ).toEqual([text.indexOf("6"), text.lastIndexOf("6")]);
+  });
+
   it.each([
+    "Profesorado",
+    "Equipo docente",
     "IX. Teaching staff",
     "IX. Profesorado",
     "IX – Faculty",

@@ -529,6 +529,11 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
   });
 
   it.each([
+    "<p>Docente / Lecturer: Marcador Privado Ficticio</p>",
+    "<p>Docente/Lecturer:</p><p>Marcador Privado</p>",
+    "<p>Docente / Lecturer:<br>Marcador Privado Ficticio</p>",
+    "<p>Nombre y apellidos: Primer Nombre</p><p>Marcador Privado Ficticio</p>",
+    "<p>Nombre y apellidos: Primer Nombre</p><div>marcador privado ficticio</div>",
     "<p>Nombre y apellidos: Marcador Privado Ficticio</p>",
     "<p>Nombre y apellidos:</p><p>Marcador Privado Ficticio</p>",
     "<p>Nombre y apellidos:</p><p>Marcador Privado</p><p>Segundo Marcador Privado</p>",
@@ -567,6 +572,7 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
 
   it.each([
     "<h4>Nombre y apellidos</h4><p>Marcador Privado</p>",
+    "<table><tr><td>Grupo</td><td>A</td><td>Nombre y apellidos</td><td>Marcador Privado</td></tr><tr><td>Tema</td><td>Grafos</td><td>Subtema</td><td>Arboles</td></tr></table>",
     "<table><tr><td>Tipo</td><td>Nombre y apellidos</td></tr><tr><td>Grupo</td><td>Marcador Privado</td></tr></table>",
     "<table><tr><td>Nombre y apellidos</td><td>Tipo</td></tr><tr><td>Marcador Privado</td><td>Grupo</td></tr></table>",
     '<table><tr><td colspan="3">Datos</td></tr><tr><td>Tipo</td><td>Nombre y apellidos</td><td>Grupo</td></tr><tr><td>Materia</td><td>Marcador Privado</td><td>A</td></tr></table>',
@@ -607,6 +613,30 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     expect(JSON.stringify([result, normalized])).not.toContain(
       "Marcador Privado",
     );
+  });
+
+  it("flags a possible name continuation without disclosing the uncertain text", async () => {
+    const bytes = buildFictitiousUamGuideHtml({
+      privateContent:
+        "<p>Nombre y apellidos:</p><p>Persona Ficticia</p><p>Tramo Ambiguo</p><p>Clasificar grafos.</p>",
+    });
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+    expect(result.qualityReport.needsReview).toBe(true);
+    expect(result.fields.contents).toContain("Clasificar grafos.");
+    expect(JSON.stringify(result)).not.toMatch(
+      /Persona Ficticia|Tramo Ambiguo/,
+    );
+  });
+
+  it("preserves the academic key of the row after a private key-value pair", async () => {
+    const bytes = Buffer.from(
+      '<html><body><div id="pilles"><h2>89999 - Grafos</h2><table><tr><td>Nombre y apellidos</td><td>Marcador Privado</td></tr><tr><td>Créditos</td><td>6</td></tr></table></div></body></html>',
+      "latin1",
+    );
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    expect(result.fields.credits?.value).toBe("6");
+    expect(JSON.stringify(result)).not.toContain("Marcador Privado");
   });
 
   it("prefers the original coded course heading to a nested topic and preserves its pre-redaction selector", async () => {

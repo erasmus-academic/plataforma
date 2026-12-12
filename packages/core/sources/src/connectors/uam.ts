@@ -34,7 +34,7 @@ const UAM_PERSONAL_ROLE_LABEL =
   /^(?:tutor(?:\/a|a)?(?:\s+acad[eé]mic[oa](?:\/a)?)?|director(?:\/a|a)?)\s+(?:de(?:l|\s+las?)?\s+)?(?:pr[aá]cticas(?:\s+(?:externas|curriculares))?|TFG|trabajo\s+fin\s+de\s+grado)$/i;
 
 const UAM_PERSONAL_NAME_LABEL =
-  /^(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname)\s*[:：]?$/i;
+  /^(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname|docente\s*\/\s*lecturer)\s*[:：]?$/i;
 // Course headings are identifiable before redaction. Nested topics also use H1.
 const courseHeading = {
   css: "h2",

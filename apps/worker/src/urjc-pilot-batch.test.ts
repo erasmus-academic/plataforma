@@ -234,6 +234,16 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
         text: "Fecha firma: 09/12/2026 10:00 | Hash: deadbeef12345678",
       },
       { id: "f4", field: "section", text: "IX.-Professors\nStaff Marker" },
+      {
+        id: "f5",
+        field: "section",
+        text: "IX.-Tutores académicos\nStaff Marker",
+      },
+      {
+        id: "f6",
+        field: "contents",
+        text: "Tema.\nNombre y apellidos Staff Marker",
+      },
     ]);
     expect(leaks.map((l) => `${l.fragmentId}:${l.rule}`)).toEqual([
       "f2:email",
@@ -242,6 +252,8 @@ describe("urjc-pilot-batch guards, deduplication, and planners (I1-09, FU-01)", 
       "f2:urjc_docentia",
       "f3:urjc_signature_footer",
       "f4:urjc_section_ix_profesorado",
+      "f5:urjc_section_ix_profesorado",
+      "f6:urjc_section_ix_profesorado",
     ]);
   });
 

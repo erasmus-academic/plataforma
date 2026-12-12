@@ -80,9 +80,10 @@ function computeLocator(
   section: StructuredSection | null,
   matchedText: string,
   overrideSelector?: string | null,
+  from = 0,
 ): FragmentLocator {
   const haystack = section?.text ?? matchedText;
-  const idx = haystack.indexOf(matchedText);
+  const idx = haystack.indexOf(matchedText, from);
   const startOffset = Math.max(idx, 0);
   const endOffset = startOffset + matchedText.length;
   return {
@@ -281,7 +282,10 @@ function findRuleMatches(
     if (pairCandidates.length > 0) return pairCandidates;
 
     for (const section of cleanDoc.sections) {
+      let nextOffset = 0;
       for (const line of section.lines) {
+        const lineStart = nextOffset;
+        nextOffset += line.length + 1;
         if (matchesRegex(line, rule.labelPattern)) {
           const colonIdx = line.indexOf(":");
           let rawVal: string | null = null;
@@ -295,7 +299,12 @@ function findRuleMatches(
           if (!extracted) continue;
           candidates.push({
             text: extracted,
-            locator: computeLocator(section, extracted),
+            locator: computeLocator(
+              section,
+              extracted,
+              undefined,
+              rule.matchWholeLine ? lineStart : 0,
+            ),
           });
         }
       }
@@ -625,6 +634,7 @@ export async function extractDocument(
     profile.criticalFields ?? DEFAULT_CRITICAL_FIELDS,
   );
   const reasons: string[] = [];
+  if (cleanDoc.ambiguousNameBoundary) reasons.push("ambiguous_name_boundary");
 
   const isEmptyDocument =
     cleanDoc.sections.length === 0 ||

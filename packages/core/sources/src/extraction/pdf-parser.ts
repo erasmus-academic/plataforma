@@ -229,6 +229,13 @@ export async function parsePdfDocument(
       skippedPiiPages.has(i + 1) ? [] : reconstructPageLines(items, profile),
     );
     removeRepeatedMargins(positioned, profile);
+    const topicEnd = profile.pdfTopicEndPattern;
+    let remainingEnds = topicEnd
+      ? positioned.reduce(
+          (n, lines) => n + lines.filter((l) => topicEnd.test(l.text)).length,
+          0,
+        )
+      : 0;
     for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
       const pageNumber = pageIdx + 1;
       if (skippedPiiPages.has(pageNumber)) {
@@ -263,13 +270,17 @@ export async function parsePdfDocument(
       };
 
       for (const line of lines) {
+        if (topicEnd?.test(line)) remainingEnds--;
         const headingMatch = matchHeadingLine(
           line,
           profile.sectionHeadingPatterns,
         );
         if (
           headingMatch &&
-          !(activeHeading && profile.isPdfTopic?.(activeHeading, line))
+          !(
+            activeHeading &&
+            profile.isPdfTopic?.(activeHeading, line, remainingEnds > 0)
+          )
         ) {
           activeHeading = headingMatch.heading;
           const sec = startSection(activeHeading, true);

@@ -23,8 +23,11 @@ export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.4.0";
 
 const cover = /^(?:gu[ií]a\s+docente|teaching\s+guide)$/i;
 const staffHeading =
-  /^(?:IX(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|teaching staff|professors?|lecturers?|teachers?|faculty)\b.*|(?:teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
+  /^(?:IX(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|tutores|teaching staff|professors?|lecturers?|teachers?|tutors?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
 const nameLabel = /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)$/i;
+const nameWithValue =
+  /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)\s+[^:：\s]/i;
+const staffLabel = /^(?:profesorado|equipo docente)$/i;
 const outcomesHeading =
   /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias|learning outcomes)/i;
 const contentsHeading =
@@ -80,20 +83,24 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     staffHeading,
     /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
   ],
-  isPdfTopic: (heading, line) =>
+  pdfTopicEndPattern: /^V\s*\.?\s*[-–—]\s*.+/i,
+  isPdfTopic: (heading, line, beforeEnd) =>
     // A numbered subheading within the directory does not end the private section.
     (staffHeading.test(heading) &&
       !cover.test(line) &&
       !outcomesHeading.test(line) &&
       !contentsHeading.test(line)) ||
+    // Inside IV a wrapped prose line is still scrubbed as an inline label.
+    (beforeEnd && contentsHeading.test(heading) && staffLabel.test(line)) ||
     (/^IV\s*\.?\s*[-–—]\s*Contents\b/i.test(heading) &&
       /^I{1,2}\s*\.?\s*[-–—]\s+/i.test(line) &&
-      !/\b(?:profesorado|docente|teacher|professor|staff|lecturer|subject identification)\b/i.test(
+      !/^I{1,2}\s*\.?\s*[-–—]\s*(?:profesorado|equipo docente|teaching staff|professors?|lecturers?|subject identification)\s*[:.]?$/i.test(
         line,
       )),
   pii: {
     continueInlineAcrossPages: true,
-    pdfNameLabels: [nameLabel],
+    pdfNameLabels: [nameLabel, nameWithValue, staffLabel],
+    inlineLinePatterns: [nameWithValue],
     sectionHeadingPatterns: [
       /^(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b/i,
       staffHeading,
@@ -101,6 +108,7 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     ],
     inlineLabelPatterns: [
       nameLabel,
+      staffLabel,
       /^(?:teacher|lecturer|professor|subject coordinator|person responsible for the subject)$/i,
       /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor(?:a|[ií]as?)?)$/i,
     ],
@@ -134,9 +142,9 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
         matchWholeLine: true,
         // Keep the entire value so parseExactCredits can reject ranges.
         valuePattern:
-          /^(?:n\.?[º°o.]?\s*(?:(?:of|de)\s+)?)?(?:credits|cr[eé]ditos)(?:\s+ects)?(?:\s*:\s*|\s+)([^:\s].*)$/i,
+          /^(?:n\.?[º°o.]?\s*(?:(?:of|de)\s+)?)?(?:credits|cr[eé]ditos)(?:\s+(?:ects|de la asignatura))?(?:\s*:\s*|\s+(?=[+\-−.,\d]))([^:\s].*)$/i,
         exactCreditPattern:
-          /^\d+(?:[.,]\d+)?(?:\s*ECTS)?(?:\s*\(\d+\s*(?:horas?|hours?|h)\))?$/i,
+          /^\d+(?:[.,]\d+)?(?:\s*ECTS)?(?:\s*\(\d+\s*(?:horas?|hours?|h)\))?\.?$/i,
         defaultCreditSystem: "ECTS",
       },
     ],

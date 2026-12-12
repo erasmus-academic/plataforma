@@ -131,7 +131,7 @@ const UAM_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
   {
     name: "uam_labeled_name",
     pattern:
-      /(?:^|\n)\s*(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname)\s*(?:[:：]|$|\n)/i,
+      /(?:^|\n)\s*(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname|docente\s*\/\s*lecturer)\s*(?:[:：]|$|\n)/i,
   },
   {
     name: "uam_section_1_11",

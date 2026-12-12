@@ -244,12 +244,18 @@ describe("uam-pilot-batch guards and planners", () => {
         field: "learningOutcomes",
         text: "Objetivo.\nNombre y apellidos: Marcador Privado",
       },
+      {
+        id: "f5",
+        field: "contents",
+        text: "Tema.\nDocente / Lecturer: Marcador Privado",
+      },
     ]);
     expect(leaks.map((l) => `${l.fragmentId}:${l.rule}`)).toEqual([
       "f2:email",
       "f2:uam_paginas_blancas",
       "f3:uam_english_tab_disclaimer",
       "f4:uam_labeled_name",
+      "f5:uam_labeled_name",
     ]);
   });
 

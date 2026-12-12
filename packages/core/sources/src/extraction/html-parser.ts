@@ -270,9 +270,10 @@ function stripPiiDlChildren(
 
 // A name label can be a heading between two academic paragraphs. Remove the
 // field before reading heading ranges, including surnames wrapped in extra P's.
-function stripHtmlNames(root: HTMLElement, patterns?: RegExp[]): number {
-  if (!patterns?.length) return 0;
+function stripHtmlNames(root: HTMLElement, patterns?: RegExp[]) {
   let dropped = 0;
+  let ambiguous = false;
+  if (!patterns?.length) return { dropped, ambiguous };
   for (const label of root.querySelectorAll("h1,h2,h3,h4,h5,h6,p")) {
     const text = normalizeLine(label.text);
     if (!isInlinePiiLine(text, patterns)) continue;
@@ -282,18 +283,20 @@ function stripHtmlNames(root: HTMLElement, patterns?: RegExp[]): number {
       continue;
     label.remove();
     dropped++;
-    if (!awaitingValue) continue;
+    // A filled heading ends at the heading boundary. Paragraphs can wrap.
+    if (!awaitingValue && label.tagName !== "P") continue;
     while (node?.tagName === "P" || node?.tagName === "DIV") {
       if (node.querySelector("h1,h2,h3,h4,h5,h6,table")) break;
       const line = normalizeLine(node.text);
       if (!awaitingValue && !isWrappedNamePart(line)) break;
+      if (!awaitingValue) ambiguous = true;
       const next = node.nextElementSibling;
       node.remove();
       node = next;
       if (line) awaitingValue = false;
     }
   }
-  return dropped;
+  return { dropped, ambiguous };
 }
 
 function stripPiiLabeledGroups(root: HTMLElement, patterns?: RegExp[]): number {
@@ -480,6 +483,7 @@ function stripPiiTableColumns(
   root: HTMLElement,
   columnPatterns?: RegExp[],
   nameLabels?: RegExp[],
+  academicLabels?: RegExp[],
 ): number {
   if (!columnPatterns || columnPatterns.length === 0) return 0;
   let droppedCount = 0;
@@ -496,16 +500,20 @@ function stripPiiTableColumns(
     // TD-only headers may follow a spanning caption. A leading name label
     // could also introduce a key-value record: hide its value in either case.
     if (nameLabels?.length) {
-      for (const row of rows.slice(0, -1)) {
+      for (const row of rows) {
         const cells = rowCells(row);
         if (cells.length < 2 || !cells.every((c) => c.tagName === "TD"))
           continue;
-        const idx = cells.findIndex((c) =>
-          matchesAny(normalizeLine(c.text), nameLabels),
-        );
-        if (idx < 0) continue;
-        headerRows.add(row);
-        if (idx === 0) row.remove();
+        for (const [idx, cell] of cells.entries()) {
+          if (!matchesAny(normalizeLine(cell.text), nameLabels)) continue;
+          if (idx % 2 === 0 && cells.length % 2 === 0) {
+            // This can be one of several key/value pairs in a single row.
+            // Retain the column positions until the grid below is built.
+            cells[idx + 1]?.set_content("");
+            droppedCount++;
+          }
+          headerRows.add(row);
+        }
       }
     }
     if (headerRows.size === 0) continue;
@@ -555,6 +563,15 @@ function stripPiiTableColumns(
 
     if (piiColumns.size === 0) continue;
     for (const { node, start, end, header } of cells) {
+      // Recognized academic keys below a TD-only name row aren't values.
+      if (
+        nameLabels?.length &&
+        !header &&
+        start === 0 &&
+        end === 1 &&
+        matchesAny(normalizePiiLabel(node.text), academicLabels)
+      )
+        continue;
       let privateCell = false;
       for (let column = start; column < end && !privateCell; column++) {
         privateCell = piiColumns.has(column);
@@ -716,6 +733,9 @@ export function parseHtmlDocument(
     scopedRoot,
     profile.pii?.tableColumnPatterns,
     profile.pii?.htmlNameLabels,
+    Object.values(profile.fields).flatMap((rules) =>
+      rules.flatMap((rule) => (rule.labelPattern ? [rule.labelPattern] : [])),
+    ),
   );
   const droppedNames = stripHtmlNames(scopedRoot, profile.pii?.htmlNameLabels);
   droppedPiiSectionsCount += stripPiiHeadings(
@@ -726,7 +746,7 @@ export function parseHtmlDocument(
   const inlinePatterns = profile.pii?.inlineLabelPatterns;
   const inlineLinePatterns = profile.pii?.inlineLinePatterns;
   const droppedPiiInlineZonesCount =
-    droppedNames +
+    droppedNames.dropped +
     stripPiiLabeledGroups(scopedRoot, inlinePatterns) +
     stripPiiInlineText(
       scopedRoot,
@@ -1039,6 +1059,7 @@ export function parseHtmlDocument(
       droppedPiiSectionsCount,
       droppedPiiTableColumnsCount,
       droppedPiiInlineZonesCount,
+      ...(droppedNames.ambiguous ? { ambiguousNameBoundary: true } : {}),
     },
     querySelectorAll: (
       selector: string | GuardedHtmlSelector,
