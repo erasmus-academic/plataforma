@@ -13,6 +13,7 @@ import {
 import { closeDb } from "@ea/db";
 import {
   ANALYSIS_DISCLAIMER,
+  AnalysisContextMissingError,
   getDestinationAnalysis,
   listDestinationAnalyses,
   requestDestinationAnalysis,
@@ -22,6 +23,7 @@ import type { ActiveMembership, Actor } from "@ea/identity";
 import { type EntryKind, saveEntry, saveRule } from "@ea/institutions";
 import { closeJobs, drain } from "@ea/jobs";
 import * as memory from "@ea/memory";
+import * as mobility from "@ea/mobility";
 import {
   getStudentContext,
   saveStudentContext,
@@ -955,8 +957,15 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
         academicYear,
         asOf,
       },
-      { enqueueJob: true },
+      { enqueueJob: true, aiPort: activePort },
     );
+    const queuedBeforeShutdown = await requestDestinationAnalysis(
+      studentA,
+      { destinationInstitutionId: destInstId, academicYear, asOf },
+      { enqueueJob: false, aiPort: activePort },
+    );
+    if (!queuedBeforeShutdown.ok || queuedBeforeShutdown.reused)
+      throw new Error("Expected an independent pending request");
     expect(completeRequest.ok).toBe(true);
     if (!completeRequest.ok) throw new Error("Complete request failed");
     // Partial analysis was NOT reused as complete!
@@ -1022,7 +1031,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const reuseSameStudent = await requestDestinationAnalysis(
       studentA,
       { destinationInstitutionId: destInstId, academicYear, asOf },
-      { enqueueJob: true },
+      { enqueueJob: true, aiPort: activePort },
     );
     expect(reuseSameStudent.ok).toBe(true);
     if (reuseSameStudent.ok) {
@@ -1034,7 +1043,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     const reuseOtherStudent = await requestDestinationAnalysis(
       studentB,
       { destinationInstitutionId: destInstId, academicYear, asOf },
-      { enqueueJob: true },
+      { enqueueJob: true, aiPort: activePort },
     );
     expect(reuseOtherStudent.ok).toBe(true);
     if (!reuseOtherStudent.ok) throw new Error("Student B reuse failed");
@@ -1045,6 +1054,90 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(reuseOtherStudent.analysis.blocks).toHaveLength(2);
     // AI adapter was still only called ONCE total!
     expect(activeAdapter.callCount).toBe(1);
+
+    // Both entry points must honour the current switch, even with a complete
+    // result for the exact same inputs already in memory.
+    const offRequest = await requestDestinationAnalysis(
+      studentA,
+      { destinationInstitutionId: destInstId, academicYear, asOf },
+      { enqueueJob: false, aiPort: disabledPort },
+    );
+    expect.soft(offRequest).toMatchObject({
+      ok: true,
+      reused: false,
+      analysis: { status: "queued", blocks: [] },
+    });
+    const offRun = await runDestinationAnalysis(
+      queuedBeforeShutdown.analysis.id,
+      {
+        aiPort: disabledPort,
+        asOf,
+        academicYear,
+      },
+    );
+    expect.soft(offRun.reused).toBe(false);
+    expect.soft(offRun.analysis.isPartial).toBe(true);
+    expect.soft(offRun.analysis.blocks).toHaveLength(2);
+    for (const block of offRun.analysis.blocks) {
+      expect.soft(block.status).toBe("sin_evaluar");
+      expect.soft(block.claims).toEqual([]);
+    }
+    expect(disabledAdapter.callCount).toBe(0);
+    const memoryAfterShutdown = await memory.getAnalysisMemory(
+      offRun.analysis.id,
+    );
+    expect.soft(memoryAfterShutdown?.isPartial).toBe(true);
+
+    // Two internal deliveries can overlap. Let the other one finish between
+    // this delivery's initial read and its observation of a changed context.
+    if (!offRequest.ok) throw new Error("Missing queued analysis");
+    const queuedId = offRequest.analysis.id;
+    const options = { aiPort: disabledPort, asOf, academicYear };
+    const readContext = mobility.getStudentContextByIdForOwner;
+    using contextReads = vi.spyOn(mobility, "getStudentContextByIdForOwner");
+    contextReads.mockImplementationOnce(async (...args) => {
+      const currentContext = await readContext(...args);
+      if (!currentContext) throw new Error("Missing synthetic context");
+      const winner = await runDestinationAnalysis(queuedId, options);
+      expect(winner.alreadyCompleted).toBe(false);
+      expect(winner.analysis.status).toBe("completed");
+      return { ...currentContext, institutionId: destInstId };
+    });
+    await expect
+      .soft(runDestinationAnalysis(queuedId, options))
+      .resolves.toMatchObject({
+        alreadyCompleted: true,
+        reused: false,
+        analysis: { id: queuedId, status: "completed", isPartial: true },
+      });
+    const retained = await getDestinationAnalysis(studentA, queuedId);
+    expect.soft(retained).toMatchObject({
+      ok: true,
+      analysis: {
+        status: "completed",
+        blocks: [expect.anything(), expect.anything()],
+      },
+    });
+    expect((await memory.getAnalysisMemory(queuedId))?.isPartial).toBe(true);
+
+    const orphan = await requestDestinationAnalysis(
+      studentA,
+      { destinationInstitutionId: destInstId, academicYear, asOf },
+      { enqueueJob: false, aiPort: disabledPort },
+    );
+    if (!orphan.ok) throw new Error("Missing queued analysis");
+    contextReads.mockResolvedValueOnce(null);
+    await expect(
+      runDestinationAnalysis(orphan.analysis.id, options),
+    ).rejects.toThrow(AnalysisContextMissingError);
+    expect(
+      await getDestinationAnalysis(studentA, orphan.analysis.id),
+    ).toMatchObject({
+      ok: true,
+      analysis: { status: "failed", blocks: [] },
+    });
+    expect(await memory.getAnalysisMemory(orphan.analysis.id)).toBeNull();
+    expect(disabledAdapter.callCount).toBe(0);
 
     // 5. Negative authorization checks per actor (UserResource).
     using eventReads = vi.spyOn(memory, "listInvalidationEvents");
@@ -1137,4 +1230,300 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(auditRows.length).toBeGreaterThanOrEqual(4);
     expect(JSON.stringify(auditRows)).not.toContain("@");
   });
+});
+
+it("uses the current declared language in request and worker memory reuse", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const academicYear = "2026-27";
+  const asOf = "2026-10-15";
+  const now = new Date(`${asOf}T12:00:00Z`);
+  const afterEdit = new Date(now.getTime() + 1_000);
+
+  async function seedInstitution(prefix: string, country: string) {
+    return requireSavedId(
+      saveEntry(
+        "institution",
+        null,
+        {
+          code: `${prefix}-${suffix}`,
+          name: `Synthetic ${prefix} ${suffix}`,
+          country,
+          website: "https://engine-test.example.test",
+          ...sourceMeta,
+        },
+        teamActorId,
+      ),
+    );
+  }
+
+  const originInstitutionId = await seedInstitution("ORIG", "ES");
+  const destinationInstitutionId = await seedInstitution("DEST", "DE");
+  const degreeId = await requireSavedId(
+    saveEntry(
+      "degree",
+      null,
+      {
+        institutionId: originInstitutionId,
+        name: `Synthetic Engineering ${suffix}`,
+        level: "Grado",
+        ...sourceMeta,
+      },
+      teamActorId,
+    ),
+  );
+  const studyPlanId = await requireSavedId(
+    saveEntry(
+      "studyPlan",
+      null,
+      {
+        degreeId,
+        code: `PLAN-${suffix}`,
+        validFrom: "2026-01-01",
+        ...sourceMeta,
+      },
+      teamActorId,
+    ),
+  );
+  const courseFields = {
+    academicYear,
+    credits: "6 ECTS",
+    periodLabel: "S1",
+    periodNormalized: "S1" as const,
+    title: "Graph Algorithms",
+    contents: "Graph traversal and greedy algorithms.",
+    outcomes: "Compare graph search methods.",
+  };
+  const origin = await seedPublishedCourse({
+    ...courseFields,
+    institutionId: originInstitutionId,
+    code: `ORG-${suffix}`,
+    languageLabel: "Español",
+  });
+  const destination = await seedPublishedCourse({
+    ...courseFields,
+    institutionId: destinationInstitutionId,
+    code: `DST-${suffix}`,
+    languageLabel: "Inglés",
+  });
+  await associatePlanCourse(
+    { studyPlanId, courseId: origin.courseId },
+    teamActorId,
+  );
+  const ruleId = await requireSavedId(
+    saveRule(
+      null,
+      {
+        institutionId: originInstitutionId,
+        centreId: null,
+        degreeId,
+        studyPlanId: null,
+        type: "language",
+        status: "published",
+        params: { evidence: "declared_or_accredited", match: "any" },
+        validFrom: "2026-01-01",
+        validUntil: null,
+        sourceUrl: sourceMeta.sourceUrl,
+        sourceQuote:
+          "El idioma de docencia debe constar como declarado o acreditado.",
+      },
+      teamActorId,
+    ),
+  );
+
+  const student = makeActor(`synthetic-memory-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const profile = {
+    institutionId: originInstitutionId,
+    degreeId,
+    studyPlanId,
+    academicYear,
+    period: "S1",
+    languages: ["Inglés"],
+    originCourseIds: [origin.courseId],
+  };
+  const saved = await saveStudentContext(student, profile, {}, now);
+  if (!saved.ok) throw new Error(`Fixture context failed: ${saved.error}`);
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const adapter = new FakeAiAdapter({
+    async onGenerateStructured() {
+      entered.resolve();
+      await release.promise;
+      return {
+        blocks: [
+          {
+            originCourseEditionIds: [origin.editionId],
+            destinationCourseEditionIds: [destination.editionId],
+            proposedStatus: "recomendada",
+            claims: [
+              {
+                fragmentId: destination.contentsFragment.id,
+                quotedText: "Graph traversal and greedy algorithms.",
+                rationale: "Coinciden los contenidos de recorrido de grafos.",
+              },
+            ],
+          },
+        ],
+      };
+    },
+  });
+  const aiPort = createAiPort({
+    adapter,
+    config: {
+      aiEnabled: true,
+      monthlyBudgetMicroEur: 1_000_000,
+      budgetWarningRatio: 0.8,
+    },
+  });
+  const input = { destinationInstitutionId, academicYear, asOf };
+  const workerOptions = { aiPort, now: afterEdit, academicYear, asOf };
+  const original = await requestDestinationAnalysis(student, input, {
+    aiPort,
+    now,
+    enqueueJob: false,
+  });
+  if (!original.ok)
+    throw new Error(`Baseline request failed: ${original.error}`);
+  const originalRun = runDestinationAnalysis(original.analysis.id, {
+    ...workerOptions,
+    now,
+  });
+  // Release the adapter on test failure as well, so no work remains pending.
+  let queued: Awaited<ReturnType<typeof requestDestinationAnalysis>>;
+  try {
+    await Promise.race([
+      entered.promise,
+      originalRun.then(() => {
+        throw new Error("The English fixture never reached the fake adapter");
+      }),
+    ]);
+    const updated = await saveStudentContext(
+      student,
+      {
+        ...profile,
+        languages: ["Español"],
+        expectedUpdatedAt: saved.context.updatedAt.toISOString(),
+      },
+      {},
+      afterEdit,
+    );
+    if (!updated.ok) throw new Error(`Fixture update failed: ${updated.error}`);
+    expect(updated.context.id).toBe(saved.context.id);
+    expect(updated.context.languages).toEqual(["Español"]);
+    queued = await requestDestinationAnalysis(student, input, {
+      aiPort,
+      now: afterEdit,
+    });
+    if (!queued.ok) throw new Error(`Worker request failed: ${queued.error}`);
+    expect(queued).toMatchObject({
+      reused: false,
+      enqueued: true,
+      analysis: { status: "queued" },
+    });
+  } finally {
+    release.resolve();
+    await originalRun;
+  }
+
+  const baseline = (await originalRun).analysis;
+  expect(baseline.isPartial).toBe(false);
+  expect(baseline.blocks).toMatchObject([
+    {
+      destinationCourseEditionIds: [destination.editionId],
+      ruleVerdicts: expect.arrayContaining([
+        expect.objectContaining({
+          ruleId,
+          type: "language",
+          verdict: "cumple",
+        }),
+      ]),
+    },
+  ]);
+
+  // Another owner must never receive the first student's language verdict.
+  const peer = makeActor(`synthetic-peer-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  const peerContext = await saveStudentContext(
+    peer,
+    { ...profile, languages: ["Español"] },
+    {},
+    afterEdit,
+  );
+  if (!peerContext.ok) throw new Error("Expected a second student context");
+  const peerRequest = await requestDestinationAnalysis(peer, input, {
+    aiPort,
+    now: afterEdit,
+    enqueueJob: false,
+  });
+  expect(peerRequest).toMatchObject({
+    ok: true,
+    reused: false,
+    analysis: { status: "queued", blocks: [] },
+  });
+  expect(await getDestinationAnalysis(peer, baseline.id, afterEdit)).toEqual({
+    ok: false,
+    error: "forbidden",
+  });
+  // An isolated memory key exercises the full Spanish calculation as a control.
+  const promptVersion = "analysis-memory-language-control";
+  const control = await requestDestinationAnalysis(student, input, {
+    aiPort,
+    now: afterEdit,
+    enqueueJob: false,
+    promptVersion,
+  });
+  if (!control.ok || control.reused)
+    throw new Error("Expected a fresh control");
+  const computed = await runDestinationAnalysis(
+    control.analysis.id,
+    workerOptions,
+  );
+  expect(computed.reused).toBe(false);
+  expect(computed.analysis.isPartial).toBe(false);
+  expect(computed.analysis.blocks).toEqual([]);
+  expect(computed.analysis.doubts.map((doubt) => doubt.code)).toContain(
+    "no_eligible_candidates",
+  );
+  expect(adapter.callCount).toBe(1);
+
+  const repeated = await requestDestinationAnalysis(student, input, {
+    aiPort,
+    now: afterEdit,
+    enqueueJob: false,
+  });
+  if (!repeated.ok)
+    throw new Error(`Repeated request failed: ${repeated.error}`);
+
+  const handlers = createHandlers({ engineAnalysis: workerOptions }).filter(
+    (handler) => handler.job.name === "engine.analyze_destination",
+  );
+  const completedJobIds: string[] = [];
+  const drained = await drain(handlers, {
+    maxJobs: 10,
+    onJobDone(event) {
+      if (event.outcome === "completed") completedJobIds.push(event.jobId);
+    },
+  });
+  expect(drained.failed).toBe(0);
+  expect(completedJobIds).toContain(queued.jobId);
+  const worked = await getDestinationAnalysis(
+    student,
+    queued.analysis.id,
+    afterEdit,
+  );
+  if (!worked.ok) throw new Error(`Worked analysis failed: ${worked.error}`);
+  expect(worked.analysis.status).toBe("completed");
+
+  // Both entry points must respect the same change to the authorized context.
+  expect
+    .soft(repeated.reused, "request reused the previous-language analysis")
+    .toBe(false);
+  expect.soft(repeated.analysis.blocks).toEqual(computed.analysis.blocks);
+  expect(worked.analysis.blocks).toEqual(computed.analysis.blocks);
+  expect(worked.analysis.doubts.map((doubt) => doubt.code)).toContain(
+    "no_eligible_candidates",
+  );
 });

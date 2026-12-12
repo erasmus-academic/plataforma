@@ -231,6 +231,8 @@ export type CreateAiPortOptions = {
 
 export type AiPort = {
   readonly provider: string;
+  /** Current server switch, including the config supplied to this port. */
+  readonly aiEnabled: boolean;
   generateStructured<TSchema extends z.ZodType>(
     input: GenerateStructuredInput<TSchema>,
   ): Promise<AiPortResult<z.infer<TSchema>>>;
@@ -274,6 +276,9 @@ export function createAiPort(options: CreateAiPortOptions): AiPort {
 
   return {
     provider,
+    get aiEnabled() {
+      return resolveConfig().aiEnabled;
+    },
 
     async generateStructured<TSchema extends z.ZodType>(
       input: GenerateStructuredInput<TSchema>,

@@ -37,6 +37,22 @@ function baseStructuredInput() {
 }
 
 describe("createAiPort", () => {
+  it("exposes the live switch independently of the adapter and the store", () => {
+    let enabled = true;
+    const adapter = new FakeAiAdapter();
+    const port = createAiPort({
+      adapter,
+      getConfig: () => ({
+        aiEnabled: enabled,
+        monthlyBudgetMicroEur: 1_000_000,
+        budgetWarningRatio: 0.8,
+      }),
+    });
+    expect(port.aiEnabled).toBe(true);
+    enabled = false;
+    expect(port.aiEnabled).toBe(false);
+    expect(adapter.callCount).toBe(0);
+  });
   it("returns ai_disabled without throwing or calling the adapter when AI_ENABLED=false", async () => {
     const adapter = new FakeAiAdapter({
       structuredCostMicroEur: 100_000,

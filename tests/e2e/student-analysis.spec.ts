@@ -629,6 +629,37 @@ test("the partial reading keeps its evidence when the student deletes the select
     },
   });
   expect(saved.status()).toBe(201);
+  // Only the stored context and trusted worker settings determine the rules,
+  // credit conversion and retrieval parameters of the asynchronous analysis.
+  for (const override of [
+    { conditions: { synthetic: true } },
+    { referenceLoad: { amount: "20", system: "ECTS" } },
+    {
+      creditConversions: [
+        {
+          fromSystem: "test-units",
+          toSystem: "ECTS",
+          numerator: "3",
+          denominator: "1",
+          sourceUrl: "https://example.test/credits",
+          sourceQuote: "Texto ficticio",
+        },
+      ],
+    },
+    { topK: 1 },
+    { asOf: "2025-03-01" },
+    { academicYear: "2025-26" },
+    { aiEnabled: true },
+  ]) {
+    const denied = await page.request.post("/api/estudiante/analisis", {
+      data: {
+        destinationInstitutionId: scenario.destinationInstitutionId,
+        ...override,
+      },
+    });
+    expect(denied.status()).toBe(400);
+    expect(await denied.json()).toEqual({ error: "invalid" });
+  }
   const requested = await page.request.post("/api/estudiante/analisis", {
     data: { destinationInstitutionId: scenario.destinationInstitutionId },
   });

@@ -403,6 +403,49 @@ describe("analysis-llm (FakeAiAdapter & partial fallback on AI off / budget / er
     expect(adapter.structuredCalls).toHaveLength(1);
   });
 
+  it.each([false, true])(
+    "preserves the switch with an empty candidate set (enabled=%s)",
+    async (enabled) => {
+      const adapter = new FakeAiAdapter();
+      const aiPort = createAiPort({
+        adapter,
+        store: createTestStore(),
+        config: {
+          aiEnabled: enabled,
+          monthlyBudgetMicroEur: 1_000_000,
+          budgetWarningRatio: 0.8,
+        },
+      });
+      const outcome = await computeDestinationAnalysis({
+        aiPort,
+        originEditions: [makeOriginEdition()],
+        destinationEditions: [],
+        fragments: [],
+        rules: makeRules(),
+        asOf: "2026-10-01",
+        scope: {
+          institutionId: INST_ORIG,
+          centreId: null,
+          degreeId: DEGREE_ORIG,
+          studyPlanId: null,
+        },
+        mobilityPeriod: "S1",
+        studentLanguages: ["Inglés"],
+      });
+      expect(adapter.callCount).toBe(0);
+      expect(outcome.blocks).toEqual([]);
+      expect(outcome.doubts.map((doubt) => doubt.code)).toContain(
+        "missing_destination_guides",
+      );
+      expect(outcome.isPartial).toBe(!enabled);
+      expect(outcome.partialReason).toBe(enabled ? null : "ai_disabled");
+      if (!enabled) {
+        expect(outcome.llmModelVersion).toBeNull();
+        expect(outcome.promptVersion).toBeNull();
+      }
+    },
+  );
+
   it("degrades cleanly to partial mode (isPartial=true, all sin_evaluar) when AI is disabled", async () => {
     const adapter = new FakeAiAdapter();
     const aiPort = createAiPort({

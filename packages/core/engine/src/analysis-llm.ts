@@ -258,6 +258,7 @@ export async function computeDestinationAnalysis(
 
   // Nothing to judge with AI: evaluate proposal-level rules cleanly at 0 AI cost.
   if (input.originEditions.length === 0 || base.topCandidates.length === 0) {
+    const disabled = !input.aiPort.aiEnabled;
     const emptyBuilt = buildDisjointAnalysisBlocks({
       proposedBlocks: [],
       originEditionsById,
@@ -272,15 +273,15 @@ export async function computeDestinationAnalysis(
       referenceLoad: input.referenceLoad,
       creditConversions: input.creditConversions,
       conditions: input.conditions,
-      isPartial: false,
+      isPartial: disabled,
     });
 
     return {
-      isPartial: false,
-      partialReason: null,
+      isPartial: disabled,
+      partialReason: disabled ? "ai_disabled" : null,
       similarityModelVersion,
-      llmModelVersion,
-      promptVersion,
+      llmModelVersion: disabled ? null : llmModelVersion,
+      promptVersion: disabled ? null : promptVersion,
       ruleVerdicts: emptyBuilt.analysisRuleVerdicts,
       blocks: [],
       doubts: [...extraDoubts, ...emptyBuilt.analysisDoubts],

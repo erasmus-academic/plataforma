@@ -1,4 +1,9 @@
-import { type AiPort, createAiPort, FakeAiAdapter } from "@ea/ai-port";
+import {
+  type AiPort,
+  createAiPort,
+  FakeAiAdapter,
+  readAiPortEnv,
+} from "@ea/ai-port";
 import { recordAuditEvent } from "@ea/audit";
 import { listCurrentAnalysisEditions } from "@ea/catalog";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
@@ -24,6 +29,7 @@ import {
 } from "@ea/mobility";
 import { listFragmentsForExtractions } from "@ea/sources";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { analysisEvaluationDigest } from "./analysis-evaluation.ts";
 import { engineAnalyzeDestinationJob } from "./analysis-jobs.ts";
 import {
   computeDestinationAnalysis,
@@ -81,6 +87,7 @@ export class AnalysisContextMissingError extends Error {
 }
 
 export type RequestAnalysisOptions = {
+  aiPort?: Pick<AiPort, "aiEnabled">;
   now?: Date;
   enqueueJob?: boolean;
   similarityModelVersion?: string;
@@ -426,17 +433,15 @@ async function resolveAnalysisAcademicInputs(params: {
     degreeId: params.degreeId,
     studyPlanId: params.studyPlanId,
   };
-  const ruleVersionIds = resolveAnalysisRules(rules, scope, params.asOf).map(
-    (rule) => rule.id,
-  );
+  const active = resolveAnalysisRules(rules, scope, params.asOf);
 
   return {
     scope,
     academicYear,
     originEditions,
     destinationEditions,
-    rules,
-    ruleVersionIds,
+    rules: active,
+    ruleVersionIds: active.map((rule) => rule.id),
   };
 }
 
@@ -516,7 +521,19 @@ export async function requestDestinationAnalysis(
     executor: db,
   });
 
+  const evaluationDigest = analysisEvaluationDigest({
+    scope: academic.scope,
+    asOf,
+    rules: academic.rules,
+    destinations: academic.destinationEditions,
+    declared: context.languages,
+    topK: parsed.data.topK,
+    referenceLoad: parsed.data.referenceLoad,
+    conditions: parsed.data.conditions,
+    creditConversions: parsed.data.creditConversions,
+  });
   const completeFingerprint = computeAnalysisFingerprint({
+    evaluationDigest,
     originInstitutionId: context.institutionId,
     destinationInstitutionId: parsed.data.destinationInstitutionId,
     academicYear: academic.academicYear,
@@ -532,12 +549,15 @@ export async function requestDestinationAnalysis(
     isPartial: false,
   });
 
-  const reusable = await findReusableAnalysis(
-    { fingerprint: completeFingerprint, requireComplete: true },
-    db,
-  );
+  const enabled = options.aiPort?.aiEnabled ?? readAiPortEnv().aiEnabled;
+  const reusable = enabled
+    ? await findReusableAnalysis(
+        { fingerprint: completeFingerprint, requireComplete: true },
+        db,
+      )
+    : null;
 
-  if (reusable.reusable) {
+  if (reusable?.reusable) {
     const existingDetail = await loadAnalysisDetailById(
       reusable.analysis.analysisId,
       db,
@@ -597,6 +617,7 @@ export async function requestDestinationAnalysis(
         await registerAnalysisMemory(
           {
             analysisId: inserted.id,
+            evaluationDigest,
             originInstitutionId: context.institutionId,
             destinationInstitutionId: parsed.data.destinationInstitutionId,
             academicYear: academic.academicYear,
@@ -754,11 +775,23 @@ export async function runDestinationAnalysis(
     existing.userId,
     db,
   );
-  if (!context) {
-    await db
+  if (!context || context.institutionId !== existing.originInstitutionId) {
+    // Another delivery may have finished while this one resolved the context.
+    // Never replace a committed result (including one awaiting review).
+    const [failed] = await db
       .update(analysis)
       .set({ status: "failed" })
-      .where(eq(analysis.id, normalizedId));
+      .where(and(eq(analysis.id, normalizedId), eq(analysis.status, "running")))
+      .returning({ id: analysis.id });
+    if (!failed) {
+      const current = await loadAnalysisDetailById(normalizedId, db);
+      if (
+        current?.status === "completed" ||
+        current?.status === "needs_review"
+      ) {
+        return { analysis: current, reused: false, alreadyCompleted: true };
+      }
+    }
     throw new AnalysisContextMissingError(existing.contextId);
   }
 
@@ -787,7 +820,20 @@ export async function runDestinationAnalysis(
     executor: db,
   });
 
+  const evaluationDigest = analysisEvaluationDigest({
+    scope: academic.scope,
+    asOf,
+    rules: academic.rules,
+    destinations: academic.destinationEditions,
+    declared: context.languages,
+    accredited: options.accreditedLanguages,
+    topK: options.topK,
+    referenceLoad: options.referenceLoad,
+    conditions: options.conditions,
+    creditConversions: options.creditConversions,
+  });
   const completeFingerprint = computeAnalysisFingerprint({
+    evaluationDigest,
     originInstitutionId: existing.originInstitutionId,
     destinationInstitutionId: existing.destinationInstitutionId,
     academicYear: academic.academicYear,
@@ -803,13 +849,17 @@ export async function runDestinationAnalysis(
     isPartial: false,
   });
 
-  const reusable = await findReusableAnalysis(
-    { fingerprint: completeFingerprint, requireComplete: true },
-    db,
-  );
+  const aiPort =
+    options.aiPort ?? createAiPort({ adapter: new FakeAiAdapter(), db });
+  const reusable = aiPort.aiEnabled
+    ? await findReusableAnalysis(
+        { fingerprint: completeFingerprint, requireComplete: true },
+        db,
+      )
+    : null;
 
   let reusedFrom: AnalysisDetailRecord | null = null;
-  if (reusable.reusable && reusable.analysis.analysisId !== normalizedId) {
+  if (reusable?.reusable && reusable.analysis.analysisId !== normalizedId) {
     const candidate = await loadAnalysisDetailById(
       reusable.analysis.analysisId,
       db,
@@ -851,13 +901,6 @@ export async function runDestinationAnalysis(
       text: row.text,
       sourceUrl: row.sourceUrl,
     }));
-
-    const aiPort =
-      options.aiPort ??
-      createAiPort({
-        adapter: new FakeAiAdapter(),
-        db,
-      });
 
     const vectorsByEditionId = await loadStoredVectorsForEditions(
       [
@@ -946,6 +989,7 @@ export async function runDestinationAnalysis(
       await registerAnalysisMemory(
         {
           analysisId: normalizedId,
+          evaluationDigest,
           originInstitutionId: existing.originInstitutionId,
           destinationInstitutionId: existing.destinationInstitutionId,
           academicYear: academic.academicYear,
