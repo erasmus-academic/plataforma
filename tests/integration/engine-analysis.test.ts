@@ -2269,6 +2269,150 @@ it("recomputes a worker hit invalidated by a new rule before persisting a copy",
   expect(await memory.listInvalidationEvents(queued.analysis.id)).toEqual([]);
 });
 
+it.each(["new", "owner", "peer", "worker"] as const)(
+  "checks the new UTC day when a %s analysis crosses midnight",
+  async (mode) => {
+    const { student, peer, input, options, analysisId, id, fields } =
+      await seedRuleTransition();
+    const day = "2026-10-16";
+    const successor = await requireSavedId(
+      saveRule(id, { ...fields, validFrom: day }, teamActorId),
+    );
+    const liveOptions = { aiPort: options.aiPort, enqueueJob: false };
+    const liveInput = {
+      destinationInstitutionId: input.destinationInstitutionId,
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-10-15T23:59:59.999Z"));
+      let pending = analysisId;
+      if (mode === "worker") {
+        const queued = await requestDestinationAnalysis(
+          peer,
+          liveInput,
+          liveOptions,
+        );
+        if (!queued.ok || queued.reused) throw new Error("Missing queued copy");
+        pending = queued.analysis.id;
+      }
+      if (mode !== "new") {
+        expect(
+          (await runDestinationAnalysis(analysisId, liveOptions)).analysis
+            .status,
+        ).toBe("completed");
+      }
+      const original = institutions.lockAndFindRuleReplacements;
+      using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
+      check.mockImplementationOnce(async (...args) => {
+        vi.setSystemTime(new Date("2026-10-16T00:00:00.000Z"));
+        return original(...args);
+      });
+      if (mode === "owner" || mode === "peer") {
+        const requested = await requestDestinationAnalysis(
+          mode === "owner" ? student : peer,
+          liveInput,
+          liveOptions,
+        );
+        expect(check).toHaveBeenCalledOnce();
+        expect(requested).toMatchObject({
+          ok: true,
+          reused: false,
+          analysis: { status: "queued" },
+        });
+      } else {
+        const worked = await runDestinationAnalysis(pending, liveOptions);
+        expect(check).toHaveBeenCalled();
+        expect(worked.reused).toBe(false);
+        expect(worked.analysis.status).toBe(
+          mode === "new" ? "needs_review" : "completed",
+        );
+        const versions = (await memory.listAnalysisDependencies(pending))
+          .filter((d) => d.dependencyKind === "rule")
+          .map((d) => d.dependencyId);
+        expect(versions).toEqual([mode === "new" ? id : successor]);
+        const events = await memory.listInvalidationEvents(pending);
+        if (mode === "new")
+          expect(events).toMatchObject([
+            { previousVersionId: id, newVersionId: successor },
+          ]);
+        else expect(events).toHaveLength(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(["status", "events"] as const)(
+  "returns a consistent detail when publication overlaps the %s read",
+  async (first) => {
+    const { student, options, analysisId, id, fields, input } =
+      await seedRuleTransition();
+    await runDestinationAnalysis(analysisId, options);
+    const publish = () =>
+      requireSavedId(
+        saveRule(id, { ...fields, validFrom: input.asOf }, teamActorId, {
+          onRuleVersionPublished: async (event, tx) => {
+            await memory.markRuleVersionPublished(event, tx);
+          },
+        }),
+      );
+    // Force publication between separate status and event reads. With a single
+    // snapshot the two barriers are never reached and publication follows it.
+    const readStatus = memory.getAnalysisMemory;
+    const readEvents = memory.listInvalidationEvents;
+    const committed = Promise.withResolvers<void>();
+    let publication: Promise<string> | undefined;
+    async function barrier<T>(which: typeof first, read: () => Promise<T>) {
+      if (first === which) {
+        const result = await read();
+        publication = publish();
+        try {
+          await publication;
+        } finally {
+          committed.resolve();
+        }
+        return result;
+      }
+      await committed.promise;
+      return read();
+    }
+    using status = vi
+      .spyOn(memory, "getAnalysisMemory")
+      .mockImplementationOnce((...args) =>
+        barrier("status", () => readStatus(...args)),
+      );
+    using events = vi
+      .spyOn(memory, "listInvalidationEvents")
+      .mockImplementationOnce((...args) =>
+        barrier("events", () => readEvents(...args)),
+      );
+    const response = await getDestinationAnalysis(
+      student,
+      analysisId,
+      options.now,
+    );
+    status.mockRestore();
+    events.mockRestore();
+    const successor = await (publication ?? publish());
+    if (!response.ok) throw new Error("Missing authorized detail");
+    const change = { previousVersionId: id, newVersionId: successor };
+    if (response.analysis.status === "completed")
+      expect(response.analysis.changes).toEqual([]);
+    else
+      expect(response.analysis).toMatchObject({
+        status: "needs_review",
+        changes: [change],
+      });
+    expect(
+      await getDestinationAnalysis(student, analysisId, options.now),
+    ).toMatchObject({
+      ok: true,
+      analysis: { status: "needs_review", changes: [change] },
+    });
+  },
+);
+
 it("fences the last dependency write and rolls back an unregistered result", async () => {
   const { suffix, destination, input, profile, destinationFields } =
     await seedSingleAnalysisPair();
