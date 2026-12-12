@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createAiPort, FakeAiAdapter } from "@ea/ai-port";
+import * as catalog from "@ea/catalog";
 import {
   associatePlanCourse,
   createCourseDraft,
@@ -1642,21 +1643,42 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
     expect(payload).not.toContain(successor.draftId);
     expect(await memory.getAnalysisMemory(overlapId)).toBeNull();
 
-    const published = await getDb().transaction(async (tx) => {
-      // Fail and release the adapter if inference holds a catalog write lock.
-      await tx.execute("set local lock_timeout = '5s'");
-      return publishCourseEdition(successor.draftId, teamActorId, tx, {
-        onEditionSuperseded: async (event, publicationTx) => {
-          await memory.markCourseEditionSuperseded(event, publicationTx);
+    const peer = makeActor(`synthetic-supersession-peer-${suffix}`, [
+      makeMembership("student"),
+    ]);
+    expect((await saveStudentContext(peer, profile, {}, now)).ok).toBe(true);
+    // Let publication also win after a memory hit but just before the clone.
+    const check = catalog.lockAndFindEditionReplacement;
+    using checks = vi.spyOn(catalog, "lockAndFindEditionReplacement");
+    checks.mockImplementationOnce(async (...args) => {
+      const published = await getDb().transaction(async (tx) => {
+        await tx.execute("set local lock_timeout = '5s'");
+        return publishCourseEdition(successor.draftId, teamActorId, tx, {
+          onEditionSuperseded: async (event, publicationTx) => {
+            await memory.markCourseEditionSuperseded(event, publicationTx);
+          },
+        });
+      });
+      expect(published).toMatchObject({
+        changed: true,
+        edition: {
+          id: successor.draftId,
+          supersedesEditionId: destination.editionId,
         },
       });
+      return check(...args);
     });
-    expect(published).toMatchObject({
-      changed: true,
-      edition: {
-        id: successor.draftId,
-        supersedesEditionId: destination.editionId,
-      },
+    const peerRequest = await requestDestinationAnalysis(peer, input, {
+      aiPort,
+      now,
+      enqueueJob: false,
+      promptVersion: controlPrompt,
+    });
+    expect(checks).toHaveBeenCalledOnce();
+    expect(peerRequest).toMatchObject({
+      ok: true,
+      reused: false,
+      analysis: { status: "queued", blocks: [], userId: peer.userId },
     });
     const control = await getDestinationAnalysis(student, controlId, now);
     expect(control).toMatchObject({
@@ -1684,4 +1706,82 @@ it("keeps an in-flight analysis for review when its edition is superseded", asyn
   });
   expect.soft(result.analysis.status).toBe("needs_review");
   expect.soft(result.analysis.changes).toMatchObject([change]);
+  expect((await running).analysis.status).toBe("needs_review");
+  expect(await runDestinationAnalysis(overlapId, workerOptions)).toMatchObject({
+    alreadyCompleted: true,
+    analysis: { status: "needs_review" },
+  });
+  expect(await memory.listInvalidationEvents(overlapId)).toHaveLength(1);
+});
+
+it("fences the last dependency write and rolls back an unregistered result", async () => {
+  const { suffix, destination, input, profile, destinationFields } =
+    await seedSingleAnalysisPair();
+  const now = new Date(`${input.asOf}T12:00:00Z`);
+  const student = makeActor(`synthetic-commit-${suffix}`, [
+    makeMembership("student"),
+  ]);
+  expect((await saveStudentContext(student, profile, {}, now)).ok).toBe(true);
+  const aiPort = createAiPort({
+    adapter: new FakeAiAdapter(),
+    config: {
+      aiEnabled: false,
+      monthlyBudgetMicroEur: 0,
+      budgetWarningRatio: 0.8,
+    },
+  });
+  const request = await requestDestinationAnalysis(student, input, {
+    aiPort,
+    now,
+    enqueueJob: false,
+  });
+  if (!request.ok) throw new Error("Missing synthetic analysis");
+  const id = request.analysis.id;
+  const run = () =>
+    runDestinationAnalysis(id, { aiPort, now, asOf: input.asOf });
+  const register = memory.registerAnalysisMemory;
+  using registrations = vi.spyOn(memory, "registerAnalysisMemory");
+  registrations.mockResolvedValueOnce({ ok: false, error: "invalid" });
+  await expect(run()).rejects.toThrow("Cannot register analysis memory");
+  expect(await getDestinationAnalysis(student, id, now)).toMatchObject({
+    ok: true,
+    analysis: { status: "running", blocks: [] },
+  });
+  expect(await memory.getAnalysisMemory(id)).toBeNull();
+
+  const draft = await seedCourseDraft({
+    ...destinationFields,
+    credits: "7 ECTS",
+  });
+  const publish = () =>
+    getDb().transaction(async (tx) => {
+      await tx.execute("set local lock_timeout = '250ms'");
+      return publishCourseEdition(draft.draftId, teamActorId, tx, {
+        onEditionSuperseded: async (event, publicationTx) => {
+          await memory.markCourseEditionSuperseded(event, publicationTx);
+        },
+      });
+    });
+  registrations.mockImplementationOnce(async (...args) => {
+    // Publication cannot slip between a successful check and registration.
+    await expect(publish()).rejects.toMatchObject({ cause: { code: "55P03" } });
+    return register(...args);
+  });
+  expect((await run()).analysis.status).toBe("completed");
+  expect(registrations).toHaveBeenCalledTimes(2);
+  expect((await memory.getAnalysisMemory(id))?.reviewStatus).toBe("current");
+  expect((await publish()).changed).toBe(true);
+  expect(await getDestinationAnalysis(student, id, now)).toMatchObject({
+    ok: true,
+    analysis: {
+      status: "needs_review",
+      isPartial: true,
+      changes: [
+        {
+          previousVersionId: destination.editionId,
+          newVersionId: draft.draftId,
+        },
+      ],
+    },
+  });
 });
