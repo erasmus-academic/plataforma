@@ -39,6 +39,7 @@ const SYSTEM_INSTRUCTION = [
   "4. Si no existe evidencia suficiente en los fragmentos, propón status 'sin_evaluar' (abstención).",
   "5. Fundamenta la correspondencia temática con una cita del temario (contents) o de los resultados de aprendizaje (learningOutcomes) del bloque. Tanto la cita como la justificación deben contener palabras.",
   "6. En las dudas de un bloque cita solo sus propias guías o las normas aplicables de periodo, idioma y créditos del bloque. La carga mínima corresponde al conjunto de la propuesta.",
+  "7. Limita las justificaciones y dudas a la comparación temática. Deja las afirmaciones sobre calendario, idioma de docencia, créditos y carga al evaluador de normas. Usa identificadores ASCII sin espacios para los códigos de duda.",
 ].join("\n");
 
 const TASK_INSTRUCTION =
