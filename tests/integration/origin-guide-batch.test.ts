@@ -30,6 +30,7 @@ import {
   UAM_NORMALIZER_VERSION,
   URJC_CONNECTOR_ID,
   URJC_NORMALIZER_VERSION,
+  updateSourceStatus,
 } from "@ea/sources";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createHandlers } from "../../apps/worker/src/handlers.ts";
@@ -478,6 +479,8 @@ it.each([
   { code: "909008", change: "none" },
   { code: "909018", change: "review" },
   { code: "909028", change: "newer capture" },
+  { code: "909038", change: "policy after dispatch" },
+  { code: "909048", change: "rejection after dispatch" },
 ])(
   "resumes a committed directed capture only while pending after enqueue fails ($change)",
   async ({ code, change }) => {
@@ -564,7 +567,11 @@ it.each([
       expect(send).toHaveBeenCalledTimes(1);
       expect(send).toHaveBeenCalledWith(
         sourceExtractJob.name,
-        { captureId: attemptsAtEnqueue[0]?.captureId },
+        {
+          captureId: attemptsAtEnqueue[0]?.captureId,
+          recoverySourceId: src.id,
+          recoveryAttemptId: job.id,
+        },
         expect.objectContaining({ priority: job.priority }),
       );
     }
@@ -619,20 +626,67 @@ it.each([
     );
     // Drain the queued retry before the ordinary batch can reconcile the guide.
     expect(
-      (await drain(handlers, { maxJobs: 2, priority: job.priority })).failed,
-    ).toBe(0);
+      await drain(handlers, { maxJobs: 1, priority: job.priority }),
+    ).toEqual({ completed: 1, failed: 0 });
     expect(await getJobInfo(sourceFetchJob, job.id)).toMatchObject({
       status: "done",
       retryCount: 1,
     });
-    const extractionsAfterRetry = await listExtractionsForCapture(recoveredId);
 
     expect(await listFetchAttemptsForSource(src.id)).toEqual(beforeRetry);
     expect(requests).toHaveLength(requestCount);
-    if (change !== "none") {
-      expect(extractionsAfterRetry).toEqual([]);
+    expect(await listExtractionsForCapture(recoveredId)).toEqual([]);
+    const queued = await sql().query<{ id: string; data: unknown }>(
+      "SELECT id, data FROM jobs.job WHERE name = $1 AND data->>'captureId' = $2",
+      [sourceExtractJob.name, recoveredId],
+    );
+    if (change === "review" || change === "newer capture") {
+      expect(queued.rows).toEqual([]);
       if (replacementId)
         expect(await listExtractionsForCapture(replacementId)).toEqual([]);
+      return;
+    }
+    expect(queued.rows).toEqual([
+      {
+        id: expect.any(String),
+        data: {
+          captureId: recoveredId,
+          recoverySourceId: src.id,
+          recoveryAttemptId: job.id,
+        },
+      },
+    ]);
+    const [extractionJob] = queued.rows;
+    if (!extractionJob) throw new Error("Missing directed extraction job");
+    expect(await enqueue(sourceExtractJob, { captureId: recoveredId })).toEqual(
+      { enqueued: false, reason: "duplicate" },
+    );
+
+    if (change === "policy after dispatch") {
+      await updateSourceStatus(src.id, "paused");
+    } else if (change === "rejection after dispatch") {
+      await recordCaptureReview({
+        captureId: recoveredId,
+        decision: "rejected",
+        expectedExtractionId: null,
+      });
+    }
+
+    using readOriginal = vi.spyOn(files, "get");
+    expect(
+      await drain(handlers, { maxJobs: 1, priority: job.priority }),
+    ).toEqual({ completed: 1, failed: 0 });
+    expect(await getJobInfo(sourceExtractJob, extractionJob.id)).toMatchObject({
+      status: "done",
+      retryCount: 0,
+    });
+    expect(await listFetchAttemptsForSource(src.id)).toEqual(beforeRetry);
+    expect(requests).toHaveLength(requestCount);
+    const extractionsAfterRetry = await listExtractionsForCapture(recoveredId);
+    if (change !== "none") {
+      expect(readOriginal).not.toHaveBeenCalled();
+      expect(extractionsAfterRetry).toEqual([]);
+      expect(await listExtractionsForCapture(legacy.captureId)).toEqual([]);
       return;
     }
 

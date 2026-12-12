@@ -142,6 +142,11 @@ export async function fetchRegisteredSourceWithConnector(
   return connector.fetch(src, { ...options, db });
 }
 
+type OriginGuideRecoveryOptions = ConnectorFetchOptions & {
+  /** Revalidate and extract this capture under the recovery locks. */
+  extractPendingCaptureId?: string;
+};
+
 /**
  * For an operator-selected recovery only. Serialize with source changes and
  * the original's review, purge and extraction. A stale queued job is a no-op.
@@ -153,13 +158,20 @@ export async function fetchOriginGuideIfPending(
     src: SourceRecord,
     tx: DbTransaction,
   ) => Promise<"fetch" | { resumeCaptureId: string } | false>,
-  options: ConnectorFetchOptions = {},
+  options: OriginGuideRecoveryOptions = {},
 ): Promise<
   | FetchSourceResult
   | { outcome: "resume_extraction"; captureId: string; storedNewCapture: false }
+  | {
+      outcome: "extracted";
+      captureId: string;
+      storedNewCapture: false;
+      result: ExtractCaptureWithConnectorResult;
+    }
   | null
 > {
-  const db = options.db ?? getDb();
+  const { extractPendingCaptureId, ...fetchOptions } = options;
+  const db = fetchOptions.db ?? getDb();
   return db.transaction(async (tx) => {
     const [src] = await tx
       .select()
@@ -179,14 +191,30 @@ export async function fetchOriginGuideIfPending(
     if (action !== "fetch") {
       if (!previous?.fileKey || previous.id !== action.resumeCaptureId)
         return null;
+      if (extractPendingCaptureId !== undefined) {
+        if (previous.id !== extractPendingCaptureId) return null;
+        // The extraction service's inner transaction is a savepoint on tx.
+        // Both outer locks cover the original read and the persisted result.
+        const result = await extractCaptureWithConnector(previous.id, {
+          db: tx,
+          files: fetchOptions.files,
+        });
+        return {
+          outcome: "extracted",
+          captureId: previous.id,
+          storedNewCapture: false,
+          result,
+        };
+      }
       return {
         outcome: "resume_extraction",
         captureId: previous.id,
         storedNewCapture: false,
       };
     }
+    if (extractPendingCaptureId !== undefined) return null;
     return requireSourceConnector(src.connector).fetch(src, {
-      ...options,
+      ...fetchOptions,
       [recoveryJobId]: jobId,
       db: tx,
       maxAttempts: 1,

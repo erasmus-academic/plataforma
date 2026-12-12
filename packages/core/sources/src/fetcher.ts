@@ -1090,6 +1090,12 @@ async function fetchRegisteredSource(
     const lastModified = response.headers.get("last-modified");
 
     const created = await db.transaction(async (tx) => {
+      // Take the source FK lock before the original, in recovery lock order.
+      await tx
+        .select({ id: source.id })
+        .from(source)
+        .where(eq(source.id, src.id))
+        .for("key share");
       await lockCaptureOriginal(tx, fileKey);
       const storedKey = await files.put(bytes, { space: "captures" });
       if (storedKey !== fileKey)

@@ -5,6 +5,7 @@ import {
   buildUamGuideUrl,
   buildUrjcGuideUrl,
   type ConnectorFetchOptions,
+  type ExtractCaptureWithConnectorOptions,
   fetchOriginGuideIfPending,
   listSourceSummaries,
   parseUamGuideUrl,
@@ -39,13 +40,23 @@ export class OriginGuideBatchBusyError extends Error {
   override name = "OriginGuideBatchBusyError";
 }
 
-/** Recheck the attempt and policy under the same locks as the actual fetch. */
-export function recoverOriginGuide(
-  sourceId: string,
-  attemptId: string,
-  jobId: string,
-  options?: ConnectorFetchOptions,
-) {
+type RecoveryStage =
+  | {
+      kind: "fetch";
+      attemptId: string;
+      jobId: string;
+      options?: ConnectorFetchOptions;
+    }
+  | {
+      kind: "extract";
+      attemptId: string;
+      captureId: string;
+      options?: ExtractCaptureWithConnectorOptions;
+    };
+
+/** Recheck the attempt and policy under the locks held through this stage. */
+export function recoverOriginGuide(sourceId: string, stage: RecoveryStage) {
+  const jobId = stage.kind === "fetch" ? stage.jobId : stage.attemptId;
   return fetchOriginGuideIfPending(
     sourceId,
     jobId,
@@ -85,7 +96,10 @@ export function recoverOriginGuide(
         true,
         tx,
       );
-      if (canRecoverGuideAttempt(state, spec.connectorId, attemptId))
+      if (
+        stage.kind === "fetch" &&
+        canRecoverGuideAttempt(state, spec.connectorId, stage.attemptId)
+      )
         return "fetch";
       // Only resume the download committed by this job. A later source
       // attempt, extraction, purge or review must not be overridden.
@@ -105,7 +119,12 @@ export function recoverOriginGuide(
         return { resumeCaptureId: capture.captureId };
       return false;
     },
-    options,
+    stage.kind === "fetch"
+      ? stage.options
+      : {
+          ...stage.options,
+          extractPendingCaptureId: stage.captureId,
+        },
   );
 }
 
