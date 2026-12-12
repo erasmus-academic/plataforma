@@ -129,6 +129,11 @@ const UAM_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
   ...COMMON_PII_LEAK_CHECKS,
   { name: "uam_paginas_blancas", pattern: /paginas-blancas/i },
   {
+    name: "uam_labeled_name",
+    pattern:
+      /(?:^|\n)\s*(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname|docente\s*\/\s*lecturer)\s*(?:[:：]|$|\n)/i,
+  },
+  {
     name: "uam_section_1_11",
     pattern: hasCoordinatorLabel,
   },
@@ -144,6 +149,7 @@ export const UAM_BATCH_SPEC: PilotBatchConnectorSpec = {
   sourceKind: "html",
   extractorVersion: EXPECTED_UAM_EXTRACTOR_VERSION,
   normalizerVersion: UAM_NORMALIZER_VERSION,
+  retainedCaptureNormalizerVersions: ["uam-sigma-html-norm@1.3.0"],
   minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS,
   legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
   criticalFields: uamExtractionProfile.criticalFields ?? [

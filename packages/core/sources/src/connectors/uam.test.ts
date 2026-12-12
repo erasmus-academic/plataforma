@@ -90,6 +90,75 @@ function buildFictitiousUamGuideHtml(
 }
 
 describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I1-09, FU-02)", () => {
+  it("extracts a large bilingual guide without decoding inline images or changing its text fingerprint", async () => {
+    const body = "A".repeat(3 * 1024 * 1024);
+    const image = (data: string) =>
+      `<img src="data:image/jpeg;base64,${data}" alt=""/>`;
+    const guide = (data: string) =>
+      buildFictitiousUamGuideHtml({
+        privateContent: image(data),
+        englishTabNoise: image(data),
+      });
+    const bytes = guide(body);
+    const input = {
+      bytes,
+      contentType: "text/html; charset=ISO-8859-1",
+      url: "https://example.test/guide",
+    };
+    const before = Buffer.from(bytes);
+    const output = await extractDocument(input, uamExtractionProfile);
+    expect(output.fields.contents).toContain("Regresión, clasificación");
+    expect(output.fields.contents).toContain("Árboles de decisión");
+    expect(JSON.stringify(output)).not.toMatch(
+      /AAAAA|@uam\.test|99999|Coordinadora Ficticia/,
+    );
+    const large = await computeFingerprints(input, uamHtmlNormalizer);
+    const small = await computeFingerprints(
+      { ...input, bytes: guide("AAAA") },
+      uamHtmlNormalizer,
+    );
+    expect(large.normalizerVersion).toBe(UAM_NORMALIZER_VERSION);
+    expect(large.fileSha256).not.toBe(small.fileSha256);
+    expect(large.normalizedTextSha256).toBe(small.normalizedTextSha256);
+    expect(Buffer.compare(before, bytes)).toBe(0);
+  });
+
+  it("compacts quoted image sources after other attributes only in the opted-in profile", async () => {
+    const bytes = buildFictitiousUamGuideHtml({
+      privateContent:
+        '<img alt="" src=\'data:image/png;base64,' +
+        "A".repeat(5 * 1024 * 1024) +
+        "'/>",
+    });
+    const output = await extractDocument({ bytes }, uamExtractionProfile);
+    expect(output.fields.contents).toContain("Regresión, clasificación");
+    await expect(
+      extractDocument(
+        { bytes },
+        { ...uamExtractionProfile, compactInlineImages: false },
+      ),
+    ).rejects.toThrow(/byte limit/);
+  });
+
+  it("retains the HTML parser limits for large text, malformed images and oversized envelopes", async () => {
+    for (const privateContent of [
+      "x".repeat(5 * 1024 * 1024),
+      '<img src="data:image/jpeg;base64,' +
+        "A".repeat(5 * 1024 * 1024) +
+        '!" />',
+      '<img src="data:image/jpeg;base64,' +
+        "A".repeat(8 * 1024 * 1024) +
+        '" />',
+    ]) {
+      await expect(
+        extractDocument(
+          { bytes: buildFictitiousUamGuideHtml({ privateContent }) },
+          uamExtractionProfile,
+        ),
+      ).rejects.toThrow(/byte limit/);
+    }
+  });
+
   it("removes staff names in placement and final-project labels inside academic content", async () => {
     const makeGuide = (name: string) => ({
       bytes: buildFictitiousUamGuideHtml({
@@ -457,6 +526,135 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
     expect(JSON.stringify(output)).not.toContain(
       "Coordinador En Tabla Ficticio",
     );
+  });
+
+  it.each([
+    "<p>Docente / Lecturer: Marcador Privado Ficticio</p>",
+    "<p>Docente/Lecturer:</p><p>Marcador Privado</p>",
+    "<p>Docente / Lecturer:<br>Marcador Privado Ficticio</p>",
+    "<p>Nombre y apellidos: Primer Nombre</p><p>Marcador Privado Ficticio</p>",
+    "<p>Nombre y apellidos: Primer Nombre</p><div>marcador privado ficticio</div>",
+    "<p>Nombre y apellidos: Marcador Privado Ficticio</p>",
+    "<p>Nombre y apellidos:</p><p>Marcador Privado Ficticio</p>",
+    "<p>Nombre y apellidos:</p><p>Marcador Privado</p><p>Segundo Marcador Privado</p>",
+    "<p>Nombre y apellidos:</p><p>Marcador Privado</p><p>segundo marcador privado</p>",
+    "<h4>Name and surname</h4><div>Marcador Privado</div><div>Segundo Marcador Privado</div>",
+    "<p>Nombre y apellidos:<br>Marcador Privado<br>Segundo Marcador Privado</p>",
+    "<p>First name and surname: Marcador Privado Ficticio</p>",
+    "<p>Name and surname: Marcador Privado Ficticio</p>",
+    "<h4>Nombre y apellidos: Marcador Privado Ficticio</h4>",
+    "<h3>Nombre y apellidos</h3><p>Marcador Privado Ficticio</p>",
+  ])(
+    "redacts labeled names inside outcomes before extracting or fingerprinting (%#)",
+    async (label) => {
+      const bytes = Buffer.from(
+        '<html><body><div id="pilles"><h2>12345 - Materia ficticia</h2>' +
+          "<h3>1.12. Competencias y resultados de aprendizaje</h3>" +
+          "<p>Calcular la complejidad.</p>" +
+          label +
+          "<h3>1.13. Contenidos</h3><p>Grafos.</p></div></body></html>",
+        "latin1",
+      );
+      const output = await extractDocument({ bytes }, uamExtractionProfile);
+      const normalized = await uamHtmlNormalizer.normalize({
+        bytes,
+        url: "https://example.test/guide",
+        contentType: "text/html",
+      });
+      expect(output.fields.learningOutcomes).toBe("Calcular la complejidad.");
+      expect(output.fields.contents).toBe("Grafos.");
+      expect(normalized).toContain("Calcular la complejidad.");
+      expect(JSON.stringify([output, normalized])).not.toMatch(
+        /Marcador Privado|Nombre y apellidos/i,
+      );
+    },
+  );
+
+  it.each([
+    "<h4>Nombre y apellidos</h4><p>Marcador Privado</p>",
+    "<table><tr><td>Grupo</td><td>A</td><td>Nombre y apellidos</td><td>Marcador Privado</td></tr><tr><td>Tema</td><td>Grafos</td><td>Subtema</td><td>Arboles</td></tr></table>",
+    "<table><tr><td>Tipo</td><td>Nombre y apellidos</td></tr><tr><td>Grupo</td><td>Marcador Privado</td></tr></table>",
+    "<table><tr><td>Nombre y apellidos</td><td>Tipo</td></tr><tr><td>Marcador Privado</td><td>Grupo</td></tr></table>",
+    '<table><tr><td colspan="3">Datos</td></tr><tr><td>Tipo</td><td>Nombre y apellidos</td><td>Grupo</td></tr><tr><td>Materia</td><td>Marcador Privado</td><td>A</td></tr></table>',
+  ])("retains academic text adjacent to personal labels (%#)", async (body) => {
+    const bytes = Buffer.from(
+      '<html><body><div id="pilles"><h2>12345 - Materia ficticia</h2>' +
+        "<h3>1.12. Competencias y resultados de aprendizaje</h3><p>Calcular.</p>" +
+        body +
+        "<p>Clasificar grafos.</p><h3>1.13. Contenidos</h3><p>Grafos.</p></div></body></html>",
+      "latin1",
+    );
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    const normalized = await uamHtmlNormalizer.normalize({
+      bytes,
+      url: "https://example.test/guide",
+      contentType: "text/html",
+    });
+    expect(result.fields.learningOutcomes).toContain("Clasificar grafos.");
+    expect(normalized).toContain("Clasificar grafos.");
+    expect(JSON.stringify([result, normalized])).not.toMatch(
+      /Marcador Privado|Nombre y apellidos/i,
+    );
+  });
+
+  it.each([
+    "<h4>Nombre y apellidos: Marcador Privado</h4><p>Grafos Dirigidos</p>",
+    "<table><tr><td>Nombre y apellidos</td><td>Marcador Privado</td></tr><tr><td>Tema</td><td>Grafos Dirigidos</td></tr></table>",
+  ])("retains a title after a completed personal field (%#)", async (body) => {
+    const bytes = buildFictitiousUamGuideHtml({ privateContent: body });
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    const normalized = await uamHtmlNormalizer.normalize({
+      bytes,
+      url: "https://example.test/guide",
+      contentType: "text/html",
+    });
+    expect(result.fields.contents).toContain("Grafos Dirigidos");
+    expect(normalized).toContain("Grafos Dirigidos");
+    expect(JSON.stringify([result, normalized])).not.toContain(
+      "Marcador Privado",
+    );
+  });
+
+  it("flags a possible name continuation without disclosing the uncertain text", async () => {
+    const bytes = buildFictitiousUamGuideHtml({
+      privateContent:
+        "<p>Nombre y apellidos:</p><p>Persona Ficticia</p><p>Tramo Ambiguo</p><p>Clasificar grafos.</p>",
+    });
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+    expect(result.qualityReport.needsReview).toBe(true);
+    expect(result.fields.contents).toContain("Clasificar grafos.");
+    expect(JSON.stringify(result)).not.toMatch(
+      /Persona Ficticia|Tramo Ambiguo/,
+    );
+  });
+
+  it("preserves the academic key of the row after a private key-value pair", async () => {
+    const bytes = Buffer.from(
+      '<html><body><div id="pilles"><h2>89999 - Grafos</h2><table><tr><td>Nombre y apellidos</td><td>Marcador Privado</td></tr><tr><td>Créditos</td><td>6</td></tr></table></div></body></html>',
+      "latin1",
+    );
+    const result = await extractDocument({ bytes }, uamExtractionProfile);
+    expect(result.fields.credits?.value).toBe("6");
+    expect(JSON.stringify(result)).not.toContain("Marcador Privado");
+  });
+
+  it("prefers the original coded course heading to a nested topic and preserves its pre-redaction selector", async () => {
+    const html =
+      '<html><body><div id="pilles"><div class="coordinador">Hidden</div><div><h2>89999 - Grafos</h2><h3>1.13. Contenidos</h3><h1>Tema concreto</h1></div></div></body></html>';
+    const result = await extractDocument(
+      { bytes: Buffer.from(html) },
+      uamExtractionProfile,
+    );
+    expect(result.fields.title).toBe("Grafos");
+    for (const f of result.fragments.filter((f) =>
+      ["code", "title"].includes(f.field),
+    )) {
+      const { selector, startOffset, endOffset } = f.locator;
+      const nodes = parse(html).querySelectorAll(selector ?? "missing");
+      expect(nodes).toHaveLength(1);
+      expect(nodes[0]?.text.slice(startOffset, endOffset)).toBe(f.text);
+    }
   });
 
   it("normalizes only the Spanish PII-free text so English-tab or coordinator noise does not alter normalizedTextSha256 (AR-13)", async () => {

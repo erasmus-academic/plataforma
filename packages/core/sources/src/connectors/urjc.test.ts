@@ -23,6 +23,573 @@ import {
   urjcPdfNormalizer,
 } from "./urjc.ts";
 
+describe("English teaching guides (I1-17)", () => {
+  it.each([
+    [["First name and surname:", "Synthetic Given", "Private Marker"]],
+    [
+      ["Nombre y apellidos:", "Synthetic Given"],
+      ["Private Marker", "Further academic text."],
+    ],
+    [["IX.-Teaching staff", "I.-Campus details", "Private Marker"]],
+    [["IX.-Tutores académicos", "Private Marker", "Other: Private Marker"]],
+    [["Nombre y apellidos Private Marker", "Academic prose."]],
+    [["Name and surname Private Marker"]],
+    [
+      [
+        "Profesores: Synthetic Given (coordinación).",
+        "Synthetic Given; Private Marker",
+        "•",
+        "Next topic.",
+      ],
+    ],
+    [["Lecturers: Synthetic Given", "Private Marker"]],
+    [
+      ["First name and surname: Synthetic Given"],
+      ["Private Marker", "Further academic text."],
+    ],
+    [
+      ["Nombre y apellidos: Synthetic Given"],
+      ["Private Marker", "Further academic text."],
+    ],
+  ])(
+    "excludes name continuations and directory subheadings (%#)",
+    async (...pages) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          ["IV.-Contents", "Academic text.", ...(pages[0] ?? [])],
+          ...pages.slice(1),
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      const normalized = await urjcPdfNormalizer.normalize({
+        bytes,
+        url: "https://example.test/guide",
+        contentType: "application/pdf",
+      });
+      expect(result.fields.contents).toContain("Academic text.");
+      expect(JSON.stringify([result, normalized])).not.toMatch(
+        /Synthetic Given|Private Marker/,
+      );
+      if (pages.length === 2)
+        expect(result.fields.contents).toContain("Further academic text.");
+    },
+  );
+
+  it.each(["docentes", "profesores"])(
+    "flags a bare %s that may be part of a wrapped academic phrase",
+    async (label) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "IV.-Contenidos",
+            "Trabajo sobre los objetivos",
+            label,
+            "Marcador Ficticio.",
+            "Tema 2. Actividades.",
+            "V.-Dedicación",
+          ],
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      expect(result.fields.contents).toContain("Tema 2. Actividades.");
+      expect(JSON.stringify(result)).not.toContain("Marcador Ficticio");
+      expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+      expect(result.qualityReport.needsReview).toBe(true);
+    },
+  );
+
+  it("flags a possible continuation without copying an uncertain name", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        ["IV.-Contents", "First name and surname: Synthetic Given"],
+        ["Private Marker", "Further academic text."],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+    expect(result.fields.contents).toContain("Further academic text.");
+    expect(JSON.stringify(result)).not.toMatch(
+      /Synthetic Given|Private Marker/,
+    );
+  });
+
+  it("distinguishes credits in prose from teaching-guide declarations", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "I.-Identificación de la asignatura",
+          "Nº de créditos 6",
+          "II.-Presentación",
+          "Créditos ECTS por la participación en actividades.",
+          "V.-Volumen de trabajo",
+          "Créditos de la asignatura 6,0",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.credits?.value).toBe("6");
+    expect(
+      result.fragments.filter((f) => f.field === "credits").map((f) => f.text),
+    ).toEqual(["6", "6,0"]);
+  });
+
+  it.each(["9", "4 - 9", "6 plus 4"])(
+    "quotes conflicting credit declarations and abstains (%s)",
+    async (other) => {
+      const bytes = buildSyntheticPdf({
+        pages: [["Nº of credits: 6", `Nº de créditos ${other}`]],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      expect(result.fields.credits).toBeNull();
+      expect(result.qualityReport.needsReview).toBe(true);
+      expect(
+        result.fragments
+          .filter((f) => f.field === "credits")
+          .map((f) => f.text),
+      ).toEqual(["6", other]);
+    },
+  );
+
+  it.each([
+    ["Nºde créditos: 4,35", "4.35"],
+    ["Credits: 4.35", "4.35"],
+    ["Créditos: 6 ECTS (150 horas)", "6"],
+    ["Créditos: 6 ECTS.", "6"],
+    ["Nº de créditos 6", "6"],
+  ])("preserves exact declarations (%s)", async (line, value) => {
+    const bytes = buildSyntheticPdf({ pages: [[line]] });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.credits?.value).toBe(value);
+  });
+
+  it("keeps an academic topic about identification and a wrapped mention of teaching staff", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "I.- Identification of variables",
+          "First topic.",
+          "II.- Staff Scheduling",
+          "profesorado",
+          "Private Marker",
+          "Second topic.",
+          "V.-Student workload",
+          "Hours.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toContain("First topic.");
+    expect(result.fields.contents).toContain("II.- Staff Scheduling");
+    expect(result.fields.contents).toContain("Second topic.");
+    expect(JSON.stringify(result)).not.toContain("Marker");
+    expect(result.fields.contents).not.toContain("Hours.");
+  });
+
+  it("anchors repeated credit values to their respective lines", async () => {
+    const lines = ["Nº of credits: 6", "Nº de créditos: 6"];
+    const bytes = buildSyntheticPdf({ pages: [lines] });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    const text = lines.join("\n");
+    expect(
+      result.fragments
+        .filter((f) => f.field === "credits")
+        .map((f) => f.locator.startOffset),
+    ).toEqual([text.indexOf("6"), text.lastIndexOf("6")]);
+  });
+
+  it.each([
+    "VII.-Profesorado",
+    "VIII.-Teaching staff",
+    "Faculty members",
+    "Faculty directory",
+    "Profesorado",
+    "Equipo docente",
+    "IX. Teaching staff",
+    "IX. Profesorado",
+    "IX – Faculty",
+    "IX Faculty",
+    "Teaching staff",
+    "Professors",
+  ])(
+    "removes the directory headed %s including its continuation but keeps academic prose",
+    async (label) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "IV.-Contents",
+            "Teachers use reference materials.",
+            "Lecturers review the assignment.",
+            "First name and surname: Synthetic Name Marker",
+            label,
+            "Directory Marker",
+          ],
+          ["Continued Marker"],
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      const normalized = await urjcPdfNormalizer.normalize({
+        bytes,
+        url: "https://example.test/guide",
+        contentType: "application/pdf",
+      });
+      expect(result.fields.contents).toBe(
+        "Teachers use reference materials.\nLecturers review the assignment.",
+      );
+      expect(normalized).toContain("Lecturers review the assignment.");
+      expect(JSON.stringify([result, normalized])).not.toContain("Marker");
+    },
+  );
+
+  it.each([
+    "Nº of credits 4-6",
+    "Nº of credits 4 - 6 ECTS",
+    "Nº of credits: 4 to 6",
+    "Nº de créditos 4 a 6",
+  ])(
+    "never publishes the endpoint of %s as the exact credits",
+    async (line) => {
+      const bytes = buildSyntheticPdf({
+        pages: [["I.-Subject Identification", line]],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      expect(result.fields.credits).toBeNull();
+      expect(result.qualityReport.reasons).toContain(
+        "doubtful:credits:credit_range",
+      );
+    },
+  );
+
+  it.each([
+    "Nº of credits -6",
+    "Nº of credits 6 plus 4",
+    "Nº of credits: about 4",
+    "Nº of credits 6/9",
+    "Nº of credits 4.5 hr",
+  ])("does not infer an exact credit value from %s", async (line) => {
+    const bytes = buildSyntheticPdf({
+      pages: [["I.-Subject Identification", line]],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.credits).toBeNull();
+    expect(result.qualityReport.needsReview).toBe(true);
+  });
+
+  it("keeps Spanish numbered topics and a line ending in a staff reference before V", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contenidos",
+          "I.-Tema inicial",
+          "II.-Otro tema",
+          "III.-Tema final",
+          "Material facilitado por el",
+          "profesorado.",
+          "Trabajo individual.",
+          "V.-Dedicación",
+          "Horas.",
+          "VII.-Profesorado",
+          "Private Marker",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toContain("I.-Tema inicial");
+    expect(result.fields.contents).toContain("III.-Tema final");
+    expect(result.fields.contents).toContain("profesorado.");
+    expect(result.fields.contents).toContain("Trabajo individual.");
+    expect(result.fields.contents).not.toContain("Horas.");
+    expect(JSON.stringify(result)).not.toContain("Marker");
+  });
+
+  it.each(["Profesorado.", "Profesorado", "Equipo docente."])(
+    "keeps the directory %s private even before V",
+    async (label) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "IV.-Contenidos",
+            "Primer tema.",
+            label,
+            "D. Marcador Ficticio. Área de ejemplo.",
+            "Dra. Persona Ficticia. Profesora asociada.",
+            "V.-Dedicación",
+            "Horas.",
+          ],
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      const normalized = await urjcPdfNormalizer.normalize({
+        bytes,
+        url: "https://example.test/guide",
+        contentType: "application/pdf",
+      });
+      expect(result.fields.contents).toBe("Primer tema.");
+      expect(JSON.stringify([result, normalized])).not.toMatch(/Fictici[oa]/);
+      expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+    },
+  );
+
+  it.each([
+    "II.- Faculty members",
+    "II.- Faculty directory",
+    "II.- Faculty contacts",
+    "II.- Faculty information",
+    "II.- Faculty members and roles",
+    "II.- Faculty governance: teaching staff",
+  ])("does not treat %s as an academic topic", async (label) => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "First topic.",
+          label,
+          "Private Marker",
+          "V.-Student workload",
+          "Hours.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    const normalized = await urjcPdfNormalizer.normalize({
+      bytes,
+      url: "https://example.test/guide",
+      contentType: "application/pdf",
+    });
+    expect(result.fields.contents).toBe("First topic.");
+    expect(JSON.stringify([result, normalized])).not.toContain("Marker");
+    expect(result.qualityReport.reasons).toContain("ambiguous_name_boundary");
+  });
+
+  it("keeps a numbered academic topic about faculty governance", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "First topic.",
+          "II.- Faculty governance",
+          "Theory of organizations.",
+          "V.-Student workload",
+          "Hours.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toBe(
+      "First topic.\nII.- Faculty governance\nTheory of organizations.",
+    );
+    expect(
+      result.fragments.some((f) => f.text.includes("Theory of organizations.")),
+    ).toBe(true);
+  });
+
+  it("strips a signature without an issuer number before forming a fragment", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "Syllabus.",
+          "UNIVERSIDAD REY JUAN CARLOS Fecha firma: 12/12/2026 10:34 | Hash: aabbccdd.",
+          "More text.",
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toBe("Syllabus.\nMore text.");
+    expect(JSON.stringify(result)).not.toContain("aabbccdd");
+  });
+
+  it("keeps numbered topics inside IV and their page anchors until the next section", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          "Syllabus",
+          "I.- Introducción",
+          "Conjuntos.",
+          "II.- Juegos y contenidos",
+          "Particiones.",
+        ],
+        ["Operaciones.", "V.-Student workload", "Hours."],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(result.fields.contents).toContain("Conjuntos.");
+    expect(result.fields.contents).toContain("Particiones.");
+    expect(result.fields.contents).not.toContain("Hours.");
+    expect(
+      result.fragments
+        .filter((f) => f.field === "contents")
+        .map((f) => f.locator.page),
+    ).toEqual([1, 2]);
+  });
+
+  it.each([
+    ["Castellano", "español", ["Castellano"]],
+    ["Castellano", "Spanish.", ["Castellano"]],
+    ["English and French", "French / English", ["English", "French"]],
+  ] as const)(
+    "keeps the first literal list for matching declarations %s and %s",
+    async (first, second, expected) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "I.-Subject Identification",
+            `Idioma: ${first}`,
+            `Language in which the subject is taught: ${second}`,
+          ],
+        ],
+      });
+      const result = await extractDocument({ bytes }, urjcExtractionProfile);
+      expect(result.fields.languages).toEqual(expected);
+      expect(
+        result.fragments
+          .filter((f) => f.field === "languages")
+          .map((f) => f.text),
+      ).toEqual([first, second]);
+    },
+  );
+
+  it.each([
+    "Language in which the subject is taught: Spanish.",
+    "Idioma en el que se imparte Castellano",
+    "Idioma: Castellano",
+  ])(
+    "quotes both conflicting declarations and requires review for %s",
+    async (second) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "I.-Subject Identification",
+            "Language in wich the subject is taught English",
+          ],
+          ["II.-Introduction", second],
+        ],
+      });
+      const output = await extractDocument({ bytes }, urjcExtractionProfile);
+      expect(output.fields.languages).toEqual([]);
+      expect(output.qualityReport.reasons).toContain(
+        "doubtful:languages:conflicting_values",
+      );
+      const quotes = output.fragments.filter((f) => f.field === "languages");
+      expect(quotes.map((q) => [q.locator.page, q.text])).toEqual([
+        [1, "English"],
+        [2, second.endsWith("Castellano") ? "Castellano" : "Spanish."],
+      ]);
+    },
+  );
+
+  it("retains a repeated declaration and a single explicit list", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "I.-Subject Identification",
+          "Language in wich the subject is taught English and French",
+        ],
+        [
+          "II.-Introduction",
+          "Language in which the subject is taught: english and french",
+        ],
+      ],
+    });
+    const output = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(output.fields.languages).toEqual(["English", "French"]);
+    expect(
+      output.fragments.filter((f) => f.field === "languages"),
+    ).toHaveLength(2);
+  });
+
+  it.each(["which", "wich"])(
+    "extracts an English cover, exact credits and quoted language (%s) and discards staff pages",
+    async (word) => {
+      const bytes = buildSyntheticPdf({
+        pages: [
+          [
+            "TEACHING GUIDE",
+            "FICTITIOUS SOFTWARE",
+            "QUALITY",
+            "GRADO EN ESTUDIOS FICTICIOS",
+            "ACADEMIC YEAR 2026-27",
+            "I.-Subject Identification",
+            "Teaching period 2 course, 1Q semester",
+            "Nº of credits 4.5",
+            `Language in ${word} the subject is taught English`,
+            "III.-Learning outcomes",
+            "Justify a test design.",
+            "IV.-Contents",
+            "IV.A.-Syllabus",
+            "Reliability metrics.",
+            "IX.-Professors",
+            "Synthetic Staff Marker",
+            "staff@example.test",
+          ],
+          ["Another Staff Marker"],
+        ],
+      });
+      const input = {
+        bytes,
+        sourceUrl: "https://example.test/pdfGuia.jsp?txtAsignatura=999001",
+      };
+      const output = await extractDocument(input, urjcExtractionProfile);
+      expect(output.fields).toMatchObject({
+        code: "999001",
+        title: "FICTITIOUS SOFTWARE QUALITY",
+        credits: { value: "4.5", system: "ECTS" },
+        period: "2 course, 1Q semester",
+        languages: ["English"],
+        learningOutcomes: "Justify a test design.",
+      });
+      expect(output.fields.contents).toContain("Reliability metrics.");
+      for (const field of [
+        "title",
+        "credits",
+        "period",
+        "languages",
+        "contents",
+        "learningOutcomes",
+      ]) {
+        expect(
+          output.fragments.some(
+            (f) => f.field === field && f.locator.page === 1,
+          ),
+        ).toBe(true);
+      }
+      const normalized = await urjcPdfNormalizer.normalize({
+        ...input,
+        url: input.sourceUrl,
+        contentType: "application/pdf",
+      });
+      expect(normalized).toContain("Reliability metrics.");
+      expect(JSON.stringify([output, normalized])).not.toMatch(
+        /Staff Marker|staff@example\.test/i,
+      );
+    },
+  );
+
+  it("does not infer teaching language from the English cover or the degree name", async () => {
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "TEACHING GUIDE",
+          "FICTITIOUS COURSE",
+          "GRADO EN ESTUDIOS (ENGLISH)",
+          "I.-Subject Identification",
+          "Nº of credits 6",
+          "III.-Learning outcomes",
+          "Example.",
+          "IV.-Contents",
+          "Topic.",
+          "IX.-Teaching staff",
+          "Staff Marker",
+        ],
+      ],
+    });
+    const output = await extractDocument({ bytes }, urjcExtractionProfile);
+    expect(output.fields.languages).toEqual([]);
+    expect(JSON.stringify(output)).not.toContain("Staff Marker");
+  });
+});
+
 function buildFictitiousUrjcPdf(signatureTimestamp: string, hash: string) {
   return buildSyntheticPdf({
     author: "Prof. Metadato Ficticio URJC",
@@ -346,6 +913,56 @@ describe("URJC PDF connector parsers, normalizer and extraction profile (I1-09, 
     expect(output.pii.breakdown.sections).toBeGreaterThanOrEqual(1);
     expect(output.pii.breakdown.emails).toBeGreaterThanOrEqual(1);
     expect(output.pii.breakdown.phones).toBeGreaterThanOrEqual(1);
+  });
+
+  it("preserves horizontal text sharing a baseline with a split vertical signature", async () => {
+    const body = "Examples from a synthetic topic stay visible.";
+    const bytes = buildSyntheticPdf({
+      pages: [
+        [
+          "IV.-Contents",
+          { text: "First topic.", x: 55, y: 350 },
+          { text: body, x: 270, y: 295 },
+          {
+            text: "FICTITIOUS UNIVERSIDAD REY JUAN CARLOS",
+            x: 12,
+            y: 293,
+            vertical: true,
+          },
+          {
+            text: "Fecha firma: 01/01/2026 10:23 | Hash: deadbeef12345678.",
+            x: 21,
+            y: 293,
+            vertical: true,
+          },
+          { text: "Second topic.", x: 55, y: 252 },
+        ],
+      ],
+    });
+    const result = await extractDocument({ bytes }, urjcExtractionProfile);
+    const normalized = await urjcPdfNormalizer.normalize({
+      bytes,
+      url: "https://example.test/guide",
+      contentType: "application/pdf",
+    });
+    expect(result.fields.contents).toBe(
+      ["First topic.", body, "Second topic."].join("\n"),
+    );
+    expect(result.fragments).toContainEqual(
+      expect.objectContaining({
+        field: "contents",
+        text: result.fields.contents,
+        locator: expect.objectContaining({
+          page: 1,
+          startOffset: 0,
+          endOffset: result.fields.contents?.length,
+        }),
+      }),
+    );
+    expect(normalized).toContain(body);
+    expect(JSON.stringify([result, normalized])).not.toMatch(
+      /FICTITIOUS|Fecha firma|deadbeef/i,
+    );
   });
 
   it("extracts space-separated URJC PDF I.-Identificación fields, strips glued signature stamp and ignores bibliography 'Título' lines (FU-01)", async () => {

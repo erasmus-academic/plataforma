@@ -55,6 +55,8 @@ export type StructuredDocument = {
   droppedPiiSectionsCount: number;
   droppedPiiTableColumnsCount: number;
   droppedPiiInlineZonesCount?: number;
+  /** A possible name continuation was withheld without a structural end marker. */
+  ambiguousNameBoundary?: boolean;
 };
 
 export type ExtractedCredits = {
@@ -142,6 +144,10 @@ export type FieldExtractionRule = {
   labelPattern?: RegExp;
   /** Apply valuePattern to the full redacted line, including embedded colons. */
   matchWholeLine?: boolean;
+  /** Compare repeated declarations as sets. Keep literal quotes and abstain on conflict. */
+  languageComparisonKey?: (name: string) => string;
+  /** Require every credit declaration to match this format and agree numerically. */
+  exactCreditPattern?: RegExp;
   /**
    * Query parameter read exclusively from the raw query string of
    * `ExtractionInput.sourceUrl` when the document omits an identifier.
@@ -174,6 +180,10 @@ export type PiiProfileRules = {
   sectionHeadingPatterns?: RegExp[];
   /** Table column header patterns (HTML) whose column cells must be discarded as PII. */
   tableColumnPatterns?: RegExp[];
+  /** Explicit name fields in HTML, including wrapped values and TD headers. */
+  htmlNameLabels?: RegExp[];
+  /** Explicit PDF names whose separated values can span lines and pages. */
+  pdfNameLabels?: RegExp[];
   /** Inline label patterns (key-value pairs or `Label: value` lines) containing personal names. */
   inlineLabelPatterns?: RegExp[];
   /** Single-line inline PII patterns (e.g. space-delimited `LECTURER <Name>`) dropped without consuming the next line. */
@@ -190,6 +200,8 @@ export type ConnectorExtractionProfile = {
   format: DocumentFormat;
   /** Fallback text encoding for HTML when neither headers nor meta charset declare one. */
   defaultEncoding?: "utf-8" | "iso-8859-1" | "windows-1252";
+  /** Allow compacting embedded image data before applying the HTML parser limit. */
+  compactInlineImages?: boolean;
   /** Optional CSS selector scoping HTML extraction (e.g. active language tab). */
   rootSelector?: string;
   /** Non-PII structural noise selectors (nav, breadcrumbs, footers) stripped before parsing. */
@@ -200,6 +212,8 @@ export type ConnectorExtractionProfile = {
   excludeLinePatterns?: RegExp[];
   /** Paired running lines anchored by the PDF cover and repeated on every page. */
   pdfRepeatedMargins?: { coverHeading: RegExp; footer: RegExp };
+  /** Two complete margin items at the left edge, before unrelated body text. */
+  pdfSignaturePair?: { issuer: RegExp; stamp: RegExp };
   /** 1-based PDF page numbers to skip entirely as declared PII directories. */
   piiPages?: number[];
   /** Optional allowlist rules for deterministic XLSX workbook extraction. */
@@ -207,6 +221,15 @@ export type ConnectorExtractionProfile = {
   /** Heading detection patterns for PDF text lines. */
   sectionHeadingPatterns?: RegExp[];
   pii?: PiiProfileRules;
+  /** Nested headings in a syllabus or directory that only look like new sections. */
+  isPdfTopic?: (
+    activeHeading: string,
+    line: string,
+    beforeTopicEnd: boolean,
+    previousLine: string,
+  ) => boolean;
+  /** A later structural heading can distinguish a topic from a trailing directory. */
+  pdfTopicEndPattern?: RegExp;
   fields: Partial<Record<ExtractedFieldName, FieldExtractionRule[]>>;
   /** Fields whose absence or doubt triggers automatic `in_review`. */
   criticalFields?: ExtractedFieldName[];

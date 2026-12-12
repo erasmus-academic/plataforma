@@ -19,10 +19,19 @@ import {
   EXPECTED_UAM_EXTRACTOR_VERSION,
   type GuideInspection,
   planGuideAction,
+  UAM_BATCH_SPEC,
   UamBatchError,
   validateBatchDatabaseUrl,
   validateDiscoveredUamGuides,
 } from "./uam-pilot-batch.ts";
+
+it("reuses the previous UAM normalizer but never raw bytes as normalized captures", () => {
+  expect(UAM_BATCH_SPEC.retainedCaptureNormalizerVersions).toEqual([
+    "uam-sigma-html-norm@1.3.0",
+  ]);
+  expect(UAM_BATCH_SPEC.normalizerVersion).toBe("uam-sigma-html-norm@1.4.0");
+  expect(EXPECTED_UAM_EXTRACTOR_VERSION).toMatch(/uam-sigma-html@1\.5\.0$/);
+});
 
 function makeDiscoveredGuide(
   code: string,
@@ -230,11 +239,23 @@ describe("uam-pilot-batch guards and planners", () => {
         field: "learningOutcomes",
         text: "This is a non-sworn machine translation of the Spanish version.",
       },
+      {
+        id: "f4",
+        field: "learningOutcomes",
+        text: "Objetivo.\nNombre y apellidos: Marcador Privado",
+      },
+      {
+        id: "f5",
+        field: "contents",
+        text: "Tema.\nDocente / Lecturer: Marcador Privado",
+      },
     ]);
     expect(leaks.map((l) => `${l.fragmentId}:${l.rule}`)).toEqual([
       "f2:email",
       "f2:uam_paginas_blancas",
       "f3:uam_english_tab_disclaimer",
+      "f4:uam_labeled_name",
+      "f5:uam_labeled_name",
     ]);
   });
 

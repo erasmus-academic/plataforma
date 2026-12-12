@@ -69,7 +69,7 @@ type PositionedLine = { text: string; x: number; y: number };
  */
 function reconstructPageLines(
   items: StructuredTextItem[],
-  excludeLinePatterns?: RegExp[],
+  { excludeLinePatterns, pdfSignaturePair }: ConnectorExtractionProfile,
 ): PositionedLine[] {
   const nonEmpty = items.filter((item) => item.str.length > 0);
   if (nonEmpty.length === 0) return [];
@@ -104,6 +104,20 @@ function reconstructPageLines(
   const lines: PositionedLine[] = [];
   for (const bucket of buckets) {
     bucket.items.sort((a, b) => a.x - b.x);
+    // A vertical stamp may share its Y coordinate with horizontal body text.
+    // Only peel off a complete pair. Keep the line filter for split stamps.
+    const [issuer, stamp, body] = bucket.items;
+    if (
+      pdfSignaturePair &&
+      issuer &&
+      stamp &&
+      body &&
+      pdfSignaturePair.issuer.test(normalizeLine(issuer.str)) &&
+      pdfSignaturePair.stamp.test(normalizeLine(stamp.str))
+    ) {
+      bucket.items.splice(0, 2);
+      bucket.y = body.y;
+    }
     let line = "";
     let prevEnd: number | null = null;
     for (const item of bucket.items) {
@@ -209,14 +223,20 @@ export async function parsePdfDocument(
     const sections: StructuredSection[] = [];
     let droppedPiiSectionsCount = 0;
     let activeHeading: string | null = null;
+    let ambiguousNameBoundary = false;
     let sectionSeq = 0;
 
     const positioned = pageItems.map((items, i) =>
-      skippedPiiPages.has(i + 1)
-        ? []
-        : reconstructPageLines(items, profile.excludeLinePatterns),
+      skippedPiiPages.has(i + 1) ? [] : reconstructPageLines(items, profile),
     );
     removeRepeatedMargins(positioned, profile);
+    const topicEnd = profile.pdfTopicEndPattern;
+    let remainingEnds = topicEnd
+      ? positioned.reduce(
+          (n, lines) => n + lines.filter((l) => topicEnd.test(l.text)).length,
+          0,
+        )
+      : 0;
     for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
       const pageNumber = pageIdx + 1;
       if (skippedPiiPages.has(pageNumber)) {
@@ -250,12 +270,34 @@ export async function parsePdfDocument(
         return sec;
       };
 
-      for (const line of lines) {
+      for (const [index, line] of lines.entries()) {
+        if (topicEnd?.test(line)) remainingEnds--;
         const headingMatch = matchHeadingLine(
           line,
           profile.sectionHeadingPatterns,
         );
-        if (headingMatch) {
+        if (
+          headingMatch &&
+          !(
+            activeHeading &&
+            profile.isPdfTopic?.(
+              activeHeading,
+              line,
+              remainingEnds > 0,
+              lines[index - 1] ?? "",
+            )
+          )
+        ) {
+          if (
+            remainingEnds > 0 &&
+            shouldExcludeLine(
+              headingMatch.heading,
+              profile.pii?.sectionHeadingPatterns,
+            )
+          ) {
+            // A directory embedded in the syllabus may also hide later topics.
+            ambiguousNameBoundary = true;
+          }
           activeHeading = headingMatch.heading;
           const sec = startSection(activeHeading, true);
           if (headingMatch.remainder) {
@@ -290,6 +332,7 @@ export async function parsePdfDocument(
       droppedMetadataCount,
       droppedPiiSectionsCount,
       droppedPiiTableColumnsCount: 0,
+      ...(ambiguousNameBoundary ? { ambiguousNameBoundary } : {}),
     };
   } finally {
     try {

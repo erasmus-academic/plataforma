@@ -11,6 +11,7 @@ import {
 import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
+  ExtractedCredits,
   ExtractedFieldName,
   ExtractedFields,
   ExtractedFragment,
@@ -79,9 +80,10 @@ function computeLocator(
   section: StructuredSection | null,
   matchedText: string,
   overrideSelector?: string | null,
+  from = 0,
 ): FragmentLocator {
   const haystack = section?.text ?? matchedText;
-  const idx = haystack.indexOf(matchedText);
+  const idx = haystack.indexOf(matchedText, from);
   const startOffset = Math.max(idx, 0);
   const endOffset = startOffset + matchedText.length;
   return {
@@ -280,7 +282,10 @@ function findRuleMatches(
     if (pairCandidates.length > 0) return pairCandidates;
 
     for (const section of cleanDoc.sections) {
+      let nextOffset = 0;
       for (const line of section.lines) {
+        const lineStart = nextOffset;
+        nextOffset += line.length + 1;
         if (matchesRegex(line, rule.labelPattern)) {
           const colonIdx = line.indexOf(":");
           let rawVal: string | null = null;
@@ -294,7 +299,12 @@ function findRuleMatches(
           if (!extracted) continue;
           candidates.push({
             text: extracted,
-            locator: computeLocator(section, extracted),
+            locator: computeLocator(
+              section,
+              extracted,
+              undefined,
+              rule.matchWholeLine ? lineStart : 0,
+            ),
           });
         }
       }
@@ -324,6 +334,15 @@ function isConditionalOrUnstructuredLanguage(
 ): boolean {
   if (CONDITIONAL_LANGUAGE_PATTERN.test(raw)) return true;
   return parsedParts.some((part) => part.split(/\s+/).length > 3);
+}
+
+function creditKey({ value, system }: ExtractedCredits) {
+  const [whole, fraction = ""] = value.split(".");
+  return [
+    system,
+    whole?.replace(/^0+(?=\d)/, ""),
+    fraction.replace(/0+$/, ""),
+  ].join(".");
 }
 
 function parseLanguagesList(raw: string): string[] {
@@ -469,6 +488,30 @@ export async function extractDocument(
     }
 
     if (field === "credits") {
+      if (matchedRule.exactCreditPattern) {
+        let agreed: ExtractedCredits | undefined;
+        let reason: string | null = null;
+        for (const match of matches) {
+          pushFragment(field, match.text, match.locator);
+          if (isPlaceholder(match.text, profile.placeholderPatterns)) {
+            reason = "placeholder";
+            continue;
+          }
+          const parsed = parseExactCredits(
+            match.text,
+            matchedRule.defaultCreditSystem,
+          );
+          if (!parsed.ok) reason = parsed.reason;
+          else if (!matchesRegex(match.text, matchedRule.exactCreditPattern))
+            reason = "unparseable_credits";
+          else if (agreed && creditKey(agreed) !== creditKey(parsed.credits))
+            reason = "conflicting_values";
+          else agreed ??= parsed.credits;
+        }
+        if (reason) doubtfulFields.push({ field, reason });
+        else if (agreed) fields.credits = agreed;
+        continue;
+      }
       const first = matches[0] as CandidateMatch;
       if (isPlaceholder(first.text, profile.placeholderPatterns)) {
         doubtfulFields.push({ field: "credits", reason: "placeholder" });
@@ -488,7 +531,27 @@ export async function extractDocument(
     }
 
     if (field === "languages") {
-      const combined = matches.map((m) => m.text).join(", ");
+      const key = matchedRule.languageComparisonKey;
+      if (
+        key &&
+        matches.length > 1 &&
+        new Set(
+          matches.map((m) =>
+            JSON.stringify(
+              [...new Set(parseLanguagesList(m.text).map(key))].sort(),
+            ),
+          ),
+        ).size > 1
+      ) {
+        doubtfulFields.push({ field, reason: "conflicting_values" });
+        for (const match of matches) {
+          pushFragment(field, match.text, match.locator);
+        }
+        continue;
+      }
+      const combined = key
+        ? (matches[0] as CandidateMatch).text
+        : matches.map((m) => m.text).join(", ");
       if (isPlaceholder(combined, profile.placeholderPatterns)) {
         doubtfulFields.push({ field: "languages", reason: "placeholder" });
         continue;
@@ -571,6 +634,7 @@ export async function extractDocument(
     profile.criticalFields ?? DEFAULT_CRITICAL_FIELDS,
   );
   const reasons: string[] = [];
+  if (cleanDoc.ambiguousNameBoundary) reasons.push("ambiguous_name_boundary");
 
   const isEmptyDocument =
     cleanDoc.sections.length === 0 ||
@@ -589,7 +653,8 @@ export async function extractDocument(
     if (
       criticalSet.has(issue.field) ||
       issue.reason === "multiple_course_codes" ||
-      issue.reason === "conditional_language"
+      issue.reason === "conditional_language" ||
+      issue.reason === "conflicting_values"
     ) {
       reasons.push(`doubtful:${issue.field}:${issue.reason}`);
     }

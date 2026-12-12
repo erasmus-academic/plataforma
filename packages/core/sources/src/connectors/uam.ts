@@ -22,7 +22,7 @@ export const UAM_MIN_INTERVAL_SECONDS = 5;
 export const UAM_DEFAULT_BASE_URL =
   "https://secretaria-virtual.uam.es/doa/consultaPublica";
 export const UAM_LEGAL_NOTICE_URL = "https://www.uam.es/uam/aviso-legal";
-export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.3.0";
+export const UAM_NORMALIZER_VERSION = "uam-sigma-html-norm@1.4.0";
 
 const UAM_PII_PARAM_NAME_PATTERN =
   /(?:docent|profesor|coord|email|mail|telef|phone|persona|usuario|teacher|lecturer)/i;
@@ -33,6 +33,14 @@ const UAM_LISTING_TEACHER_COLUMN_PATTERN =
 const UAM_PERSONAL_ROLE_LABEL =
   /^(?:tutor(?:\/a|a)?(?:\s+acad[eé]mic[oa](?:\/a)?)?|director(?:\/a|a)?)\s+(?:de(?:l|\s+las?)?\s+)?(?:pr[aá]cticas(?:\s+(?:externas|curriculares))?|TFG|trabajo\s+fin\s+de\s+grado)$/i;
 
+const UAM_PERSONAL_NAME_LABEL =
+  /^(?:nombre\s+y\s+apellidos|(?:first\s+)?name\s+and\s+surname|docente\s*\/\s*lecturer)\s*[:：]?$/i;
+// Course headings are identifiable before redaction. Nested topics also use H1.
+const courseHeading = {
+  css: "h2",
+  accepts: (node: HTMLElement) =>
+    /^[A-Za-z0-9]*\d[A-Za-z0-9]*\s*[-–—]\s+\S/.test(normalizeLine(node.text)),
+};
 const UAM_SINGLE_CREDIT_VALUE = /^\d+(?:[.,]\d+)?(?:\s+ECTS)?$/i;
 const UAM_SINGLE_PERIOD_VALUE = /^(?!.*\b\d{3,}\s*[-–—])[^\r\n]+$/;
 const UAM_CONDITIONAL_LANGUAGE =
@@ -151,8 +159,9 @@ function isUamUnitParagraph(paragraph: HTMLElement): boolean {
  */
 export const uamExtractionProfile: ConnectorExtractionProfile = {
   profileId: UAM_CONNECTOR_ID,
-  version: "1.4.0",
+  version: "1.5.0",
   format: "html",
+  compactInlineImages: true,
   defaultEncoding: "iso-8859-1",
   rootSelector: [
     `body ${UAM_SIGMA_SPANISH_PANEL}:has(${UAM_CREDIT_HEADING})`,
@@ -191,11 +200,16 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       /^(?:equipo\s+docente|profesorado|docentes)\b/i,
       UAM_PERSONAL_ROLE_LABEL,
     ],
-    tableColumnPatterns: [UAM_LISTING_TEACHER_COLUMN_PATTERN],
+    htmlNameLabels: [UAM_PERSONAL_NAME_LABEL],
+    tableColumnPatterns: [
+      UAM_LISTING_TEACHER_COLUMN_PATTERN,
+      UAM_PERSONAL_NAME_LABEL,
+    ],
     inlineLabelPatterns: [
       /^1\.11(?:\.\d+)?\.?\s*coordinador/i,
       /^coordinador(?:\/a|a)?(?:\s+de\s+la\s+asignatura)?$/i,
       /^(?:docente(?:s)?|profesor(?:a|ado)?)$/i,
+      UAM_PERSONAL_NAME_LABEL,
       UAM_PERSONAL_ROLE_LABEL,
     ],
     personalUrlPatterns: [
@@ -210,7 +224,7 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
       { selector: "[data-field='code'], .codigo-asignatura" },
       {
-        selector: "h2",
+        selector: courseHeading,
         valuePattern: /^([A-Za-z0-9]*\d[A-Za-z0-9]*)\s*[-–—]\s+\S/,
       },
       {
@@ -219,12 +233,12 @@ export const uamExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     title: [
-      { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
-      { selector: "h1, .titulo-asignatura" },
       {
-        selector: "h2",
+        selector: courseHeading,
         valuePattern: /^[A-Za-z0-9]*\d[A-Za-z0-9]*\s*[-–—]\s+(.+)$/,
       },
+      { labelPattern: /^(?:nombre\s+de\s+la\s+)?asignatura$/i },
+      { selector: "h1, .titulo-asignatura" },
     ],
     credits: [
       {
