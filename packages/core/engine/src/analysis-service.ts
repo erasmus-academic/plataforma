@@ -610,8 +610,13 @@ export async function requestDestinationAnalysis(
       const reused = await db.transaction(async (tx) => {
         if (
           (await lockAndCheckAnalysisEditions(academic, tx)).length ||
-          (await lockAndFindRuleReplacements(academic.ruleVersionIds, asOf, tx))
-            .length ||
+          (
+            await lockAndFindRuleReplacements(
+              academic.ruleVersionIds,
+              () => (options.now ?? new Date()).toISOString().slice(0, 10),
+              tx,
+            )
+          ).length ||
           (await getAnalysisMemory(existingDetail.id, tx))?.reviewStatus !==
             "current"
         )
@@ -1035,7 +1040,7 @@ async function finishAnalysisAttempt(
     const replacements = await lockAndCheckAnalysisEditions(academic, tx);
     const ruleReplacements = await lockAndFindRuleReplacements(
       academic.ruleVersionIds,
-      asOf,
+      () => (options.now ?? new Date()).toISOString().slice(0, 10),
       tx,
     );
     if (
@@ -1145,7 +1150,7 @@ async function finishAnalysisAttempt(
       existing,
       normalizedId,
       db,
-      now,
+      options.now ?? new Date(),
       options,
       false,
     );

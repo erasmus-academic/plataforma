@@ -110,7 +110,7 @@ export async function listEffectiveRuleReplacements(
 /** Serialize only the final dependency check and registration with publication. */
 export async function lockAndFindRuleReplacements(
   ruleIds: readonly string[],
-  asOf: string,
+  currentDay: () => string,
   tx: DbTransaction,
 ) {
   if (!ruleIds.length) return [];
@@ -121,8 +121,8 @@ export async function lockAndFindRuleReplacements(
     .from(rule)
     .where(inArray(rule.id, [...new Set(ruleIds)]))
     .orderBy(asc(rule.id));
-  // Use a new READ COMMITTED snapshot after waiting on another transaction.
-  return listEffectiveRuleReplacements(ruleIds, asOf, tx);
+  // Both the READ COMMITTED snapshot and the UTC day must follow the wait.
+  return listEffectiveRuleReplacements(ruleIds, currentDay(), tx);
 }
 
 export type SaveRuleHooks = {
