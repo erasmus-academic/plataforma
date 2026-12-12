@@ -123,12 +123,20 @@ export async function extractCapture(
       );
     }
 
-    let fragmentRows: FragmentRecord[] = [];
-    if (output.fragments.length > 0) {
-      fragmentRows = await tx
+    // One PostgreSQL Bind message can carry up to 65,535 parameters.
+    // Keep batches in this transaction so all citations commit together.
+    const fragmentRows: FragmentRecord[] = [];
+    const batchSize = 1_000;
+    for (
+      let offset = 0;
+      offset < output.fragments.length;
+      offset += batchSize
+    ) {
+      const batch = output.fragments.slice(offset, offset + batchSize);
+      const inserted = await tx
         .insert(fragment)
         .values(
-          output.fragments.map((frag) => ({
+          batch.map((frag) => ({
             extractionId: extractionRow.id,
             captureId: cap.id,
             field: frag.field,
@@ -138,6 +146,7 @@ export async function extractCapture(
           })),
         )
         .returning();
+      fragmentRows.push(...inserted);
     }
 
     let reviewRow: CaptureReviewRecord | null = null;

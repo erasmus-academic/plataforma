@@ -3,9 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listAuditEvents } from "@ea/audit";
-import { closeDb } from "@ea/db";
+import { closeDb, getDb } from "@ea/db";
 import { fileKeyOf, localFileStore } from "@ea/files";
 import {
+  bergenExtractionProfile,
   CaptureNotExtractableError,
   type ConnectorExtractionProfile,
   extractCapture,
@@ -85,6 +86,60 @@ async function insertDownloadedCapture(params: {
 }
 
 describe("capture extraction, PII stripping and quality review (I1-06)", () => {
+  it("persists more than one PostgreSQL bind's worth of citations atomically", async () => {
+    const count = 11_000;
+    const store = localFileStore(filesDir);
+    const src = await registerSource({
+      institutionId: randomUUID(),
+      url: `https://synthetic-${randomUUID()}.example.test/guide`,
+      kind: "html",
+      connector: bergenExtractionProfile.profileId,
+    });
+    const captureId = await insertDownloadedCapture({
+      sourceId: src.id,
+      sourceUrl: src.url,
+      bytes: new TextEncoder().encode(
+        `<html><body><h1>Test</h1><dl><dt>Course code</dt><dd>EX1</dd>${"<dt>Teaching semesters</dt><dd>Autumn</dd>".repeat(count)}</dl></body></html>`,
+      ),
+      contentType: "text/html; charset=utf-8",
+      store,
+    });
+    const input = { captureId, profile: bergenExtractionProfile, files: store };
+    const rollback = new Error("rollback after the final batch");
+    let completed = false;
+    try {
+      await getDb().transaction(async (tx) => {
+        const result = await extractCapture(input, tx);
+        const citations = result.fragments.filter((f) => f.field === "period");
+        expect(citations).toHaveLength(count);
+        expect(new Set(citations.map((f) => f.orderIndex)).size).toBe(count);
+        expect(
+          (await listFragmentsForExtraction(result.extraction.id, tx)).length,
+        ).toBe(result.output.fragments.length);
+        completed = true;
+        throw rollback;
+      });
+    } catch (error) {
+      if (error !== rollback) {
+        // Avoid printing an entire bind statement if the driver rejects it.
+        if (error instanceof Error && error.cause instanceof Error)
+          throw new Error(error.cause.message.slice(0, 128));
+        throw error;
+      }
+    }
+    expect(completed).toBe(true);
+    expect(await getLatestExtractionForCapture(captureId)).toBeNull();
+    expect(await getLatestCaptureReview(captureId)).toBeNull();
+    const persisted = await extractCapture(input);
+    const readback = await listFragmentsForExtraction(persisted.extraction.id);
+    expect(readback.map((f) => f.orderIndex)).toEqual(
+      persisted.output.fragments.map((f) => f.orderIndex),
+    );
+    expect(
+      readback.filter((f) => f.field === "period" && f.text === "Autumn"),
+    ).toHaveLength(count);
+  }, 30_000);
+
   it("re-extracts a retained URJC PDF into a new revision and records only a review request", async () => {
     const store = localFileStore(filesDir);
     const src = await registerSource({
