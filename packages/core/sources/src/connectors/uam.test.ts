@@ -785,6 +785,69 @@ describe("UAM SIGMA HTML connector parsers, normalizer and extraction profile (I
   });
 
   describe("SIGMA original section heading locators", () => {
+    const shiftingHead = "<head><noscript><img></noscript></head>";
+
+    it.each([
+      [shiftingHead, "<h2>89999 - Grafos</h2>"],
+      [shiftingHead, '<p data-field="code">89999</p><h1>Grafos</h1>'],
+      [
+        "",
+        "<div><h1>Tema concreto</h1><noscript></div></noscript><h2>89999 - Grafos</h2></div>",
+      ],
+    ])(
+      "preserves code and title priority even if there is no stable CSS route (%#)",
+      async (head, content) => {
+        const output = await extract(
+          `<html>${head}<body><div id="pilles">${content}</div></body></html>`,
+        );
+        expect(output.fields).toMatchObject({ code: "89999", title: "Grafos" });
+        for (const [field, text] of [
+          ["code", "89999"],
+          ["title", "Grafos"],
+        ]) {
+          expect(output.fragments.find((f) => f.field === field)).toMatchObject(
+            {
+              text,
+              locator: { selector: null },
+            },
+          );
+        }
+      },
+    );
+
+    it.each([
+      [shiftingHead, ""],
+      ["", '<h3 data-section="1.11">1.13. Contenidos</h3>'],
+    ])(
+      "retains the unit quote but no selector if the original heading becomes unavailable (%#)",
+      async (head, removedHeading) => {
+        const output = await extract(`<html>${head}<body><div id="pilles">
+        <h3>1.13. Contenidos</h3>${removedHeading}
+        <p><h3>UNIDAD 1: Grafos</h3><ul><li>Ciclos.</li></ul></p>
+        </div></body></html>`);
+        const text = "UNIDAD 1: Grafos\nCiclos.";
+        expect(output.fields.contents).toBe(text);
+        expect(
+          output.fragments.find((f) => f.field === "contents"),
+        ).toMatchObject({
+          text,
+          locator: { selector: null, startOffset: 0, endOffset: text.length },
+        });
+      },
+    );
+
+    it("does not substitute a generic section heading for an unlocatable value", async () => {
+      const output = await extract(`<html><body><div id="pilles">
+        <h3>Información</h3><dl><dt>1.13. Contenidos</dt>
+        <noscript></dl></noscript><dd>Comparar árboles.</dd></dl>
+        </div></body></html>`);
+      expect(
+        output.fragments.find((f) => f.field === "contents"),
+      ).toMatchObject({
+        text: "Comparar árboles.",
+        locator: { selector: null },
+      });
+    });
     const outcomeHeading = "1.12.2. Resultados de aprendizaje";
     const coordination = `<div data-section="1.11" id="persona-ficticia"><h3>1.11. Coordinador/a</h3><p>Persona Ficticia</p></div>`;
     const wrap = (

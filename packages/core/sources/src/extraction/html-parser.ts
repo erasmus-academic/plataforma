@@ -65,7 +65,7 @@ const META_CHARSET = /<meta[^>]+charset\s*=\s*["']?([a-z0-9._-]+)["']?/i;
 
 export type SelectorMatch = {
   text: string;
-  selector: string;
+  selector: string | null;
   section: string | null;
 };
 
@@ -699,11 +699,12 @@ export function parseHtmlDocument(
 
   // Redacting a heading can make unrelated blocks appear adjacent. Preserve
   // the original anchors, never the text, and require the node to survive.
-  const anchors = new Map<GuardedHtmlSelector, WeakMap<HTMLElement, string>>();
+  type Anchor = { target: HTMLElement; path: string | null };
+  const anchors = new Map<GuardedHtmlSelector, WeakMap<HTMLElement, Anchor>>();
   for (const rule of Object.values(profile.fields).flat()) {
     const selector = rule?.selector;
     if (!selector || typeof selector === "string") continue;
-    const original = new WeakMap<HTMLElement, string>();
+    const original = new WeakMap<HTMLElement, Anchor>();
     for (const node of scopedRoot.querySelectorAll(selector.css)) {
       if (selector.accepts(node)) {
         // Original IDs can themselves contain personal data.
@@ -714,7 +715,7 @@ export function parseHtmlDocument(
         const anchor = originalSelector
           ? originalSelector(target)
           : buildElementSelector(target, false);
-        if (anchor) original.set(node, anchor);
+        original.set(node, { target, path: anchor });
       }
     }
     anchors.set(selector, original);
@@ -1138,16 +1139,22 @@ export function parseHtmlDocument(
       const matches: SelectorMatch[] = [];
       const css = typeof selector === "string" ? selector : selector.css;
       for (const node of scopedRoot.querySelectorAll(css)) {
-        const anchor =
-          typeof selector === "string"
-            ? selectorFor(node)
-            : anchors.get(selector)?.get(node);
-        if (
-          !anchor ||
-          (typeof selector !== "string" && !selector.accepts(node))
-        ) {
-          continue;
+        let anchor: string | null;
+        if (typeof selector === "string") {
+          anchor = selectorFor(node);
+        } else {
+          const original = anchors.get(selector)?.get(node);
+          if (!original || !selector.accepts(node)) continue;
+          // An identical heading before a removed one cannot stand in for it.
+          anchor =
+            selector.citePreviousHeading &&
+            original.target !== node.previousElementSibling
+              ? null
+              : original.path;
         }
+        // A missing CSS path must not demote a validated course title to
+        // an unrelated heading when the profile preserves text evidence.
+        if (!anchor && !profile.originalHtmlAnchors) continue;
         const lines = extractInlineLinesFromElement(
           node,
           profile.excludeLinePatterns,

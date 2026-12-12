@@ -94,7 +94,10 @@ function computeLocator(
   return {
     page: section?.page ?? null,
     section: section?.heading ?? null,
-    selector: overrideSelector ?? section?.selector ?? null,
+    selector:
+      overrideSelector === undefined
+        ? (section?.selector ?? null)
+        : overrideSelector,
     startOffset,
     endOffset,
   };
