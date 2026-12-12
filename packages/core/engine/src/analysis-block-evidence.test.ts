@@ -1,0 +1,427 @@
+import {
+  type CreateAiPortOptions,
+  createAiPort,
+  FakeAiAdapter,
+} from "@ea/ai-port";
+import type { RuleRecord } from "@ea/institutions";
+import { describe, expect, it, vi } from "vitest";
+import {
+  type ComputeDestinationAnalysisInput,
+  computeDestinationAnalysis,
+} from "./analysis-llm.ts";
+import type { AnalysisEditionInput } from "./analysis-types.ts";
+import type { LlmAnalysisOutput } from "./analysis-validation.ts";
+
+function fixtureId(number: number): string {
+  return `aaaaaaaa-aaaa-4aaa-8aaa-${number.toString(16).padStart(12, "0")}`;
+}
+
+const scope = {
+  institutionId: fixtureId(900),
+  centreId: null,
+  degreeId: fixtureId(901),
+  studyPlanId: fixtureId(902),
+};
+const language = "Español";
+const periodLabel = "Primer semestre";
+
+function rule(
+  type: RuleRecord["type"],
+  params: RuleRecord["params"],
+  sourceQuote: string,
+): RuleRecord {
+  return {
+    ...scope,
+    id: `rule-${type}`,
+    previousId: null,
+    type,
+    params,
+    status: "published",
+    validFrom: "2026-01-01",
+    validUntil: null,
+    sourceUrl: `https://rules.example.test/${type}`,
+    sourceQuote,
+  };
+}
+
+const periodRule = rule(
+  "period",
+  { compatible: { S1: ["S1"] } },
+  "El primer semestre admite asignaturas del primer semestre.",
+);
+const rules = [
+  periodRule,
+  rule(
+    "language",
+    { evidence: "declared_or_accredited", match: "any" },
+    "Se admite el idioma declarado o acreditado.",
+  ),
+  rule(
+    "block_credits",
+    { system: "ECTS", tolerance: "0" },
+    "Los créditos ECTS de ambos lados deben sumar lo mismo.",
+  ),
+];
+
+type Topic = readonly [title: string, contents: string, outcomes?: string];
+const circuits = [
+  "Circuitos resistivos",
+  "Análisis de circuitos en corriente continua.",
+  "Calcular corrientes en circuitos resistivos.",
+] as const;
+const networks = [
+  "Redes eléctricas",
+  "Resolución de redes por mallas.",
+] as const;
+const ceramics = ["Cerámica", "Cocción de arcillas."] as const;
+const glazes = ["Esmaltado", "Aplicación de esmaltes."] as const;
+
+function edition(
+  number: number,
+  side: "origin" | "destination",
+  [title, contents, learningOutcomes]: Topic,
+): AnalysisEditionInput & { contents: string; sourceUrl: string } {
+  return {
+    editionId: fixtureId(number),
+    courseId: fixtureId(number + 100),
+    institutionId: side === "origin" ? scope.institutionId : fixtureId(903),
+    code: `FIC-${number}`,
+    title,
+    academicYear: "2026-27",
+    creditsValue: "6",
+    creditsSystem: "ECTS",
+    periodRaw: periodLabel,
+    periodNormalized: "S1",
+    languages: [language],
+    contents,
+    learningOutcomes: learningOutcomes ?? null,
+    extractionId: fixtureId(number + 200),
+    fieldFragmentRefs: {},
+    sourceUrl: `https://guides.example.test/${side}/${number}`,
+  };
+}
+
+function fragment(
+  guide: ReturnType<typeof edition>,
+  number: number,
+  field: keyof AnalysisEditionInput["fieldFragmentRefs"],
+  text: string,
+) {
+  const id = fixtureId(number + 400);
+  guide.fieldFragmentRefs[field] = [id];
+  return {
+    id,
+    extractionId: guide.extractionId,
+    field,
+    text,
+    sourceUrl: guide.sourceUrl,
+  };
+}
+
+function contentFragments(guides: ReturnType<typeof edition>[]) {
+  return guides.map((guide, index) =>
+    fragment(guide, index, "contents", guide.contents),
+  );
+}
+
+function proposal(
+  origins: AnalysisEditionInput[],
+  destinations: AnalysisEditionInput[],
+  claims: LlmAnalysisOutput["blocks"][number]["claims"],
+): LlmAnalysisOutput["blocks"][number] {
+  return {
+    originCourseEditionIds: origins.map((guide) => guide.editionId),
+    destinationCourseEditionIds: destinations.map((guide) => guide.editionId),
+    proposedStatus: claims.length ? "recomendada" : "sin_evaluar",
+    claims,
+  };
+}
+
+type TestInput = Pick<
+  ComputeDestinationAnalysisInput,
+  "originEditions" | "destinationEditions" | "fragments"
+> &
+  Partial<Pick<ComputeDestinationAnalysisInput, "rules" | "studentLanguages">>;
+
+async function analyze(
+  input: TestInput,
+  output: LlmAnalysisOutput,
+  cached = false,
+) {
+  const adapter = new FakeAiAdapter({ onGenerateStructured: () => output });
+  type Store = NonNullable<CreateAiPortOptions["store"]>;
+  const insertRun = vi.fn<Store["insertRun"]>(async () => "run-fixture");
+  const aiPort = createAiPort({
+    adapter,
+    config: {
+      aiEnabled: true,
+      monthlyBudgetMicroEur: 1_000_000,
+      budgetWarningRatio: 0.8,
+    },
+    store: {
+      // Seed a response cached before block scoping was applied.
+      async findCache() {
+        return cached ? { responseJson: output } : null;
+      },
+      async saveCache() {},
+      insertRun,
+      async getMonthlySpentMicroEur() {
+        return 0;
+      },
+    },
+  });
+  const result = await computeDestinationAnalysis({
+    aiPort,
+    scope,
+    asOf: "2026-10-01",
+    mobilityPeriod: "S1",
+    studentLanguages: [language],
+    rules,
+    ...input,
+  });
+  expect(result).toMatchObject({ isPartial: false, partialReason: null });
+  expect(adapter.structuredCalls).toHaveLength(cached ? 0 : 1);
+  expect(insertRun).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ cacheHit: cached, status: "succeeded" }),
+  );
+  return result;
+}
+
+describe("academic evidence in a block", () => {
+  const fields = ["period", "languages", "credits", "code", "title"] as const;
+  const cases = fields.flatMap((field) => [
+    { field, languageVerdict: "cumple", studentLanguages: [language] },
+    { field, languageVerdict: "no_se_puede_comprobar", studentLanguages: [] },
+  ]);
+
+  it.each(cases)(
+    "abstains with only a $field quote (language: $languageVerdict)",
+    async ({ field, studentLanguages, languageVerdict }) => {
+      const originEditions = [edition(1, "origin", ceramics)];
+      const destination = edition(2, "destination", circuits);
+      const destinationEditions = [destination];
+      const literal = {
+        period: periodLabel,
+        languages: language,
+        credits: "6 ECTS",
+        code: destination.code,
+        title: destination.title,
+      }[field];
+      const evidence = fragment(destination, 10, field, literal);
+      const block = proposal(originEditions, destinationEditions, [
+        {
+          fragmentId: evidence.id,
+          quotedText: evidence.text,
+          rationale: "Ambos temarios cubren los mismos métodos de medición.",
+        },
+      ]);
+      const fragments = [
+        ...contentFragments([...originEditions, destination]),
+        evidence,
+      ];
+
+      const result = await analyze(
+        { originEditions, destinationEditions, fragments, studentLanguages },
+        { blocks: [block], doubts: [] },
+      );
+
+      expect(result.blocks).toMatchObject([
+        {
+          originCourseEditionIds: block.originCourseEditionIds,
+          destinationCourseEditionIds: block.destinationCourseEditionIds,
+          ruleVerdicts: expect.arrayContaining([
+            expect.objectContaining({
+              type: "language",
+              verdict: languageVerdict,
+            }),
+            expect.objectContaining({ type: "period", verdict: "cumple" }),
+            expect.objectContaining({
+              type: "block_credits",
+              verdict: "cumple",
+            }),
+          ]),
+        },
+      ]);
+      expect(result.blocks[0]?.status).toBe("sin_evaluar");
+    },
+  );
+
+  it.each(["contents", "learningOutcomes"] as const)(
+    "recommends a 2:2 block with one literal %s quote",
+    async (field) => {
+      const originEditions = [
+        edition(1, "origin", circuits),
+        edition(2, "origin", networks),
+      ];
+      const destination = edition(3, "destination", circuits);
+      const workshop = edition(4, "destination", networks);
+      const destinationEditions = [destination, workshop];
+      const contents = fragment(
+        destination,
+        10,
+        "contents",
+        destination.contents,
+      );
+      const outcomes = fragment(
+        destination,
+        11,
+        "learningOutcomes",
+        circuits[2],
+      );
+      const evidence = field === "contents" ? contents : outcomes;
+      const fragments = [
+        ...contentFragments([...originEditions, workshop]),
+        contents,
+        outcomes,
+      ];
+      const claim = {
+        fragmentId: evidence.id,
+        quotedText: evidence.text,
+        rationale:
+          "Las guías coinciden en el análisis de circuitos resistivos.",
+      };
+      const block = proposal(originEditions, destinationEditions, [claim]);
+      const result = await analyze(
+        { originEditions, destinationEditions, fragments },
+        { blocks: [block], doubts: [] },
+      );
+
+      expect(result.blocks).toMatchObject([
+        {
+          originCourseEditionIds: block.originCourseEditionIds,
+          destinationCourseEditionIds: block.destinationCourseEditionIds,
+          status: "recomendada",
+          claims: [{ ...claim, sourceUrl: evidence.sourceUrl }],
+        },
+      ]);
+    },
+  );
+});
+
+function doubt(code: string, message: string, sourceUrl: string) {
+  return { code, message, sourceUrl };
+}
+
+describe("doubt source scope", () => {
+  it.each([
+    { label: "fresh response", cached: false },
+    { label: "cached response", cached: true },
+  ])(
+    "keeps block and analysis links in scope for a $label",
+    async ({ cached }) => {
+      const origin = edition(1, "origin", ceramics);
+      const destination = edition(2, "destination", ceramics);
+      const otherOrigin = edition(3, "origin", circuits);
+      const otherDestination = edition(4, "destination", circuits);
+      const candidate = edition(5, "destination", glazes);
+      const otherPlanRule = {
+        ...periodRule,
+        id: "rule-other-plan",
+        studyPlanId: fixtureId(904),
+        sourceUrl: "https://rules.example.test/other-plan",
+      };
+      const blockSources = [
+        doubt("own_origin", "Consultar la guía de origen.", origin.sourceUrl),
+        doubt(
+          "own_destination",
+          "Consultar la guía de destino.",
+          destination.sourceUrl,
+        ),
+        doubt(
+          "applicable_rule",
+          "Consultar la norma de periodo.",
+          periodRule.sourceUrl,
+        ),
+      ];
+      const otherGuides = [
+        doubt(
+          "other_origin",
+          "Consultar la otra guía de origen.",
+          otherOrigin.sourceUrl,
+        ),
+        doubt(
+          "other_block",
+          "Consultar el temario de circuitos.",
+          otherDestination.sourceUrl,
+        ),
+        doubt(
+          "other_candidate",
+          "Consultar la guía de esmaltado.",
+          candidate.sourceUrl,
+        ),
+      ];
+      const unrelated = [
+        doubt(
+          "other_plan",
+          "Consultar el ámbito de la norma.",
+          otherPlanRule.sourceUrl,
+        ),
+        doubt(
+          "unknown_link",
+          "Comprobar el enlace pendiente.",
+          "https://guides.example.test/unknown",
+        ),
+      ];
+      const doubts = [...blockSources, ...otherGuides, ...unrelated];
+      const first = { ...proposal([origin], [destination], []), doubts };
+      const second = proposal([otherOrigin], [otherDestination], []);
+      const originEditions = [origin, otherOrigin];
+      const destinationEditions = [destination, otherDestination, candidate];
+      const fragments = contentFragments([
+        ...originEditions,
+        ...destinationEditions,
+      ]);
+
+      const result = await analyze(
+        {
+          originEditions,
+          destinationEditions,
+          fragments,
+          rules: [...rules, otherPlanRule],
+        },
+        { blocks: [first, second], doubts },
+        cached,
+      );
+
+      expect(result.blocks).toMatchObject(
+        [first, second].map((block) => ({
+          originCourseEditionIds: block.originCourseEditionIds,
+          destinationCourseEditionIds: block.destinationCourseEditionIds,
+        })),
+      );
+      const unrelatedWithoutLinks = unrelated.map((item) => ({
+        ...item,
+        sourceUrl: null,
+      }));
+      const modelDoubts = result.doubts.filter((item) =>
+        doubts.some(({ code }) => code === item.code),
+      );
+      expect(modelDoubts).toEqual(
+        [...blockSources, ...otherGuides, ...unrelatedWithoutLinks].map(
+          (item) => ({
+            ...item,
+            blockIndex: null,
+          }),
+        ),
+      );
+      expect(result.blocks[0]?.doubts).toEqual(
+        expect.arrayContaining(
+          [...blockSources, ...unrelatedWithoutLinks].map((item) => ({
+            ...item,
+            blockIndex: 0,
+          })),
+        ),
+      );
+      const crossBlockDoubts = result.blocks[0]?.doubts.filter((item) =>
+        otherGuides.some(({ code }) => code === item.code),
+      );
+      expect(crossBlockDoubts).toEqual(
+        otherGuides.map((item) => ({
+          ...item,
+          blockIndex: 0,
+          sourceUrl: null,
+        })),
+      );
+    },
+  );
+});
