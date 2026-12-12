@@ -6,6 +6,24 @@ export class ExactCreditError extends Error {
   override name = "ExactCreditError";
 }
 
+// The catalogue accepts arbitrary positive decimals. Stored analysis totals
+// and the rule evaluator both require an exact scale of at most 18.
+export function hasRepresentableCredits(
+  edition:
+    | {
+        creditsValue: string;
+        creditsSystem: string;
+      }
+    | undefined,
+): boolean {
+  return (
+    !!edition &&
+    !!edition.creditsSystem.trim() &&
+    EXACT_DECIMAL_RE.test(edition.creditsValue.trim()) &&
+    /[1-9]/.test(edition.creditsValue)
+  );
+}
+
 /**
  * Parses a non-negative decimal string into exact scaled BigInt units (10^-18).
  * Never uses IEEE-754 floating-point arithmetic (DOMINIO lesson 2).

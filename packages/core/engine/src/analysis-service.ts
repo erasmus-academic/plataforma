@@ -911,12 +911,11 @@ async function finishAnalysisAttempt(
     options.llmModelVersion?.trim() ||
     existing.llmModelVersion ||
     DEFAULT_LLM_MODEL_VERSION;
+  const queuedPrompt = existing.promptVersion;
   const requestedPromptVersion =
     options.promptVersion?.trim() ||
-    // Do not complete a pending request from a pre-v3 evidence policy.
-    (existing.promptVersion !== "i2-06a.v1" &&
-      existing.promptVersion !== "i2-06a.v2" &&
-      existing.promptVersion) ||
+    // Older policies allow model prose to contradict local rule verdicts.
+    (queuedPrompt && !/^i2-06a\.v[123]$/.test(queuedPrompt) && queuedPrompt) ||
     DEFAULT_PROMPT_VERSION;
 
   const academic = await resolveAnalysisAcademicInputs({

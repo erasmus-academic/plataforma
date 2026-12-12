@@ -1340,7 +1340,7 @@ async function seedSingleAnalysisPair() {
   };
 }
 
-it.each(["i2-06a.v2", "i2-06a.v1"])(
+it.each(["i2-06a.v3", "i2-06a.v2", "i2-06a.v1"])(
   "runs a queued %s analysis with the current default prompt and keeps the historical result",
   async (legacyPromptVersion) => {
     const { suffix, origin, destination, input, profile } =
@@ -1455,20 +1455,20 @@ it.each(["i2-06a.v2", "i2-06a.v1"])(
       analysis: {
         status: "completed",
         isPartial: false,
-        promptVersion: "i2-06a.v3",
+        promptVersion: "i2-06a.v4",
         // The row identifies the original request, including its legacy prompt.
         inputFingerprint: queued.analysis.inputFingerprint,
       },
     });
-    // The eligibility key, on the other hand, must match a fresh v3 request.
+    // The eligibility key, on the other hand, must match a fresh v4 request.
     // Bypass reuse for this control without dispatching another job.
     const fresh = await requestDestinationAnalysis(student, input, {
       now,
       enqueueJob: false,
       aiPort: { aiEnabled: false },
     });
-    if (!fresh.ok || fresh.reused) throw new Error("Missing fresh v3 request");
-    expect(fresh.analysis.promptVersion).toBe("i2-06a.v3");
+    if (!fresh.ok || fresh.reused) throw new Error("Missing fresh v4 request");
+    expect(fresh.analysis.promptVersion).toBe("i2-06a.v4");
     expect(fresh.analysis.inputFingerprint).not.toBe(
       queued.analysis.inputFingerprint,
     );
@@ -1479,7 +1479,7 @@ it.each(["i2-06a.v2", "i2-06a.v1"])(
     });
     expect(adapter.structuredCalls).toMatchObject([
       { schemaVersion: legacyPromptVersion },
-      { schemaVersion: "i2-06a.v3" },
+      { schemaVersion: "i2-06a.v4" },
     ]);
 
     const repeated = await requestDestinationAnalysis(
@@ -1491,7 +1491,7 @@ it.each(["i2-06a.v2", "i2-06a.v1"])(
       ok: true,
       reused: true,
       enqueued: false,
-      analysis: { id: queued.analysis.id, promptVersion: "i2-06a.v3" },
+      analysis: { id: queued.analysis.id, promptVersion: "i2-06a.v4" },
     });
     expect(adapter.structuredCalls).toHaveLength(2);
     expect(await getDestinationAnalysis(student, historicalId, now)).toEqual(
