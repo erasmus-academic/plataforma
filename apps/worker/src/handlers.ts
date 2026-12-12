@@ -33,6 +33,7 @@ import {
   sourcePurgeOriginalsJob,
 } from "@ea/sources";
 import { log } from "./log.ts";
+import { recoverOriginGuide } from "./origin-guide-recovery.ts";
 
 export class FilesCheckError extends Error {
   override name = "FilesCheckError";
@@ -95,15 +96,12 @@ export function createHandlers(
     // Chains `sources.extract` with identifier-only payload when a new capture is stored.
     handleJob(sourceFetchJob, async (payload, context) => {
       const result = payload.recoverAttemptId
-        ? await (await import("./origin-guide-batch.ts")).recoverOriginGuide(
-            payload.sourceId,
-            {
-              kind: "fetch",
-              attemptId: payload.recoverAttemptId,
-              jobId: context.jobId,
-              options: options.sourceFetch,
-            },
-          )
+        ? await recoverOriginGuide(payload.sourceId, {
+            kind: "fetch",
+            attemptId: payload.recoverAttemptId,
+            jobId: context.jobId,
+            options: options.sourceFetch,
+          })
         : await fetchRegisteredSourceWithConnector(
             payload.sourceId,
             options.sourceFetch,
@@ -151,7 +149,6 @@ export function createHandlers(
       const { captureId, recoverySourceId, recoveryAttemptId } = payload;
       let result: ExtractCaptureWithConnectorResult | null;
       if (recoverySourceId && recoveryAttemptId) {
-        const { recoverOriginGuide } = await import("./origin-guide-batch.ts");
         // The committed download is the only attempt this job can resume.
         const recovery = await recoverOriginGuide(recoverySourceId, {
           kind: "extract",

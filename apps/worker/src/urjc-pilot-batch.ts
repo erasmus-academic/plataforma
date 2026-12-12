@@ -1,7 +1,6 @@
 import {
   buildUrjcGuideUrl,
   discoverUrjcGuides,
-  EXTRACTOR_ENGINE_VERSION,
   type HostRateLimiter,
   listSourceSummaries,
   parseUrjcGuideUrl,
@@ -12,9 +11,12 @@ import {
   URJC_MIN_INTERVAL_SECONDS,
   URJC_NORMALIZER_VERSION,
   type UrjcDiscoveredGuide,
-  urjcExtractionProfile,
 } from "@ea/sources";
 import type { UrjcPilotBatchCliOptions } from "./commands/urjc-pilot-batch-args.ts";
+import {
+  EXPECTED_URJC_EXTRACTOR_VERSION,
+  URJC_BATCH_SPEC,
+} from "./origin-guide-specs.ts";
 import {
   type BatchDrainPass,
   type BatchDuplicatesAudit,
@@ -22,7 +24,6 @@ import {
   type BatchGuideStatus,
   type BatchQualitySummary,
   type BatchVerificationCounts,
-  COMMON_PII_LEAK_CHECKS,
   checkSourcePolicy,
   computeHostCooldownRemainingMs,
   defaultSleep,
@@ -37,8 +38,6 @@ import {
   type ManifestGuideRef,
   normalizeHost,
   type PiiLeakFinding,
-  type PiiLeakRule,
-  type PilotBatchConnectorSpec,
   type PilotBatchDependencies,
   PilotBatchError,
   type PlannedGuideAction,
@@ -48,17 +47,18 @@ import {
   renderEnqueueMarkdown,
   renderVerificationMarkdown,
   resolveInstitutionByDomain,
-  runBatchDrainWithRecovery,
   summarizeEnqueueCounts,
   type ValidatedDatabaseEnv,
   validateBatchDatabaseUrl,
   writeOptionalBatchOutputs,
 } from "./pilot-batch-core.ts";
+import { runBatchDrainWithRecovery } from "./pilot-batch-drain.ts";
 
 export {
   type BatchGuideStatus,
   computeHostCooldownRemainingMs,
   type EnqueueGuideOutcome,
+  EXPECTED_URJC_EXTRACTOR_VERSION,
   type GuideInspection,
   type HostCadenceEntry,
   type ManifestGuideRef,
@@ -66,73 +66,14 @@ export {
   PilotBatchError as UrjcBatchError,
   type PlannedGuideAction,
   type ResolvedInstitution,
+  URJC_BATCH_SPEC,
   type ValidatedDatabaseEnv,
   validateBatchDatabaseUrl,
 };
 
 export type UrjcBatchDependencies = PilotBatchDependencies;
 
-export const EXPECTED_URJC_EXTRACTOR_VERSION = `${EXTRACTOR_ENGINE_VERSION}+${urjcExtractionProfile.profileId}@${urjcExtractionProfile.version}`;
 const URJC_OFFICIAL_HOST = new URL(URJC_DEFAULT_BASE_URL).host.toLowerCase();
-
-const URJC_PII_LEAK_CHECKS: readonly PiiLeakRule[] = [
-  ...COMMON_PII_LEAK_CHECKS,
-  {
-    name: "urjc_section_ix_profesorado",
-    pattern: (text) =>
-      text
-        .split("\n")
-        .some(
-          (line) =>
-            urjcExtractionProfile.pii?.sectionHeadingPatterns?.some((re) =>
-              re.test(line.trim()),
-            ) ||
-            /^\s*(?:profesores|profesoras|docentes|lecturers|teachers|professors)\s*[:：]/i.test(
-              line,
-            ) ||
-            /^\s*(?:(?:first )?name and surname|nombre\s+y\s+apellidos)(?:\s*[:：]|\s+|$)/i.test(
-              line,
-            ),
-        ),
-  },
-  {
-    name: "urjc_pdi_url",
-    pattern:
-      /https?:\/\/(?:gestion2|servicios|www)\.urjc\.es\/(?:pdi|directorio|profesorado)\/\S+/i,
-  },
-  {
-    name: "urjc_signature_footer",
-    pattern: /\bFecha\s+firma\s*:|\bHash\s*:\s*[0-9a-f]{8,}/i,
-  },
-  {
-    name: "urjc_docentia",
-    pattern: /\bevaluaciones?\s+docentia\b|\bquinquenios?\b|\bsexenios?\b/i,
-  },
-];
-
-export const URJC_BATCH_SPEC: PilotBatchConnectorSpec = {
-  policyId: "FU-01",
-  connectorId: URJC_CONNECTOR_ID,
-  sourceKind: "pdf",
-  extractorVersion: EXPECTED_URJC_EXTRACTOR_VERSION,
-  normalizerVersion: URJC_NORMALIZER_VERSION,
-  retainedCaptureNormalizerVersions: [
-    "urjc-guias-pdf-norm@1.1.0",
-    "urjc-guias-pdf-norm@1.2.0",
-    "urjc-guias-pdf-norm@1.3.0",
-  ],
-  minIntervalSeconds: URJC_MIN_INTERVAL_SECONDS,
-  legalNoticeUrl: URJC_LEGAL_NOTICE_URL,
-  criticalFields: urjcExtractionProfile.criticalFields ?? [
-    "code",
-    "title",
-    "credits",
-    "contents",
-  ],
-  piiLeakChecks: URJC_PII_LEAK_CHECKS,
-  cadenceAuditNote:
-    "HostRateLimiter enforces 10 s spacing per HTTP request start in-process (including URJC session bootstrap GET and pdfGuia.jsp POST); fetch_attempt.attemptedAt records PostgreSQL insertion after response completion.",
-};
 
 export type UrjcBatchVerificationManifest = {
   schemaVersion: 1;
@@ -232,7 +173,7 @@ export async function resolveUrjcInstitution(
 export function detectUrjcGuidePiiLeaks(
   fragments: readonly { id: string; field: string; text: string }[],
 ): PiiLeakFinding[] {
-  return detectPiiLeaks(fragments, URJC_PII_LEAK_CHECKS);
+  return detectPiiLeaks(fragments, URJC_BATCH_SPEC.piiLeakChecks);
 }
 
 export function checkUrjcSourcePolicy(
