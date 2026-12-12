@@ -15,7 +15,7 @@ import { isCaptureId } from "./capture-id";
 
 const path = "/equipo/revision";
 export type ReviewFormError = {
-  error: "invalid" | "stale" | "evidence" | "plan" | "older";
+  error: "invalid" | "stale" | "evidence" | "provenance" | "plan" | "older";
 };
 
 export async function saveReviewNote(
@@ -117,6 +117,8 @@ export async function publishReview(
       return { error: "stale" };
     }
     if (error instanceof CatalogError) {
+      if (error.reason === "edition_provenance_conflict")
+        return { error: "provenance" };
       if (
         error.reason === "plan_issuer_mismatch" ||
         error.reason === "plan_course_conflict"

@@ -197,12 +197,25 @@ describe("publishReview", () => {
     },
   );
 
-  it("returns the plan error without exposing the institution or selection", async () => {
-    vi.mocked(publishReviewedCapture).mockRejectedValue(
-      new CatalogError("plan_issuer_mismatch"),
-    );
-    await expect(
-      publishReview(captureId, extractionId, null, reviewForm([planA, planB])),
-    ).resolves.toEqual({ error: "plan" });
-  });
+  it.each([
+    ["plan_issuer_mismatch", "plan"],
+    ["plan_course_conflict", "plan"],
+    ["edition_provenance_conflict", "provenance"],
+  ] as const)(
+    "explains %s without exposing the institution or selection",
+    async (reason, error) => {
+      vi.mocked(publishReviewedCapture).mockRejectedValue(
+        new CatalogError(reason),
+      );
+      await expect(
+        publishReview(
+          captureId,
+          extractionId,
+          null,
+          reviewForm([planA, planB]),
+        ),
+      ).resolves.toEqual({ error });
+      expect(markCourseEditionSuperseded).not.toHaveBeenCalled();
+    },
+  );
 });
