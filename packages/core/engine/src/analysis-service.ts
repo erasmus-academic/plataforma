@@ -5,7 +5,10 @@ import {
   readAiPortEnv,
 } from "@ea/ai-port";
 import { recordAuditEvent } from "@ea/audit";
-import { listCurrentAnalysisEditions } from "@ea/catalog";
+import {
+  listCurrentAnalysisEditions,
+  lockAndFindEditionReplacement,
+} from "@ea/catalog";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type Actor, authorize, type UserResource } from "@ea/identity";
 import {
@@ -21,6 +24,7 @@ import {
   getAnalysisMemory,
   listAnalysisDependencies,
   listInvalidationEvents,
+  markCourseEditionSuperseded,
   registerAnalysisMemory,
 } from "@ea/memory";
 import {
@@ -251,6 +255,22 @@ async function hydrateAnalysisDetail(
   };
 }
 
+async function hydrateStoredAnalysis(
+  row: typeof analysis.$inferSelect,
+  executor: Executor,
+): Promise<AnalysisDetailRecord> {
+  const detail = await hydrateAnalysisDetail(row, executor);
+  if (row.status !== "completed") return detail;
+  const memory = await getAnalysisMemory(row.id, executor);
+  return memory?.reviewStatus === "needs_review"
+    ? {
+        ...detail,
+        status: "needs_review",
+        reviewMarkedAt: memory.markedForReviewAt,
+      }
+    : detail;
+}
+
 async function loadAnalysisDetailById(
   analysisId: string,
   executor: Executor,
@@ -261,7 +281,19 @@ async function loadAnalysisDetailById(
     .where(eq(analysis.id, analysisId))
     .limit(1);
   if (!row) return null;
-  return hydrateAnalysisDetail(row, executor);
+  return hydrateStoredAnalysis(row, executor);
+}
+
+function lockAndCheckAnalysisEditions(
+  academic: Awaited<ReturnType<typeof resolveAnalysisAcademicInputs>>,
+  tx: DbTransaction,
+) {
+  return lockAndFindEditionReplacement(
+    [...academic.originEditions, ...academic.destinationEditions].map(
+      (ed) => ed.editionId,
+    ),
+    tx,
+  );
 }
 
 async function persistAnalysisArtifacts(
@@ -584,6 +616,14 @@ export async function requestDestinationAnalysis(
       // student's ownership so UserResource isolation stays strict and zero AI
       // calls are made.
       const cloned = await db.transaction(async (tx) => {
+        // Never create another student's copy from a result invalidated
+        // between the initial memory lookup and the start of this write.
+        if (
+          (await lockAndCheckAnalysisEditions(academic, tx)) ||
+          (await getAnalysisMemory(existingDetail.id, tx))?.reviewStatus !==
+            "current"
+        )
+          return null;
         const [inserted] = await tx
           .insert(analysis)
           .values({
@@ -614,7 +654,7 @@ export async function requestDestinationAnalysis(
           toAnalysisDoubtDraftsFromDetail(existingDetail),
         );
 
-        await registerAnalysisMemory(
+        const registered = await registerAnalysisMemory(
           {
             analysisId: inserted.id,
             evaluationDigest,
@@ -638,6 +678,9 @@ export async function requestDestinationAnalysis(
           tx,
         );
 
+        if (!registered.ok)
+          throw new Error("Cannot register reused analysis memory");
+
         await recordAuditEvent(
           {
             actorUserId: actor.userId,
@@ -656,13 +699,14 @@ export async function requestDestinationAnalysis(
         return hydrateAnalysisDetail(inserted, tx);
       });
 
-      return {
-        ok: true,
-        analysis: cloned,
-        reused: true,
-        enqueued: false,
-        jobId: null,
-      };
+      if (cloned)
+        return {
+          ok: true,
+          analysis: cloned,
+          reused: true,
+          enqueued: false,
+          jobId: null,
+        };
     }
   }
 
@@ -955,7 +999,7 @@ export async function runDestinationAnalysis(
     }
     if (current.status === "completed" || current.status === "needs_review") {
       return {
-        analysis: await hydrateAnalysisDetail(current, tx),
+        analysis: await hydrateStoredAnalysis(current, tx),
         alreadyCompleted: true,
       };
     }
@@ -984,9 +1028,10 @@ export async function runDestinationAnalysis(
       throw new Error("engine.analysis completion update returned no row");
     }
 
+    const replacement = await lockAndCheckAnalysisEditions(academic, tx);
     const existingMemory = await getAnalysisMemory(normalizedId, tx);
     if (!existingMemory) {
-      await registerAnalysisMemory(
+      const registered = await registerAnalysisMemory(
         {
           analysisId: normalizedId,
           evaluationDigest,
@@ -1009,7 +1054,11 @@ export async function runDestinationAnalysis(
         },
         tx,
       );
+      if (!registered.ok) throw new Error("Cannot register analysis memory");
     }
+    // Keep the result and citations against the editions actually evaluated.
+    // Publication may have committed before these dependencies were visible.
+    if (replacement) await markCourseEditionSuperseded(replacement, tx);
 
     const totalClaims = outcomeBlocks.reduce(
       (sum, b) => sum + b.claims.length,
@@ -1037,7 +1086,7 @@ export async function runDestinationAnalysis(
     );
 
     return {
-      analysis: await hydrateAnalysisDetail(updated, tx),
+      analysis: await hydrateStoredAnalysis(updated, tx),
       alreadyCompleted: false,
     };
   });
