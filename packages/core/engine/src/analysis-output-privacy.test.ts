@@ -200,6 +200,22 @@ describe("analysis model output privacy", () => {
     ["personal name field", personalNameUrl],
     ["local phone field", localPhoneUrl],
     [
+      "nested URL with a personal parameter",
+      `https://guides.example.test/sql?to=${encodeURIComponent(localPhoneUrl)}`,
+    ],
+    [
+      "nested path with a personal parameter",
+      "https://guides.example.test/sql?to=%252Fguide%253Fstudent_name%253DFixture",
+    ],
+    [
+      "nested parameters without a path",
+      "https://guides.example.test/sql?q=phone%3D2025550100",
+    ],
+    [
+      "nested credentials",
+      "https://guides.example.test/sql?to=https%3A%2F%2Ffixture%3Apass%40example.test",
+    ],
+    [
       "duplicate personal fields",
       "https://guides.example.test/sql?q=SQL&phone=2025550100&phone=",
     ],
@@ -251,6 +267,7 @@ describe("analysis model output privacy", () => {
   });
 
   it.each([
+    ["an embedded personal query", `Consultar ${localPhoneUrl}`],
     ["a double-encoded email", `Consultar a ${doubleEncodedEmail}`],
     ["invalid UTF-8", "Consultar la guía %FF"],
     ["nesting beyond the decoding limit", "Consultar la guía %25252520"],

@@ -112,42 +112,28 @@ function inspectPercentDecoded(
 }
 
 function hasNoOutputPii(value: string): boolean {
-  return inspectPercentDecoded(
-    value,
-    (candidate) => scanForPii(candidate).length === 0,
-  );
+  return inspectPercentDecoded(value, safeDecodedText);
 }
 
-function hasSafeUrlParameters(parameters: URLSearchParams): boolean {
-  // Keep repeated keys independent so a later value cannot hide an earlier one.
-  for (const [name, value] of parameters) {
-    const safe = inspectPercentDecoded(
-      name,
-      (key) =>
-        scanForPii(key).length === 0 &&
-        inspectPercentDecoded(
-          value,
-          (entry) => scanForPii({ [key]: entry }).length === 0,
-        ),
-    );
-    if (!safe) return false;
+// Scan every decoded layer, including links inside text or another parameter.
+// Splitting pairs before checking keys also handles repeated keys and paths
+// that URL parsing would otherwise normalize away.
+function safeDecodedText(value: string): boolean {
+  if (scanForPii(value).length > 0) return false;
+  if (!value.includes("=")) return true;
+  for (const part of value.split(/[?&#;/]/)) {
+    if (!part.includes("=")) continue;
+    // Form decoding distinguishes a literal "+" (%2B) from a space (+).
+    for (const [name, entry] of new URLSearchParams(part)) {
+      if (scanForPii({ [name]: entry }).length > 0) return false;
+    }
+    const pieces = part.replaceAll("+", " ").split("=");
+    for (const [i, key] of pieces.entries()) {
+      if (i === pieces.length - 1) break;
+      if (scanForPii({ [key]: pieces[i + 1] }).length > 0) return false;
+    }
   }
   return true;
-}
-
-function hasSafeEmbeddedUrlParameters(
-  value: string,
-  separator: RegExp,
-): boolean {
-  return inspectPercentDecoded(value, (candidate) =>
-    candidate
-      .split(separator)
-      .every(
-        (part) =>
-          !part.includes("=") ||
-          hasSafeUrlParameters(new URLSearchParams(part)),
-      ),
-  );
 }
 
 /** Checks HTTP(S) format and output privacy for an analysis source link. */
@@ -159,24 +145,20 @@ export function isSafeAnalysisSourceUrl(value: string): boolean {
   ) {
     return false;
   }
-  const [, authority, path = ""] =
-    /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(value) ?? [];
+  const [, authority] = /^https?:\/\/([^/?#]+)/i.exec(value) ?? [];
   if (!authority || authority.includes("@")) return false;
 
   const url = URL.parse(value);
   if (!url) return false;
 
-  return (
-    inspectPercentDecoded(
-      value,
-      (candidate) =>
-        ![...candidate].some(
-          (character) => character < " " || character === "\u007f",
-        ) && scanForPii(candidate).length === 0,
-    ) &&
-    hasSafeUrlParameters(url.searchParams) &&
-    hasSafeEmbeddedUrlParameters(path, /[;/]/) &&
-    hasSafeEmbeddedUrlParameters(url.hash.slice(1), /[?;]/)
+  return inspectPercentDecoded(
+    value,
+    (candidate) =>
+      ![...candidate].some(
+        (character) => character < " " || character === "\u007f",
+      ) &&
+      !/\/\/[^/?#\s]*@/.test(candidate) &&
+      safeDecodedText(candidate),
   );
 }
 
