@@ -26,19 +26,78 @@ const profile: ConnectorExtractionProfile = {
   criticalFields: ["code", "title", "credits", "languages"],
 };
 
-async function save(kind: EntryKind, values: object) {
+async function save(
+  kind: EntryKind,
+  values: object,
+  previousId: string | null = null,
+) {
   const result = await saveEntry(
     kind,
-    null,
+    previousId,
     {
-      ...values,
       sourceUrl: "https://example.test/registro",
       sourceQuote: "Cita institucional ficticia del back-office.",
+      ...values,
     },
     reviewFixtureActor,
   );
   if (!result.ok) throw new Error(result.error);
   return result.id;
+}
+
+export async function seedReviewPlanVariants(institutionId: string) {
+  const degreeName = "Titulación ficticia con varios centros";
+  const code = "PLAN-CENTROS";
+  const validFrom = "2026-09-01";
+
+  async function plan(centreName: string, slug: string) {
+    const centreId = await save("centre", { institutionId, name: centreName });
+    const degreeId = await save("degree", {
+      institutionId,
+      centreId,
+      name: degreeName,
+      level: "Grado ficticio",
+    });
+    const validUntil = "2027-08-31";
+    const sourceUrl = `https://example.test/registro/plan-centros/${slug}`;
+    const sourceQuote = `${centreName} · Plan ficticio hasta el ${validUntil}.`;
+    const id = await save("studyPlan", {
+      degreeId,
+      code,
+      validFrom,
+      validUntil,
+      sourceUrl,
+      sourceQuote,
+    });
+    return { id, degreeId, centreName, validUntil, sourceUrl, sourceQuote };
+  }
+
+  const north = await plan("Centro ficticio Norte", "norte");
+  const south = await plan("Centro ficticio Sur", "sur");
+  const validUntil = "2028-08-31";
+  const sourceUrl = `${north.sourceUrl}/revision`;
+  const sourceQuote = `${north.centreName} · Revisión ficticia hasta el ${validUntil}.`;
+  const revisionId = await save(
+    "studyPlan",
+    {
+      degreeId: north.degreeId,
+      code,
+      validFrom,
+      validUntil,
+      sourceUrl,
+      sourceQuote,
+    },
+    north.id,
+  );
+  const northRevision = {
+    ...north,
+    id: revisionId,
+    validUntil,
+    sourceUrl,
+    sourceQuote,
+  };
+
+  return { degreeName, code, validFrom, north, south, northRevision };
 }
 
 export async function seedReviewBackoffice(files: FileStore) {
@@ -58,6 +117,16 @@ export async function seedReviewBackoffice(files: FileStore) {
   const planId = await save("studyPlan", {
     degreeId,
     code: "PLAN-REV",
+    validFrom: "2026-09-01",
+  });
+  const sharedPlanId = await save("studyPlan", {
+    degreeId,
+    code: "PLAN-COMPARTIDO",
+    validFrom: "2026-09-01",
+  });
+  const otherPlanId = await save("studyPlan", {
+    degreeId,
+    code: "PLAN-OTRO",
     validFrom: "2026-09-01",
   });
   const source = await registerSource({
@@ -162,6 +231,8 @@ export async function seedReviewBackoffice(files: FileStore) {
       degreeId,
       degreeName,
       planId,
+      sharedPlanId,
+      otherPlanId,
       source,
       rejected,
       published,

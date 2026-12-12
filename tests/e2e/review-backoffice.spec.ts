@@ -9,6 +9,7 @@ import { privateCatalogueFixture } from "../fixtures/private-course-cards.ts";
 import {
   removedEmail,
   seedReviewBackoffice,
+  seedReviewPlanVariants,
 } from "../fixtures/review-backoffice.ts";
 import {
   activateMfa,
@@ -79,6 +80,9 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   page,
 }) => {
   const fixture = await seedReviewBackoffice(getFileStore()).finally(closeDb);
+  const variants = await seedReviewPlanVariants(fixture.institutionId).finally(
+    closeDb,
+  );
   const email = newEmail();
   await signUpAndVerify(page, email);
   await grantTeamRole({ email });
@@ -167,9 +171,53 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   await publishLink.click();
   await page.getByLabel("Curso académico").fill("2026-27");
   await page.getByLabel("Periodo normalizado").selectOption("S1");
-  await page
-    .getByLabel("Plan de estudios (opcional)")
-    .selectOption(fixture.planId);
+  const plans = page.getByRole("group", {
+    name: "Planes de estudios (opcional)",
+  });
+  const variantName = ({ centreName, validUntil }: typeof variants.north) =>
+    `${variants.degreeName} · ${variants.code} · ${centreName} · Vigencia del ${variants.validFrom} al ${validUntil}`;
+  for (const variant of [
+    variants.north,
+    variants.south,
+    variants.northRevision,
+  ]) {
+    const name = variantName(variant);
+    const checkbox = plans.getByRole("checkbox", { name, exact: true });
+    await expect(checkbox).toHaveValue(variant.id);
+    await expect(checkbox).not.toBeChecked();
+    const evidence = plans.getByRole("link", {
+      name: `Ficha oficial del plan (nueva pestaña) ${name}`,
+      exact: true,
+    });
+    await expect(evidence).toHaveAttribute("href", variant.sourceUrl);
+    await expect(evidence).toHaveAttribute("target", "_blank");
+    await expect(
+      plans.getByText(variant.sourceQuote, { exact: true }),
+    ).toBeVisible();
+  }
+  const north = plans.getByRole("checkbox", {
+    name: variantName(variants.north),
+    exact: true,
+  });
+  await north.press("Space");
+  await expect(north).toBeChecked();
+  await expect(
+    plans.getByRole("checkbox", {
+      name: variantName(variants.south),
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  await north.press("Space");
+  await expect(north).not.toBeChecked();
+
+  const primaryPlan = plans.getByRole("checkbox", { name: /PLAN-REV/ });
+  const sharedPlan = plans.getByRole("checkbox", { name: /PLAN-COMPARTIDO/ });
+  const otherPlan = plans.getByRole("checkbox", { name: /PLAN-OTRO/ });
+  await expect(primaryPlan).not.toBeChecked();
+  await expect(sharedPlan).not.toBeChecked();
+  await expect(otherPlan).not.toBeChecked();
+  await primaryPlan.check();
+  await sharedPlan.check();
   await page.getByRole("button", { name: "Publicar", exact: true }).click();
   await expect(
     page
@@ -211,6 +259,20 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
     "1",
     "1",
   ]);
+  await expect(counts("Por plan de estudios", /PLAN-COMPARTIDO/)).toHaveText([
+    "1",
+    "1",
+    "0",
+    "0",
+    "1",
+  ]);
+  await expect(counts("Por plan de estudios", /PLAN-OTRO/)).toHaveText([
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+  ]);
   await checkAxe(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
@@ -228,11 +290,18 @@ test("team with MFA reviews guides, publishes to the public catalog and checks c
   await page
     .getByRole("link", { name: fixture.degreeName, exact: true })
     .click();
-  await expect(
-    page.getByRole("heading", {
-      name: `${fixture.published.code} · ${fixture.published.title}`,
-    }),
-  ).toBeVisible();
+  const courseHeading = {
+    name: `${fixture.published.code} · ${fixture.published.title}`,
+    exact: true,
+  };
+  await expect(page.getByRole("heading", courseHeading)).toHaveCount(2);
+  for (const plan of ["PLAN-REV", "PLAN-COMPARTIDO"]) {
+    const region = page.getByRole("region", {
+      name: `Plan de estudios ${plan}`,
+      exact: true,
+    });
+    await expect(region.getByRole("heading", courseHeading)).toBeVisible();
+  }
   await expect(
     page.getByRole("heading", { name: new RegExp(fixture.rejected.title) }),
   ).toHaveCount(0);

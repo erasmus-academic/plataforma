@@ -40,6 +40,8 @@ it("reviews, serves originals and publishes atomically using the application gra
       source,
       institutionId,
       planId,
+      sharedPlanId,
+      otherPlanId,
       rejected,
       published,
       absent,
@@ -149,16 +151,52 @@ it("reviews, serves originals and publishes atomically using the application gra
       academicYear: "2026-27",
       periodNormalized: "S1",
     } as const;
+    const studyPlanIds = [sharedPlanId, planId];
     await expect(
       publishReviewedCapture(
-        { ...publication, studyPlanId: source.id },
+        { ...publication, studyPlanIds: [planId, source.id] },
         reviewFixtureActor,
       ),
     ).rejects.toMatchObject({ reason: "plan_issuer_mismatch" });
+    const hookFailure = new Error("synthetic publication hook failure");
+    await expect(
+      publishReviewedCapture(
+        { ...publication, studyPlanIds },
+        reviewFixtureActor,
+        {
+          async onEditionPublished({ courseId }, tx) {
+            for (const studyPlanId of studyPlanIds) {
+              expect(await listPlanCourses(studyPlanId, tx)).toEqual(
+                expect.arrayContaining([
+                  {
+                    association: expect.objectContaining({
+                      courseId,
+                      studyPlanId,
+                    }),
+                    course: expect.objectContaining({ id: courseId }),
+                  },
+                ]),
+              );
+            }
+            throw hookFailure;
+          },
+        },
+      ),
+    ).rejects.toBe(hookFailure);
     expect((await getReviewDetail(published.id))?.reviews[0]?.decision).toBe(
       "in_review",
     );
     expect(await listPublicEditions({ institutionId })).toEqual([]);
+    expect(await listPlanCourses(planId)).toHaveLength(1);
+    expect(await listPlanCourses(sharedPlanId)).toEqual([]);
+    const rolledBackAudit = await sql().query(
+      `select action from audit.event
+       where (action = 'source.capture_reviewed' and subject_id = $1)
+          or (action in ('catalog.edition_drafted', 'catalog.edition_published', 'catalog.plan_course_associated')
+              and metadata->>'extractionId' = $2)`,
+      [published.id, publishExtractionId],
+    );
+    expect(rolledBackAudit.rows).toEqual([]);
     const rolledBack = await sql().query(
       "select count(*)::int as count from catalog.course where institution_id = $1 and code = $2",
       [institutionId, published.code],
@@ -173,11 +211,11 @@ it("reviews, serves originals and publishes atomically using the application gra
 
     const attempts = await Promise.allSettled([
       publishReviewedCapture(
-        { ...publication, studyPlanId: planId },
+        { ...publication, studyPlanIds },
         reviewFixtureActor,
       ),
       publishReviewedCapture(
-        { ...publication, studyPlanId: planId },
+        { ...publication, studyPlanIds },
         reviewFixtureActor,
       ),
     ]);
@@ -189,6 +227,12 @@ it("reviews, serves originals and publishes atomically using the application gra
     expect(
       attempts.find((attempt) => attempt.status === "rejected")?.reason,
     ).toBeInstanceOf(CaptureReviewConflictError);
+    await expect(
+      publishReviewedCapture(
+        { ...publication, studyPlanIds: [otherPlanId] },
+        reviewFixtureActor,
+      ),
+    ).rejects.toBeInstanceOf(CaptureReviewConflictError);
     expect(
       (await listReviewQueue())
         .filter((item) => item.institutionId === institutionId)
@@ -196,13 +240,37 @@ it("reviews, serves originals and publishes atomically using the application gra
         .sort(),
     ).toEqual([absent.id, purged.id].sort());
     expect(await listPlanCourses(planId)).toHaveLength(2);
-    expect(await listPublicEditions({ studyPlanId: planId })).toEqual([
+    expect(await listPlanCourses(otherPlanId)).toEqual([]);
+    const planEditions = await listPublicEditions({ studyPlanId: planId });
+    expect(planEditions).toEqual([
       expect.objectContaining({
         title: published.title,
         sourceUrl: published.url,
         creditsValue: "4.35",
       }),
     ]);
+    expect(await listPublicEditions({ studyPlanId: sharedPlanId })).toEqual(
+      planEditions,
+    );
+    const associationEvents = await sql().query(
+      `select actor_user_id, metadata from audit.event
+       where action = 'catalog.plan_course_associated' and metadata->>'captureId' = $1`,
+      [published.id],
+    );
+    expect(associationEvents.rows).toHaveLength(2);
+    expect(associationEvents.rows).toEqual(
+      expect.arrayContaining(
+        studyPlanIds.map((studyPlanId) => ({
+          actor_user_id: reviewFixtureActor,
+          metadata: {
+            studyPlanId,
+            courseId: result?.value.edition.courseId,
+            captureId: published.id,
+            extractionId: publishExtractionId,
+          },
+        })),
+      ),
+    );
     const editions = await sql().query(
       "select action, actor_user_id from audit.event where subject_id = any($1)",
       [[published.id, result?.value.edition.id]],

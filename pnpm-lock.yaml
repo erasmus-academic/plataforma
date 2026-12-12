@@ -278,6 +278,9 @@ importers:
       '@ea/institutions':
         specifier: workspace:*
         version: link:../../packages/core/institutions
+      '@ea/memory':
+        specifier: workspace:*
+        version: link:../../packages/core/memory
       '@ea/mobility':
         specifier: workspace:*
         version: link:../../packages/core/mobility

@@ -15,6 +15,7 @@ export class CatalogError extends Error {
       | "edition_missing"
       | "edition_published"
       | "edition_not_published"
+      | "edition_provenance_conflict"
       | "embedding_invalid"
       | "embedding_conflict"
       | "capture_not_newer",

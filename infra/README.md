@@ -323,7 +323,13 @@ jq '[.plans[] | {connectorId, planCode, officialCountDelta, incidents, rows: [.r
   "$COVERAGE_REPORT" > "$INCIDENTS_REPORT"
 ```
 
-Revisa los resultados en `/equipo/revision` y las asociaciones y ediciones en el catálogo. Las decisiones de publicación y las asociaciones acreditadas se curan con 2FA.
+### Revisar una guía compartida
+
+En `/equipo/revision`, con permiso de publicación y 2FA, coteja cada asociación con la fuente oficial antes de marcar su plan. Comprueba centro, titulación, código y vigencia. Si coinciden las etiquetas, usa el identificador y la ficha con su cita para distinguir versiones. Dejar la lista vacía permite publicar sin añadir asociaciones. Las asociaciones existentes se conservan.
+
+Al reutilizar la edición vigente, un conflicto de procedencia deja la captura abierta y revierte los vínculos de esa operación. Coteja la captura, la huella del archivo o la huella de texto con idéntico normalizador. Confirma también emisor, conector y código. Cuando se trate de variantes con contenido diferente, mantén la incidencia abierta hasta aclarar cuál corresponde al curso y al plan. El vínculo actual relaciona plan y asignatura y por sí solo no distingue variantes por curso, campus o idioma.
+
+Comprueba en el catálogo que la asignatura se encuentra desde cada plan seleccionado. Ejecuta de nuevo el informe de cobertura y comprueba la edición y sus citas en el análisis del estudiante de prueba.
 
 ### Ensayo con fixtures
 

@@ -6,6 +6,7 @@ import {
   listReviewQueue,
 } from "@ea/sources";
 import { and, eq, inArray } from "drizzle-orm";
+import { sameGuideProvenance } from "./guide-provenance.ts";
 import {
   listCurrentAnalysisEditions,
   listOriginCatalogCoursesForStudyPlans,
@@ -23,22 +24,6 @@ export type OriginPlanCoverageInput = {
   guides: readonly { code: string; guideUrl: string }[];
   incidents: readonly { code: string | null; reason: string }[];
 };
-
-type Fingerprint = {
-  fileHash: string | null;
-  textHash: string | null;
-  normalizer: string | null;
-};
-
-function sameContent(left: Fingerprint, right: Fingerprint): boolean {
-  return Boolean(
-    (left.fileHash && left.fileHash === right.fileHash) ||
-      (left.textHash &&
-        left.textHash === right.textHash &&
-        left.normalizer &&
-        left.normalizer === right.normalizer),
-  );
-}
 
 /** Coverage is anchored to the official listing, independently of catalogue membership. */
 export function reportOriginPlanCoverage(input: OriginPlanCoverageInput) {
@@ -157,11 +142,12 @@ export function reportOriginPlanCoverage(input: OriginPlanCoverageInput) {
             capture.extractedCode === code &&
             capture.reviewDecision !== "rejected" &&
             origin?.reviewed &&
-            origin.code === code &&
-            origin.institutionId === input.institutionId &&
-            origin.connector === input.connectorId &&
-            (origin.captureId === capture.captureId ||
-              sameContent(origin, capture)),
+            sameGuideProvenance(origin, {
+              ...capture,
+              code,
+              institutionId: input.institutionId,
+              connector: input.connectorId,
+            }),
         );
         const hasCitableAcademicContent = Boolean(
           (edition?.contents && edition.fieldFragmentRefs.contents?.length) ||
