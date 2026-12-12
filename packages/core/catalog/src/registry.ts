@@ -86,6 +86,25 @@ export async function associatePlanCourse(
   actorUserId: string | null,
   executor: Db | DbTransaction = getDb(),
 ): Promise<PlanCourseRecord> {
+  return savePlanCourse(input, actorUserId, executor);
+}
+
+/** Review confirms membership and preserves any existing plan-specific fields. */
+export function associateReviewedPlanCourse(
+  input: Pick<AssociatePlanCourseInput, "studyPlanId" | "courseId">,
+  review: { captureId: string; extractionId: string },
+  actorUserId: string,
+  tx: DbTransaction,
+) {
+  return savePlanCourse(input, actorUserId, tx, review);
+}
+
+async function savePlanCourse(
+  input: AssociatePlanCourseInput,
+  actorUserId: string | null,
+  executor: Db | DbTransaction,
+  review?: { captureId: string; extractionId: string },
+): Promise<PlanCourseRecord> {
   const { credits, ...values } = planCourseInput.parse(input);
   return executor.transaction(async (tx) => {
     const identity = await loadCourse(values.courseId, tx);
@@ -116,6 +135,7 @@ export async function associatePlanCourse(
           metadata: {
             studyPlanId: inserted.studyPlanId,
             courseId: inserted.courseId,
+            ...review,
           },
         },
         tx,
@@ -133,11 +153,12 @@ export async function associatePlanCourse(
       );
     if (
       !existing ||
-      existing.yearOfStudy !== (values.yearOfStudy ?? null) ||
-      existing.character !== (values.character ?? null) ||
-      existing.creditsSystem !== (credits?.system ?? null) ||
-      canonicalCredit(existing.creditsValue ?? "") !==
-        canonicalCredit(credits?.value ?? "")
+      (!review &&
+        (existing.yearOfStudy !== (values.yearOfStudy ?? null) ||
+          existing.character !== (values.character ?? null) ||
+          existing.creditsSystem !== (credits?.system ?? null) ||
+          canonicalCredit(existing.creditsValue ?? "") !==
+            canonicalCredit(credits?.value ?? "")))
     ) {
       throw new CatalogError("plan_course_conflict");
     }

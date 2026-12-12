@@ -5,15 +5,12 @@ import {
   listFragmentsForExtraction,
   recordCaptureReview,
 } from "@ea/sources";
-import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
-  createCourseDraft,
   type PublishCourseEditionHooks,
-  publishCourseEdition,
+  publishEditionFromReview,
 } from "./editions.ts";
-import { associatePlanCourse, resolveCourse } from "./registry.ts";
-import { planCourse } from "./schema.ts";
+import { associateReviewedPlanCourse, resolveCourse } from "./registry.ts";
 import {
   academicYear,
   CatalogError,
@@ -22,13 +19,24 @@ import {
   period,
 } from "./validation.ts";
 
-const publication = z.object({
-  captureId: id,
-  extractionId: id,
-  academicYear,
-  periodNormalized: period,
-  studyPlanId: id.optional(),
-});
+const planId = id.transform((value) => value.toLowerCase());
+const publication = z
+  .strictObject({
+    captureId: id,
+    extractionId: id,
+    academicYear,
+    periodNormalized: period,
+    studyPlanId: planId.optional(), // Legacy callers may pass one plan.
+    studyPlanIds: z.array(planId).optional(),
+  })
+  .refine(({ studyPlanId, studyPlanIds }) => !studyPlanId || !studyPlanIds)
+  .transform(({ studyPlanId, studyPlanIds, ...values }) => ({
+    ...values,
+    studyPlanIds: studyPlanIds ?? (studyPlanId ? [studyPlanId] : []),
+  }))
+  .refine(
+    ({ studyPlanIds }) => new Set(studyPlanIds).size === studyPlanIds.length,
+  );
 
 /** Called after team.catalog.publish is authorized. All writes and their
  * audit events commit together, including the source's terminal decision. */
@@ -69,6 +77,20 @@ export async function publishReviewedCapture(
       tx,
     );
 
+    // Keep the lock order stable when different reviews share plan memberships.
+    const review = {
+      captureId: values.captureId,
+      extractionId: values.extractionId,
+    };
+    for (const studyPlanId of values.studyPlanIds.sort()) {
+      await associateReviewedPlanCourse(
+        { studyPlanId, courseId: course.id },
+        review,
+        actorUserId,
+        tx,
+      );
+    }
+
     const fieldFragmentRefs: FieldFragmentRefs = {};
     for (const { id, field } of await listFragmentsForExtraction(
       values.extractionId,
@@ -79,40 +101,17 @@ export async function publishReviewedCapture(
       refs.push(id);
       fieldFragmentRefs[field] = refs;
     }
-    const draft = await createCourseDraft(
+    return publishEditionFromReview(
       {
-        courseId: course.id,
         extractionId: values.extractionId,
         academicYear: values.academicYear,
         periodNormalized: values.periodNormalized,
         fieldFragmentRefs,
       },
+      course,
       actorUserId,
       tx,
+      hooks,
     );
-    const result = await publishCourseEdition(draft.id, actorUserId, tx, hooks);
-
-    if (values.studyPlanId) {
-      const [association] = await tx
-        .select({ id: planCourse.id })
-        .from(planCourse)
-        .where(
-          and(
-            eq(planCourse.studyPlanId, values.studyPlanId),
-            eq(planCourse.courseId, course.id),
-          ),
-        );
-      if (!association) {
-        await associatePlanCourse(
-          {
-            studyPlanId: values.studyPlanId,
-            courseId: course.id,
-          },
-          actorUserId,
-          tx,
-        );
-      }
-    }
-    return result;
   });
 }

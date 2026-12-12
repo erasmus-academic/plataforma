@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   associatePlanCourse,
+  listPlanCourses,
   publishReviewedCapture,
   reportOriginPlanCoverage,
   resolveCourse,
@@ -122,6 +123,88 @@ async function publish(
 afterAll(async () => {
   await closeDb();
   await closeSql();
+});
+
+it("keeps the original edition and citations when another reviewed guide adds a verified plan", async () => {
+  const institutionId = await saveInstitution(
+    "Institución ficticia con guía compartida",
+  );
+  const foreignId = await saveInstitution(
+    "Institución ficticia fuera del ámbito",
+  );
+  const createPlan = async (issuer: string, code: string) => {
+    const degreeId = await save("degree", {
+      institutionId: issuer,
+      name: `Titulación ficticia ${code}`,
+      level: "Grado",
+    });
+    return save("studyPlan", { degreeId, code, validFrom: "2026-09-01" });
+  };
+  const planA = await createPlan(institutionId, "SHARED-A");
+  const planB = await createPlan(institutionId, "SHARED-B");
+  const foreignPlan = await createPlan(foreignId, "SHARED-FUERA");
+  const first = await captureGuide(institutionId, "SHARED-A", "REUSE");
+  const alias = await captureGuide(institutionId, "SHARED-B", "REUSE");
+  if (!alias.extractionId) throw new Error("fixture extraction missing");
+  const { edition } = await publish(first);
+  const originalMembership = await associatePlanCourse(
+    { studyPlanId: planA, courseId: edition.courseId, yearOfStudy: 2 },
+    actor,
+  );
+  const publication = {
+    captureId: alias.captureId,
+    extractionId: alias.extractionId,
+    academicYear,
+    periodNormalized: "desconocido",
+  } as const;
+  await expect(
+    publishReviewedCapture(
+      { ...publication, studyPlanIds: [planA, planB, foreignPlan] },
+      actor,
+    ),
+  ).rejects.toMatchObject({ reason: "plan_issuer_mismatch" });
+  expect(await listPlanCourses(planB)).toEqual([]);
+  expect(await listPlanCourses(foreignPlan)).toEqual([]);
+
+  const bothPlans = { ...publication, studyPlanIds: [planB, planA] };
+  await expect(publishReviewedCapture(bothPlans, actor)).resolves.toEqual({
+    edition,
+    changed: false,
+  });
+  expect(await listPlanCourses(planA)).toEqual([
+    {
+      association: originalMembership,
+      course: expect.objectContaining({ id: edition.courseId }),
+    },
+  ]);
+  expect(await listPlanCourses(planB)).toEqual([
+    {
+      association: expect.objectContaining({
+        studyPlanId: planB,
+        courseId: edition.courseId,
+      }),
+      course: expect.objectContaining({ id: edition.courseId }),
+    },
+  ]);
+  const persisted = await sql().query(
+    `select id, extraction_id, field_fragment_refs from catalog.course_edition where course_id = $1`,
+    [edition.courseId],
+  );
+  expect(persisted.rows).toEqual([
+    {
+      id: edition.id,
+      extraction_id: first.extractionId,
+      field_fragment_refs: edition.fieldFragmentRefs,
+    },
+  ]);
+  const events = await sql().query(
+    `select metadata->>'studyPlanId' as plan from audit.event
+     where action = 'catalog.plan_course_associated' and metadata->>'courseId' = $1`,
+    [edition.courseId],
+  );
+  expect(events.rows.map(({ plan }) => plan).sort()).toEqual(
+    [planA, planB].sort(),
+  );
 });
 
 it("reconciles persisted guide stages and keeps shared publication, plan membership and academic year separate", async () => {

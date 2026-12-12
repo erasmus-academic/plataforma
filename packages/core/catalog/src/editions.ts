@@ -91,6 +91,35 @@ async function validatedOrigin(
   };
 }
 
+type ValidatedOrigin = Awaited<ReturnType<typeof validatedOrigin>>;
+
+async function insertDraft(
+  values: z.output<typeof draftInput>,
+  editionFields: ValidatedOrigin["editionFields"],
+  actorUserId: string | null,
+  tx: DbTransaction,
+) {
+  const [draft] = await tx
+    .insert(courseEdition)
+    .values({ ...values, ...editionFields })
+    .returning();
+  if (!draft) throw new Error("Course edition insert returned no row");
+  await recordAuditEvent(
+    {
+      actorUserId,
+      action: "catalog.edition_drafted",
+      subjectType: "course_edition",
+      subjectId: draft.id,
+      metadata: {
+        courseId: draft.courseId,
+        extractionId: draft.extractionId,
+      },
+    },
+    tx,
+  );
+  return draft;
+}
+
 export async function createCourseDraft(
   input: CreateCourseDraftInput,
   actorUserId: string | null,
@@ -100,25 +129,7 @@ export async function createCourseDraft(
   return executor.transaction(async (tx) => {
     const identity = await loadCourse(values.courseId, tx);
     const { editionFields } = await validatedOrigin(values, identity, tx);
-    const [draft] = await tx
-      .insert(courseEdition)
-      .values({ ...values, ...editionFields })
-      .returning();
-    if (!draft) throw new Error("Course edition insert returned no row");
-    await recordAuditEvent(
-      {
-        actorUserId,
-        action: "catalog.edition_drafted",
-        subjectType: "course_edition",
-        subjectId: draft.id,
-        metadata: {
-          courseId: draft.courseId,
-          extractionId: draft.extractionId,
-        },
-      },
-      tx,
-    );
-    return draft;
+    return insertDraft(values, editionFields, actorUserId, tx);
   });
 }
 
@@ -237,88 +248,124 @@ export async function publishCourseEdition(
       throw new CatalogError("edition_published");
 
     const identity = await loadCourse(draft.courseId, tx);
-    const { origin, editionFields } = await validatedOrigin(
+    const validated = await validatedOrigin(
       draftInput.parse(draft),
       identity,
       tx,
       true,
     );
     if (
-      !isDeepStrictEqual(academicContent(draft), academicContent(editionFields))
+      !isDeepStrictEqual(
+        academicContent(draft),
+        academicContent(validated.editionFields),
+      )
     ) {
       throw new CatalogError("extraction_invalid");
     }
 
-    // Take the source lock (above) before the edition lock in all callers.
-    // Read the current leaf after obtaining the edition lock.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(${editionLockHash(draft.courseId, draft.academicYear)})`,
-    );
-    const current = await currentEdition(
-      draft.courseId,
-      draft.academicYear,
-      tx,
-    );
-    if (current) {
-      const previous = await getExtractionOrigin(current.extractionId, tx);
-      if (!previous) throw new CatalogError("extraction_invalid");
-      if (
-        isDeepStrictEqual(academicContent(current), academicContent(draft)) &&
-        previous.extraction.extractedFields.title ===
-          origin.extraction.extractedFields.title
-      ) {
-        return { edition: current, changed: false };
-      }
-      if (origin.capturedAt <= previous.capturedAt) {
-        throw new CatalogError("capture_not_newer");
-      }
-    }
+    const { current, reuse } = await resolvePublication(draft, validated, tx);
+    if (reuse) return { edition: reuse, changed: false };
+    return publishDraft(draft.id, current?.id ?? null, actorUserId, tx, hooks);
+  });
+}
 
-    const [edition] = await tx
-      .update(courseEdition)
-      .set({
-        status: "published",
-        supersedesEditionId: current?.id ?? null,
-        publishedAt: sql`clock_timestamp()`,
-        publishedBy: actorUserId,
-      })
-      .where(eq(courseEdition.id, draft.id))
-      .returning();
-    if (!edition) throw new Error("Course edition update returned no row");
-    await recordAuditEvent(
+/** Publishes a reviewed extraction in the caller's transaction. */
+export async function publishEditionFromReview(
+  input: Omit<CreateCourseDraftInput, "courseId">,
+  identity: CourseRecord,
+  actorUserId: string,
+  tx: DbTransaction,
+  hooks?: PublishCourseEditionHooks,
+): Promise<PublishCourseEditionResult> {
+  const values = draftInput.parse({ ...input, courseId: identity.id });
+  const validated = await validatedOrigin(values, identity, tx, true);
+  const { current, reuse } = await resolvePublication(values, validated, tx);
+  if (reuse) return { edition: reuse, changed: false };
+  const draft = await insertDraft(
+    values,
+    validated.editionFields,
+    actorUserId,
+    tx,
+  );
+  return publishDraft(draft.id, current?.id ?? null, actorUserId, tx, hooks);
+}
+
+async function resolvePublication(
+  { courseId, academicYear }: Pick<EditionRecord, "courseId" | "academicYear">,
+  { origin, editionFields }: ValidatedOrigin,
+  tx: DbTransaction,
+) {
+  // Lock the source first, then take the exclusive side of the analysis fence.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(${editionLockHash(courseId, academicYear)})`,
+  );
+  const current = await currentEdition(courseId, academicYear, tx);
+  if (!current) return { current, reuse: null };
+  const previous = await getExtractionOrigin(current.extractionId, tx);
+  if (!previous) throw new CatalogError("extraction_invalid");
+  if (
+    isDeepStrictEqual(
+      academicContent(current),
+      academicContent(editionFields),
+    ) &&
+    previous.extraction.extractedFields.title ===
+      origin.extraction.extractedFields.title
+  ) {
+    return { current, reuse: current };
+  }
+  if (origin.capturedAt <= previous.capturedAt) {
+    throw new CatalogError("capture_not_newer");
+  }
+  return { current, reuse: null };
+}
+
+async function publishDraft(
+  draftId: string,
+  previousEditionId: string | null,
+  actorUserId: string,
+  tx: DbTransaction,
+  hooks?: PublishCourseEditionHooks,
+): Promise<PublishCourseEditionResult> {
+  const [edition] = await tx
+    .update(courseEdition)
+    .set({
+      status: "published",
+      supersedesEditionId: previousEditionId,
+      publishedAt: sql`clock_timestamp()`,
+      publishedBy: actorUserId,
+    })
+    .where(eq(courseEdition.id, draftId))
+    .returning();
+  if (!edition) throw new Error("Course edition update returned no row");
+  await recordAuditEvent(
+    {
+      actorUserId,
+      action: "catalog.edition_published",
+      subjectType: "course_edition",
+      subjectId: edition.id,
+      metadata: {
+        courseId: edition.courseId,
+        extractionId: edition.extractionId,
+        supersedesEditionId: edition.supersedesEditionId,
+      },
+    },
+    tx,
+  );
+  if (edition.supersedesEditionId && hooks?.onEditionSuperseded) {
+    await hooks.onEditionSuperseded(
       {
+        previousEditionId: edition.supersedesEditionId,
+        newEditionId: edition.id,
         actorUserId,
-        action: "catalog.edition_published",
-        subjectType: "course_edition",
-        subjectId: edition.id,
-        metadata: {
-          courseId: edition.courseId,
-          extractionId: edition.extractionId,
-          supersedesEditionId: edition.supersedesEditionId,
-        },
       },
       tx,
     );
-    if (edition.supersedesEditionId && hooks?.onEditionSuperseded) {
-      await hooks.onEditionSuperseded(
-        {
-          previousEditionId: edition.supersedesEditionId,
-          newEditionId: edition.id,
-          actorUserId,
-        },
-        tx,
-      );
-    }
-    if (hooks?.onEditionPublished) {
-      await hooks.onEditionPublished(
-        {
-          editionId: edition.id,
-          courseId: edition.courseId,
-          actorUserId,
-        },
-        tx,
-      );
-    }
-    return { edition, changed: true };
-  });
+  }
+  if (hooks?.onEditionPublished) {
+    await hooks.onEditionPublished(
+      { editionId: edition.id, courseId: edition.courseId, actorUserId },
+      tx,
+    );
+  }
+  return { edition, changed: true };
 }
