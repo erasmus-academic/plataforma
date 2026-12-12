@@ -168,6 +168,39 @@ describe("explorerView (M6-10)", () => {
     expect(rows.find((r) => r.id === "dr")?.analysis.kind).toBe("sin_analisis");
   });
 
+  it.each([true, false])(
+    "keeps the review warning and Motor link without ranking old credits (partial=%s)",
+    (isPartial) => {
+      const view = explorerView(
+        input({
+          analyses: [
+            analysis("a-bo", "bo", { status: "needs_review", isPartial }),
+            analysis("a-dr", "dr", {
+              blocks: [{ status: "recomendada", originCreditsTotal: "3" }],
+            }),
+          ],
+          totals: new Map(
+            ["a-bo", "a-dr"].map((id) => [
+              id,
+              { credits: "30", system: "ECTS" },
+            ]),
+          ),
+          query: parseExplorerQuery({
+            destino: "bo",
+            filtro: "analizados",
+            orden: "recomendados",
+          }),
+        }),
+      );
+      expect(view.rows.map((row) => row.id)).toEqual(["dr", "bo"]);
+      expect(view.detail?.analysis).toEqual({
+        kind: "a_revisar",
+        href: "/estudiante/analisis/a-bo",
+      });
+      expect(view.rows[1]?.analysis).toEqual(view.detail?.analysis);
+    },
+  );
+
   it("searches name, code and country without accents or case", () => {
     const view = explorerView(
       input({ query: parseExplorerQuery({ q: "hungria" }) }),

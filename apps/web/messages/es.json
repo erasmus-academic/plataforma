@@ -911,7 +911,7 @@
     "recommended": "Recomendados",
     "figure": "{recommended}/{total} {system}",
     "figureLong": "{recommended} de {total} {system} de tu selección",
-    "analysis": "{kind, select, sin_comparar {Vuelve a analizar} parcial {Sin IA: sin evaluar} analizando {Analizando…} fallido {No se pudo analizar} other {Sin analizar}}",
+    "analysis": "{kind, select, a_revisar {A revisar} sin_comparar {Vuelve a analizar} parcial {Sin IA: sin evaluar} analizando {Analizando…} fallido {No se pudo analizar} other {Sin analizar}}",
     "empty": "Ningún destino cumple todos los filtros.",
     "emptyNoMatchesBody": "Prueba con otro nombre o país, o quita algún filtro para ver el resto de la oferta.",
     "emptyNoOfferTitle": "Aún no hay oferta publicada para tu titulación",

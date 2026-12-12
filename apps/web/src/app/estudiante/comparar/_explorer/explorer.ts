@@ -40,7 +40,7 @@ export type ExplorerAnalysis =
       href: string;
     }
   | {
-      kind: "sin_comparar" | "parcial" | "analizando" | "fallido";
+      kind: "a_revisar" | "sin_comparar" | "parcial" | "analizando" | "fallido";
       href: string;
     }
   | { kind: "sin_analisis" };
@@ -405,6 +405,8 @@ export function explorerView(input: ExplorerInput): ExplorerView {
     if (a.status === "queued" || a.status === "running")
       return { kind: "analizando", href };
     if (a.status === "failed") return { kind: "fallido", href };
+    // A proven historical total cannot make a superseded result current.
+    if (a.status === "needs_review") return { kind: "a_revisar", href };
     if (a.isPartial) return { kind: "parcial", href };
     const total = input.totals.get(a.id);
     if (!total) return { kind: "sin_comparar", href };
