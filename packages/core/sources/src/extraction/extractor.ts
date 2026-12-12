@@ -11,6 +11,7 @@ import {
 import { normalizeLine } from "./text.ts";
 import type {
   ConnectorExtractionProfile,
+  ExtractedCredits,
   ExtractedFieldName,
   ExtractedFields,
   ExtractedFragment,
@@ -326,6 +327,15 @@ function isConditionalOrUnstructuredLanguage(
   return parsedParts.some((part) => part.split(/\s+/).length > 3);
 }
 
+function creditKey({ value, system }: ExtractedCredits) {
+  const [whole, fraction = ""] = value.split(".");
+  return [
+    system,
+    whole?.replace(/^0+(?=\d)/, ""),
+    fraction.replace(/0+$/, ""),
+  ].join(".");
+}
+
 function parseLanguagesList(raw: string): string[] {
   const parts = raw
     .split(/(?:,|;|\/|\||\band\b|\by\b)/i)
@@ -469,6 +479,30 @@ export async function extractDocument(
     }
 
     if (field === "credits") {
+      if (matchedRule.exactCreditPattern) {
+        let agreed: ExtractedCredits | undefined;
+        let reason: string | null = null;
+        for (const match of matches) {
+          pushFragment(field, match.text, match.locator);
+          if (isPlaceholder(match.text, profile.placeholderPatterns)) {
+            reason = "placeholder";
+            continue;
+          }
+          const parsed = parseExactCredits(
+            match.text,
+            matchedRule.defaultCreditSystem,
+          );
+          if (!parsed.ok) reason = parsed.reason;
+          else if (!matchesRegex(match.text, matchedRule.exactCreditPattern))
+            reason = "unparseable_credits";
+          else if (agreed && creditKey(agreed) !== creditKey(parsed.credits))
+            reason = "conflicting_values";
+          else agreed ??= parsed.credits;
+        }
+        if (reason) doubtfulFields.push({ field, reason });
+        else if (agreed) fields.credits = agreed;
+        continue;
+      }
       const first = matches[0] as CandidateMatch;
       if (isPlaceholder(first.text, profile.placeholderPatterns)) {
         doubtfulFields.push({ field: "credits", reason: "placeholder" });

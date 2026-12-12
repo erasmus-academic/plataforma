@@ -23,12 +23,18 @@ export const URJC_NORMALIZER_VERSION = "urjc-guias-pdf-norm@1.4.0";
 
 const cover = /^(?:gu[ií]a\s+docente|teaching\s+guide)$/i;
 const staffHeading =
-  /^(?:IX(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|teaching staff|professors?|lecturers?|teachers?|faculty)\b.*|(?:profesorado|equipo docente|teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
+  /^(?:IX(?:\s*(?:\.\s*[-–—]?|[-–—])\s*|\s+)(?:profesorado|equipo docente|teaching staff|professors?|lecturers?|teachers?|faculty)\b.*|(?:teaching staff|professors|lecturers|teachers)\s*[:.]?)$/i;
+const nameLabel = /^(?:(?:first )?name and surname|nombre\s+y\s+apellidos)$/i;
+const outcomesHeading =
+  /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias|learning outcomes)/i;
+const contentsHeading =
+  /^IV\s*\.?\s*[-–—]\s*(?:contenidos?|temario|contents?\b)/i;
 
 function languageComparisonKey(text: string): string {
   const name = text.toLowerCase().replace(/\.$/, "");
   if (/^(?:castellano|español|spanish)$/.test(name)) return "español";
   if (/^(?:inglés|english)$/.test(name)) return "inglés";
+  if (/^(?:francés|french)$/.test(name)) return "francés";
   return name;
 }
 
@@ -65,27 +71,38 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     coverHeading: cover,
     footer: /^Vicerrectorado\s+de\s+.+$/i,
   },
+  pdfSignaturePair: {
+    issuer: /^[A-Z0-9]+\s+UNIVERSIDAD\s+REY\s+JUAN\s+CARLOS$/i,
+    stamp: /^Fecha\s+firma\s*:\s*[\d /:.-]+\|\s*Hash\s*:\s*[0-9a-f]{8,}\.?$/i,
+  },
   sectionHeadingPatterns: [
     cover,
     staffHeading,
     /^(?:I|II(?:\.[AB])?|III|IV|V|VI|VII|VIII|IX)\s*\.?\s*[-–—]\s*.+/i,
   ],
   isPdfTopic: (heading, line) =>
-    /^IV\s*\.?\s*[-–—]\s*Contents\b/i.test(heading) &&
-    /^I{1,2}\s*\.?\s*[-–—]\s+/i.test(line) &&
-    !/\b(?:profesorado|docente|teacher|professor|staff|lecturer|identification)\b/i.test(
-      line,
-    ),
+    // A numbered subheading within the directory does not end the private section.
+    (staffHeading.test(heading) &&
+      !cover.test(line) &&
+      !outcomesHeading.test(line) &&
+      !contentsHeading.test(line)) ||
+    (/^IV\s*\.?\s*[-–—]\s*Contents\b/i.test(heading) &&
+      /^I{1,2}\s*\.?\s*[-–—]\s+/i.test(line) &&
+      !/\b(?:profesorado|docente|teacher|professor|staff|lecturer|subject identification)\b/i.test(
+        line,
+      )),
   pii: {
     continueInlineAcrossPages: true,
+    pdfNameLabels: [nameLabel],
     sectionHeadingPatterns: [
       /^(?:IX\s*\.?\s*[-–—]\s*)?profesorado\b/i,
       staffHeading,
       /\bequipo\s+docente\b/i,
     ],
     inlineLabelPatterns: [
-      /^(?:(?:first )?name and surname|teacher|lecturer|professor|subject coordinator|person responsible for the subject)$/i,
-      /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor(?:a|[ií]as?)?|nombre\s+y\s+apellidos)$/i,
+      nameLabel,
+      /^(?:teacher|lecturer|professor|subject coordinator|person responsible for the subject)$/i,
+      /^(?:profesor(?:a|ado)?|docente|responsable\s+de\s+la\s+asignatura|tutor(?:a|[ií]as?)?)$/i,
     ],
     personalUrlPatterns: [
       /https?:\/\/(?:gestion2|servicios|www)\.urjc\.es\/(?:pdi|directorio|profesorado)\/\S+/i,
@@ -113,11 +130,13 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
     ],
     credits: [
       {
-        labelPattern: /^(?:n\.?[º°o.]?\s+|cr[eé]ditos\b)/i,
+        labelPattern: /^(?:n\.?[º°o.]?|cr[eé]ditos\b|credits\b)/i,
         matchWholeLine: true,
         // Keep the entire value so parseExactCredits can reject ranges.
         valuePattern:
-          /^(?:n\.?[º°o.]?\s+(?:(?:of|de)\s+)?)?(?:credits|cr[eé]ditos)(?:\s+ects)?(?:\s*:\s*|\s+)(\d+(?:[.,]\d+)?(?:\s*(?:[-–—]|to|a)\s*\d+(?:[.,]\d+)?)?(?:\s*ECTS)?)$/i,
+          /^(?:n\.?[º°o.]?\s*(?:(?:of|de)\s+)?)?(?:credits|cr[eé]ditos)(?:\s+ects)?(?:\s*:\s*|\s+)([^:\s].*)$/i,
+        exactCreditPattern:
+          /^\d+(?:[.,]\d+)?(?:\s*ECTS)?(?:\s*\(\d+\s*(?:horas?|hours?|h)\))?$/i,
         defaultCreditSystem: "ECTS",
       },
     ],
@@ -146,17 +165,11 @@ export const urjcExtractionProfile: ConnectorExtractionProfile = {
       },
     ],
     learningOutcomes: [
-      {
-        sectionHeadingPattern:
-          /^III\s*\.?\s*[-–—]\s*(?:resultados\s+de\s+aprendizaje|competencias|learning outcomes)/i,
-      },
+      { sectionHeadingPattern: outcomesHeading },
       { sectionHeadingPattern: /resultados\s+de\s+aprendizaje/i },
     ],
     contents: [
-      {
-        sectionHeadingPattern:
-          /^IV\s*\.?\s*[-–—]\s*(?:contenidos?|temario|contents?\b)/i,
-      },
+      { sectionHeadingPattern: contentsHeading },
       { sectionHeadingPattern: /contenidos?/i },
     ],
   },
