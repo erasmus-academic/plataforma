@@ -115,25 +115,67 @@ function hasNoOutputPii(value: string): boolean {
   return inspectPercentDecoded(value, safeDecodedText);
 }
 
-// Scan every decoded layer, including links inside text or another parameter.
-// Splitting pairs before checking keys also handles repeated keys and paths
-// that URL parsing would otherwise normalize away.
-function safeDecodedText(value: string): boolean {
-  if (scanForPii(value).length > 0) return false;
-  if (!value.includes("=")) return true;
-  for (const part of value.split(/[?&#;/]/)) {
-    if (!part.includes("=")) continue;
-    // Form decoding distinguishes a literal "+" (%2B) from a space (+).
-    for (const [name, entry] of new URLSearchParams(part)) {
-      if (scanForPii({ [name]: entry }).length > 0) return false;
+// Check each form field before interpreting its contents as another query.
+// Punctuation such as "/" or ";" is legal inside the outer key. Decoding the
+// entire query first could even turn an encoded character into a separator.
+function safeFormFields(fields: URLSearchParams, depth = 0): boolean {
+  for (const [name, entry] of fields) {
+    if (
+      !inspectPercentDecoded(
+        name,
+        (key) =>
+          scanForPii(key).length === 0 &&
+          inspectPercentDecoded(
+            entry,
+            (item) => scanForPii({ [key]: item }).length === 0,
+          ),
+      )
+    ) {
+      return false;
     }
-    const pieces = part.replaceAll("+", " ").split("=");
-    for (const [i, key] of pieces.entries()) {
-      if (i === pieces.length - 1) break;
-      if (scanForPii({ [key]: pieces[i + 1] }).length > 0) return false;
+    // URLSearchParams decoded this field once, keeping the encoded
+    // delimiters of the inner query intact. Inspect that structure too.
+    const query = entry.slice(entry.indexOf("?") + 1);
+    if (/[^=\s]=/.test(query)) {
+      if (depth >= maxPercentDecodingPasses) return false;
+      if (!safeFormFields(new URLSearchParams(query), depth + 1)) return false;
     }
   }
   return true;
+}
+
+function safeEmbeddedFields(part: string): boolean {
+  if (!part.includes("=")) return true;
+  if (!safeFormFields(new URLSearchParams(part))) return false;
+  // An embedded form can start immediately after another "=".
+  const pieces = part.replaceAll("+", " ").split("=");
+  for (const [i, key] of pieces.entries()) {
+    if (i === pieces.length - 1) break;
+    if (scanForPii({ [key]: pieces[i + 1] }).length > 0) return false;
+  }
+  return true;
+}
+
+function safeDecodedText(value: string): boolean {
+  if (scanForPii(value).length > 0) return false;
+  if (!value.includes("=")) return true;
+  for (const token of value.split(/\s+/)) {
+    const start = token.indexOf("?");
+    if (
+      start >= 0 &&
+      !safeFormFields(new URLSearchParams(token.slice(start + 1)))
+    )
+      return false;
+  }
+  // Inspect nested queries and fragments, then also look for path fields
+  // before URL parsing can normalize them away.
+  return value
+    .split(/[?&#]/)
+    .every(
+      (part) =>
+        safeEmbeddedFields(part) &&
+        (!/[;/]/.test(part) || part.split(/[;/]/).every(safeEmbeddedFields)),
+    );
 }
 
 /** Checks HTTP(S) format and output privacy for an analysis source link. */
@@ -149,7 +191,7 @@ export function isSafeAnalysisSourceUrl(value: string): boolean {
   if (!authority || authority.includes("@")) return false;
 
   const url = URL.parse(value);
-  if (!url) return false;
+  if (!url || !safeFormFields(url.searchParams)) return false;
 
   return inspectPercentDecoded(
     value,

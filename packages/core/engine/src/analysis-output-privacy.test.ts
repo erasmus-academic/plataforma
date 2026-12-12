@@ -198,6 +198,42 @@ describe("analysis model output privacy", () => {
     ["encoded path", `https://guides.example.test/sql/${encodedEmail}`],
     ["encoded fragment", `https://guides.example.test/sql#${encodedEmail}`],
     ["personal name field", personalNameUrl],
+    [
+      "literal slash in key",
+      "https://guides.example.test/sql?student/name=Fixture",
+    ],
+    [
+      "literal semicolon in key",
+      "https://guides.example.test/sql?student;name=Fixture",
+    ],
+    [
+      "literal question mark in key",
+      "https://guides.example.test/sql?student?name=Fixture",
+    ],
+    [
+      "encoded ampersand in key",
+      "https://guides.example.test/sql?student%2526name=Fixture",
+    ],
+    [
+      "encoded separator in nested key",
+      "https://guides.example.test/sql?next=%2Fguide%3Fstudent%2Fname%3DFixture",
+    ],
+    [
+      "punctuated key in a nested form",
+      "https://guides.example.test/sql?next=student%3Bname%3DFixture",
+    ],
+    [
+      "query delimiter inside a nested key",
+      "https://guides.example.test/sql?next=%2Fguide%3Fstudent%3Fname%3DFixture",
+    ],
+    [
+      "encoded separator inside a nested form",
+      "https://guides.example.test/sql?next=student%2526name%3DFixture",
+    ],
+    [
+      "repeated mixed keys",
+      "https://guides.example.test/sql?topic=sql&student/name=Fixture&topic=plan",
+    ],
     ["local phone field", localPhoneUrl],
     [
       "nested URL with a personal parameter",
@@ -268,6 +304,14 @@ describe("analysis model output privacy", () => {
 
   it.each([
     ["an embedded personal query", `Consultar ${localPhoneUrl}`],
+    [
+      "a punctuated query key",
+      "Consultar https://guides.example.test/sql?student/name=Fixture",
+    ],
+    [
+      "a question mark in a key",
+      "Consultar https://guides.example.test/sql?student?name=Fixture",
+    ],
     ["a double-encoded email", `Consultar a ${doubleEncodedEmail}`],
     ["invalid UTF-8", "Consultar la guía %FF"],
     ["nesting beyond the decoding limit", "Consultar la guía %25252520"],
@@ -391,6 +435,8 @@ describe("isSafeAnalysisSourceUrl", () => {
     "http://guides.example.test/2026/12/12?course=SQL-101&fecha=12%2F12%2F2026",
     "https://guides.example.test/sql?topic=Modelo%252520relacional&topic=SQL#tema%2525202",
     "https://guides.example.test/sql?q=100%25&__proto__=sql",
+    "https://guides.example.test/sql?course/name=SQL&topic;section=arrays&topic=search",
+    "https://guides.example.test/sql?to=%2Fguide%3Fcourse%2Fname%3DSQL",
   ])("accepts a source URL with clean content (%s)", (url) => {
     expect(isSafeAnalysisSourceUrl(url)).toBe(true);
     const output = makeOutput({ analysisDoubt: { sourceUrl: url } });
