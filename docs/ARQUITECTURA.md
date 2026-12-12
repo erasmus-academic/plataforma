@@ -150,6 +150,10 @@ flowchart TB
    - asigna un estado a cada bloque.
 5. Guarda el análisis y avisa a la interfaz.
 
+En I2-06a, la versión `i2-06a.v2` aplica el mismo conjunto de normas a las dependencias, los veredictos y los documentos que recibe el adaptador. El motor resuelve primero la cadena de versiones, con su ámbito y fecha, y descarta las que carecen de fuente segura o parámetros válidos. Una sucesora caducada mantiene sustituida la versión anterior.
+
+El puerto valida también las respuestas leídas de caché. Si detecta datos personales en citas, justificaciones o dudas del modelo, descarta la salida y el análisis pasa al modo parcial. En las dudas conserva solo enlaces de las guías de origen, candidatas y normas aplicables. Cuando el enlace almacenado de un fragmento es inseguro, la cita verificada conserva su ID y literal y omite el enlace. Los códigos numéricos que coinciden con patrones de datos personales pueden provocar abstención.
+
 *Si algo falla:*
 - **El proveedor de IA no responde o la IA está apagada:** reintentos. Si persiste, el análisis queda **parcial**: todo `sin_evaluar`, con las candidatas ordenadas («parecido de temario, sin evaluar») y los veredictos de las normas con su cita. Se repite cuando vuelve la IA.
 - **Faltan guías:** el bloque queda «sin evaluar», nunca una suposición.
