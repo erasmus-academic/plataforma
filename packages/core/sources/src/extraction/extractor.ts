@@ -4,6 +4,7 @@ import {
   isConditionalOrUnstructuredLanguage,
   parseLanguagesList,
   resolveHtmlDeclarations,
+  resolveSelectedHtmlLanguages,
 } from "./html-declarations.ts";
 import { type ParsedHtmlResult, parseHtmlDocument } from "./html-parser.ts";
 import { parsePdfDocument } from "./pdf-parser.ts";
@@ -74,7 +75,10 @@ function applyValuePattern(text: string, pattern?: RegExp): string | null {
   return captured.trim() || null;
 }
 
-function isPlaceholder(value: string, extraPatterns?: RegExp[]): boolean {
+export function isPlaceholder(
+  value: string,
+  extraPatterns?: RegExp[],
+): boolean {
   const trimmed = value.trim();
   if (!trimmed) return true;
   const patterns = [...DEFAULT_PLACEHOLDER_PATTERNS, ...(extraPatterns ?? [])];
@@ -369,7 +373,12 @@ export async function extractDocument(
   let parsedDoc: StructuredDocument;
 
   if (profile.format === "html") {
-    htmlResult = parseHtmlDocument(input.bytes, profile, input.contentType);
+    htmlResult = parseHtmlDocument(
+      input.bytes,
+      profile,
+      input.contentType,
+      !!profile.selectHtmlLanguageDeclarations,
+    );
     parsedDoc = htmlResult.document;
   } else if (profile.format === "pdf") {
     parsedDoc = await parsePdfDocument(input.bytes, profile);
@@ -377,7 +386,11 @@ export async function extractDocument(
     parsedDoc = parseXlsxDocument(input.bytes, profile);
   }
 
-  const sanitized = sanitizeDocumentPii(parsedDoc, profile.pii);
+  const sanitized = sanitizeDocumentPii(
+    parsedDoc,
+    profile.pii,
+    htmlResult?.textAnchors,
+  );
   const cleanDoc = sanitized.document;
   const breakdown: PiiRemovalBreakdown = { ...sanitized.breakdown };
 
@@ -393,6 +406,7 @@ export async function extractDocument(
 
   const fragments: ExtractedFragment[] = [];
   const doubtfulFields: QualityIssue[] = [];
+  let reviewUnstructuredLanguage = false;
   let orderIndex = 0;
 
   const pushFragment = (
@@ -432,25 +446,42 @@ export async function extractDocument(
       field === "period" ? profile.periodEvidence : undefined;
     const languageEvidence =
       field === "languages" && profile.collectLanguageEvidence;
+    const selectLanguages =
+      field === "languages"
+        ? profile.selectHtmlLanguageDeclarations
+        : undefined;
     if (
       htmlResult &&
       ((field === "period" && periodEvidence) ||
-        (field === "languages" && languageEvidence))
+        (field === "languages" && (languageEvidence || selectLanguages)))
     ) {
-      const result = resolveHtmlDeclarations(cleanDoc, rules, {
-        field,
-        comparisonKey: periodEvidence?.comparisonKey,
-        conditionalPattern: languageEvidence
-          ? profile.conditionalLanguagePattern
-          : periodEvidence?.conditionalPattern,
-        isPlaceholder: (value) =>
-          isPlaceholder(value, profile.placeholderPatterns),
-      });
+      const placeholder = (value: string) =>
+        isPlaceholder(value, profile.placeholderPatterns);
+      const result = selectLanguages
+        ? resolveSelectedHtmlLanguages(
+            selectLanguages(
+              cleanDoc,
+              sanitized.htmlTextAnchors ?? new Map(),
+              placeholder,
+            ),
+            placeholder,
+          )
+        : resolveHtmlDeclarations(cleanDoc, rules, {
+            field,
+            comparisonKey: periodEvidence?.comparisonKey,
+            conditionalPattern: languageEvidence
+              ? profile.conditionalLanguagePattern
+              : periodEvidence?.conditionalPattern,
+            isPlaceholder: placeholder,
+          });
       for (const { text, locator } of result.citations) {
         if (locator) pushFragment(field, text, locator);
       }
       for (const reason of result.reasons)
         doubtfulFields.push({ field, reason });
+      if (selectLanguages)
+        reviewUnstructuredLanguage =
+          "reviewUnstructured" in result && result.reviewUnstructured === true;
       if (field === "period") fields.period = result.value;
       else if (result.value)
         fields.languages = parseLanguagesList(result.value);
@@ -686,6 +717,9 @@ export async function extractDocument(
       criticalSet.has(issue.field) ||
       issue.reason === "multiple_course_codes" ||
       issue.reason === "conditional_language" ||
+      (issue.field === "languages" &&
+        issue.reason === "unstructured_language" &&
+        reviewUnstructuredLanguage) ||
       issue.reason === "conditional_period" ||
       issue.reason === "unlocatable_evidence" ||
       issue.reason === "conflicting_values"
