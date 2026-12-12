@@ -202,6 +202,7 @@ export type RuleVersionPublishedEvent = {
 export async function markRuleVersionPublished(
   event: RuleVersionPublishedEvent,
   executor: Db | DbTransaction = getDb(),
+  onlyAnalysisId?: string,
 ): Promise<MarkAffectedAnalysesResult> {
   return markAffectedAnalysesForReview(
     {
@@ -211,5 +212,6 @@ export async function markRuleVersionPublished(
       actorUserId: event.actorUserId ?? null,
     },
     executor,
+    onlyAnalysisId,
   );
 }

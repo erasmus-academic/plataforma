@@ -1,6 +1,16 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  lte,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import type { SaveResult } from "./registry.ts";
 import type { RuleType } from "./rule-parameters.ts";
 import { rule, studyPlan } from "./schema.ts";
@@ -63,11 +73,64 @@ export async function listPublishedRulesForInstitution(
     .orderBy(desc(rule.validFrom), asc(rule.id));
 }
 
+function ruleVersionLock(id: string | SQLWrapper) {
+  return sql`hashtextextended('institutions.rule:' || ${id}::uuid::text, 0)`;
+}
+
+/**
+ * A published successor takes over on validFrom. Its own expiry never
+ * revives the version it replaced (the same rule as evaluateRules).
+ * Scope and type cannot change along a version chain.
+ */
+export async function listEffectiveRuleReplacements(
+  ruleIds: readonly string[],
+  asOf: string,
+  executor: Db | DbTransaction = getDb(),
+) {
+  if (!ruleIds.length) return [];
+  const rows = await executor
+    .select({
+      previousRuleId: rule.previousId,
+      newRuleId: rule.id,
+    })
+    .from(rule)
+    .where(
+      and(
+        inArray(rule.previousId, [...new Set(ruleIds)]),
+        eq(rule.status, "published"),
+        lte(rule.validFrom, asOf),
+      ),
+    )
+    .orderBy(asc(rule.previousId));
+  return rows.flatMap(({ previousRuleId, newRuleId }) =>
+    previousRuleId ? [{ previousRuleId, newRuleId }] : [],
+  );
+}
+
+/** Serialize only the final dependency check and registration with publication. */
+export async function lockAndFindRuleReplacements(
+  ruleIds: readonly string[],
+  asOf: string,
+  tx: DbTransaction,
+) {
+  if (!ruleIds.length) return [];
+  await tx
+    .select({
+      lock: sql`pg_advisory_xact_lock_shared(${ruleVersionLock(rule.id)})`,
+    })
+    .from(rule)
+    .where(inArray(rule.id, [...new Set(ruleIds)]))
+    .orderBy(asc(rule.id));
+  // Use a new READ COMMITTED snapshot after waiting on another transaction.
+  return listEffectiveRuleReplacements(ruleIds, asOf, tx);
+}
+
 export type SaveRuleHooks = {
   onRuleVersionPublished?: (
     event: {
       previousRuleId: string;
       newRuleId: string;
+      validFrom: string;
       actorUserId: string;
     },
     tx: DbTransaction,
@@ -119,6 +182,15 @@ export async function saveRule(
         degreeId = plan.degreeId;
       }
 
+      if (
+        previous?.status === "published" &&
+        values.data.status === "published"
+      ) {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(${ruleVersionLock(previous.id)})`,
+        );
+      }
+
       const [saved] = await tx
         .insert(rule)
         .values({
@@ -153,6 +225,7 @@ export async function saveRule(
           {
             previousRuleId: previous.id,
             newRuleId: saved.id,
+            validFrom: values.data.validFrom,
             actorUserId,
           },
           tx,

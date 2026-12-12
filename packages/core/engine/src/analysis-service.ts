@@ -16,6 +16,7 @@ import {
   listCurrentStudyPlanIdsForDegree,
   listInstitutionsByIds,
   listPublishedRulesForInstitution,
+  lockAndFindRuleReplacements,
 } from "@ea/institutions";
 import { enqueue } from "@ea/jobs";
 import {
@@ -25,6 +26,7 @@ import {
   listAnalysisDependencies,
   listInvalidationEvents,
   markCourseEditionSuperseded,
+  markRuleVersionPublished,
   registerAnalysisMemory,
 } from "@ea/memory";
 import {
@@ -601,31 +603,25 @@ export async function requestDestinationAnalysis(
       existingDetail.status === "completed" &&
       !existingDetail.isPartial
     ) {
-      if (
-        existingDetail.userId === actor.userId &&
-        existingDetail.contextId === context.id
-      ) {
-        return {
-          ok: true,
-          analysis: existingDetail,
-          reused: true,
-          enqueued: false,
-          jobId: null,
-        };
-      }
-
-      // Cross-student reuse (H-07): clone academic artifacts under the calling
-      // student's ownership so UserResource isolation stays strict and zero AI
-      // calls are made.
-      const cloned = await db.transaction(async (tx) => {
-        // Never create another student's copy from a result invalidated
-        // between the initial memory lookup and the start of this write.
+      // Recheck both a direct hit and a copy under the same publication
+      // locks. The initial lookup could already be out of date.
+      const reused = await db.transaction(async (tx) => {
         if (
           (await lockAndCheckAnalysisEditions(academic, tx)).length ||
+          (await lockAndFindRuleReplacements(academic.ruleVersionIds, asOf, tx))
+            .length ||
           (await getAnalysisMemory(existingDetail.id, tx))?.reviewStatus !==
             "current"
         )
           return null;
+        if (
+          existingDetail.userId === actor.userId &&
+          existingDetail.contextId === context.id
+        )
+          return existingDetail;
+
+        // Cross-student reuse (H-07) copies only academic artifacts under
+        // the calling student's ownership.
         const [inserted] = await tx
           .insert(analysis)
           .values({
@@ -701,10 +697,10 @@ export async function requestDestinationAnalysis(
         return hydrateAnalysisDetail(inserted, tx);
       });
 
-      if (cloned)
+      if (reused)
         return {
           ok: true,
-          analysis: cloned,
+          analysis: reused,
           reused: true,
           enqueued: false,
           jobId: null,
@@ -1057,6 +1053,11 @@ async function finishAnalysisAttempt(
     }
 
     const replacements = await lockAndCheckAnalysisEditions(academic, tx);
+    const ruleReplacements = await lockAndFindRuleReplacements(
+      academic.ruleVersionIds,
+      asOf,
+      tx,
+    );
     const existingMemory = await getAnalysisMemory(normalizedId, tx);
     if (!existingMemory) {
       const registered = await registerAnalysisMemory(
@@ -1084,10 +1085,13 @@ async function finishAnalysisAttempt(
       );
       if (!registered.ok) throw new Error("Cannot register analysis memory");
     }
-    // Keep the result and citations against the editions actually evaluated.
+    // Keep the result and citations against the versions actually evaluated.
     // Publication may have committed before these dependencies were visible.
     for (const replacement of replacements) {
       await markCourseEditionSuperseded(replacement, tx, normalizedId);
+    }
+    for (const replacement of ruleReplacements) {
+      await markRuleVersionPublished(replacement, tx, normalizedId);
     }
 
     const totalClaims = outcomeBlocks.reduce(

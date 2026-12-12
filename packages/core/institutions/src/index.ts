@@ -51,9 +51,11 @@ export {
 } from "./registry.ts";
 export { type RuleType, ruleTypes } from "./rule-parameters.ts";
 export {
+  listEffectiveRuleReplacements,
   listPublishedRulesForInstitution,
   listRules,
   listRulesByIds,
+  lockAndFindRuleReplacements,
   type RuleRecord,
   type SaveRuleHooks,
   saveRule,
