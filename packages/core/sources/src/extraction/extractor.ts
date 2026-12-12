@@ -443,7 +443,7 @@ export async function extractDocument(
         isPlaceholder: (value) =>
           isPlaceholder(value, profile.placeholderPatterns),
       });
-      for (const { text, locator } of result.declarations) {
+      for (const { text, locator } of result.citations) {
         if (locator) pushFragment(field, text, locator);
       }
       for (const reason of result.reasons)

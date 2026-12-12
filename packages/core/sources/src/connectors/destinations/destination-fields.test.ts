@@ -1,4 +1,5 @@
 import { parse } from "node-html-parser";
+import { parse as parseHtml5, serialize } from "parse5";
 import { describe, expect, it } from "vitest";
 import { extractDocument } from "../../extraction/extractor.ts";
 import type { ExtractionOutput } from "../../extraction/types.ts";
@@ -19,7 +20,7 @@ const bergenGuide = (declarations: string) =>
   `);
 
 const structural = (...positions: number[]) =>
-  [":root", ...positions.map((position) => `:nth-child(${position})`)].join(
+  ["body", ...positions.map((position) => `:nth-child(${position})`)].join(
     " > ",
   );
 
@@ -45,8 +46,14 @@ function expectOriginalNode(
   selector: string | null | undefined,
   id: string,
 ) {
-  const original = parse(new TextDecoder().decode(input.bytes));
-  expect(selector).toMatch(/^:root(?: > :nth-child\(\d+\))+$/);
+  const original = parse(
+    serialize(
+      parseHtml5(new TextDecoder().decode(input.bytes), {
+        scriptingEnabled: false,
+      }),
+    ),
+  );
+  expect(selector).toMatch(/^body(?: > :nth-child\(\d+\))+$/);
   const matches = original.querySelectorAll(selector ?? "");
   expect(matches.map((node) => node.getAttribute("id"))).toEqual([id]);
 }
@@ -60,7 +67,7 @@ describe("Bergen field evidence", () => {
       bergenExtractionProfile,
     );
 
-    expect(extraction.extractorVersion).toContain("bergen-uib-html@1.4.0");
+    expect(extraction.extractorVersion).toContain("bergen-uib-html@1.4.1");
     expect(extraction.fields.languages).toEqual([]);
     expect(extraction.qualityReport.needsReview).toBe(true);
     expect(extraction.qualityReport.reasons).toEqual([
@@ -383,7 +390,7 @@ describe("AGH field evidence", () => {
         url: "https://university.test/synthetic.html",
       });
 
-      expect(extraction.extractorVersion).toContain("agh-sylabus-html@1.4.0");
+      expect(extraction.extractorVersion).toContain("agh-sylabus-html@1.4.1");
       expect(aghConnector.normalizer.version).toBe(
         "agh-sylabus-html-norm@1.3.0",
       );
@@ -392,7 +399,7 @@ describe("AGH field evidence", () => {
         {
           text: "Semester 3",
           section: "Synthetic guide",
-          selector: structural(1, 3, 1, 1),
+          selector: structural(1, 3, 1, 1, 1),
         },
       ]);
       expect(extraction.pii.breakdown.sections).toBeGreaterThan(0);

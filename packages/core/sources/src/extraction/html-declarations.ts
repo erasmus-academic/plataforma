@@ -13,6 +13,8 @@ type Declaration = {
   locator: FragmentLocator | null;
 };
 
+type Citation = Pick<Declaration, "text" | "locator">;
+
 export function declarationTextKey(text: string): string {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -71,6 +73,42 @@ function locator(
   };
 }
 
+function labelCitation(
+  section: StructuredSection,
+  pair: KeyValuePair,
+): Citation | null {
+  if (pair.valueOffset === undefined) return null;
+  // Match the exact prefix of this value, never an earlier occurrence of the label.
+  const { text } = section;
+  let end = pair.valueOffset;
+  while (end > 0 && /\s/.test(text.charAt(end - 1))) end--;
+  if (/[:：|]/.test(text.charAt(end - 1))) end--;
+  while (end > 0 && /[ \t]/.test(text.charAt(end - 1))) end--;
+  const start = end - pair.label.length;
+  if (start < 0 || text.slice(start, end) !== pair.label) return null;
+  let boundary = start;
+  while (boundary > 0 && /[ \t]/.test(text.charAt(boundary - 1))) boundary--;
+  if (boundary > 0 && !/[\n|]/.test(text.charAt(boundary - 1))) return null;
+  return {
+    text: pair.label,
+    locator: locator(section, pair.label, start, pair.labelSelector ?? null),
+  };
+}
+
+function headingCitation(
+  section: StructuredSection,
+  heading: string,
+): Citation {
+  return {
+    text: heading,
+    locator: {
+      ...locator(section, heading, 0, section.selector),
+      // These offsets refer to the selected heading itself, outside its section body.
+      section: null,
+    },
+  };
+}
+
 /** A heading that merely wraps labeled values does not declare them twice. */
 function isWrapped(section: StructuredSection, pairs: KeyValuePair[]): boolean {
   if (
@@ -104,8 +142,19 @@ export function resolveHtmlDeclarations(
 ) {
   const labeled: Declaration[] = [];
   const details: Declaration[] = [];
+  const conditionalLabels: Citation[] = [];
+  const citedAncestors = new Map<string, Citation>();
+  let ancestors: { section: StructuredSection; heading: string }[] = [];
+  const { field, conditionalPattern } = options;
+  const isCondition = (text: string) =>
+    !!conditionalPattern && matches(text, conditionalPattern);
   for (const section of document.sections) {
     const { heading, text } = section;
+    ancestors = ancestors.filter(
+      ({ section: { path } }) =>
+        path.length < section.path.length &&
+        path.every((part, index) => section.path[index] === part),
+    );
     const detailHeading =
       heading &&
       rules.some(
@@ -128,13 +177,28 @@ export function resolveHtmlDeclarations(
             ? null
             : locator(section, pair.value, pair.valueOffset, pair.selector),
       });
+      if (isCondition(pair.label)) {
+        const citation = labelCitation(section, pair);
+        if (citation) conditionalLabels.push(citation);
+      }
     }
-    if (detailHeading && text && !isWrapped(section, pairs)) {
+    const hasDetail = detailHeading && text && !isWrapped(section, pairs);
+    if (hasDetail) {
       details.push({
         text,
         qualifiers: [detailHeading],
         locator: locator(section, text, 0, section.selector),
       });
+    }
+    if (pairs.length > 0 || hasDetail) {
+      for (const { section: ancestor, heading: qualifier } of ancestors) {
+        if (!citedAncestors.has(ancestor.id)) {
+          citedAncestors.set(ancestor.id, headingCitation(ancestor, qualifier));
+        }
+      }
+    }
+    if (detailHeading && isCondition(detailHeading)) {
+      ancestors.push({ section, heading: detailHeading });
     }
   }
 
@@ -142,21 +206,22 @@ export function resolveHtmlDeclarations(
   const present = declarations.filter(
     ({ text }) => !options.isPlaceholder(text),
   );
-  const { field, conditionalPattern } = options;
   const comparisonKey =
     field === "languages"
       ? languageListKey
       : (options.comparisonKey ?? declarationTextKey);
   const keys = new Set(present.map(({ text }) => comparisonKey(text)));
-  const conditional = declarations.some(
-    ({ text, qualifiers }) =>
-      (field === "languages" &&
-        isConditionalOrUnstructuredLanguage(text, parseLanguagesList(text))) ||
-      (conditionalPattern &&
-        [text, ...qualifiers].some((value) =>
-          matches(value, conditionalPattern),
-        )),
-  );
+  const conditional =
+    citedAncestors.size > 0 ||
+    declarations.some(
+      ({ text, qualifiers }) =>
+        (field === "languages" &&
+          isConditionalOrUnstructuredLanguage(
+            text,
+            parseLanguagesList(text),
+          )) ||
+        [text, ...qualifiers].some(isCondition),
+    );
   const reasons: string[] = [];
   if (present.length === 0 && declarations.length > 0)
     reasons.push("placeholder");
@@ -168,7 +233,11 @@ export function resolveHtmlDeclarations(
       field === "period" ? "conditional_period" : "conditional_language",
     );
   return {
-    declarations,
+    citations: [
+      ...declarations,
+      ...conditionalLabels,
+      ...citedAncestors.values(),
+    ],
     reasons,
     value: reasons.length === 0 ? (present[0]?.text ?? null) : null,
   };

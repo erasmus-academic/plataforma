@@ -15,7 +15,7 @@ export const AGH_CONNECTOR_ID = "agh-sylabus-html" as const;
 export const AGH_MIN_INTERVAL_SECONDS = 5;
 export const AGH_DEFAULT_BASE_URL = "https://sylabusy.agh.edu.pl";
 export const AGH_LEGAL_NOTICE_URL = "https://sylabusy.agh.edu.pl/en";
-const AGH_PROFILE_VERSION = "1.4.0";
+const AGH_PROFILE_VERSION = "1.4.1";
 export const AGH_NORMALIZER_VERSION = "agh-sylabus-html-norm@1.3.0";
 
 export const LODZ_CONNECTOR_ID = "lodz-sylabus-html" as const;

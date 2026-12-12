@@ -22,6 +22,7 @@ export const BERGEN_NORMALIZER_VERSION = "bergen-uib-html-norm@1.2.0";
 export const BERGEN_START_SEMESTER_PATTERN = /^(\d{4})([HV])$/;
 
 const SEASON_NAMES = new Set(["spring", "summer", "autumn", "fall", "winter"]);
+const LANGUAGE_RESERVATION = /\b(?:if\s+requested|(?:on|upon)\s+request)\b/i;
 
 function bergenPeriodComparisonKey(text: string): string {
   const literal = declarationTextKey(text);
@@ -50,15 +51,15 @@ function bergenPeriodComparisonKey(text: string): string {
  */
 export const bergenExtractionProfile: ConnectorExtractionProfile = {
   profileId: BERGEN_CONNECTOR_ID,
-  version: "1.4.0",
+  version: "1.4.1",
   format: "html",
   defaultEncoding: "utf-8",
   excludeSelectors: ["nav", "header", "footer", ".breadcrumb"],
-  conditionalLanguagePattern: /\b(?:if\s+requested|on\s+request)\b/i,
+  conditionalLanguagePattern: LANGUAGE_RESERVATION,
   collectLanguageEvidence: true,
   periodEvidence: {
     conditionalPattern:
-      /\b(?:irregular(?:ly)?|if|unless|depend(?:s|ing)?|subject\s+to|not|never|no|without|unavailable|cancell?ed)\b/i,
+      /\b(?:irregular(?:ly)?|if|when|unless|depend(?:s|ing)?|subject\s+to|not|never|no|without|unavailable|cancell?ed)\b/i,
     comparisonKey: bergenPeriodComparisonKey,
   },
   pii: {
@@ -123,7 +124,10 @@ export const bergenExtractionProfile: ConnectorExtractionProfile = {
     ],
     languages: [
       {
-        labelPattern: /^(?:teaching\s+language|language\s+of\s+instruction)$/i,
+        labelPattern: new RegExp(
+          `^(?:teaching\\s+language|language\\s+of\\s+instruction)(?:\\s*\\([^)]*${LANGUAGE_RESERVATION.source}[^)]*\\)|\\s+${LANGUAGE_RESERVATION.source})?$`,
+          "i",
+        ),
       },
       {
         sectionHeadingPattern:
