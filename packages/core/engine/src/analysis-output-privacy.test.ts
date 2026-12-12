@@ -437,6 +437,8 @@ describe("isSafeAnalysisSourceUrl", () => {
     "https://guides.example.test/sql?q=100%25&__proto__=sql",
     "https://guides.example.test/sql?course/name=SQL&topic;section=arrays&topic=search",
     "https://guides.example.test/sql?to=%2Fguide%3Fcourse%2Fname%3DSQL",
+    "https://guides.example.test/sql?topic=a%3Db%3Dc%3Dd%3De%3Df",
+    "https://guides.example.test/sql?topic=a=b=c=d=e=f",
   ])("accepts a source URL with clean content (%s)", (url) => {
     expect(isSafeAnalysisSourceUrl(url)).toBe(true);
     const output = makeOutput({ analysisDoubt: { sourceUrl: url } });
@@ -459,6 +461,10 @@ describe("isSafeAnalysisSourceUrl", () => {
       "https://guides.example.test/sql?__proto__=student-fixture%40example.test",
     ],
     ["overlong", `https://guides.example.test/${"x".repeat(2048)}`],
+    [
+      "personal field after multiple equals signs",
+      "https://guides.example.test/sql?topic=a%3Db%3Dc%3Dd%3Dstudent%2Fname%3DFixture",
+    ],
   ])("rejects a source URL with %s", (_label, url) => {
     expect(isSafeAnalysisSourceUrl(url)).toBe(false);
   });

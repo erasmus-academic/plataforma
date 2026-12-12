@@ -135,6 +135,12 @@ function safeFormFields(fields: URLSearchParams, depth = 0): boolean {
     }
     // URLSearchParams decoded this field once, keeping the encoded
     // delimiters of the inner query intact. Inspect that structure too.
+    // Plain equations do not introduce new encoding layers. Visit all
+    // assignments in one pass so a long chain cannot exhaust the limit.
+    if (!/[?&%]/.test(entry)) {
+      if (!safeAssignments(entry)) return false;
+      continue;
+    }
     const query = entry.slice(entry.indexOf("?") + 1);
     if (/[^=\s]=/.test(query)) {
       if (depth >= maxPercentDecodingPasses) return false;
@@ -147,6 +153,11 @@ function safeFormFields(fields: URLSearchParams, depth = 0): boolean {
 function safeEmbeddedFields(part: string): boolean {
   if (!part.includes("=")) return true;
   if (!safeFormFields(new URLSearchParams(part))) return false;
+  return safeAssignments(part);
+}
+
+function safeAssignments(part: string): boolean {
+  if (!part.includes("=")) return true;
   // An embedded form can start immediately after another "=".
   const pieces = part.replaceAll("+", " ").split("=");
   for (const [i, key] of pieces.entries()) {
