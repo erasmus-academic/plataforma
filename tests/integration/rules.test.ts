@@ -309,6 +309,35 @@ describe("sourced institutional rules", () => {
     }
   });
 
+  it.each(["23503", "23505"])(
+    "propagates hook error %s and rolls the publication back",
+    async (code) => {
+      const id = await idOf(saveRule(null, { ...input, institutionId }, actor));
+      const failure = new Error("Synthetic memory failure", {
+        cause: { code },
+      });
+      await expect(
+        saveRule(id, input, actor, {
+          async onRuleVersionPublished(event) {
+            expect(event).toMatchObject({
+              previousRuleId: id,
+              actorUserId: actor,
+              validFrom: input.validFrom,
+            });
+            throw failure;
+          },
+        }),
+      ).rejects.toBe(failure);
+      expect(await listRules()).not.toContainEqual(
+        expect.objectContaining({ previousId: id }),
+      );
+      const retry = await idOf(saveRule(id, input, actor));
+      expect(await listRules()).toContainEqual(
+        expect.objectContaining({ id: retry, previousId: id }),
+      );
+    },
+  );
+
   it("rolls back both insert paths when auditing fails", async () => {
     const id = await idOf(saveRule(null, { ...input, institutionId }, actor));
     const failed = {

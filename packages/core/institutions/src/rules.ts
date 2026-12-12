@@ -153,6 +153,7 @@ export async function saveRule(
     return { ok: false, error: "invalid" };
   }
 
+  let inserted = false;
   try {
     return await getDb().transaction(async (tx) => {
       const [previous] =
@@ -203,6 +204,7 @@ export async function saveRule(
         })
         .returning({ id: rule.id });
       if (!saved) throw new Error("Rule insert returned no row");
+      inserted = true;
       await recordAuditEvent(
         {
           actorUserId,
@@ -234,6 +236,8 @@ export async function saveRule(
       return { ok: true, id: saved.id };
     });
   } catch (error) {
+    // Constraints from auditing or memory are not rule form validation errors.
+    if (inserted) throw error;
     if (
       error instanceof Error &&
       error.cause &&
