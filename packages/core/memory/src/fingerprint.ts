@@ -25,7 +25,10 @@ export function canonicalizeFingerprintInput(
   }
   const value = parsed.data;
   return {
-    schemaVersion: 1,
+    schemaVersion: value.evaluationDigest ? 2 : 1,
+    ...(value.evaluationDigest
+      ? { evaluationDigest: value.evaluationDigest }
+      : {}),
     originInstitutionId: value.originInstitutionId,
     destinationInstitutionId: value.destinationInstitutionId,
     academicYear: value.academicYear,

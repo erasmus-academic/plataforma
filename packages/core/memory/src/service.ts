@@ -72,6 +72,7 @@ export async function registerAnalysisMemory(
     originCourseEditionIds: data.originCourseEditionIds,
     destinationCourseEditionIds: data.destinationCourseEditionIds,
     ruleVersionIds: data.ruleVersionIds,
+    evaluationDigest: data.evaluationDigest,
     similarityModelVersion: data.similarityModelVersion,
     llmModelVersion: data.llmModelVersion,
     promptVersion: data.promptVersion,

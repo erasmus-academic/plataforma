@@ -35,6 +35,23 @@ const baseInput: AnalysisFingerprintInput = {
 };
 
 describe("computeAnalysisFingerprint", () => {
+  it("isolates evaluations without accepting profile fields or aliasing historical memory", () => {
+    const first = { ...baseInput, evaluationDigest: "a".repeat(64) };
+    const second = { ...baseInput, evaluationDigest: "b".repeat(64) };
+    expect(canonicalizeFingerprintInput(first).schemaVersion).toBe(2);
+    expect(computeAnalysisFingerprint(first)).not.toBe(
+      computeAnalysisFingerprint(baseInput),
+    );
+    expect(computeAnalysisFingerprint(first)).not.toBe(
+      computeAnalysisFingerprint(second),
+    );
+    expect(() =>
+      computeAnalysisFingerprint({ ...baseInput, evaluationDigest: "Inglés" }),
+    ).toThrow(MemoryError);
+    const profile = { ...first, studentLanguages: ["Inglés"] };
+    expect(() => computeAnalysisFingerprint(profile)).toThrow(MemoryError);
+  });
+
   it("produces a deterministic 64-char lowercase SHA-256 hex digest", () => {
     const first = computeAnalysisFingerprint(baseInput);
     const second = computeAnalysisFingerprint({ ...baseInput });

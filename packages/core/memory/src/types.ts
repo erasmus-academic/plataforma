@@ -22,7 +22,8 @@ export const TRIGGER_TO_DEPENDENCY_KIND: Record<
 };
 
 export type CanonicalFingerprintPayload = {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 1 | 2;
+  readonly evaluationDigest?: string;
   readonly originInstitutionId: string;
   readonly destinationInstitutionId: string;
   readonly academicYear: string;

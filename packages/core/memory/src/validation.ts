@@ -43,6 +43,7 @@ const fingerprintBaseShape = {
   originCourseEditionIds: z.array(uuid).max(500),
   destinationCourseEditionIds: z.array(uuid).max(500),
   ruleVersionIds: z.array(uuid).max(500),
+  evaluationDigest: sha256Hex.optional(),
   similarityModelVersion: versionString,
   llmModelVersion: versionString.nullable(),
   promptVersion: versionString.nullable().optional().default(null),
