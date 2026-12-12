@@ -243,10 +243,11 @@ export function createHandlers(
     // Idempotent destination analysis execution with literal citation verification,
     // memory reuse and partial-mode degradation when AI is off (I2-06a).
     handleJob(engineAnalyzeDestinationJob, async (payload, context) => {
-      const result = await runDestinationAnalysis(
-        payload.analysisId,
-        options.engineAnalysis,
-      );
+      const result = await runDestinationAnalysis(payload.analysisId, {
+        ...options.engineAnalysis,
+        finalAttempt:
+          context.attempt >= engineAnalyzeDestinationJob.retry.retryLimit,
+      });
       log("info", "engine.analyze_destination done", {
         jobId: context.jobId,
         attempt: context.attempt,

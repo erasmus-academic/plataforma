@@ -6,7 +6,7 @@ import {
   getExtractionOrigin,
   listFragmentsForExtraction,
 } from "@ea/sources";
-import { eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
 import { currentEdition, type EditionRecord } from "./queries.ts";
 import { type CourseRecord, loadCourse } from "./registry.ts";
@@ -169,6 +169,56 @@ export type PublishCourseEditionHooks = {
   ) => Promise<void>;
 };
 
+function editionLockHash(
+  courseId: string | SQLWrapper,
+  year: string | SQLWrapper,
+) {
+  return sql`hashtextextended('catalog.course_edition:' || ${courseId}::text || ':' || ${year}::text, 0)`;
+}
+
+/**
+ * Fence the final analysis write against publication, never the computation.
+ * The shared locks use the same keys as publishCourseEdition. Read successors
+ * in a separate statement so READ COMMITTED sees a publisher we waited for.
+ * Every replaced dependency identifies a block that may need review.
+ */
+export async function lockAndFindEditionReplacements(
+  editionIds: readonly string[],
+  tx: DbTransaction,
+) {
+  if (!editionIds.length) return [];
+  const ids = [...new Set(editionIds)];
+  await tx
+    .select({
+      lock: sql`pg_advisory_xact_lock_shared(${editionLockHash(courseEdition.courseId, courseEdition.academicYear)})`,
+    })
+    .from(courseEdition)
+    .where(
+      and(
+        inArray(courseEdition.id, ids),
+        eq(courseEdition.status, "published"),
+      ),
+    )
+    .orderBy(asc(courseEdition.courseId), asc(courseEdition.academicYear));
+
+  const replacements = await tx
+    .select({
+      previousEditionId: courseEdition.supersedesEditionId,
+      newEditionId: courseEdition.id,
+    })
+    .from(courseEdition)
+    .where(
+      and(
+        inArray(courseEdition.supersedesEditionId, ids),
+        eq(courseEdition.status, "published"),
+      ),
+    )
+    .orderBy(asc(courseEdition.supersedesEditionId));
+  return replacements.flatMap(({ previousEditionId, newEditionId }) =>
+    previousEditionId ? [{ previousEditionId, newEditionId }] : [],
+  );
+}
+
 /** Callers authorize publication at their entry point and supply the audit actor. */
 export async function publishCourseEdition(
   draftId: string,
@@ -201,9 +251,8 @@ export async function publishCourseEdition(
 
     // Take the source lock (above) before the edition lock in all callers.
     // Read the current leaf after obtaining the edition lock.
-    const key = `catalog.course_edition:${draft.courseId}:${draft.academicYear}`;
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+      sql`select pg_advisory_xact_lock(${editionLockHash(draft.courseId, draft.academicYear)})`,
     );
     const current = await currentEdition(
       draft.courseId,

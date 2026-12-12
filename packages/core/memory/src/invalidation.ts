@@ -1,6 +1,6 @@
 import { recordAuditEvent } from "@ea/audit";
 import { type Db, type DbTransaction, getDb } from "@ea/db";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notExists, sql } from "drizzle-orm";
 import {
   analysisDependency,
   analysisMemory,
@@ -23,13 +23,14 @@ import {
  * `memory.analyses_marked_for_review` audit event — all atomically in a single
  * PostgreSQL transaction (I2-07).
  *
- * Idempotent: calling this again for the same superseded version after
- * affected analyses have already transitioned to `'needs_review'` performs no
- * writes and returns `{ markedCount: 0, ... }`.
+ * A later, distinct replacement still affects the relevant blocks of an
+ * analysis awaiting review. Record it without changing the first mark.
+ * The same predecessor/successor pair is idempotent.
  */
 export async function markAffectedAnalysesForReview(
   input: MarkAffectedAnalysesInput,
   executor: Db | DbTransaction = getDb(),
+  onlyAnalysisId?: string,
 ): Promise<MarkAffectedAnalysesResult> {
   const parsed = markAffectedAnalysesInput.safeParse(input);
   if (!parsed.success) {
@@ -55,18 +56,43 @@ export async function markAffectedAnalysesForReview(
         analysisId: analysisMemory.analysisId,
       })
       .from(analysisMemory)
-      .innerJoin(
-        analysisDependency,
-        eq(analysisDependency.analysisMemoryId, analysisMemory.id),
-      )
       .where(
         and(
-          eq(analysisDependency.dependencyKind, dependencyKind),
-          eq(analysisDependency.dependencyId, data.previousVersionId),
-          eq(analysisMemory.reviewStatus, "current"),
+          inArray(
+            analysisMemory.id,
+            tx
+              .select({ id: analysisDependency.analysisMemoryId })
+              .from(analysisDependency)
+              .where(
+                and(
+                  eq(analysisDependency.dependencyKind, dependencyKind),
+                  eq(analysisDependency.dependencyId, data.previousVersionId),
+                ),
+              ),
+          ),
+          onlyAnalysisId === undefined
+            ? undefined
+            : eq(analysisMemory.analysisId, onlyAnalysisId),
+          notExists(
+            tx
+              .select({ id: invalidationEvent.id })
+              .from(invalidationEvent)
+              .where(
+                and(
+                  eq(invalidationEvent.analysisMemoryId, analysisMemory.id),
+                  eq(invalidationEvent.triggerKind, data.triggerKind),
+                  eq(
+                    invalidationEvent.previousVersionId,
+                    data.previousVersionId,
+                  ),
+                  eq(invalidationEvent.newVersionId, data.newVersionId),
+                ),
+              ),
+          ),
         ),
       )
-      .orderBy(asc(analysisMemory.id));
+      .orderBy(asc(analysisMemory.id))
+      .for("update");
 
     if (affected.length === 0) {
       return {
@@ -95,18 +121,10 @@ export async function markAffectedAnalysesForReview(
         analysisId: analysisMemory.analysisId,
       });
 
-    if (updated.length === 0) {
-      return {
-        markedCount: 0,
-        affectedAnalysisIds: [],
-        affectedMemoryIds: [],
-      };
-    }
-
     updated.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
     await tx.insert(invalidationEvent).values(
-      updated.map((row) => ({
+      affected.map((row) => ({
         analysisMemoryId: row.id,
         triggerKind: data.triggerKind,
         previousVersionId: data.previousVersionId,
@@ -117,13 +135,18 @@ export async function markAffectedAnalysesForReview(
     await recordAuditEvent(
       {
         actorUserId: data.actorUserId,
-        action: "memory.analyses_marked_for_review",
+        action: updated.length
+          ? "memory.analyses_marked_for_review"
+          : "memory.dependency_change_recorded",
         subjectType: dependencyKind,
         subjectId: data.previousVersionId,
         metadata: {
           triggerKind: data.triggerKind,
           newVersionId: data.newVersionId,
           markedCount: updated.length,
+          ...(affected.length !== updated.length
+            ? { additionalChanges: affected.length - updated.length }
+            : {}),
         },
       },
       tx,
@@ -151,6 +174,7 @@ export type CourseEditionSupersededEvent = {
 export async function markCourseEditionSuperseded(
   event: CourseEditionSupersededEvent,
   executor: Db | DbTransaction = getDb(),
+  onlyAnalysisId?: string,
 ): Promise<MarkAffectedAnalysesResult> {
   return markAffectedAnalysesForReview(
     {
@@ -160,6 +184,7 @@ export async function markCourseEditionSuperseded(
       actorUserId: event.actorUserId ?? null,
     },
     executor,
+    onlyAnalysisId,
   );
 }
 
