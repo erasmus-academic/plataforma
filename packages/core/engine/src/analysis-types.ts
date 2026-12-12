@@ -33,7 +33,7 @@ export const ANALYSIS_PARTIAL_NOTICE =
 
 export const DEFAULT_SIMILARITY_MODEL_VERSION = "base-lexical-v1" as const;
 export const DEFAULT_LLM_MODEL_VERSION = "fake-analysis-v1" as const;
-export const DEFAULT_PROMPT_VERSION = "i2-06a.v2" as const;
+export const DEFAULT_PROMPT_VERSION = "i2-06a.v3" as const;
 export const DEFAULT_ANALYSIS_TOP_K = 10 as const;
 
 export type AnalysisRuleVerdict = {
@@ -87,6 +87,7 @@ export type VerifiedClaim = {
 export type DiscardedClaimReason =
   | "empty_quote"
   | "unknown_fragment"
+  | "non_thematic_fragment"
   | "not_literal_substring"
   | "empty_rationale"
   | "forbidden_wording";

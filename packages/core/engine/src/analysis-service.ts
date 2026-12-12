@@ -887,8 +887,10 @@ async function finishAnalysisAttempt(
     DEFAULT_LLM_MODEL_VERSION;
   const requestedPromptVersion =
     options.promptVersion?.trim() ||
-    // Queued v1 requests must not reuse responses from before scoped evidence.
-    (existing.promptVersion !== "i2-06a.v1" && existing.promptVersion) ||
+    // Do not complete a pending request from a pre-v3 evidence policy.
+    (existing.promptVersion !== "i2-06a.v1" &&
+      existing.promptVersion !== "i2-06a.v2" &&
+      existing.promptVersion) ||
     DEFAULT_PROMPT_VERSION;
 
   const academic = await resolveAnalysisAcademicInputs({

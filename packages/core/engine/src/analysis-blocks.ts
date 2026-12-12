@@ -356,14 +356,29 @@ export function buildDisjointAnalysisBlocks(
       }
     }
 
-    let verifiedClaims: VerifiedClaim[] = [];
+    const verifiedClaims: VerifiedClaim[] = [];
     if (!input.isPartial) {
       const verification = verifyLiteralCitations(
         proposed.claims,
         blockFragmentsById,
       );
-      verifiedClaims = verification.verified;
       discardedClaims.push(...verification.discarded);
+      // Administrative facts are checked separately by the rule engine.
+      // Even an exact quote of the semester cannot establish subject overlap.
+      for (const claim of verification.verified) {
+        const field = blockFragmentsById.get(
+          claim.fragmentId.toLowerCase(),
+        )?.field;
+        if (field === "contents" || field === "learningOutcomes") {
+          verifiedClaims.push(claim);
+        } else {
+          discardedClaims.push({
+            fragmentId: claim.fragmentId,
+            quotedText: claim.quotedText,
+            reason: "non_thematic_fragment",
+          });
+        }
+      }
     }
 
     if (originCredits.mixedSystems || destCredits.mixedSystems) {
@@ -488,7 +503,7 @@ export function buildDisjointAnalysisBlocks(
         blockIndex,
         code: "no_verified_citation",
         message:
-          "No se pudo verificar ninguna cita literal en los fragmentos de la guía; el bloque se abstiene como sin evaluar.",
+          "El bloque queda sin evaluar porque falta una cita literal verificable del temario o de los resultados de aprendizaje.",
         sourceUrl: null,
       });
     }

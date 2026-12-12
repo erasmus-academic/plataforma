@@ -37,6 +37,8 @@ const SYSTEM_INSTRUCTION = [
   "2. Forma bloques N:M disjuntos: no repitas ninguna edición de origen ni de destino en más de un bloque.",
   "3. Cada afirmación debe citar un fragmentId exacto de los documentos proporcionados y un quotedText copiado literalmente de ese fragmento.",
   "4. Si no existe evidencia suficiente en los fragmentos, propón status 'sin_evaluar' (abstención).",
+  "5. Fundamenta la correspondencia temática con una cita del temario (contents) o de los resultados de aprendizaje (learningOutcomes) del bloque.",
+  "6. En las dudas de un bloque cita solo sus propias guías o las normas aplicables.",
 ].join("\n");
 
 const TASK_INSTRUCTION =
