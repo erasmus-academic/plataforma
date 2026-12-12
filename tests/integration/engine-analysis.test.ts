@@ -2272,18 +2272,26 @@ it("recomputes a worker hit invalidated by a new rule before persisting a copy",
   expect(await memory.listInvalidationEvents(queued.analysis.id)).toEqual([]);
 });
 
-it.each(["new", "owner", "peer", "worker"] as const)(
-  "checks the new UTC day when a %s analysis crosses midnight",
-  async (mode) => {
+it.each(
+  (["new", "owner", "peer", "worker"] as const).flatMap((mode) => [
+    { mode, timing: "crosses midnight" },
+    { mode, timing: "targets a future day" },
+  ]),
+)(
+  "checks the applicable day when a $mode analysis $timing",
+  async ({ mode, timing }) => {
     const { student, peer, input, options, analysisId, id, fields } =
       await seedRuleTransition();
     const day = "2026-10-16";
-    const successor = await requireSavedId(
-      saveRule(id, { ...fields, validFrom: day }, teamActorId),
-    );
-    const liveOptions = { aiPort: options.aiPort, enqueueJob: false };
+    const publish = () =>
+      requireSavedId(saveRule(id, { ...fields, validFrom: day }, teamActorId));
+    const future = timing === "targets a future day";
+    let successor = future ? undefined : await publish();
+    const date = future ? { asOf: day } : {};
+    const liveOptions = { aiPort: options.aiPort, enqueueJob: false, ...date };
     const liveInput = {
       destinationInstitutionId: input.destinationInstitutionId,
+      ...date,
     };
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -2307,7 +2315,8 @@ it.each(["new", "owner", "peer", "worker"] as const)(
       const original = institutions.lockAndFindRuleReplacements;
       using check = vi.spyOn(institutions, "lockAndFindRuleReplacements");
       check.mockImplementationOnce(async (...args) => {
-        vi.setSystemTime(new Date("2026-10-16T00:00:00.000Z"));
+        if (future) successor = await publish();
+        else vi.setSystemTime(new Date("2026-10-16T00:00:00.000Z"));
         return original(...args);
       });
       if (mode === "owner" || mode === "peer") {
@@ -2340,6 +2349,7 @@ it.each(["new", "owner", "peer", "worker"] as const)(
           ]);
         else expect(events).toHaveLength(0);
       }
+      expect(successor).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
