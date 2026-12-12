@@ -1,6 +1,4 @@
 import {
-  listCourseSummariesByIds,
-  listCurrentAnalysisEditions,
   listEditionSnapshotsByIds,
   listOriginCatalogCoursesForStudyPlans,
 } from "@ea/catalog";
@@ -8,7 +6,6 @@ import {
   getDestinationAnalysis,
   listDestinationAnalyses,
   screenDestinationsForStudent,
-  selectOneCurrentEditionPerCourse,
 } from "@ea/engine";
 import type { Actor } from "@ea/identity";
 import { getPublicDegree, listInstitutionsByIds } from "@ea/institutions";
@@ -23,6 +20,7 @@ import { listFragmentsByIds } from "@ea/sources";
 import { verifiedOriginTotal } from "../analisis/_motor/header";
 import { latestByDestination } from "../analisis/_motor/list";
 import { buildStudentHome, madridDate } from "./build-home";
+import { getOriginSelection } from "./origin-selection";
 import type { StudentHome } from "./types";
 
 type SignedInActor = Extract<Actor, { kind: "user" }>;
@@ -91,19 +89,14 @@ export async function getStudentHome(
     (context.originCourseIds.length === 0 || interests.length === 0);
 
   const [
-    rawOriginEditions,
+    selection,
     screeningResult,
     institutions,
     editions,
     fragments,
     degree,
   ] = await Promise.all([
-    context && context.originCourseIds.length > 0
-      ? listCurrentAnalysisEditions({
-          institutionId: context.institutionId,
-          courseIds: context.originCourseIds,
-        })
-      : Promise.resolve([]),
+    context ? getOriginSelection(context) : null,
     context && destinationIds.length > 0
       ? screenDestinationsForStudent(actor, { asOf: madridDate(now) }, now)
       : Promise.resolve({ ok: true as const, screening: null }),
@@ -167,29 +160,6 @@ export async function getStudentHome(
     ]),
   );
 
-  // A chosen course without a current edition still has its catalogue
-  // title; the home names it when its guide is missing.
-  const originEditions = selectOneCurrentEditionPerCourse(
-    rawOriginEditions,
-    context?.academicYear ?? null,
-  );
-  const withEdition = new Set(originEditions.map((e) => e.courseId));
-  const missingCourseIds = context
-    ? context.originCourseIds.filter((id) => !withEdition.has(id))
-    : [];
-  const courseTitles =
-    context && missingCourseIds.length > 0
-      ? new Map(
-          (
-            await listCourseSummariesByIds(
-              context.institutionId,
-              missingCourseIds,
-              context.academicYear,
-            )
-          ).map((row) => [row.courseId, row.title]),
-        )
-      : undefined;
-
   return buildStudentHome({
     now,
     query,
@@ -203,12 +173,13 @@ export async function getStudentHome(
           originCourseIds: context.originCourseIds,
         }
       : null,
-    originEditions,
+    originEditions: selection?.selected ?? [],
     originCatalogAvailable:
       originCatalogCourses !== null
         ? originCatalogCourses.length > 0
         : undefined,
-    courseTitles,
+    courseTitles: selection?.titles,
+    outsidePlan: selection?.outsidePlan,
     interests,
     institutions,
     screening: screening?.destinations ?? [],

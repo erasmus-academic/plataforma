@@ -50,6 +50,7 @@ export {
   AnalysisNotFoundError,
   getDestinationAnalysis,
   listDestinationAnalyses,
+  listOriginAnalysisEditions,
   type RequestAnalysisOptions,
   type RunAnalysisOptions,
   type RunAnalysisResult,

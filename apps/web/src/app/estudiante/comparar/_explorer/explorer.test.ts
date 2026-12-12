@@ -413,6 +413,7 @@ describe("explorerContextSummary (#223, D20)", () => {
       courseCount: 2,
       credits: { total: "10.5", system: "ECTS" },
       missingGuides: 0,
+      outsidePlan: 0,
     });
   });
 
@@ -430,6 +431,7 @@ describe("explorerContextSummary (#223, D20)", () => {
       courseCount: 0,
       credits: null,
       missingGuides: 0,
+      outsidePlan: 0,
     });
   });
 
@@ -448,6 +450,25 @@ describe("explorerContextSummary (#223, D20)", () => {
       period: "anual",
       courseCount: 2,
       credits: null,
+      missingGuides: 1,
+      outsidePlan: 0,
+    });
+  });
+
+  it("separates retained courses outside the plan from missing guides without summing a subset", () => {
+    const summary = explorerContextSummary({
+      degree: null,
+      period: "S1",
+      originCourseIds: ["in", "out", "out", "missing"],
+      originEditions: [
+        { courseId: "in", creditsValue: "6", creditsSystem: "ECTS" },
+      ],
+      outsidePlan: new Set(["out"]),
+    });
+    expect(summary).toMatchObject({
+      courseCount: 3,
+      credits: null,
+      outsidePlan: 1,
       missingGuides: 1,
     });
   });

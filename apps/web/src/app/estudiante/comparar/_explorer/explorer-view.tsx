@@ -509,6 +509,11 @@ export async function ExplorerViewSection({
                   })
                 : t("selectionCountOnly", { count: summary.courseCount })}
           </span>
+          {summary.outsidePlan > 0 ? (
+            <span className="text-status-conditional">
+              {t("selectionOutsidePlan", { count: summary.outsidePlan })}
+            </span>
+          ) : null}
           {summary.missingGuides > 0 ? (
             <>
               <span aria-hidden="true" className="text-muted-foreground">

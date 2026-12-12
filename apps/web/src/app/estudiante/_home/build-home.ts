@@ -37,6 +37,7 @@ export type HomeSources = {
   originCatalogAvailable?: boolean;
   /** Titles from the public catalogue, for chosen courses without edition. */
   courseTitles?: ReadonlyMap<string, string>;
+  outsidePlan?: ReadonlySet<string>;
   interests: readonly {
     destinationInstitutionId: string;
     priority: number | null;
@@ -257,6 +258,7 @@ export function buildStudentHome(sources: HomeSources): StudentHome {
       return {
         courseId,
         editionId: e?.editionId ?? null,
+        outsidePlan: sources.outsidePlan?.has(courseId),
         code: e?.code ?? "",
         title: e?.title ?? sources.courseTitles?.get(courseId) ?? "",
         credits: e?.creditsValue ?? null,

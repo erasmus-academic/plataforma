@@ -237,6 +237,21 @@ async function BalanceBody({
           </p>
         </div>
       );
+    case "fuera_plan":
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-[60ch] text-sm text-pretty text-ink-2">
+            {t("fuera_plan")}
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="min-h-10 rounded-md px-4"
+          >
+            <Link href="/estudiante/asignaturas">{t("editSelection")}</Link>
+          </Button>
+        </div>
+      );
     case "sin_guias":
       return (
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -410,6 +410,39 @@ function toAnalysisDoubtDraftsFromDetail(
   }));
 }
 
+/** Shared scope for the worker and the student's current selection.
+ * Saved choices may survive a change of degree or plan. An empty set
+ * of plans must never expand the search to the institution. */
+export async function listOriginAnalysisEditions(
+  context: {
+    institutionId: string;
+    degreeId: string;
+    studyPlanId: string | null;
+    originCourseIds: readonly string[];
+  },
+  executor: Executor = getDb(),
+) {
+  const { institutionId, degreeId, studyPlanId, originCourseIds } = context;
+  if (!originCourseIds.length) return { editions: [], studyPlanIds: [] };
+  const studyPlanIds =
+    studyPlanId !== null
+      ? [studyPlanId]
+      : await listCurrentStudyPlanIdsForDegree(
+          institutionId,
+          degreeId,
+          executor,
+        );
+  const editions = await listCurrentAnalysisEditions(
+    {
+      institutionId,
+      courseIds: originCourseIds,
+      studyPlanIds,
+    },
+    executor,
+  );
+  return { editions, studyPlanIds };
+}
+
 async function resolveAnalysisAcademicInputs(params: {
   originInstitutionId: string;
   destinationInstitutionId: string;
@@ -421,31 +454,22 @@ async function resolveAnalysisAcademicInputs(params: {
   asOf: string;
   executor: Executor;
 }) {
-  const originStudyPlanIds =
-    params.studyPlanId !== null
-      ? [params.studyPlanId]
-      : await listCurrentStudyPlanIdsForDegree(
-          params.originInstitutionId,
-          params.degreeId,
-          params.executor,
-        );
-  const [centreId, rawOriginEditions, rawDestEditions, rules] =
+  const [centreId, { editions: rawOriginEditions }, rawDestEditions, rules] =
     await Promise.all([
       getDegreeCentreId(
         params.originInstitutionId,
         params.degreeId,
         params.executor,
       ),
-      params.originCourseIds.length > 0
-        ? listCurrentAnalysisEditions(
-            {
-              institutionId: params.originInstitutionId,
-              courseIds: params.originCourseIds,
-              studyPlanIds: originStudyPlanIds,
-            },
-            params.executor,
-          )
-        : Promise.resolve([]),
+      listOriginAnalysisEditions(
+        {
+          institutionId: params.originInstitutionId,
+          degreeId: params.degreeId,
+          studyPlanId: params.studyPlanId,
+          originCourseIds: params.originCourseIds,
+        },
+        params.executor,
+      ),
       listCurrentAnalysisEditions(
         {
           institutionId: params.destinationInstitutionId,

@@ -459,6 +459,7 @@ export function OriginCoursesSelector({
               system: available.creditsSystem,
             }),
             unavailable: false,
+            outsidePlan: false,
           };
         }
         const unavailable = unavailableById.get(courseId);
@@ -476,6 +477,7 @@ export function OriginCoursesSelector({
           code: unavailable?.code ?? null,
           creditsText,
           unavailable: true,
+          outsidePlan: unavailable?.outsidePlan,
         };
       }),
     [draftSelection, availableById, unavailableById, t],
@@ -498,7 +500,9 @@ export function OriginCoursesSelector({
               </span>
               {item.unavailable ? (
                 <span className="mt-0.5 inline-block rounded bg-status-conditional-bg px-1.5 py-0.5 text-xs font-medium text-status-conditional">
-                  {t("unavailableBadge")}
+                  {t(
+                    item.outsidePlan ? "outsidePlanBadge" : "unavailableBadge",
+                  )}
                 </span>
               ) : null}
             </div>
@@ -613,7 +617,13 @@ export function OriginCoursesSelector({
 
       {creditsSummary.unavailableCount > 0 ? (
         <Alert role="note">
-          <AlertTitle>{t("unavailableBannerTitle")}</AlertTitle>
+          <AlertTitle>
+            {t(
+              chosenEntries.some((item) => item.outsidePlan)
+                ? "outsidePlanTitle"
+                : "unavailableBannerTitle",
+            )}
+          </AlertTitle>
           <AlertDescription>
             {t("unavailableBannerBody", {
               count: creditsSummary.unavailableCount,
