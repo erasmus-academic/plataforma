@@ -10,7 +10,7 @@ import {
   getLatestExtractionForCapture,
   listFragmentsForExtraction,
 } from "../extraction/service.ts";
-import type { FetchSourceResult } from "../fetcher.ts";
+import { type FetchSourceResult, recoveryJobId } from "../fetcher.ts";
 import {
   CaptureNotFoundError,
   type CaptureReviewRecord,
@@ -148,9 +148,17 @@ export async function fetchRegisteredSourceWithConnector(
  */
 export async function fetchOriginGuideIfPending(
   sourceId: string,
-  stillPending: (src: SourceRecord, tx: DbTransaction) => Promise<boolean>,
+  jobId: string,
+  inspect: (
+    src: SourceRecord,
+    tx: DbTransaction,
+  ) => Promise<"fetch" | { resumeCaptureId: string } | false>,
   options: ConnectorFetchOptions = {},
-): Promise<FetchSourceResult | null> {
+): Promise<
+  | FetchSourceResult
+  | { outcome: "resume_extraction"; captureId: string; storedNewCapture: false }
+  | null
+> {
   const db = options.db ?? getDb();
   return db.transaction(async (tx) => {
     const [src] = await tx
@@ -166,9 +174,20 @@ export async function fetchOriginGuideIfPending(
       return null;
     const previous = await getLatestContentCapture(sourceId, src.url, tx);
     if (previous?.fileKey) await lockCaptureOriginal(tx, previous.fileKey);
-    if (!(await stillPending(src, tx))) return null;
+    const action = await inspect(src, tx);
+    if (!action) return null;
+    if (action !== "fetch") {
+      if (!previous?.fileKey || previous.id !== action.resumeCaptureId)
+        return null;
+      return {
+        outcome: "resume_extraction",
+        captureId: previous.id,
+        storedNewCapture: false,
+      };
+    }
     return requireSourceConnector(src.connector).fetch(src, {
       ...options,
+      [recoveryJobId]: jobId,
       db: tx,
       maxAttempts: 1,
       targetUrl: src.url,

@@ -43,10 +43,12 @@ export class OriginGuideBatchBusyError extends Error {
 export function recoverOriginGuide(
   sourceId: string,
   attemptId: string,
+  jobId: string,
   options?: ConnectorFetchOptions,
 ) {
   return fetchOriginGuideIfPending(
     sourceId,
+    jobId,
     async (src, tx) => {
       const uam = src.connector === UAM_CONNECTOR_ID;
       const spec = uam ? UAM_BATCH_SPEC : URJC_BATCH_SPEC;
@@ -83,7 +85,25 @@ export function recoverOriginGuide(
         true,
         tx,
       );
-      return canRecoverGuideAttempt(state, spec.connectorId, attemptId);
+      if (canRecoverGuideAttempt(state, spec.connectorId, attemptId))
+        return "fetch";
+      // Only resume the download committed by this job. A later source
+      // attempt, extraction, purge or review must not be overridden.
+      const { lastAttempt, capture, latestCapture, review } = state;
+      if (
+        state.policy.ok &&
+        !state.extraction &&
+        lastAttempt?.id === jobId &&
+        lastAttempt.outcome === "downloaded" &&
+        capture?.status === "downloaded" &&
+        lastAttempt.captureId === capture.captureId &&
+        latestCapture?.id === capture.captureId &&
+        !capture.originalPurged &&
+        review?.latestDecision === "pending" &&
+        review.decidedAt === null
+      )
+        return { resumeCaptureId: capture.captureId };
+      return false;
     },
     options,
   );

@@ -97,6 +97,7 @@ export function createHandlers(
         ? await (await import("./origin-guide-batch.ts")).recoverOriginGuide(
             payload.sourceId,
             payload.recoverAttemptId,
+            context.jobId,
             options.sourceFetch,
           )
         : await fetchRegisteredSourceWithConnector(
@@ -112,8 +113,8 @@ export function createHandlers(
       }
       let extractJobId: string | null = null;
       if (
-        result.outcome === "downloaded" &&
-        result.storedNewCapture &&
+        ((result.outcome === "downloaded" && result.storedNewCapture) ||
+          result.outcome === "resume_extraction") &&
         result.captureId
       ) {
         const queued = await enqueue(

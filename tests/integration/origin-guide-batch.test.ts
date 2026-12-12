@@ -474,149 +474,188 @@ it("revalidates a queued recovery after a review instead of requesting the guide
   );
 });
 
-it("retries extraction for the capture committed by a directed recovery after enqueue fails", async () => {
-  const code = "909008";
-  const fixture = plan("788", code);
-  const batch = {
-    digest,
-    manifest: parseOriginGuideManifest({ version: 1, plans: [fixture] }),
-  };
-  const src = await registerSource({
-    institutionId,
-    url: guideUrlFor(fixture),
-    kind: "html",
-    connector: UAM_CONNECTOR_ID,
-    minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS,
-    legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
-  });
-  const requests: string[] = [];
-  const files = localFileStore(filesRoot);
-  const deps: ConnectorFetchOptions = {
-    files,
-    robotsCache: new RobotsCache(),
-    rateLimiter: new HostRateLimiter({ sleep: async () => {} }),
-    lookupAddresses: async () => ["1.1.1.1"],
-    fetchFn: async (target, init) => {
-      const path = new URL(String(target)).pathname;
-      requests.push(`${init?.method ?? "GET"} ${path}`);
-      if (path === "/robots.txt")
-        return new Response("User-agent: *\nAllow: /\n");
-      return new Response(fakeGuide(code), {
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
-    },
-  };
-  const legacy = await fetchSource({ ...deps, sourceId: src.id });
-  const [originalAttempt] = await listFetchAttemptsForSource(src.id);
-  if (!legacy.captureId || !originalAttempt)
-    throw new Error("Missing raw fixture");
-  expect(legacy.normalizerVersion).toBe(RAW_BYTES_NORMALIZER_VERSION);
-  expect(
-    await executeOriginGuideBatch(
-      batch,
-      { ...options, command: "enqueue", recoverAttemptId: originalAttempt.id },
-      deps,
-    ),
-  ).toMatchObject({ counts: { enqueuedFetch: 1 } });
-  const {
-    rows: [job],
-  } = await sql().query<{ id: string; priority: number }>(
-    "SELECT id, priority FROM jobs.job WHERE name = $1 AND data->>'sourceId' = $2",
-    [sourceFetchJob.name, src.id],
-  );
-  if (!job) throw new Error("Missing directed recovery job");
-  const handlers = createHandlers({
-    sourceFetch: deps,
-    sourceExtract: { files },
-    sourceExtractPriority: job.priority,
-  }).filter(
-    ({ job }) =>
-      job.name === sourceFetchJob.name || job.name === sourceExtractJob.name,
-  );
-
-  const beforeRecovery = requests.length;
-  let attemptsAtEnqueue: Awaited<
-    ReturnType<typeof listFetchAttemptsForSource>
-  > = [];
-  {
-    using send = vi
-      .spyOn(await getBoss(), "send")
-      .mockImplementationOnce(async () => {
-        // This read is outside the recovery transaction.
-        attemptsAtEnqueue = await listFetchAttemptsForSource(src.id);
-        throw new Error("Synthetic extraction enqueue failure");
-      });
-    expect(
-      await drain(handlers, { maxJobs: 1, priority: job.priority }),
-    ).toEqual({
-      completed: 0,
-      failed: 1,
+it.each([
+  { code: "909008", change: "none" },
+  { code: "909018", change: "review" },
+  { code: "909028", change: "newer capture" },
+])(
+  "resumes a committed directed capture only while pending after enqueue fails ($change)",
+  async ({ code, change }) => {
+    const fixture = plan("788", code);
+    const batch = {
+      digest,
+      manifest: parseOriginGuideManifest({ version: 1, plans: [fixture] }),
+    };
+    const src = await registerSource({
+      institutionId,
+      url: guideUrlFor(fixture),
+      kind: "html",
+      connector: UAM_CONNECTOR_ID,
+      minIntervalSeconds: UAM_MIN_INTERVAL_SECONDS,
+      legalNoticeUrl: UAM_LEGAL_NOTICE_URL,
     });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith(
-      sourceExtractJob.name,
-      { captureId: attemptsAtEnqueue[0]?.captureId },
-      expect.objectContaining({ priority: job.priority }),
+    const requests: string[] = [];
+    const files = localFileStore(filesRoot);
+    const deps: ConnectorFetchOptions = {
+      files,
+      robotsCache: new RobotsCache(),
+      rateLimiter: new HostRateLimiter({ sleep: async () => {} }),
+      lookupAddresses: async () => ["1.1.1.1"],
+      fetchFn: async (target, init) => {
+        const path = new URL(String(target)).pathname;
+        requests.push(`${init?.method ?? "GET"} ${path}`);
+        if (path === "/robots.txt")
+          return new Response("User-agent: *\nAllow: /\n");
+        return new Response(fakeGuide(code), {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+    };
+    const legacy = await fetchSource({ ...deps, sourceId: src.id });
+    const [originalAttempt] = await listFetchAttemptsForSource(src.id);
+    if (!legacy.captureId || !originalAttempt)
+      throw new Error("Missing raw fixture");
+    expect(legacy.normalizerVersion).toBe(RAW_BYTES_NORMALIZER_VERSION);
+    expect(
+      await executeOriginGuideBatch(
+        batch,
+        {
+          ...options,
+          command: "enqueue",
+          recoverAttemptId: originalAttempt.id,
+        },
+        deps,
+      ),
+    ).toMatchObject({ counts: { enqueuedFetch: 1 } });
+    const {
+      rows: [job],
+    } = await sql().query<{ id: string; priority: number }>(
+      "SELECT id, priority FROM jobs.job WHERE name = $1 AND data->>'sourceId' = $2",
+      [sourceFetchJob.name, src.id],
     );
-  }
-  expect(await getJobInfo(sourceFetchJob, job.id)).toMatchObject({
-    status: "retrying",
-  });
-  const attempts = await listFetchAttemptsForSource(src.id);
-  const [recoveredAttempt] = attempts;
-  const recoveredId = recoveredAttempt?.captureId;
-  if (!recoveredId) throw new Error("Missing recovered capture");
-  expect(attemptsAtEnqueue).toEqual(attempts);
-  expect(attempts).toEqual([
-    expect.objectContaining({ outcome: "downloaded" }),
-    originalAttempt,
-  ]);
-  expect(recoveredId).not.toBe(legacy.captureId);
-  const captures = await listCapturesForSource(src.id);
-  expect(captures).toMatchObject([
-    { id: recoveredId, normalizerVersion: UAM_NORMALIZER_VERSION },
-    { id: legacy.captureId, normalizerVersion: RAW_BYTES_NORMALIZER_VERSION },
-  ]);
-  expect(await listExtractionsForCapture(recoveredId)).toEqual([]);
-  expect(requests.slice(beforeRecovery)).toEqual([
-    expect.stringMatching(/^POST /),
-  ]);
-  const requestCount = requests.length;
+    if (!job) throw new Error("Missing directed recovery job");
+    const handlers = createHandlers({
+      sourceFetch: deps,
+      sourceExtract: { files },
+      sourceExtractPriority: job.priority,
+    }).filter(
+      ({ job }) =>
+        job.name === sourceFetchJob.name || job.name === sourceExtractJob.name,
+    );
 
-  // Make this retry due without waiting for pg-boss's backoff.
-  await sql().query(
-    "UPDATE jobs.job SET start_after = now() WHERE name = $1 AND id = $2 AND state = 'retry'",
-    [sourceFetchJob.name, job.id],
-  );
-  // Drain the queued retry before the ordinary batch can reconcile the guide.
-  expect(
-    (await drain(handlers, { maxJobs: 2, priority: job.priority })).failed,
-  ).toBe(0);
-  expect(await getJobInfo(sourceFetchJob, job.id)).toMatchObject({
-    status: "done",
-    retryCount: 1,
-  });
-  const extractionsAfterRetry = await listExtractionsForCapture(recoveredId);
+    const beforeRecovery = requests.length;
+    let attemptsAtEnqueue: Awaited<
+      ReturnType<typeof listFetchAttemptsForSource>
+    > = [];
+    {
+      using send = vi
+        .spyOn(await getBoss(), "send")
+        .mockImplementationOnce(async () => {
+          // This read is outside the recovery transaction.
+          attemptsAtEnqueue = await listFetchAttemptsForSource(src.id);
+          throw new Error("Synthetic extraction enqueue failure");
+        });
+      expect(
+        await drain(handlers, { maxJobs: 1, priority: job.priority }),
+      ).toEqual({
+        completed: 0,
+        failed: 1,
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(
+        sourceExtractJob.name,
+        { captureId: attemptsAtEnqueue[0]?.captureId },
+        expect.objectContaining({ priority: job.priority }),
+      );
+    }
+    expect(await getJobInfo(sourceFetchJob, job.id)).toMatchObject({
+      status: "retrying",
+    });
+    const attempts = await listFetchAttemptsForSource(src.id);
+    const [recoveredAttempt] = attempts;
+    const recoveredId = recoveredAttempt?.captureId;
+    if (!recoveredId) throw new Error("Missing recovered capture");
+    expect(attemptsAtEnqueue).toEqual(attempts);
+    expect(attempts).toEqual([
+      expect.objectContaining({ id: job.id, outcome: "downloaded" }),
+      originalAttempt,
+    ]);
+    expect(recoveredId).not.toBe(legacy.captureId);
+    const captures = await listCapturesForSource(src.id);
+    expect(captures).toMatchObject([
+      { id: recoveredId, normalizerVersion: UAM_NORMALIZER_VERSION },
+      { id: legacy.captureId, normalizerVersion: RAW_BYTES_NORMALIZER_VERSION },
+    ]);
+    expect(await listExtractionsForCapture(recoveredId)).toEqual([]);
+    expect(requests.slice(beforeRecovery)).toEqual([
+      expect.stringMatching(/^POST /),
+    ]);
+    let replacementId: string | null = null;
+    if (change === "review") {
+      await recordCaptureReview({
+        captureId: recoveredId,
+        decision: "in_review",
+      });
+    } else if (change === "newer capture") {
+      const later = await fetchSource({
+        ...deps,
+        sourceId: src.id,
+        fetchFn: async () =>
+          new Response(fakeGuide(code).replace("Tema de prueba", "Otro tema"), {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+      });
+      expect(later.storedNewCapture).toBe(true);
+      if (!later.captureId) throw new Error("Missing newer capture");
+      replacementId = later.captureId;
+    }
+    const beforeRetry = await listFetchAttemptsForSource(src.id);
+    const requestCount = requests.length;
 
-  expect(await executeOriginGuideBatch(batch, options, deps)).toMatchObject({
-    counts: {
-      enqueuedFetch: 0,
-      enqueuedExtract: extractionsAfterRetry.length === 0 ? 1 : 0,
-    },
-    drain: { failed: 0 },
-  });
-  expect(await listExtractionsForCapture(recoveredId)).toMatchObject([
-    { extractedFields: { code } },
-  ]);
-  expect(await listExtractionsForCapture(legacy.captureId)).toEqual([]);
-  expect(await listCapturesForSource(src.id)).toEqual(captures);
-  expect(await listFetchAttemptsForSource(src.id)).toEqual(attempts);
-  expect(requests).toHaveLength(requestCount);
-  expect(
-    extractionsAfterRetry,
-    "The queue retry must recover extraction before batch reconciliation",
-  ).toMatchObject([{ extractedFields: { code } }]);
-});
+    // Make this retry due without waiting for pg-boss's backoff.
+    await sql().query(
+      "UPDATE jobs.job SET start_after = now() WHERE name = $1 AND id = $2 AND state = 'retry'",
+      [sourceFetchJob.name, job.id],
+    );
+    // Drain the queued retry before the ordinary batch can reconcile the guide.
+    expect(
+      (await drain(handlers, { maxJobs: 2, priority: job.priority })).failed,
+    ).toBe(0);
+    expect(await getJobInfo(sourceFetchJob, job.id)).toMatchObject({
+      status: "done",
+      retryCount: 1,
+    });
+    const extractionsAfterRetry = await listExtractionsForCapture(recoveredId);
+
+    expect(await listFetchAttemptsForSource(src.id)).toEqual(beforeRetry);
+    expect(requests).toHaveLength(requestCount);
+    if (change !== "none") {
+      expect(extractionsAfterRetry).toEqual([]);
+      if (replacementId)
+        expect(await listExtractionsForCapture(replacementId)).toEqual([]);
+      return;
+    }
+
+    expect(await executeOriginGuideBatch(batch, options, deps)).toMatchObject({
+      counts: {
+        enqueuedFetch: 0,
+        enqueuedExtract: 0,
+      },
+      drain: { failed: 0 },
+    });
+    expect(await listExtractionsForCapture(recoveredId)).toMatchObject([
+      { extractedFields: { code } },
+    ]);
+    expect(await listExtractionsForCapture(legacy.captureId)).toEqual([]);
+    expect(await listCapturesForSource(src.id)).toEqual(captures);
+    expect(await listFetchAttemptsForSource(src.id)).toEqual(attempts);
+    expect(requests).toHaveLength(requestCount);
+    expect(
+      extractionsAfterRetry,
+      "The queue retry must recover extraction before batch reconciliation",
+    ).toMatchObject([{ extractedFields: { code } }]);
+  },
+);
 
 it("keeps a non-PDF response terminal until its exact attempt is selected", async () => {
   const urjcId = randomUUID();
