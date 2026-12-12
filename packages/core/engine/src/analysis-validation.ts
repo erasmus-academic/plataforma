@@ -1,5 +1,6 @@
 import { scanForPii } from "@ea/ai-port";
 import { z } from "zod";
+import { isThematicWording } from "./analysis-rule-wording.ts";
 import {
   analysisBlockStatuses,
   DEFAULT_ANALYSIS_TOP_K,
@@ -220,6 +221,21 @@ const llmDoubtSourceUrlSchema = z
   .trim()
   .refine(isSafeAnalysisSourceUrl, outputPrivacyError);
 
+function modelText(limit: number) {
+  return z
+    .string()
+    .trim()
+    .min(1)
+    .max(limit)
+    .refine(hasNoOutputPii, { message: outputPrivacyError, abort: true })
+    .refine((value) => inspectPercentDecoded(value, isThematicWording), {
+      message: "Only the rule evaluator can make administrative claims",
+      abort: true,
+    });
+}
+
+const modelProse = modelText(1000);
+
 /**
  * Closed Zod schema for structured LLM analysis responses via `@ea/ai-port`.
  * Every claim MUST supply a UUID `fragmentId`, a verbatim `quotedText`, and a
@@ -233,29 +249,14 @@ export const llmAnalysisClaimSchema = z
       .min(1)
       .max(2000)
       .refine(hasNoOutputPii, outputPrivacyError),
-    rationale: z
-      .string()
-      .trim()
-      .min(1)
-      .max(1000)
-      .refine(hasNoOutputPii, outputPrivacyError),
+    rationale: modelProse,
   })
   .strict();
 
 export const llmAnalysisDoubtSchema = z
   .object({
-    code: z
-      .string()
-      .trim()
-      .min(1)
-      .max(80)
-      .refine(hasNoOutputPii, outputPrivacyError),
-    message: z
-      .string()
-      .trim()
-      .min(1)
-      .max(1000)
-      .refine(hasNoOutputPii, outputPrivacyError),
+    code: modelText(80).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/),
+    message: modelProse,
     sourceUrl: llmDoubtSourceUrlSchema.nullable().optional(),
   })
   .strict();
