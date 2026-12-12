@@ -180,13 +180,14 @@ describe("URJC & UAM origin connectors and worker fetch/extract pipeline (I1-09)
   ])(
     "records $label without storing bytes or enqueuing extraction",
     async ({ body, status, reserveAt }) => {
-      const baseUrl = "https://guides.example.test/guides";
+      const host = `https://${randomUUID()}.example.test`;
+      const baseUrl = `${host}/guides`;
       const endpoint = `${baseUrl}/pdfGuia.jsp`;
       const directory = `${baseUrl}/`;
       const reserved = reserveAt !== undefined;
       const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
         switch (String(url)) {
-          case "https://guides.example.test/robots.txt":
+          case `${host}/robots.txt`:
             return new Response(null, { status: 404 });
           case directory:
             expect(init?.method).toBe("GET");
