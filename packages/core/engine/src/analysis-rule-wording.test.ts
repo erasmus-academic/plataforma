@@ -341,6 +341,30 @@ describe.each(["adapter", "seeded cache"])(
 
     it.each([
       [
+        "empty topical reference",
+        "6",
+        "ECTS",
+        "Ambas estudian redes en 6 ECTS.",
+      ],
+      [
+        "unsupported second topic",
+        "6",
+        "ECTS",
+        "Ambas estudian SQL y los grafos en 6 ECTS.",
+      ],
+      [
+        "unproven comparison",
+        "6",
+        "ECTS",
+        "Ambas estudian SQL y el total difiere en 6 ECTS.",
+      ],
+      [
+        "unproven clause",
+        "6",
+        "ECTS",
+        "Ambas estudian SQL y la suma baja en 6 ECTS.",
+      ],
+      [
         "false comparison",
         "6",
         "ECTS",
@@ -535,6 +559,57 @@ describe.each(["adapter", "seeded cache"])(
         );
       },
     );
+
+    it("anchors both topical phrases in the actual members before dropping the exact suffix", async () => {
+      const input = makeInput({ title: "Índices y SQL" });
+      const block = proposal(
+        fragment.text,
+        "Ambas estudian las consultas SQL y los índices en 6 ECTS.",
+      );
+      const { outcome } = await analyze(
+        input,
+        { blocks: [block], doubts: [] },
+        cached,
+      );
+      expect(outcome).toMatchObject({
+        isPartial: false,
+        blocks: [
+          {
+            claims: [
+              {
+                rationale: "Ambas estudian las consultas SQL y los índices.",
+                quotedText: fragment.text,
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it("cannot support a second topic with an unrelated candidate", async () => {
+      const input = makeInput({});
+      input.destinationEditions = [
+        destination,
+        {
+          ...fixtureValue(scenario.destinationEditions[1]),
+          title: "Topología de redes",
+        },
+      ];
+      const block = proposal(
+        fragment.text,
+        "Ambas estudian SQL y la topología de redes en 6 ECTS.",
+      );
+      const { outcome, store } = await analyze(
+        input,
+        { blocks: [block], doubts: [] },
+        cached,
+      );
+      expect(outcome).toMatchObject({
+        isPartial: true,
+        partialReason: "invalid_output",
+      });
+      expect(store.saveCache).not.toHaveBeenCalled();
+    });
 
     describe.each(ruleCases)("$dimension rule", (testCase) => {
       it.each(["rationale", "blockDoubt", "analysisDoubt"] as const)(

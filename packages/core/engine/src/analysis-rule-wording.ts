@@ -83,7 +83,11 @@ const coveragePredicate =
 const simpleTopic =
   /^(?:(?:el|los|la|las) )?[a-z]+(?: [a-z]+)?(?: de [a-z]+(?: [a-z]+)?)?$/;
 
-function isSimpleCoverage(words: string): boolean {
+function normalizedWords(value: string) {
+  return value.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
+}
+
+function isSimpleCoverage(words: string, evidence: readonly string[]): boolean {
   const predicate = coveragePredicate.exec(words);
   if (!predicate) return false;
   const topics = words.slice(predicate[0].length).split(/ (?:y|e) /);
@@ -95,8 +99,11 @@ function isSimpleCoverage(words: string): boolean {
       (topic, index) =>
         (index === 0 || /^(?:el|los|la|las) /.test(topic)) &&
         simpleTopic.test(topic) &&
-        !/\b(?:pero|aunque|que|si|sin|con|un[oa]?|otra?|origen|destino|margen|tolerancia|ventaja|deficit|exceso|diferencia|mas|menos)\b/.test(
+        !/\b(?:pero|aunque|que|si|sin|con|un[oa]?|otra?|origen|destino|total|suma|margen|tolerancia|ventaja|deficit|exceso|diferencia|mas|menos)\b/.test(
           topic,
+        ) &&
+        evidence.some((field) =>
+          field.includes(` ${topic.replace(/^(?:el|los|la|las) /, "")} `),
         ),
     )
   );
@@ -105,26 +112,48 @@ function isSimpleCoverage(words: string): boolean {
 // Remove a redundant trailing amount only if both disjoint sides attest
 // to that exact ECTS total. All remaining prose still goes through the
 // standard guard. Never edit quotedText or infer a unit conversion.
-export function omitVerifiedCreditSuffix(
-  rationale: string,
+export function omitVerifiedCreditSuffixes(
+  claims: { rationale: string }[],
   originIds: readonly string[],
   destinationIds: readonly string[],
   origins: ReadonlyMap<string, AnalysisEditionInput>,
   destinations: ReadonlyMap<string, AnalysisEditionInput>,
-): string {
-  const suffix =
-    /\s+(?:en|con|in|with) ((?:0|[1-9]\d*)(?:[.,]\d{1,18})?) ECTS(\.?)$/i.exec(
-      rationale,
-    );
-  const amount = suffix?.[1]?.replace(",", ".");
-  if (!suffix || !amount) return rationale;
-  const topic = rationale.slice(0, suffix.index);
-  const words = topic.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
-  if (
-    !isSimpleCoverage(words) ||
-    !matchesEctsTotal(amount, originIds, origins) ||
-    !matchesEctsTotal(amount, destinationIds, destinations)
-  )
-    return rationale;
-  return topic + suffix[2];
+): void {
+  if (!originIds.length || !destinationIds.length) return;
+  let evidence: string[] | undefined;
+  for (const claim of claims) {
+    const suffix =
+      /\s+(?:en|con) ((?:0|[1-9]\d*)(?:[.,]\d{1,18})?) ECTS(\.?)$/i.exec(
+        claim.rationale,
+      );
+    const amount = suffix?.[1]?.replace(",", ".");
+    if (
+      !suffix ||
+      !amount ||
+      !matchesEctsTotal(amount, originIds, origins) ||
+      !matchesEctsTotal(amount, destinationIds, destinations)
+    )
+      continue;
+
+    // Grammatical shape alone cannot distinguish another clause from a
+    // topic. Require every object to occur in a single academic field of
+    // a surviving edition. Neither other candidates nor rule text qualify.
+    evidence ??= [
+      ...originIds.map((id) => origins.get(id)),
+      ...destinationIds.map((id) => destinations.get(id)),
+    ]
+      .flatMap((edition) => [
+        edition?.title,
+        edition?.contents,
+        edition?.learningOutcomes,
+      ])
+      .filter((value): value is string => !!value)
+      .map(
+        (value) => ` ${normalizedWords(value).replace(/[^\p{L}\d]+/gu, " ")} `,
+      );
+    const topic = claim.rationale.slice(0, suffix.index);
+    if (isSimpleCoverage(normalizedWords(topic), evidence)) {
+      claim.rationale = topic + suffix[2];
+    }
+  }
 }

@@ -10,7 +10,7 @@ import {
   resolveBlockMemberships,
 } from "./analysis-blocks.ts";
 import { containsForbiddenAcademicTerm } from "./analysis-citations.ts";
-import { omitVerifiedCreditSuffix } from "./analysis-rule-wording.ts";
+import { omitVerifiedCreditSuffixes } from "./analysis-rule-wording.ts";
 import {
   ANALYSIS_DISCLAIMER,
   ANALYSIS_PARTIAL_NOTICE,
@@ -349,15 +349,13 @@ export async function computeDestinationAnalysis(
       if (invalidCredits) return null;
       const members =
         originIds.length && destIds.length ? [...originIds, ...destIds] : [];
-      for (const claim of proposed.claims) {
-        claim.rationale = omitVerifiedCreditSuffix(
-          claim.rationale,
-          originIds,
-          destIds,
-          originEditionsById,
-          topCandidateMap,
-        );
-      }
+      omitVerifiedCreditSuffixes(
+        proposed.claims,
+        originIds,
+        destIds,
+        originEditionsById,
+        topCandidateMap,
+      );
       for (const doubt of proposed.doubts ?? []) {
         const url = doubt.sourceUrl;
         if (
