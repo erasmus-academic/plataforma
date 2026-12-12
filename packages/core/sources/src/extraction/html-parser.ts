@@ -651,7 +651,7 @@ export function parseHtmlDocument(
   assertHtmlDepth(fullDom);
   const originalSelector =
     profile.periodEvidence || profile.collectLanguageEvidence
-      ? originalHtmlSelectors(fullDom)
+      ? originalHtmlSelectors(html, MAX_HTML_DEPTH)
       : null;
   const selectorFor = (node: HTMLElement) =>
     originalSelector ? originalSelector(node) : buildElementSelector(node);
@@ -833,6 +833,7 @@ export function parseHtmlDocument(
     value: string,
     selector: string | null,
     column: number,
+    labelSelector: string | null = selector,
   ) => {
     sec.pairs.push({
       label,
@@ -841,7 +842,10 @@ export function parseHtmlDocument(
       section: sec.heading,
       selector,
       ...(originalSelector
-        ? { htmlValueAnchor: { lineIndex: sec.lines.length - 1, column } }
+        ? {
+            labelSelector,
+            htmlValueAnchor: { lineIndex: sec.lines.length - 1, column },
+          }
         : {}),
     });
   };
@@ -874,6 +878,7 @@ export function parseHtmlDocument(
       const sec = getOrCreateDefaultSection(selectorFor(el));
       const processDlItems = (container: HTMLElement, isGroupDiv: boolean) => {
         let pendingTerm: string | null = null;
+        let termSelector: string | null = null;
         let sawDd = false;
         const looseLines: string[] = [];
 
@@ -889,6 +894,7 @@ export function parseHtmlDocument(
                 val,
                 selectorFor(container),
                 pendingTerm.length + 2,
+                termSelector,
               );
             }
           }
@@ -910,12 +916,14 @@ export function parseHtmlDocument(
             flushLoose();
             processDlItems(childEl, true);
             pendingTerm = null;
+            termSelector = null;
             sawDd = false;
             continue;
           }
           if (childTag === "DT") {
             flushLoose();
             pendingTerm = normalizePiiLabel(normalizeLine(childEl.text));
+            termSelector = originalSelector?.(childEl) ?? null;
             sawDd = false;
           } else if (childTag === "DD") {
             sawDd = true;
@@ -928,7 +936,14 @@ export function parseHtmlDocument(
             const sel = selectorFor(childEl);
             if (pendingTerm && val) {
               sec.lines.push(`${pendingTerm}: ${val}`);
-              addPair(sec, pendingTerm, val, sel, pendingTerm.length + 2);
+              addPair(
+                sec,
+                pendingTerm,
+                val,
+                sel,
+                pendingTerm.length + 2,
+                termSelector,
+              );
             } else {
               for (const line of valLines) {
                 addLine(sec, line, sel);
@@ -984,6 +999,7 @@ export function parseHtmlDocument(
               value.text,
               valueSelector(value.node),
               cellOffsets[1] ?? -1,
+              valueSelector(label.node),
             );
         } else if (
           !tableHasHeaderTag &&
@@ -992,9 +1008,11 @@ export function parseHtmlDocument(
         ) {
           for (let i = 0; i < cellTexts.length; i += 2) {
             const rawLabel = cellTexts[i] ?? "";
+            const label = cells[i];
             const value = cells[i + 1];
             if (
               rawLabel &&
+              label &&
               value &&
               rawLabel.length <= 60 &&
               !rawLabel.includes("\n")
@@ -1005,6 +1023,7 @@ export function parseHtmlDocument(
                 value.text,
                 valueSelector(value.node),
                 cellOffsets[i + 1] ?? -1,
+                valueSelector(label.node),
               );
             }
           }
@@ -1038,7 +1057,14 @@ export function parseHtmlDocument(
               valueStart >= 0 && cellOffset !== undefined
                 ? cellOffset + valueStart
                 : -1;
-            addPair(sec, headerText, val, selectorFor(cellNode), column);
+            addPair(
+              sec,
+              headerText,
+              val,
+              selectorFor(cellNode),
+              column,
+              selectorFor(headerEl),
+            );
           }
         }
       }

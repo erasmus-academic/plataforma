@@ -22,6 +22,8 @@ export type FragmentField = ExtractedFieldName | "section";
 
 export type KeyValuePair = {
   label: string;
+  /** Path of the original term, which may be separate from its value. */
+  labelSelector?: string | null;
   value: string;
   page: number | null;
   section: string | null;
