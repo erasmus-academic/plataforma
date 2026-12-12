@@ -24,8 +24,8 @@ import {
   computeAnalysisFingerprint,
   findReusableAnalysis,
   getAnalysisMemory,
+  getAnalysisReviewSnapshot,
   listAnalysisDependencies,
-  listInvalidationEvents,
   listUnreplacedRuleDependencies,
   markCourseEditionSuperseded,
   markRuleVersionPublished,
@@ -1230,10 +1230,9 @@ export async function getDestinationAnalysis(
   }
 
   await reconcileEffectiveRules([row], now, executor);
-  const [hydrated, memoryRecord, events, dependencies] = await Promise.all([
+  const [hydrated, memoryRecord, dependencies] = await Promise.all([
     hydrateAnalysisDetail(row, executor),
-    getAnalysisMemory(row.id, executor),
-    listInvalidationEvents(row.id, executor),
+    getAnalysisReviewSnapshot(row.id, executor),
     listAnalysisDependencies(row.id, executor),
   ]);
   const detail = {
@@ -1241,7 +1240,7 @@ export async function getDestinationAnalysis(
     inputEditionIds: dependencies
       .filter((d) => d.dependencyKind === "course_edition")
       .map((d) => d.dependencyId),
-    changes: events.map((e) => ({
+    changes: (memoryRecord?.events ?? []).map((e) => ({
       kind: e.triggerKind,
       previousVersionId: e.previousVersionId,
       newVersionId: e.newVersionId,

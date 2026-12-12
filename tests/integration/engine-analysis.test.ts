@@ -1149,7 +1149,8 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
     expect(disabledAdapter.callCount).toBe(0);
 
     // 5. Negative authorization checks per actor (UserResource).
-    using eventReads = vi.spyOn(memory, "listInvalidationEvents");
+    using eventReads = vi.spyOn(memory, "getAnalysisReviewSnapshot");
+    using legacyReads = vi.spyOn(memory, "listInvalidationEvents");
     expect(
       await getDestinationAnalysis({ kind: "visitor" }, complete.id),
     ).toEqual({ ok: false, error: "unauthenticated" });
@@ -1195,6 +1196,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       error: "forbidden",
     });
     expect(eventReads).not.toHaveBeenCalled();
+    expect(legacyReads).not.toHaveBeenCalled();
 
     // Tampered contextId or foreign ownerUserId on request/list is denied.
     expect(
@@ -1222,6 +1224,7 @@ describe("engine analysis core end-to-end (I2-06a)", () => {
       complete.id,
       expect.anything(),
     );
+    expect(legacyReads).not.toHaveBeenCalled();
     if (afterInvalidation.ok) {
       expect(afterInvalidation.analysis.status).toBe("needs_review");
     }
@@ -2357,8 +2360,8 @@ it.each(["status", "events"] as const)(
           },
         }),
       );
-    // Force publication between separate status and event reads. With a single
-    // snapshot the two barriers are never reached and publication follows it.
+    // Force publication between the two legacy statements in either order.
+    // A single snapshot must instead agree on both sides of the commit.
     const readStatus = memory.getAnalysisMemory;
     const readEvents = memory.listInvalidationEvents;
     const committed = Promise.withResolvers<void>();
@@ -2387,19 +2390,33 @@ it.each(["status", "events"] as const)(
       .mockImplementationOnce((...args) =>
         barrier("events", () => readEvents(...args)),
       );
+    const snapshot = memory.getAnalysisReviewSnapshot;
+    using snapshots = vi
+      .spyOn(memory, "getAnalysisReviewSnapshot")
+      .mockImplementationOnce(async (...args) => {
+        const before = first === "status" ? await snapshot(...args) : null;
+        publication = publish();
+        await publication;
+        return before ?? snapshot(...args);
+      });
     const response = await getDestinationAnalysis(
       student,
       analysisId,
       options.now,
     );
+    expect(snapshots).toHaveBeenCalledOnce();
+    expect(events).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
     status.mockRestore();
     events.mockRestore();
-    const successor = await (publication ?? publish());
+    if (!publication) throw new Error("Missing concurrent publication");
+    const successor = await publication;
     if (!response.ok) throw new Error("Missing authorized detail");
     const change = { previousVersionId: id, newVersionId: successor };
-    if (response.analysis.status === "completed")
+    if (first === "status") {
+      expect(response.analysis.status).toBe("completed");
       expect(response.analysis.changes).toEqual([]);
-    else
+    } else
       expect(response.analysis).toMatchObject({
         status: "needs_review",
         changes: [change],

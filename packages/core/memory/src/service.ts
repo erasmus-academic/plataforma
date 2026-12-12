@@ -235,6 +235,33 @@ export async function getAnalysisMemory(
   return record ?? null;
 }
 
+/** Read the review mark and its history from the same statement snapshot. */
+export async function getAnalysisReviewSnapshot(
+  analysisId: string,
+  executor: Db | DbTransaction = getDb(),
+) {
+  const rows = await executor
+    .select({
+      reviewStatus: analysisMemory.reviewStatus,
+      markedForReviewAt: analysisMemory.markedForReviewAt,
+      event: invalidationEvent,
+    })
+    .from(analysisMemory)
+    .leftJoin(
+      invalidationEvent,
+      eq(invalidationEvent.analysisMemoryId, analysisMemory.id),
+    )
+    .where(eq(analysisMemory.analysisId, parseAnalysisId(analysisId)))
+    .orderBy(asc(invalidationEvent.createdAt), asc(invalidationEvent.id));
+  const first = rows[0];
+  if (!first) return null;
+  return {
+    reviewStatus: first.reviewStatus,
+    markedForReviewAt: first.markedForReviewAt,
+    events: rows.flatMap(({ event }) => (event ? [event] : [])),
+  };
+}
+
 /**
  * Lists all immutable version dependencies (course editions and institutional
  * rules) tracked for an analysis, ordered deterministically by kind and id.

@@ -15,6 +15,7 @@ export {
 export {
   findReusableAnalysis,
   getAnalysisMemory,
+  getAnalysisReviewSnapshot,
   listAnalysisDependencies,
   listInvalidationEvents,
   listUnreplacedRuleDependencies,
