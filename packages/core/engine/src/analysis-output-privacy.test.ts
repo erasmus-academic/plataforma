@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { computeDestinationAnalysis } from "./analysis-llm.ts";
 import type { AnalysisEditionInput } from "./analysis-types.ts";
 import {
+  isSafeAnalysisSourceUrl,
   type LlmAnalysisOutput,
   llmAnalysisOutputSchema,
 } from "./analysis-validation.ts";
@@ -15,6 +16,10 @@ const sourceUrl =
 const quote = "Modelo relacional, SQL y transacciones ACID.";
 const email = "student-fixture@example.test";
 const encodedEmail = "student-fixture%40example%2Etest";
+const doubleEncodedEmail = encodeURIComponent(encodedEmail);
+const personalNameUrl =
+  "https://guides.example.test/sql?studentName=Persona+Inventada";
+const localPhoneUrl = "https://guides.example.test/sql?phone=2025550100";
 const cleanClaim = {
   fragmentId,
   quotedText: quote,
@@ -192,6 +197,36 @@ describe("analysis model output privacy", () => {
     ["password", "https://:fixture%2Dpassword@guides.example.test/sql"],
     ["encoded path", `https://guides.example.test/sql/${encodedEmail}`],
     ["encoded fragment", `https://guides.example.test/sql#${encodedEmail}`],
+    ["personal name field", personalNameUrl],
+    ["local phone field", localPhoneUrl],
+    [
+      "duplicate personal fields",
+      "https://guides.example.test/sql?q=SQL&phone=2025550100&phone=",
+    ],
+    [
+      "encoded personal field",
+      "https://guides.example.test/sql?student%255Fname=Persona+Inventada",
+    ],
+    [
+      "field in a fragment query",
+      "https://guides.example.test/sql#chapter?%70hone=2025550100",
+    ],
+    [
+      "field in a path parameter",
+      "https://guides.example.test/sql;%70hone=2025550100",
+    ],
+    [
+      "field in a path before normalization",
+      "https://guides.example.test/phone=2025550100/../sql",
+    ],
+    [
+      "double-encoded path",
+      `https://guides.example.test/sql/${doubleEncodedEmail}`,
+    ],
+    [
+      "double-encoded fragment",
+      `https://guides.example.test/sql#${doubleEncodedEmail}`,
+    ],
     [
       "nested encoded query",
       "https://guides.example.test/sql?q=student-fixture%2540example.test",
@@ -204,9 +239,36 @@ describe("analysis model output privacy", () => {
       "form-encoded phone",
       "https://guides.example.test/sql?q=%2B1+202+555+0100",
     ],
+    ["malformed escape", "https://guides.example.test/sql#tema%2G"],
+    ["invalid UTF-8", "https://guides.example.test/sql?q=%FF"],
+    [
+      "nesting beyond the decoding limit",
+      "https://guides.example.test/sql#tema%252525202",
+    ],
   ])("rejects a doubt URL containing %s", (_label, unsafeUrl) => {
     const output = makeOutput({ analysisDoubt: { sourceUrl: unsafeUrl } });
     expect(llmAnalysisOutputSchema.safeParse(output).success).toBe(false);
+  });
+
+  it.each([
+    ["a double-encoded email", `Consultar a ${doubleEncodedEmail}`],
+    ["invalid UTF-8", "Consultar la guía %FF"],
+    ["nesting beyond the decoding limit", "Consultar la guía %25252520"],
+    [
+      "a zero-prefixed course code shaped like a phone number",
+      "Código interno 0012345678.",
+    ],
+    ["an academic code shaped like a national ID", "Código interno 12345678R."],
+  ])("rejects a rationale containing %s", (_label, rationale) => {
+    const output = makeOutput({ claim: { rationale } });
+    expect(llmAnalysisOutputSchema.safeParse(output).success).toBe(false);
+  });
+
+  it("keeps common course codes, dates and literal percent signs in prose", () => {
+    const rationale =
+      "SQL-101 y 201234 entre 2026-01-10 y 12/12/2026. Cubren el 100%.";
+    const output = makeOutput({ claim: { rationale } });
+    expect(llmAnalysisOutputSchema.safeParse(output).data).toEqual(output);
   });
 
   it("retains clean source URLs, technical text and the verified literal quote", async () => {
@@ -258,6 +320,20 @@ describe("analysis model output privacy", () => {
       }),
       cached: true,
     },
+    {
+      field: "the adapter doubt URL with a personal field",
+      output: makeOutput({ analysisDoubt: { sourceUrl: personalNameUrl } }),
+      cached: false,
+    },
+    {
+      field: "a cached doubt URL with a double-encoded fragment",
+      output: makeOutput({
+        blockDoubt: {
+          sourceUrl: `https://guides.example.test/sql#${doubleEncodedEmail}`,
+        },
+      }),
+      cached: true,
+    },
   ])(
     "returns partial mode without keeping data from $field",
     async ({ output, cached }) => {
@@ -286,6 +362,41 @@ describe("analysis model output privacy", () => {
       });
       expect(recorded).not.toContain(email);
       expect(recorded).not.toContain(encodedEmail);
+      expect(recorded).not.toContain(doubleEncodedEmail);
+      expect(recorded).not.toContain("Persona+Inventada");
     },
   );
+});
+
+describe("isSafeAnalysisSourceUrl", () => {
+  it.each([
+    sourceUrl,
+    "http://guides.example.test/2026/12/12?course=SQL-101&fecha=12%2F12%2F2026",
+    "https://guides.example.test/sql?topic=Modelo%252520relacional&topic=SQL#tema%2525202",
+    "https://guides.example.test/sql?q=100%25&__proto__=sql",
+  ])("accepts a source URL with clean content (%s)", (url) => {
+    expect(isSafeAnalysisSourceUrl(url)).toBe(true);
+    const output = makeOutput({ analysisDoubt: { sourceUrl: url } });
+    expect(llmAnalysisOutputSchema.safeParse(output).data).toEqual(output);
+  });
+
+  it.each([
+    ["relative", "/sql"],
+    ["unsupported protocol", "ftp://guides.example.test/sql"],
+    ["missing authority delimiter", "https:guides.example.test/sql"],
+    ["empty authority", "https:///guides.example.test/sql"],
+    ["encoded control character", "https://guides.example.test/sql#tema%00"],
+    ["embedded credentials", "https://fixture@guides.example.test/sql"],
+    [
+      "encoded personal key",
+      "https://guides.example.test/sql?student%254Eame=Persona+Inventada",
+    ],
+    [
+      "private value with a special key",
+      "https://guides.example.test/sql?__proto__=student-fixture%40example.test",
+    ],
+    ["overlong", `https://guides.example.test/${"x".repeat(2048)}`],
+  ])("rejects a source URL with %s", (_label, url) => {
+    expect(isSafeAnalysisSourceUrl(url)).toBe(false);
+  });
 });

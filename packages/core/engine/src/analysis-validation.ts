@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { scanForPii } from "@ea/ai-port";
 import { z } from "zod";
 import {
@@ -91,28 +90,100 @@ export type ParsedRequestAnalysisInput = z.output<
 const outputPrivacyError =
   "Personal data is forbidden in analysis model output";
 
-function hasNoOutputPii(value: string): boolean {
-  if (scanForPii(value).length > 0) return false;
+const maxPercentDecodingPasses = 3;
+const percentEscape = /%[0-9a-f]{2}/i;
+const literalPercent = /%(?![0-9a-f]{2})/gi;
 
-  // Decode for scanning only. Invalid UTF-8 bytes must not hide valid escapes.
-  const decoded = value.replace(/(?:%[0-9a-f]{2})+/gi, (escaped) =>
-    Buffer.from(escaped.replaceAll("%", ""), "hex").toString("utf8"),
-  );
-  return decoded === value || scanForPii(decoded).length === 0;
+function inspectPercentDecoded(
+  value: string,
+  isSafe: (candidate: string) => boolean,
+): boolean {
+  let candidate = value;
+  for (let pass = 0; percentEscape.test(candidate); pass += 1) {
+    if (pass === maxPercentDecodingPasses || !isSafe(candidate)) return false;
+    try {
+      // Keep literal percent signs in prose and those already decoded from %25.
+      candidate = decodeURIComponent(candidate.replace(literalPercent, "%25"));
+    } catch {
+      return false;
+    }
+  }
+  return isSafe(candidate);
 }
 
-const llmDoubtSourceUrlSchema = httpUrlSchema.pipe(
-  z.string().refine((value) => {
-    const url = new URL(value);
-    if (url.username || url.password || !hasNoOutputPii(value)) return false;
+function hasNoOutputPii(value: string): boolean {
+  return inspectPercentDecoded(
+    value,
+    (candidate) => scanForPii(candidate).length === 0,
+  );
+}
 
-    // URLSearchParams also decodes form-encoded spaces in query names and values.
-    for (const [name, parameter] of url.searchParams) {
-      if (!hasNoOutputPii(name) || !hasNoOutputPii(parameter)) return false;
-    }
-    return true;
-  }, outputPrivacyError),
-);
+function hasSafeUrlParameters(parameters: URLSearchParams): boolean {
+  // Keep repeated keys independent so a later value cannot hide an earlier one.
+  for (const [name, value] of parameters) {
+    const safe = inspectPercentDecoded(
+      name,
+      (key) =>
+        scanForPii(key).length === 0 &&
+        inspectPercentDecoded(
+          value,
+          (entry) => scanForPii({ [key]: entry }).length === 0,
+        ),
+    );
+    if (!safe) return false;
+  }
+  return true;
+}
+
+function hasSafeEmbeddedUrlParameters(
+  value: string,
+  separator: RegExp,
+): boolean {
+  return inspectPercentDecoded(value, (candidate) =>
+    candidate
+      .split(separator)
+      .every(
+        (part) =>
+          !part.includes("=") ||
+          hasSafeUrlParameters(new URLSearchParams(part)),
+      ),
+  );
+}
+
+/** Checks HTTP(S) format and output privacy for an analysis source link. */
+export function isSafeAnalysisSourceUrl(value: string): boolean {
+  if (
+    value.length > 2048 ||
+    /[\s\\]/.test(value) ||
+    value.search(literalPercent) !== -1
+  ) {
+    return false;
+  }
+  const [, authority, path = ""] =
+    /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(value) ?? [];
+  if (!authority || authority.includes("@")) return false;
+
+  const url = URL.parse(value);
+  if (!url) return false;
+
+  return (
+    inspectPercentDecoded(
+      value,
+      (candidate) =>
+        ![...candidate].some(
+          (character) => character < " " || character === "\u007f",
+        ) && scanForPii(candidate).length === 0,
+    ) &&
+    hasSafeUrlParameters(url.searchParams) &&
+    hasSafeEmbeddedUrlParameters(path, /[;/]/) &&
+    hasSafeEmbeddedUrlParameters(url.hash.slice(1), /[?;]/)
+  );
+}
+
+const llmDoubtSourceUrlSchema = z
+  .string()
+  .trim()
+  .refine(isSafeAnalysisSourceUrl, outputPrivacyError);
 
 /**
  * Closed Zod schema for structured LLM analysis responses via `@ea/ai-port`.
