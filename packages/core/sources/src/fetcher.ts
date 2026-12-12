@@ -1,9 +1,10 @@
 import { recordAuditEvent } from "@ea/audit";
-import { type Db, getDb } from "@ea/db";
+import { type Db, type DbTransaction, getDb } from "@ea/db";
 import { type FileStore, getFileStore, MAX_FILE_BYTES } from "@ea/files";
 import { eq } from "drizzle-orm";
 import { lockCaptureOriginal } from "./capture-lock.ts";
 import {
+  assertPoliteHttpTarget,
   buildSafeRequestHeaders,
   cancelBodyQuietly,
   DEFAULT_MAX_REDIRECTS,
@@ -14,6 +15,8 @@ import {
   defaultSleep,
   evaluateRobotsForUrl,
   type FetchLike,
+  type HttpRequestPolicy,
+  HttpTargetOutOfScopeError,
   isHtmlContentType,
   isRetryableStatus,
   MAX_RETRY_AFTER_MS,
@@ -29,6 +32,7 @@ import {
   type ContentNormalizer,
   computeFingerprints,
   RAW_BYTES_NORMALIZER,
+  RAW_BYTES_NORMALIZER_VERSION,
 } from "./normalizer.ts";
 import {
   DEFAULT_MIN_INTERVAL_MS,
@@ -51,7 +55,6 @@ import { capture, fetchAttempt, source } from "./schema.ts";
 import { hasTdmReservationHeader, hasTdmReservationMeta } from "./tdm.ts";
 import {
   assertHttpUrl,
-  assertSafeFetchTarget,
   BlockedFetchHostError,
   type DnsLookupFn,
   UnsafeFetchTargetError,
@@ -91,6 +94,9 @@ export type FetchSourceInput = {
   minIntervalSeconds?: number;
   /** Connector extension point for content-based change detection (AR-13). */
   normalizer?: ContentNormalizer;
+  /** Require a complete PDF and a normalized text fingerprint to capture it. */
+  requireGuidePdf?: boolean;
+  requestPolicy?: HttpRequestPolicy;
   /** Injectable dependencies for deterministic tests. */
   files?: FileStore;
   db?: Db;
@@ -117,10 +123,18 @@ export type FetchSourceResult = {
   storedNewCapture: boolean;
   httpStatus: number | null;
   attempts: number;
+  /** Null if the received bytes were discarded after text deduplication. */
   fileKey: string | null;
+  /** Fingerprints of the received body, or of the reused original on a 304. */
   fileSha256: string | null;
   normalizedTextSha256: string | null;
   normalizerVersion: string | null;
+  /** On unchanged text, the original that the captureId still references. */
+  retainedOriginal?: {
+    fileKey: string | null;
+    fileSha256: string | null;
+    normalizerVersion: string | null;
+  };
 };
 
 function emptyResult(
@@ -142,7 +156,7 @@ function emptyResult(
 }
 
 async function insertAttempt(
-  db: Db,
+  db: Db | DbTransaction,
   values: {
     sourceId: string;
     targetUrl: string;
@@ -168,8 +182,32 @@ async function insertAttempt(
   });
 }
 
-async function recordNonContentCapture(
+export async function recordFetchFailure(
   db: Db,
+  input: {
+    sourceId: string;
+    requestUrl: string;
+    httpStatus: number | null;
+    attempts: number;
+    errorCode: string;
+    durationMs: number;
+  },
+): Promise<FetchSourceResult> {
+  await insertAttempt(db, {
+    sourceId: input.sourceId,
+    targetUrl: input.requestUrl,
+    host: new URL(input.requestUrl).host.toLowerCase(),
+    outcome: "failed",
+    httpStatus: input.httpStatus,
+    attemptNumber: input.attempts || 1,
+    errorCode: input.errorCode,
+    durationMs: input.durationMs,
+  });
+  return emptyResult("failed", input.attempts, input.httpStatus);
+}
+
+async function recordNonContentCapture(
+  db: Db | DbTransaction,
   input: {
     sourceId: string;
     sourceUrl: string;
@@ -191,6 +229,193 @@ async function recordNonContentCapture(
     .returning();
   if (!row) throw new Error("capture insert returned no row");
   return row;
+}
+
+/** Persists the same link-only veto for declared, bootstrap and guide reservations. */
+export async function recordTdmReservation(
+  db: Db,
+  input: {
+    sourceId: string;
+    sourceUrl: string;
+    requestUrl: string;
+    requestHost?: string;
+    httpStatus: number | null;
+    attempts: number;
+    durationMs: number;
+  },
+): Promise<FetchSourceResult> {
+  const reservedCapture = await db.transaction(async (tx) => {
+    if (input.httpStatus !== null) {
+      await tx
+        .update(source)
+        .set({ tdmReservation: "reserved" })
+        .where(eq(source.id, input.sourceId));
+    }
+    const row = await recordNonContentCapture(tx, {
+      sourceId: input.sourceId,
+      sourceUrl: input.sourceUrl,
+      status: "reserved",
+      httpStatus: input.httpStatus,
+    });
+    await insertAttempt(tx, {
+      sourceId: input.sourceId,
+      targetUrl: input.requestUrl,
+      host: input.requestHost ?? new URL(input.requestUrl).host.toLowerCase(),
+      outcome: "reserved",
+      httpStatus: input.httpStatus,
+      attemptNumber: input.attempts || 1,
+      captureId: row.id,
+      errorCode: "TDM_RESERVED",
+      durationMs: input.durationMs,
+    });
+    return row;
+  });
+  return {
+    ...emptyResult("reserved", input.attempts, input.httpStatus),
+    captureId: reservedCapture.id,
+    storedNewCapture: true,
+  };
+}
+
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  return /^\s*%PDF-\d\.\d[\t \r\n]/.test(
+    new TextDecoder().decode(bytes.subarray(0, 1024)),
+  );
+}
+
+function decodePdfSyntax(bytes: Uint8Array): string {
+  return new TextDecoder("latin1").decode(bytes).replaceAll("\0", " ");
+}
+
+function hasXrefTable(bytes: Uint8Array, offset: number): boolean {
+  const text = decodePdfSyntax(bytes.subarray(offset));
+  const subsection =
+    /[\t\n\f\r ]*(?:(\d+)[\t ]+(\d+)[\t ]*(?:\r\n|[\r\n])|(trailer)[\t\n\f\r ]*<<)/y;
+  const entry = /\d{10}[\t ]+\d{5}[\t ]+[nf][\t ]*(?:\r\n|[\r\n])/y;
+  subsection.lastIndex = "xref".length;
+  let hasEntries = false;
+  let section = subsection.exec(text);
+  while (section) {
+    if (section[3]) return hasEntries;
+    const count = Number(section[2]);
+    // At least 18 bytes per entry, even with the shortest accepted line ending.
+    if (!Number.isSafeInteger(count) || count > text.length / 18) return false;
+    entry.lastIndex = subsection.lastIndex;
+    for (let index = 0; index < count; index++) {
+      if (!entry.test(text)) return false;
+    }
+    hasEntries ||= count > 0;
+    subsection.lastIndex = entry.lastIndex;
+    section = subsection.exec(text);
+  }
+  return false;
+}
+
+function hasXrefStream(bytes: Uint8Array, offset: number): boolean {
+  // XRef streams have a directly readable dictionary before the encoded bytes.
+  const header = decodePdfSyntax(bytes.subarray(offset, offset + 16 * 1024));
+  const object = /^\d+[\t\n\f\r ]+\d+[\t\n\f\r ]+obj[\t\n\f\r ]*<</.exec(
+    header,
+  );
+  if (!object) return false;
+
+  const token =
+    /[\t\n\f\r ]+|%[^\r\n]*|<<|>>|<[\da-f\s]*>|\((?:\\[\s\S]|[^\\()])*\)|\/[^\t\n\f\r ()<>[\]{}/%]+|[[\]]|[^\t\n\f\r ()<>[\]{}/%]+/iy;
+  token.lastIndex = object[0].length;
+  const entries = new Map<string, string[]>();
+  const delimiters: string[] = [];
+  let value: string[] | undefined;
+  let match = token.exec(header);
+  while (match) {
+    const raw = match[0];
+    const part = raw.startsWith("/")
+      ? raw.replace(/#([\da-f]{2})/gi, (_, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        )
+      : raw;
+    if (part === ">>" && delimiters.length === 0) break;
+    if (!/^[\t\n\f\r %]/.test(part)) {
+      if (
+        part.startsWith("/") &&
+        delimiters.length === 0 &&
+        value?.length !== 0
+      ) {
+        if (entries.has(part)) return false;
+        value = [];
+        entries.set(part, value);
+      } else {
+        if (!value) return false;
+        value.push(part);
+        if (part === "<<" || part === "[") {
+          delimiters.push(part === "<<" ? ">>" : "]");
+        } else if (
+          (part === ">>" || part === "]") &&
+          delimiters.pop() !== part
+        ) {
+          return false;
+        }
+      }
+    }
+    match = token.exec(header);
+  }
+  if (!match) return false;
+
+  const stream = /^[\t\n\f\r ]*stream[\t ]*(?:\r\n|\n|\r)/.exec(
+    header.slice(token.lastIndex),
+  );
+  const lengthText = entries.get("/Length")?.join(" ") ?? "";
+  const sizeText = entries.get("/Size")?.join(" ") ?? "";
+  const length = Number(lengthText);
+  const size = Number(sizeText);
+  const widths = entries.get("/W")?.join(" ");
+  if (
+    !stream ||
+    entries.get("/Type")?.join(" ") !== "/XRef" ||
+    !widths ||
+    !/^\[ \d+ \d+ \d+ \]$/.test(widths) ||
+    !/^\+?\d+$/.test(sizeText) ||
+    !/^\+?\d+$/.test(lengthText) ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    !Number.isSafeInteger(length) ||
+    length <= 0
+  ) {
+    return false;
+  }
+  const end = offset + token.lastIndex + stream[0].length + length;
+  return /^[\t\n\f\r ]*endstream[\t\n\f\r ]+endobj\b/.test(
+    decodePdfSyntax(bytes.subarray(end, end + 64)),
+  );
+}
+
+function hasCompletePdfEnvelope(bytes: Uint8Array): boolean {
+  if (!hasPdfHeader(bytes)) return false;
+  // PDF.js can recover text even when the final cross-reference or EOF is lost.
+  const decoder = new TextDecoder();
+  const tail = decoder.decode(bytes.subarray(-1024));
+  const trailer =
+    /(?:^|[\r\n])startxref[\t \r\n]+(\d+)[\t \r\n]+%%EOF[\t \r\n]*$/.exec(tail);
+  if (!trailer) return false;
+  const xrefOffset = Number(trailer[1]);
+  if (!Number.isSafeInteger(xrefOffset) || xrefOffset >= bytes.length) {
+    return false;
+  }
+  const prefix = decodePdfSyntax(bytes.subarray(xrefOffset, xrefOffset + 5));
+  return /^xref[\t\n\f\r ]/.test(prefix)
+    ? hasXrefTable(bytes, xrefOffset)
+    : hasXrefStream(bytes, xrefOffset);
+}
+
+/** Call after the normal MIME-based check on a body read under the HTTP byte cap. */
+export function hasMislabeledTdmReservation(
+  bytes: Uint8Array,
+  contentType: string | null,
+): boolean {
+  return (
+    !isHtmlContentType(contentType) &&
+    !hasCompletePdfEnvelope(bytes) &&
+    hasTdmReservationMeta(new TextDecoder().decode(bytes))
+  );
 }
 
 /**
@@ -284,12 +509,17 @@ async function fetchRegisteredSource(
   const parsedUrl = assertHttpUrl(requestUrl, { allowPrivateAddresses });
   const host = parsedUrl.host.toLowerCase();
   const startMs = now();
+  const requestPolicy = input.requestPolicy;
+  const attemptUrl = (url: URL) => requestPolicy?.attemptUrl(url) ?? url.href;
+  const initialAttemptUrl = requestPolicy
+    ? attemptUrl(parsedTargetUrl)
+    : targetUrl;
 
   // 0. Never fetch paused, blocked or retired sources.
   if (src.status !== "active") {
     await insertAttempt(db, {
       sourceId: src.id,
-      targetUrl,
+      targetUrl: initialAttemptUrl,
       host,
       outcome: "failed",
       errorCode: `SOURCE_${src.status.toUpperCase()}`,
@@ -300,58 +530,45 @@ async function fetchRegisteredSource(
 
   // 1. Respect declared TDM reservation before making any HTTP request.
   if (src.tdmReservation === "reserved") {
-    const reservedCapture = await recordNonContentCapture(db, {
+    return recordTdmReservation(db, {
       sourceId: src.id,
       sourceUrl: targetUrl,
-      status: "reserved",
-      httpStatus: null,
-    });
-    await insertAttempt(db, {
-      sourceId: src.id,
-      targetUrl,
-      host,
-      outcome: "reserved",
-      captureId: reservedCapture.id,
-      errorCode: "TDM_RESERVED",
-      durationMs: now() - startMs,
-    });
-    return {
-      outcome: "reserved",
-      captureId: reservedCapture.id,
-      storedNewCapture: true,
+      requestUrl: initialAttemptUrl,
+      requestHost: host,
       httpStatus: null,
       attempts: 0,
-      fileKey: null,
-      fileSha256: null,
-      normalizedTextSha256: null,
-      normalizerVersion: null,
-    };
+      durationMs: now() - startMs,
+    });
   }
 
   // 2. Verify initial target and request host safety before issuing any request.
   try {
-    await assertSafeFetchTarget(parsedTargetUrl, {
+    await assertPoliteHttpTarget(parsedTargetUrl, {
       allowPrivateAddresses,
       blockedHosts,
       lookupAddresses: input.lookupAddresses,
+      requestPolicy,
     });
     if (parsedUrl.href !== parsedTargetUrl.href) {
-      await assertSafeFetchTarget(parsedUrl, {
+      await assertPoliteHttpTarget(parsedUrl, {
         allowPrivateAddresses,
         blockedHosts,
         lookupAddresses: input.lookupAddresses,
+        requestPolicy,
       });
     }
   } catch (err) {
     const code =
       err instanceof BlockedFetchHostError
         ? "BLOCKED_HOST"
-        : err instanceof UnsafeFetchTargetError
-          ? "UNSAFE_TARGET"
-          : "INVALID_TARGET";
+        : err instanceof HttpTargetOutOfScopeError
+          ? "OUT_OF_SCOPE"
+          : err instanceof UnsafeFetchTargetError
+            ? "UNSAFE_TARGET"
+            : "INVALID_TARGET";
     await insertAttempt(db, {
       sourceId: src.id,
-      targetUrl,
+      targetUrl: initialAttemptUrl,
       host,
       outcome: "failed",
       errorCode: code,
@@ -375,6 +592,7 @@ async function fetchRegisteredSource(
     robotsCache,
     rateLimiter,
     maxRedirects,
+    requestPolicy,
     timeoutMs: robotsTimeoutMs,
     allowPrivateAddresses,
     blockedHosts,
@@ -382,6 +600,16 @@ async function fetchRegisteredSource(
     now,
   });
 
+  if (initialRobots.kind === "reserved") {
+    return recordTdmReservation(db, {
+      sourceId: src.id,
+      sourceUrl: targetUrl,
+      requestUrl: attemptUrl(initialRobots.url),
+      httpStatus: initialRobots.httpStatus,
+      attempts: 1,
+      durationMs: now() - startMs,
+    });
+  }
   if (initialRobots.kind === "error") {
     await db
       .update(source)
@@ -392,7 +620,7 @@ async function fetchRegisteredSource(
       .where(eq(source.id, src.id));
     await insertAttempt(db, {
       sourceId: src.id,
-      targetUrl,
+      targetUrl: initialAttemptUrl,
       host,
       outcome: "failed",
       errorCode: "ROBOTS_UNAVAILABLE",
@@ -413,7 +641,7 @@ async function fetchRegisteredSource(
   if (!initialRobots.allowed) {
     await insertAttempt(db, {
       sourceId: src.id,
-      targetUrl,
+      targetUrl: initialAttemptUrl,
       host,
       outcome: "robots_disallowed",
       errorCode: "ROBOTS_DISALLOWED",
@@ -447,15 +675,25 @@ async function fetchRegisteredSource(
       hopUrl: URL;
     } | null = null;
     let networkFailed = false;
+    const reserveResponse = (httpStatus: number, emitter = currentUrl) =>
+      recordTdmReservation(db, {
+        sourceId: src.id,
+        sourceUrl: targetUrl,
+        requestUrl: attemptUrl(emitter),
+        httpStatus,
+        attempts: attempt,
+        durationMs: now() - attemptStart,
+      });
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
       const hopHost = currentUrl.host.toLowerCase();
       if (hop > 0) {
         try {
-          await assertSafeFetchTarget(currentUrl, {
+          await assertPoliteHttpTarget(currentUrl, {
             allowPrivateAddresses,
             blockedHosts,
             lookupAddresses: input.lookupAddresses,
+            requestPolicy,
           });
         } catch (err) {
           redirectAbort = {
@@ -463,7 +701,9 @@ async function fetchRegisteredSource(
             errorCode:
               err instanceof BlockedFetchHostError
                 ? "BLOCKED_HOST"
-                : "UNSAFE_REDIRECT",
+                : err instanceof HttpTargetOutOfScopeError
+                  ? "OUT_OF_SCOPE"
+                  : "UNSAFE_REDIRECT",
             httpStatus: null,
             hopUrl: currentUrl,
           };
@@ -479,6 +719,7 @@ async function fetchRegisteredSource(
           robotsCache,
           rateLimiter,
           maxRedirects,
+          requestPolicy,
           timeoutMs: robotsTimeoutMs,
           allowPrivateAddresses,
           blockedHosts,
@@ -486,6 +727,9 @@ async function fetchRegisteredSource(
           now,
         });
 
+        if (hopRobots.kind === "reserved") {
+          return reserveResponse(hopRobots.httpStatus, hopRobots.url);
+        }
         if (hopRobots.kind === "error") {
           redirectAbort = {
             outcome: "failed",
@@ -545,6 +789,14 @@ async function fetchRegisteredSource(
         break;
       }
 
+      if (
+        requestPolicy?.prioritizeTdmHeader &&
+        hasTdmReservationHeader(hopResponse.headers)
+      ) {
+        await cancelBodyQuietly(hopResponse);
+        return reserveResponse(hopResponse.status);
+      }
+
       if (REDIRECT_STATUSES.has(hopResponse.status)) {
         await cancelBodyQuietly(hopResponse);
         const location = hopResponse.headers.get("location");
@@ -591,7 +843,7 @@ async function fetchRegisteredSource(
     if (redirectAbort) {
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: redirectAbort.hopUrl.href,
+        targetUrl: attemptUrl(redirectAbort.hopUrl),
         host: redirectAbort.hopUrl.host.toLowerCase(),
         outcome: redirectAbort.outcome,
         httpStatus: redirectAbort.httpStatus,
@@ -610,7 +862,7 @@ async function fetchRegisteredSource(
       const hasMore = attempt < maxAttempts;
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: currentUrl.host.toLowerCase(),
         outcome: hasMore ? "retryable_error" : "failed",
         attemptNumber: attempt,
@@ -633,7 +885,7 @@ async function fetchRegisteredSource(
       const outcome = mode === "recovery" ? "failed" : "not_modified";
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome,
         httpStatus: 304,
@@ -659,7 +911,7 @@ async function fetchRegisteredSource(
       const hasMore = attempt < maxAttempts;
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome: hasMore ? "retryable_error" : "failed",
         httpStatus: response.status,
@@ -693,7 +945,7 @@ async function fetchRegisteredSource(
       });
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome: "unavailable",
         httpStatus: response.status,
@@ -719,7 +971,7 @@ async function fetchRegisteredSource(
       await cancelBodyQuietly(response);
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome: "failed",
         httpStatus: response.status,
@@ -733,38 +985,7 @@ async function fetchRegisteredSource(
     // 6. Check TDM reservation HTTP header BEFORE reading the body into RAM.
     if (hasTdmReservationHeader(response.headers)) {
       await cancelBodyQuietly(response);
-      await db
-        .update(source)
-        .set({ tdmReservation: "reserved" })
-        .where(eq(source.id, src.id));
-      const reservedCapture = await recordNonContentCapture(db, {
-        sourceId: src.id,
-        sourceUrl: targetUrl,
-        status: "reserved",
-        httpStatus: response.status,
-      });
-      await insertAttempt(db, {
-        sourceId: src.id,
-        targetUrl: currentUrl.href,
-        host: finalHost,
-        outcome: "reserved",
-        httpStatus: response.status,
-        attemptNumber: attempt,
-        captureId: reservedCapture.id,
-        errorCode: "TDM_RESERVED",
-        durationMs: now() - attemptStart,
-      });
-      return {
-        outcome: "reserved",
-        captureId: reservedCapture.id,
-        storedNewCapture: true,
-        httpStatus: response.status,
-        attempts: attempt,
-        fileKey: null,
-        fileSha256: null,
-        normalizedTextSha256: null,
-        normalizerVersion: null,
-      };
+      return reserveResponse(response.status);
     }
 
     // 7. Stream body with a hard byte cap before checking HTML TDM meta and hashing.
@@ -778,7 +999,7 @@ async function fetchRegisteredSource(
           : "BODY_READ_ERROR";
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome: "failed",
         httpStatus: response.status,
@@ -791,48 +1012,40 @@ async function fetchRegisteredSource(
 
     const contentType = response.headers.get("content-type");
     if (
-      isHtmlContentType(contentType) &&
-      hasTdmReservationMeta(new TextDecoder().decode(bytes))
+      (isHtmlContentType(contentType) &&
+        hasTdmReservationMeta(new TextDecoder().decode(bytes))) ||
+      (input.requireGuidePdf && hasMislabeledTdmReservation(bytes, contentType))
     ) {
-      await db
-        .update(source)
-        .set({ tdmReservation: "reserved" })
-        .where(eq(source.id, src.id));
-      const reservedCapture = await recordNonContentCapture(db, {
-        sourceId: src.id,
-        sourceUrl: targetUrl,
-        status: "reserved",
-        httpStatus: response.status,
-      });
-      await insertAttempt(db, {
-        sourceId: src.id,
-        targetUrl: currentUrl.href,
-        host: finalHost,
-        outcome: "reserved",
-        httpStatus: response.status,
-        attemptNumber: attempt,
-        captureId: reservedCapture.id,
-        errorCode: "TDM_RESERVED",
-        durationMs: now() - attemptStart,
-      });
-      return {
-        outcome: "reserved",
-        captureId: reservedCapture.id,
-        storedNewCapture: true,
-        httpStatus: response.status,
-        attempts: attempt,
-        fileKey: null,
-        fileSha256: null,
-        normalizedTextSha256: null,
-        normalizerVersion: null,
-      };
+      return reserveResponse(response.status);
     }
 
-    // 8. Compute dual fingerprints (AR-13) and only store when text changed.
-    const fingerprints = await computeFingerprints(
-      { bytes, contentType, url: currentUrl.href },
-      normalizer,
-    );
+    // 8. Require a complete PDF and usable AR-13 text when the connector opts in.
+    const invalidPdf =
+      input.requireGuidePdf &&
+      (response.status === 206 || !hasCompletePdfEnvelope(bytes));
+    const fingerprints = invalidPdf
+      ? null
+      : await computeFingerprints(
+          { bytes, contentType, url: currentUrl.href },
+          normalizer,
+        );
+    if (
+      !fingerprints ||
+      (input.requireGuidePdf &&
+        fingerprints.normalizerVersion === RAW_BYTES_NORMALIZER_VERSION)
+    ) {
+      await insertAttempt(db, {
+        sourceId: src.id,
+        targetUrl: attemptUrl(currentUrl),
+        host: finalHost,
+        outcome: "failed",
+        httpStatus: response.status,
+        attemptNumber: attempt,
+        errorCode: "INVALID_GUIDE_PDF",
+        durationMs: now() - attemptStart,
+      });
+      return emptyResult("failed", attempt, response.status);
+    }
 
     if (
       latest &&
@@ -840,7 +1053,7 @@ async function fetchRegisteredSource(
     ) {
       await insertAttempt(db, {
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome: "unchanged",
         httpStatus: response.status,
@@ -854,10 +1067,16 @@ async function fetchRegisteredSource(
         storedNewCapture: false,
         httpStatus: response.status,
         attempts: attempt,
-        fileKey: latest.fileKey,
+        fileKey:
+          latest.fileSha256 === fingerprints.fileSha256 ? latest.fileKey : null,
         fileSha256: fingerprints.fileSha256,
         normalizedTextSha256: fingerprints.normalizedTextSha256,
         normalizerVersion: fingerprints.normalizerVersion,
+        retainedOriginal: {
+          fileKey: latest.fileKey,
+          fileSha256: latest.fileSha256,
+          normalizerVersion: latest.normalizerVersion,
+        },
       };
     }
 
@@ -893,7 +1112,7 @@ async function fetchRegisteredSource(
 
       await tx.insert(fetchAttempt).values({
         sourceId: src.id,
-        targetUrl: currentUrl.href,
+        targetUrl: attemptUrl(currentUrl),
         host: finalHost,
         outcome: "downloaded",
         httpStatus: response.status,

@@ -128,6 +128,7 @@ flowchart TB
 2. Antes de descargar, comprueba las condiciones de la fuente: robots.txt, reservas y aviso legal. Si hay reserva, no descarga: guarda solo el enlace y lo registra.
 3. Descarga a un ritmo moderado e identificándose como bot.
 4. Calcula las huellas del archivo y del texto normalizado (AR-13). Si la del texto no ha cambiado, termina.
+   En `unchanged`, `fileSha256` y `normalizerVersion` corresponden a la respuesta recibida. Si los bytes son distintos, `fileKey` queda a `null` porque se descartan. `retainedOriginal` identifica la clave, la huella y la versión de normalización de la captura conservada.
 5. Guarda la captura y extrae el texto, los campos y los fragmentos. **Elimina los datos personales**: nombres y correos del profesorado.
 6. Control de calidad. Si faltan campos críticos o son dudosos, la guía pasa a la cola de revisión del equipo.
 7. Publica la nueva edición. Los análisis que dependían de la versión anterior pasan a «a revisar».
@@ -310,6 +311,8 @@ En paralelo van dos líneas: **S** (seguridad y operación; lo obligatorio, ante
 | `collaboration`, `tracking`, `services` | Vacíos | 5, 6 y 8 |
 
 **Lotes de origen (I1-17).** `apps/worker` valida los manifiestos privados de FU-01 y FU-02 con sus conectores y usa `pilot-batch-core` para consultar por URL canónica y encolar sobre `sources.fetch` y `sources.extract`. La prioridad permite drenar el lote de forma acotada dentro de pg-boss. PostgreSQL excluye importaciones simultáneas y coordina las peticiones de descubrimiento y captura por host entre los procesos conectados a la misma base. La cobertura se verifica sobre las fuentes, capturas, extracciones y ediciones persistidas, a partir de las asociaciones por plan del manifiesto. Operación en [infra/README.md](../infra/README.md#importar-guías-de-origen-de-varios-planes-i1-17).
+
+En FU-01, la sesión técnica y las redirecciones se limitan al portal de guías. El cliente comprueba las reservas TDM de cabecera antes de seguir, reintentar o reutilizar una respuesta. Cada entrada de robots se contrasta con la política de la petición actual y la ruta que la originó. El registro del intento omite parámetros de sesión y consulta. Tanto GET como POST exigen una cabecera y un cierre de PDF, una referencia cruzada estructuralmente válida y texto normalizable antes de guardar el original. Una respuesta inválida se registra como `INVALID_GUIDE_PDF`. La revisión de los campos y sus citas se hace después de la extracción.
 
 ### 12.3 Reglas que comprueba la máquina
 
