@@ -56,15 +56,20 @@ export function analysisEvaluationDigest(input: EvaluationInput): string {
     conditions: Object.keys(input.conditions ?? {})
       .sort()
       .map((key) => [key, input.conditions?.[key]]),
-    // The evaluator uses the first matching conversion, so order is significant.
-    conversions: (input.creditConversions ?? []).map((c) => [
-      c.fromSystem,
-      c.toSystem,
-      c.numerator,
-      c.denominator,
-      c.sourceUrl,
-      c.sourceQuote,
-    ]),
+    // The evaluator checks every matching conversion and abstains on a
+    // conflict, independently of order. Keep the ratio and evidence together.
+    conversions: (input.creditConversions ?? [])
+      .map((c) =>
+        JSON.stringify([
+          c.fromSystem,
+          c.toSystem,
+          c.numerator,
+          c.denominator,
+          c.sourceUrl,
+          c.sourceQuote,
+        ]),
+      )
+      .sort(),
   };
   return createHash("sha256")
     .update(JSON.stringify(evaluation), "utf8")
