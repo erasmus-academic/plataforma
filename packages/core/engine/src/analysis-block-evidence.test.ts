@@ -382,6 +382,53 @@ function doubt(code: string, message: string, sourceUrl: string) {
 }
 
 describe("doubt source scope", () => {
+  it("keeps a proposal rule at analysis level and drops rule links from discarded blocks", async () => {
+    const source = edition(1, "origin", networks);
+    const target = edition(2, "destination", networks);
+    const load = rule(
+      "minimum_load",
+      { mode: "credits", system: "ECTS", minimum: "6" },
+      "La propuesta debe alcanzar seis créditos.",
+    );
+    const input = {
+      originEditions: [source],
+      destinationEditions: [target],
+      fragments: contentFragments([source, target]),
+      rules: [...rules, load],
+    };
+    const doubts = [
+      doubt("load", "Consultar la carga de la propuesta.", load.sourceUrl),
+      doubt("period", "Consultar el periodo.", periodRule.sourceUrl),
+    ];
+    const block = { ...proposal([source], [target], []), doubts };
+    const output = { blocks: [block, block], doubts };
+    const save = vi.fn();
+    const fresh = await analyze(input, output, false, save);
+    const cached = await analyze(input, output, true, save);
+    const blockLinks = [
+      { code: "load", sourceUrl: null },
+      { code: "period", sourceUrl: periodRule.sourceUrl },
+    ];
+    expect(save.mock.calls[0]?.[0]).toMatchObject({
+      blocks: [
+        { doubts: blockLinks },
+        { doubts: blockLinks.map((item) => ({ ...item, sourceUrl: null })) },
+      ],
+      doubts,
+    });
+    for (const result of [fresh, cached]) {
+      expect(result.blocks).toMatchObject([{ doubts: blockLinks }]);
+      expect(result.doubts).toEqual(
+        expect.arrayContaining(
+          doubts.map((item) => ({
+            ...item,
+            blockIndex: null,
+          })),
+        ),
+      );
+    }
+  });
+
   it("uses only surviving editions before saving the response and after a cache hit", async () => {
     const first = edition(1, "origin", circuits);
     const second = edition(2, "origin", ceramics);

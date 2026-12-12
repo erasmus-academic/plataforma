@@ -38,7 +38,7 @@ const SYSTEM_INSTRUCTION = [
   "3. Cada afirmación debe citar un fragmentId exacto de los documentos proporcionados y un quotedText copiado literalmente de ese fragmento.",
   "4. Si no existe evidencia suficiente en los fragmentos, propón status 'sin_evaluar' (abstención).",
   "5. Fundamenta la correspondencia temática con una cita del temario (contents) o de los resultados de aprendizaje (learningOutcomes) del bloque. Tanto la cita como la justificación deben contener palabras.",
-  "6. En las dudas de un bloque cita solo sus propias guías o las normas aplicables.",
+  "6. En las dudas de un bloque cita solo sus propias guías o las normas aplicables de periodo, idioma y créditos del bloque. La carga mínima corresponde al conjunto de la propuesta.",
 ].join("\n");
 
 const TASK_INSTRUCTION =
@@ -308,8 +308,15 @@ export async function computeDestinationAnalysis(
   const topCandidateMap = new Map(
     candidateEditions.map((ed) => [ed.editionId.toLowerCase(), ed]),
   );
-  const ruleUrls = new Set(rules.map((rule) => rule.sourceUrl));
-  const analysisUrls = new Set(ruleUrls);
+  const analysisUrls = new Set(rules.map((rule) => rule.sourceUrl));
+  const blockRuleUrls = new Set(
+    rules
+      .filter(
+        ({ type }) =>
+          type === "period" || type === "language" || type === "block_credits",
+      )
+      .map((rule) => rule.sourceUrl),
+  );
   const guideUrls = new Map<string, Set<string>>();
   for (const edition of [...input.originEditions, ...candidateEditions]) {
     const urls = new Set<string>();
@@ -338,8 +345,9 @@ export async function computeDestinationAnalysis(
         const url = doubt.sourceUrl;
         if (
           url &&
-          !ruleUrls.has(url) &&
-          !members.some((id) => guideUrls.get(id)?.has(url))
+          (!members.length ||
+            (!blockRuleUrls.has(url) &&
+              !members.some((id) => guideUrls.get(id)?.has(url))))
         ) {
           doubt.sourceUrl = null;
         }
