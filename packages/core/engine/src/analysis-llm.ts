@@ -1,5 +1,5 @@
 import type { AiPort, PromptDocument } from "@ea/ai-port";
-import type { RuleRecord } from "@ea/institutions";
+import { evaluateRules, type RuleRecord } from "@ea/institutions";
 import type { MobilityPeriod } from "@ea/mobility";
 import {
   buildPartialModeProposals,
@@ -35,6 +35,20 @@ const SYSTEM_INSTRUCTION = [
 
 const TASK_INSTRUCTION =
   "Evalúa únicamente las asignaturas candidatas proporcionadas frente a las asignaturas de origen y devuelve bloques N:M disjuntos con citas literales verificables.";
+
+/** Resolve the full version history before selecting prompt evidence and dependencies. */
+export function resolveAnalysisRules(
+  rules: readonly RuleRecord[],
+  scope: AnalysisRuleScope,
+  asOf: string,
+): RuleRecord[] {
+  const active = new Set(
+    evaluateRules(rules, { scope, asOf }).map((verdict) => verdict.ruleId),
+  );
+  return rules
+    .filter((rule) => active.has(rule.id))
+    .sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
+}
 
 export type BuildPromptDocumentsInput = {
   originEditions: readonly AnalysisEditionInput[];
@@ -274,7 +288,7 @@ export async function computeDestinationAnalysis(
     originEditions: input.originEditions,
     candidateEditions,
     fragmentsByExtractionId,
-    rules: input.rules,
+    rules: resolveAnalysisRules(input.rules, input.scope, input.asOf),
   });
 
   const aiResult = await input.aiPort.generateStructured({

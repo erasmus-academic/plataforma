@@ -33,7 +33,7 @@ export const ANALYSIS_PARTIAL_NOTICE =
 
 export const DEFAULT_SIMILARITY_MODEL_VERSION = "base-lexical-v1" as const;
 export const DEFAULT_LLM_MODEL_VERSION = "fake-analysis-v1" as const;
-export const DEFAULT_PROMPT_VERSION = "i2-06a.v1" as const;
+export const DEFAULT_PROMPT_VERSION = "i2-06a.v2" as const;
 export const DEFAULT_ANALYSIS_TOP_K = 10 as const;
 
 export type AnalysisRuleVerdict = {

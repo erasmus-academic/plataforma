@@ -8,7 +8,6 @@ import {
   listCurrentStudyPlanIdsForDegree,
   listInstitutionsByIds,
   listPublishedRulesForInstitution,
-  type RuleRecord,
 } from "@ea/institutions";
 import { enqueue } from "@ea/jobs";
 import {
@@ -26,7 +25,10 @@ import {
 import { listFragmentsForExtractions } from "@ea/sources";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { engineAnalyzeDestinationJob } from "./analysis-jobs.ts";
-import { computeDestinationAnalysis } from "./analysis-llm.ts";
+import {
+  computeDestinationAnalysis,
+  resolveAnalysisRules,
+} from "./analysis-llm.ts";
 import {
   ANALYSIS_DISCLAIMER,
   type AnalysisBlockDraft,
@@ -182,31 +184,6 @@ export function selectOneCurrentEditionPerCourse(
     }
     return 0;
   });
-}
-
-function resolveActiveRuleIds(
-  rules: readonly RuleRecord[],
-  scope: AnalysisRuleScope,
-  asOf: string,
-): string[] {
-  const started = rules.filter(
-    (rule) =>
-      rule.status === "published" &&
-      rule.institutionId === scope.institutionId &&
-      (rule.centreId === null || rule.centreId === scope.centreId) &&
-      (rule.degreeId === null || rule.degreeId === scope.degreeId) &&
-      (rule.studyPlanId === null || rule.studyPlanId === scope.studyPlanId) &&
-      rule.validFrom <= asOf,
-  );
-  const superseded = new Set(started.map((rule) => rule.previousId));
-  return started
-    .filter(
-      (rule) =>
-        !superseded.has(rule.id) &&
-        (rule.validUntil === null || rule.validUntil >= asOf),
-    )
-    .map((rule) => rule.id)
-    .sort();
 }
 
 async function hydrateAnalysisDetail(
@@ -449,7 +426,9 @@ async function resolveAnalysisAcademicInputs(params: {
     degreeId: params.degreeId,
     studyPlanId: params.studyPlanId,
   };
-  const ruleVersionIds = resolveActiveRuleIds(rules, scope, params.asOf);
+  const ruleVersionIds = resolveAnalysisRules(rules, scope, params.asOf).map(
+    (rule) => rule.id,
+  );
 
   return {
     scope,
@@ -792,7 +771,8 @@ export async function runDestinationAnalysis(
     DEFAULT_LLM_MODEL_VERSION;
   const requestedPromptVersion =
     options.promptVersion?.trim() ||
-    existing.promptVersion ||
+    // Queued v1 requests must not reuse responses from before scoped evidence.
+    (existing.promptVersion !== "i2-06a.v1" && existing.promptVersion) ||
     DEFAULT_PROMPT_VERSION;
 
   const academic = await resolveAnalysisAcademicInputs({

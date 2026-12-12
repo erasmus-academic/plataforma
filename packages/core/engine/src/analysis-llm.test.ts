@@ -176,6 +176,96 @@ function makeRules(): RuleRecord[] {
 }
 
 describe("analysis-llm (FakeAiAdapter & partial fallback on AI off / budget / error)", () => {
+  it("only sends current sourced rules in scope and keeps cached results isolated", async () => {
+    const adapter = new FakeAiAdapter({
+      onGenerateStructured: () => ({ blocks: [], doubts: [] }),
+    });
+    const aiPort = createAiPort({
+      adapter,
+      config: {
+        aiEnabled: true,
+        monthlyBudgetMicroEur: 1_000_000,
+        budgetWarningRatio: 0.8,
+      },
+      store: createTestStore(),
+    });
+    const period = makeRules().find((rule) => rule.type === "period");
+    if (!period) throw new Error("Missing period rule");
+    const derive = (id: string, changes: Partial<RuleRecord>): RuleRecord => ({
+      ...period,
+      id,
+      sourceQuote: `Evidence for ${id}.`,
+      ...changes,
+    });
+    const today = "2026-10-01";
+    const active = derive("active-plan", {
+      studyPlanId: "plan-a",
+      validFrom: today,
+      validUntil: today,
+    });
+    const general = derive("institution-wide", { degreeId: null });
+    const previous = derive("old-version", {});
+    const excluded = [
+      derive("different-plan", { studyPlanId: "plan-b" }),
+      derive("different-degree", { degreeId: "other-degree" }),
+      derive("different-centre", { centreId: "other-centre" }),
+      derive("different-institution", { institutionId: INST_DEST }),
+      derive("future-version", {
+        previousId: active.id,
+        validFrom: "2026-10-02",
+      }),
+      derive("draft-version", { previousId: active.id, status: "draft" }),
+      previous,
+      derive("expired-successor", {
+        previousId: previous.id,
+        validUntil: "2026-09-30",
+      }),
+      derive("missing-evidence", { sourceQuote: "" }),
+      derive("bad-parameters", { params: { system: "ECTS", tolerance: "0" } }),
+    ];
+    const input = {
+      aiPort,
+      originEditions: [makeOriginEdition()],
+      destinationEditions: [makeDestinationEdition()],
+      fragments: makeFragments(),
+      asOf: today,
+      scope: {
+        institutionId: INST_ORIG,
+        degreeId: DEGREE_ORIG,
+        centreId: null,
+        studyPlanId: "plan-a",
+      },
+      mobilityPeriod: "S1" as const,
+      studentLanguages: ["Inglés"],
+      rules: [active, general, ...excluded],
+    };
+    await computeDestinationAnalysis(input);
+    const payload = adapter.structuredCalls[0]?.prompt.userPayload;
+    for (const rule of [active, general]) {
+      expect(payload).toContain(rule.sourceQuote);
+    }
+    for (const rule of excluded) {
+      expect(payload).not.toContain(rule.id);
+      if (rule.sourceQuote) expect(payload).not.toContain(rule.sourceQuote);
+    }
+    await computeDestinationAnalysis({
+      ...input,
+      rules: [...input.rules].reverse(),
+    });
+    expect(adapter.structuredCalls).toHaveLength(1);
+    await computeDestinationAnalysis({
+      ...input,
+      scope: { ...input.scope, studyPlanId: "plan-b" },
+    });
+    expect(adapter.structuredCalls).toHaveLength(2);
+    expect(adapter.structuredCalls[1]?.prompt.userPayload).toContain(
+      "different-plan",
+    );
+    expect(adapter.structuredCalls[1]?.prompt.userPayload).not.toContain(
+      active.id,
+    );
+  });
+
   it("completes with verified literal citations and recommended status using FakeAiAdapter", async () => {
     const adapter = new FakeAiAdapter({
       onGenerateStructured: () => ({
